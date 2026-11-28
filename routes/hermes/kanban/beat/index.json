@@ -13,7 +13,7 @@
   "serve": [
     {"snake": "hermes/kanban/beat", "verb": ["hermes", "kanban", "beat"]}
   ],
-  "commands": [],
+  "commands": ["staff intent"],
   "receipt": "caduceus.staff.receipt.v1",
   "ledger_deed": {
     "organ": "hermes",
