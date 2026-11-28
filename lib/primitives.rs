@@ -28,6 +28,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/household-config/read-the-whole-public-household-config",
     "appliance/household-config/read-one-public-household-config-value-by-its-path",
     "appliance/exousia-attendance/read-exousia-posture-bound-or-unbound",
+    "appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
     "appliance/exousia-attendance/read-the-pin-required-flag",
     "appliance/hyalos-appliance-log/read-the-latest-appliance-receipt-body",
     "appliance/hyalos-appliance-log/set-the-appliance-log-level",
@@ -122,6 +123,8 @@ enum NativeCommand {
     ConfigShow,
     ConfigGet,
     ExousiaPosture,
+    #[cfg(leaf_access_gate)]
+    GateStatus,
     PinRequiredFlag,
     #[cfg(leaf_log_receipts)]
     LatestReceipt,
@@ -171,6 +174,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/household-config/read-the-whole-public-household-config" => Some(NativeCommand::ConfigShow),
         "appliance/household-config/read-one-public-household-config-value-by-its-path" => Some(NativeCommand::ConfigGet),
         "appliance/exousia-attendance/read-exousia-posture-bound-or-unbound" => Some(NativeCommand::ExousiaPosture),
+        #[cfg(leaf_access_gate)]
+        "appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read" => Some(NativeCommand::GateStatus),
         "appliance/exousia-attendance/read-the-pin-required-flag" => Some(NativeCommand::PinRequiredFlag),
         #[cfg(leaf_log_receipts)]
         "appliance/hyalos-appliance-log/read-the-latest-appliance-receipt-body" => Some(NativeCommand::LatestReceipt),
@@ -477,6 +482,8 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 }
             }
         }
+        #[cfg(leaf_access_gate)]
+        Some(NativeCommand::GateStatus) => Ok(crate::routes::leaf_access_gate::gate_status_json()),
         Some(NativeCommand::ExousiaPosture) => {
             let mut value = crate::shared::attendance::posture_json()?;
             crate::shared::load_trace::enrich_json(&mut value);

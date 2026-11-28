@@ -5,6 +5,10 @@ use axum::Json;
 use serde_json::{json, Value};
 
 async fn access_gate_route() -> Json<Value> {
+    Json(gate_status_json())
+}
+
+pub(crate) fn gate_status_json() -> Value {
     let (vault_readable, present, mounted, auto_decrypt_enabled) =
         match crate::routes::open_vault::gate_posture_read() {
             Ok(Some(posture)) => (
@@ -22,7 +26,7 @@ async fn access_gate_route() -> Json<Value> {
         Err(_) => (false, false),
     };
 
-    Json(json!({
+    json!({
         "ok": true,
         "vault": {
             "present": present,
@@ -35,7 +39,7 @@ async fn access_gate_route() -> Json<Value> {
             "pin_required": pin_required,
             "readable": pin_readable,
         },
-    }))
+    })
 }
 
 /// Canonical registration seam for this leaf.

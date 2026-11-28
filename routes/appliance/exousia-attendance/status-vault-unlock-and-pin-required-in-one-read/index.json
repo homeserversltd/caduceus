@@ -1,0 +1,21 @@
+{
+  "namespace": "appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "exousia posture read"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
+  "body": "optional",
+  "mutation_allowed": false,
+  "deadline_seconds": 60
+}
