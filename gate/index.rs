@@ -745,7 +745,11 @@ fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool,
                 || path == TAILSCALE_UP_HTTP_PATH
                 || path == TAILSCALE_DOWN_HTTP_PATH
                 || path == TAILSCALE_AUTHKEY_HTTP_PATH
-                || path == TAILSCALE_TAILNET_HTTP_PATH)
+                || path == TAILSCALE_TAILNET_HTTP_PATH
+                || path == "/api/v1/network/device/claim"
+                || path == "/api/v1/network/device/wake"
+                || path == "/api/v1/network/device/connect"
+                || path == "/api/v1/network/device/ipv4")
     }) {
         return Ok(true);
     }
