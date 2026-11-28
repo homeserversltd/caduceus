@@ -139,7 +139,7 @@ pub(crate) fn queue_vpn_look() -> Result<(Option<i64>, bool), &'static str> {
     Ok((recorded_at, queued))
 }
 
-fn route_stage(routine:&str, name:&str, stage:&Value, steps:&[Value], token:&str, visiting:&mut Visiting) -> Result<(),String> {
+fn route_stage(routine:&str, name:&str, stage:&Value, steps:&[Value], token:&str, observed:Option<&str>, visiting:&mut Visiting) -> Result<(),String> {
     let key=(routine.to_owned(),name.to_owned());
     if visiting.attempted.contains(&key) {return Ok(());}
     let _action=super::ACTION_LOCK.lock().map_err(|_|"pid2-action-lock-poisoned")?;
@@ -188,7 +188,7 @@ fn route_stage(routine:&str, name:&str, stage:&Value, steps:&[Value], token:&str
         super::events::notify_schedule()?;
         if ok==Some(false) {line_signal=Some(signal.unwrap_or_else(||"pid2-route-refused".into()));break;}
     }
-    match line_signal {Some(signal)=>write_line(routine,name,None,"Held",Some(&signal)),None=>write_line(routine,name,Some("true"),"Done",None)}
+    match line_signal {Some(signal)=>write_line(routine,name,observed,"Held",Some(&signal)),None=>write_line(routine,name,Some(observed.unwrap_or("true")),"Done",None)}
 }
 
 fn attempt_receipt(kind:&str, mark:&(String,u64)) -> String {
@@ -389,6 +389,7 @@ pub(super) fn watched_kernel() -> Result<super::events::kernel_senses::Watched,S
                         Some("observe-file") => if let (Some(path),Ok(fields),Some(line))=(need.get("path").and_then(Value::as_str),file_fields(need),stage.get("line").and_then(Value::as_str)) {
                             watched.files.entry(path.into()).or_default().entry(fields).or_default().insert((routine.clone(),line.to_owned()));
                         },
+                        Some("observe-kanban") => if let Some(home)=need.get("home").and_then(Value::as_str) {watched.kanban.insert(home.into());},
                         _=>{},
                     }
                 }
@@ -498,6 +499,11 @@ fn needs(routine: &str, stage_line: &str, need_index: Option<usize>, need: &Valu
             if need.get("value").filter(|v|!v.is_null()).is_some_and(|expected|expected.as_str()!=Some(&value)) {return Err("pid2-await-link-value".into());}
             Ok(Some(value))
         },
+        "observe-kanban" => {
+            let home=need.get("home").and_then(Value::as_str).ok_or("pid2-kanban-home-missing")?;
+            if !Path::new(home).is_absolute() {return Err("pid2-kanban-home-invalid".into());}
+            Ok(Some(senses.kernel.kanban(Path::new(home)).ok_or("pid2-kanban-sense-unavailable")?))
+        },
         "observe-file" => {
             let path=need.get("path").and_then(Value::as_str).ok_or("pid2-file-path-missing")?;
             let fields=file_fields(need)?;
@@ -592,7 +598,7 @@ fn stage_inner(routine: &str, stage: &Value, senses: &super::events::Senses, vis
     if stage.get("until").is_some_and(|value| !value.is_null() && !value.is_array()) { return Err("pid2-until-not-array".into()); }
     let crossings=stage.get("do").and_then(Value::as_array);
     let until=stage.get("until").and_then(Value::as_array);
-    let dynamic=["needs","until"].into_iter().flat_map(|key|stage.get(key).and_then(Value::as_array).into_iter().flatten()).any(|n|matches!(n.get("kind").and_then(Value::as_str),Some("await-netns"|"observe-link"|"observe-file"|"observe-unit"|"observe-block-removed"|"observe-connector")));
+    let dynamic=["needs","until"].into_iter().flat_map(|key|stage.get(key).and_then(Value::as_array).into_iter().flatten()).any(|n|matches!(n.get("kind").and_then(Value::as_str),Some("await-netns"|"observe-link"|"observe-file"|"observe-kanban"|"observe-unit"|"observe-block-removed"|"observe-connector")));
     // Migrate a retained boot election before replacing its old line row;
     // a repurposed line without an election must not keep the old value.
     if dynamic {
@@ -635,13 +641,16 @@ fn stage_inner(routine: &str, stage: &Value, senses: &super::events::Senses, vis
         }
         let observed=needs(routine,name,Some(need_index),need,senses,visiting,separate_election);
         let mut declared=serde_json::Map::new();
-        for key in ["kind","properties","path","name","netns","link","routine_id","line","value","unit","scope","observer","pattern","seat","readiness"] {
+        for key in ["kind","properties","path","home","name","netns","link","routine_id","line","value","unit","scope","observer","pattern","seat","readiness"] {
             if let Some(v)=need.get(key) { declared.insert(key.into(),v.clone()); }
         }
         if need.get("kind").and_then(Value::as_str)==Some("observe-file") {
             if let Ok(Some(fields))=file_fields(need) {declared.insert("fields".into(),json!(fields));}
         }
-        need_trace.push(json!({"need":declared,"observation":match &observed { Ok(value)=>json!({"value":value}),Err(reason)=>json!({"reason":reason}) }}));
+        need_trace.push(json!({"need":declared,"observation":match &observed {
+            Ok(Some(value)) if need.get("kind").and_then(Value::as_str)==Some("observe-kanban") => json!({"value":serde_json::from_str::<Value>(value).unwrap_or(Value::Null)}),
+            Ok(value)=>json!({"value":value}),Err(reason)=>json!({"reason":reason})
+        }}));
         match observed {
             Ok(Some(v)) => value=Some(v),
             Ok(None) => {},
@@ -653,7 +662,8 @@ fn stage_inner(routine: &str, stage: &Value, senses: &super::events::Senses, vis
     if let Some(steps)=crossings {
         if steps.iter().any(|step|step.get("route").is_some()) {
             if !steps.iter().all(|step|step.get("route").and_then(Value::as_str).is_some() && step.get("staff").is_none()) {return Err("pid2-route-mixed-steps".into());}
-            return route_stage(routine,name,stage,steps,&needs_fingerprint,visiting);
+            let kanban=stage.get("needs").and_then(Value::as_array).is_some_and(|needs|needs.len()==1 && needs[0].get("kind").and_then(Value::as_str)==Some("observe-kanban"));
+            return route_stage(routine,name,stage,steps,&needs_fingerprint,if kanban {value.as_deref()} else {None},visiting);
         }
     }
     if crossings.is_some() || until.is_some() {
@@ -962,6 +972,7 @@ fn stage_matches(routine:&str,stage:&Value,key:&super::events::DirtyKey)->bool {
             DirtyKey::Netns(name)=>kind=="await-netns" && need.get("name").and_then(Value::as_str)==Some(name),
             DirtyKey::Link(ns,link)=>kind=="observe-link" && need.get("netns").and_then(Value::as_str)==Some(ns) && need.get("link").and_then(Value::as_str)==Some(link),
             DirtyKey::File(path)=>kind=="observe-file" && need.get("fields").is_none_or(Value::is_null) && need.get("path").and_then(Value::as_str).is_some_and(|p|Path::new(p)==path),
+            DirtyKey::Kanban(home)=>kind=="observe-kanban" && need.get("home").and_then(Value::as_str).is_some_and(|p|Path::new(p)==home),
             DirtyKey::Mount(path)=>kind=="await-mount" && need.get("path").and_then(Value::as_str).is_some_and(|p|Path::new(p)==path),
             DirtyKey::Device(subsystem,device,before,after)=>{
                 if kind=="observe-connector" {subsystem=="drm"} else if kind=="observe" {subsystem=="drm" && (device_side_may_match(need,before) || device_side_may_match(need,after))} else if kind=="await-device" {

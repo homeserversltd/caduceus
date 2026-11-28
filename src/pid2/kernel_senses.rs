@@ -3,6 +3,8 @@ use super::{DirtyKey, Wake};
 use serde_json::{Map,Value};
 use std::{collections::{BTreeMap,HashMap,HashSet,VecDeque}, ffi::{CString,OsString}, fs::{self,File,OpenOptions}, io::{self,Read}, os::{fd::{AsRawFd,FromRawFd,OwnedFd},unix::{ffi::OsStrExt,fs::{MetadataExt,OpenOptionsExt}}}, path::{Path,PathBuf}, sync::{Arc,RwLock,atomic::{AtomicBool,Ordering}}, time::Duration};
 use tokio::{io::unix::AsyncFd, sync::watch, task::JoinHandle};
+#[path="kanban_sense.rs"]
+mod kanban_sense;
 
 struct Task(JoinHandle<()>);
 impl Drop for Task { fn drop(&mut self) { self.0.abort(); } }
@@ -18,6 +20,7 @@ pub(in crate::pid2) struct Watched {
     pub names:HashSet<String>,
     pub links:HashSet<(String,String)>,
     pub files:HashMap<PathBuf,HashMap<FileFields,Lines>>,
+    pub kanban:HashSet<PathBuf>,
 }
 #[derive(Default)]
 struct FileRow { value:Option<String>, lines:Lines }
@@ -33,13 +36,17 @@ impl FileRow {
     }
 }
 #[derive(Default)]
-struct Rows { names:HashMap<String,Option<bool>>, links:HashMap<(String,String),Option<String>>, files:HashMap<PathBuf,HashMap<FileFields,FileRow>> }
+struct Rows { names:HashMap<String,Option<bool>>, links:HashMap<(String,String),Option<String>>, files:HashMap<PathBuf,HashMap<FileFields,FileRow>>, kanban:HashMap<PathBuf,Option<String>> }
 #[derive(Default)]
 pub(in crate::pid2) struct Cache { rows:RwLock<Rows>, watch_set_online:AtomicBool }
 impl Cache {
     pub fn netns(&self,name:&str)->Option<bool> { if !self.watch_set_online.load(Ordering::Acquire) {return None;} self.rows.read().ok()?.names.get(name).copied().flatten() }
     pub fn link(&self,ns:&str,link:&str)->Option<String> { if !self.watch_set_online.load(Ordering::Acquire) {return None;} self.rows.read().ok()?.links.get(&(ns.into(),link.into())).cloned().flatten() }
     pub fn file(&self,path:&Path,fields:&FileFields)->Option<String> { if !self.watch_set_online.load(Ordering::Acquire) {return None;} self.rows.read().ok()?.files.get(path)?.get(fields)?.value.clone() }
+    pub fn kanban(&self,home:&Path)->Option<String> { if !self.watch_set_online.load(Ordering::Acquire) {return None;} self.rows.read().ok()?.kanban.get(home)?.clone() }
+    fn kanban_value(&self,tx:&Wake,home:&Path,value:Option<String>) {
+        if let Ok(mut rows)=self.rows.write() {if let Some(old)=rows.kanban.get_mut(home) {if *old!=value {*old=value;drop(rows);tx.push(DirtyKey::Kanban(home.into()));}}}
+    }
     pub fn offline_keys(&self)->Vec<DirtyKey> {
         let Ok(r)=self.rows.read() else {return Vec::new();};
         let mut keys:Vec<_>=r.names.iter().filter_map(|(n,v)|v.is_none().then(||DirtyKey::Netns(n.clone())))
@@ -49,6 +56,7 @@ impl Cache {
                 if row.value.is_none() {row.dirty_keys(path,fields,&mut keys);}
             }
         }
+        keys.extend(r.kanban.iter().filter_map(|(home,value)|value.is_none().then(||DirtyKey::Kanban(home.clone()))));
         keys
     }
     fn invalidate(&self) {
@@ -57,6 +65,7 @@ impl Cache {
             for v in r.names.values_mut() {*v=None;}
             for v in r.links.values_mut() {*v=None;}
             for row in r.files.values_mut().flat_map(HashMap::values_mut) {row.value=None;}
+            for value in r.kanban.values_mut() {*value=None;}
         }
     }
     fn namespace(&self,tx:&Wake,name:&str,value:Option<bool>) {
@@ -473,11 +482,15 @@ async fn namespace_task(tx:Wake,cache:Arc<Cache>,name:String,mut links:watch::Re
 pub(super) async fn run(tx:Wake,cache:Arc<Cache>,mut changed:watch::Receiver<()>,mounts:watch::Receiver<()>) {
     let mut namespaces:HashMap<String,(watch::Sender<HashSet<String>>,Task)>=HashMap::new();
     let mut files:HashMap<PathBuf,(watch::Sender<Projections>,Task)>=HashMap::new();
+    let (kanban_tx,kanban_rx)=watch::channel(HashSet::<PathBuf>::new());
+    let _kanban_task=Task(tokio::spawn(kanban_sense::run(tx.clone(),cache.clone(),kanban_rx)));
     loop {
         match crate::pid2::solver::watched_kernel() {
             Ok(next)=>{
                 if let Ok(mut rows)=cache.rows.write() {
                     rows.names.retain(|k,_|next.names.contains(k));rows.links.retain(|k,_|next.links.contains(k));rows.files.retain(|k,_|next.files.contains_key(k));
+                    rows.kanban.retain(|k,_|next.kanban.contains(k));
+                    for home in &next.kanban {rows.kanban.entry(home.clone()).or_insert(None);}
                     for name in &next.names {rows.names.entry(name.clone()).or_insert(None);}
                     for link in &next.links {rows.links.entry(link.clone()).or_insert(None);}
                     for (path,projections) in &next.files {
@@ -487,6 +500,7 @@ pub(super) async fn run(tx:Wake,cache:Arc<Cache>,mut changed:watch::Receiver<()>
                     }
                 }
                 cache.watch_set_online.store(true,Ordering::Release);
+                if *kanban_tx.borrow()!=next.kanban {kanban_tx.send_replace(next.kanban.clone());}
                 let stale:Vec<_>=namespaces.keys().filter(|n|!next.names.contains(*n)).cloned().collect();
                 for n in stale {namespaces.remove(&n);}
                 for name in &next.names {
