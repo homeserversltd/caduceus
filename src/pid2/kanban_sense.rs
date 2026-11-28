@@ -7,7 +7,7 @@ use serde_json::json;
 use std::{collections::{BTreeMap, HashMap, HashSet}, ffi::CString, io, os::{fd::{AsRawFd, FromRawFd, OwnedFd}, unix::ffi::OsStrExt}, path::{Path, PathBuf}, sync::Arc, time::{Duration, SystemTime, UNIX_EPOCH}};
 use tokio::{io::unix::AsyncFd, sync::watch, time::Instant};
 
-struct Board { path:PathBuf, db:Option<Connection>, attempted:bool }
+struct Board { path:PathBuf, db:Option<Connection>, attempted:bool, offline:String }
 #[derive(Default)]
 struct Home { boards:BTreeMap<String,Board>, exits:u64, dead:HashSet<i32> }
 struct Ear { fd:AsyncFd<OwnedFd>, dirs:HashMap<i32,PathBuf>, paths:HashMap<PathBuf,i32> }
@@ -65,7 +65,7 @@ fn scan(home:&Path,state:&mut Home,ear:&mut Ear,wanted:&mut HashSet<PathBuf>)->i
         Err(e) if e.kind()==io::ErrorKind::NotFound=>{},Err(e)=>return Err(e),
     }
     state.boards.retain(|slug,board|found.get(slug)==Some(&board.path));
-    for (slug,path) in found {state.boards.entry(slug).or_insert(Board{path,db:None,attempted:false});}
+    for (slug,path) in found {state.boards.entry(slug).or_insert(Board{path,db:None,attempted:false,offline:"missing".to_owned()});}
     Ok(())
 }
 fn read_home(home:&Path,state:&mut Home,cache:&Cache,tx:&Wake)->io::Result<(Option<i64>,HashSet<i32>)> {
@@ -74,16 +74,35 @@ fn read_home(home:&Path,state:&mut Home,cache:&Cache,tx:&Wake)->io::Result<(Opti
     for (slug,board) in &mut state.boards {
         if board.db.is_none() && !board.attempted {
             board.attempted=true;
-            board.db=Connection::open_with_flags(board.path.join("kanban.db"),OpenFlags::SQLITE_OPEN_READ_ONLY|OpenFlags::SQLITE_OPEN_NO_MUTEX).ok();
+            let path=board.path.join("kanban.db");
+            if path.exists() {
+                match Connection::open_with_flags(path,OpenFlags::SQLITE_OPEN_READ_ONLY|OpenFlags::SQLITE_OPEN_NO_MUTEX) {
+                    Ok(db)=>board.db=Some(db),
+                    Err(error)=>board.offline=error.sqlite_error_code().map(|c|format!("{c:?}")).unwrap_or_else(||"open".to_owned()),
+                }
+            } else {board.offline="missing".to_owned();}
         }
-        let mut event=None;let mut passed=None;
-        if let Some(db)=&board.db {
-            event=db.query_row("SELECT MAX(id) FROM task_events",[],|r|r.get::<_,Option<i64>>(0)).map_err(io::Error::other)?;
-            let mut q=db.prepare("SELECT claim_expires,worker_pid FROM tasks WHERE status='running'").map_err(io::Error::other)?;
-            let rows=q.query_map([],|r|Ok((r.get::<_,Option<i64>>(0)?,r.get::<_,Option<i32>>(1)?))).map_err(io::Error::other)?;
-            for row in rows {let (claim,pid)=row.map_err(io::Error::other)?;if let Some(c)=claim {if c<=now {passed=Some(passed.map_or(c,|p:i64|p.max(c)));}else{deadline=Some(deadline.map_or(c,|p|p.min(c)));}}if let Some(pid)=pid.filter(|p|*p>0) {pids.insert(pid);}}
+        let result=board.db.as_ref().map(|db| -> rusqlite::Result<_> {
+            let event=db.query_row("SELECT MAX(id) FROM task_events",[],|r|r.get::<_,Option<i64>>(0))?;
+            let mut q=db.prepare("SELECT claim_expires,worker_pid FROM tasks WHERE status='running'")?;
+            let rows=q.query_map([],|r|Ok((r.get::<_,Option<i64>>(0)?,r.get::<_,Option<i32>>(1)?)))?;
+            let mut passed=None;let mut next=None;let mut workers=HashSet::new();
+            for row in rows {let (claim,pid)=row?;if let Some(c)=claim {if c<=now {passed=Some(passed.map_or(c,|p:i64|p.max(c)));}else{next=Some(next.map_or(c,|p:i64|p.min(c)));}}if let Some(pid)=pid.filter(|p|*p>0) {workers.insert(pid);}}
+            Ok((event,passed,next,workers))
+        });
+        match result {
+            Some(Ok((event,passed,next,workers)))=>{
+                if let Some(next)=next {deadline=Some(deadline.map_or(next,|d|d.min(next)));}
+                pids.extend(workers);
+                values.insert(slug.clone(),json!({"event_through":event,"claims_passed_through":passed}));
+            },
+            Some(Err(error))=>{
+                let code=error.sqlite_error_code().map(|c|format!("{c:?}")).unwrap_or_else(||"query".to_owned());
+                board.db=None;board.attempted=false;
+                values.insert(slug.clone(),json!({"offline":code}));
+            },
+            None=>{values.insert(slug.clone(),json!({"offline":board.offline}));},
         }
-        values.insert(slug.clone(),json!({"event_through":event,"claims_passed_through":passed}));
     }
     cache.kanban_value(tx,home,Some(json!({"boards":values,"exits":state.exits}).to_string()));
     Ok((deadline,pids))
