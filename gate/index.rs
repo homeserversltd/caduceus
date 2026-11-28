@@ -755,6 +755,13 @@ fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool,
     }) {
         return Ok(true);
     }
+    // Module toggles remain attended even when the deployed shelf omits them.
+    if method.is_some_and(|method| method.eq_ignore_ascii_case("POST"))
+        && path.strip_prefix("/api/v1/update/modules/")
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+    {
+        return Ok(true);
+    }
     if method.is_some_and(|method| {
         method.eq_ignore_ascii_case("GET") && path == "/api/v1/access/pin/mode"
     }) {
