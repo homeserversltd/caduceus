@@ -5,6 +5,7 @@
   "http_method": "POST",
   "http_path": "/api/v1/hermes/kanban/manager",
   "body": "optional",
+  "deadline_seconds": 120,
   "mutation_allowed": true,
   "profiles": ["homesi"],
   "needs": ["hermes"],
