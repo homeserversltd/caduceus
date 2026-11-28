@@ -28,6 +28,9 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/household-config/read-the-whole-public-household-config",
     "appliance/household-config/read-one-public-household-config-value-by-its-path",
     "appliance/exousia-attendance/read-exousia-posture-bound-or-unbound",
+    "appliance/exousia-attendance/read-the-pin-required-flag",
+    "appliance/hyalos-appliance-log/read-the-latest-appliance-receipt-body",
+    "appliance/hyalos-appliance-log/set-the-appliance-log-level",
     "appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window",
     "appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence",
     "appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check",
@@ -119,6 +122,10 @@ enum NativeCommand {
     ConfigShow,
     ConfigGet,
     ExousiaPosture,
+    PinRequiredFlag,
+    #[cfg(leaf_log_receipts)]
+    LatestReceipt,
+    SetLogLevel,
     #[cfg(leaf_face_meter)]
     FaceMeter,
     DoorsList,
@@ -164,6 +171,10 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/household-config/read-the-whole-public-household-config" => Some(NativeCommand::ConfigShow),
         "appliance/household-config/read-one-public-household-config-value-by-its-path" => Some(NativeCommand::ConfigGet),
         "appliance/exousia-attendance/read-exousia-posture-bound-or-unbound" => Some(NativeCommand::ExousiaPosture),
+        "appliance/exousia-attendance/read-the-pin-required-flag" => Some(NativeCommand::PinRequiredFlag),
+        #[cfg(leaf_log_receipts)]
+        "appliance/hyalos-appliance-log/read-the-latest-appliance-receipt-body" => Some(NativeCommand::LatestReceipt),
+        "appliance/hyalos-appliance-log/set-the-appliance-log-level" => Some(NativeCommand::SetLogLevel),
         #[cfg(leaf_face_meter)]
         "face_meter_read" => Some(NativeCommand::FaceMeter),
         "appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile" => Some(NativeCommand::DoorsList),
@@ -470,6 +481,30 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             let mut value = crate::shared::attendance::posture_json()?;
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)
+        }
+        Some(NativeCommand::PinRequiredFlag) => Ok(crate::shared::attendance::pin_mode_json()),
+        #[cfg(leaf_log_receipts)]
+        Some(NativeCommand::LatestReceipt) => {
+            let mut value = crate::routes::leaf_log_receipts::read_latest_json()?;
+            if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+                value["outcome"] = serde_json::json!("answered");
+            }
+            Ok(value)
+        }
+        Some(NativeCommand::SetLogLevel) => {
+            let payload = envelope.get("payload");
+            if payload.and_then(|p| p.get("level")).and_then(serde_json::Value::as_i64).is_none() {
+                return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-hyalos-level-invalid", "outcome": "request-invalid"}));
+            }
+            match crate::shared::hyalos::set_level_json(payload.unwrap()) {
+                Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "request-invalid"})),
+                Ok(mut value) => {
+                    if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+                        value["outcome"] = serde_json::json!("failed");
+                    }
+                    Ok(value)
+                }
+            }
         }
         #[cfg(leaf_face_meter)]
         Some(NativeCommand::FaceMeter) => Ok(crate::shared::face_meter_native::read_meter(envelope).await),
