@@ -123,6 +123,7 @@
     "local-ai/slot/brain",
     "local-ai/slot/ear",
     "local-ai/slot/embed",
+    "local-ai/slot/rerank",
     "log/clear",
     "log/level",
     "log/read",

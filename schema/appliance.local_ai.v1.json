@@ -159,6 +159,43 @@
             "lan"
           ],
           "unknown_fields_preserved": true
+        },
+        "rerank": {
+          "type": "object",
+          "fields": {
+            "role": {
+              "type": "string",
+              "const": "reranking"
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 255,
+              "description": "One file name on shelf; null empties the slot and stops its process."
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "ctx": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "lan": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "role",
+            "model",
+            "port",
+            "ctx",
+            "lan"
+          ],
+          "unknown_fields_preserved": true
         }
       },
       "required": [

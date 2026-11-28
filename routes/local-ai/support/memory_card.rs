@@ -36,6 +36,7 @@ fn role(slot: &str) -> Option<&'static str> {
         "brain" => Some("text-to-text"),
         "embed" => Some("embedding"),
         "ear" => Some("speech-to-text"),
+        "rerank" => Some("reranking"),
         _ => None,
     }
 }
