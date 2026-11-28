@@ -11,13 +11,13 @@
   "profiles": ["homesi"],
   "needs": ["hermes"],
   "serve": [
-    {"stage_id": "before", "snake": "hermes/kanban/manager", "verb": ["hermes", "kanban", "manager"], "arguments": {"position": null}},
+    {"stage_id": "before", "snake": "hermes/kanban/manager", "verb": ["hermes", "kanban", "manager"], "arguments": {"position": null}, "receipt": "caduceus.staff.receipt.v1"},
     {"stage_id": "off", "rust": "hermes/kanban-manager/disable-the-kanban-beat-routine-unless-the-asked-position-is-ours"},
-    {"stage_id": "config", "snake": "hermes/kanban/manager", "verb": ["hermes", "kanban", "manager"]},
+    {"stage_id": "config", "snake": "hermes/kanban/manager", "verb": ["hermes", "kanban", "manager"], "receipt": "caduceus.staff.receipt.v1"},
     {"stage_id": "on", "rust": "hermes/kanban-manager/enable-the-kanban-beat-routine-when-the-asked-position-is-ours"}
   ],
   "finally": [
-    {"stage_id": "after", "snake": "hermes/kanban/manager", "verb": ["hermes", "kanban", "manager"], "arguments": {"position": null}}
+    {"stage_id": "after", "snake": "hermes/kanban/manager", "verb": ["hermes", "kanban", "manager"], "arguments": {"position": null}, "receipt": "caduceus.staff.receipt.v1"}
   ],
   "commands": ["staff intent"],
   "receipt": "caduceus.chord.receipt.v1",
