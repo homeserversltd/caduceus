@@ -79,6 +79,7 @@
     "face/workspace",
     "hermes",
     "hermes/dashboard-login",
+    "hermes/kanban/beat",
     "interactables",
     "interactables/:id/run",
     "interactables/:id/silence",
