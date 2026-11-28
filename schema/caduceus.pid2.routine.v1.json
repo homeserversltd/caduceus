@@ -19,7 +19,8 @@
           "line": {"type": "string"},
           "select": {"type": "object", "properties": {"line": {"type":"string"}, "map": {"type":"object"}}, "additionalProperties":true},
           "needs": {"type": "array", "items": {"type": "object", "properties": {
-            "kind": {"type": "string", "enum": ["await-device", "await-mount", "await-line", "await-ready", "await-owner", "observe", "await-netns", "observe-link", "observe-file", "observe-unit", "observe-block-removed", "observe-connector"]},
+            "kind": {"type": "string", "enum": ["await-device", "await-mount", "await-line", "await-ready", "await-owner", "observe", "await-netns", "observe-link", "observe-file", "observe-unit", "observe-block-removed", "observe-connector", "observe-kanban"]},
+            "home": {"type": "string", "description": "For observe-kanban: the absolute Hermes home whose kanban.db and kanban/boards/*/kanban.db are heard: inotify IN_MODIFY on each kanban.db-wal and on the boards directory, a read-only read of task_events past the line's cursor on each wake, one deadline at the earliest claim_expires of a running card, and a pidfd on each running worker_pid. Never kanban.db-shm."},
             "name": {"type": "string"}, "netns": {"type": "string"}, "link": {"type": "string"},
             "properties": {"type": "object"}, "path": {"type": "string"},
             "fields": {"type": ["array", "null"], "items": {"type": "string"}, "description": "For observe-file: hash these top-level JSON keys in sorted order, using null for missing keys. Omitted or null watches the entire file."},

@@ -1,0 +1,21 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "hermes/kanban/manager",
+  "payload": {
+    "fields": {
+      "position": {"type": ["string", "null"], "enum": ["ours", "theirs", "none", null], "meaning": "Who manages the Hermes kanban; absent or null reads the position and moves nothing. Ours enables routine hermes-kanban-beat and disables dispatch_in_gateway; theirs disables the routine and enables dispatch_in_gateway; none disables both. A move stops the outgoing manager before starting the incoming one, so two never run at once."}
+    },
+    "required": []
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "position": {"type": "string", "enum": ["ours", "theirs", "none", "mixed"], "meaning": "Derived on every answer from dispatch_in_gateway and routine_enabled, never stored separately: ours is routine enabled and gateway dispatch off, theirs is routine disabled and gateway dispatch on, none is both off, and mixed is a combination matching none of these."},
+    "before": {"type": ["string", "null"], "enum": ["ours", "theirs", "none", "mixed", null], "meaning": "Position read before a move, or null on a read."},
+    "dispatch_in_gateway": {"type": ["boolean", "null"], "meaning": "Hermes config.yaml kanban.dispatch_in_gateway as read after the act; an absent key uses upstream's default, true."},
+    "routine_enabled": {"type": ["boolean", "null"], "meaning": "Whether PID 2 routine hermes-kanban-beat is enabled as read after the act."},
+    "gateway_restarted": {"type": ["boolean", "null"], "meaning": "Whether the stop restarted the Hermes gateway so its dispatcher reads the new setting."},
+    "mutationPerformed": {"type": "boolean", "meaning": "Whether the act changed anything."},
+    "firstMissingSignal": {"type": "string", "enum": ["none", "hermes-kanban-position-invalid", "hermes-kanban-hermes-absent", "hermes-kanban-config-read-failed", "hermes-kanban-config-write-failed", "hermes-kanban-routine-move-failed", "hermes-kanban-gateway-restart-failed", "hermes-kanban-position-mixed"], "meaning": "The operation outcome or first missing signal."}
+  }
+}
