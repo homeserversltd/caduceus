@@ -80,6 +80,7 @@
     "hermes",
     "hermes/dashboard-login",
     "hermes/kanban/beat",
+    "hermes/kanban/manager",
     "interactables",
     "interactables/:id/run",
     "interactables/:id/silence",

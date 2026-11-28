@@ -1,0 +1,23 @@
+{
+  "namespace": "hermes/kanban/manager",
+  "admittance": "open",
+  "flags": {},
+  "http_method": "POST",
+  "http_path": "/api/v1/hermes/kanban/manager",
+  "body": "optional",
+  "mutation_allowed": true,
+  "profiles": ["homesi"],
+  "needs": ["hermes"],
+  "serve": [
+    {"stage_id": "before", "snake": "hermes/kanban/manager", "verb": ["hermes", "kanban", "manager"], "arguments": {"position": null}},
+    {"stage_id": "off", "rust": "hermes/kanban-manager/disable-the-kanban-beat-routine-unless-the-asked-position-is-ours"},
+    {"stage_id": "config", "snake": "hermes/kanban/manager", "verb": ["hermes", "kanban", "manager"]},
+    {"stage_id": "on", "rust": "hermes/kanban-manager/enable-the-kanban-beat-routine-when-the-asked-position-is-ours"}
+  ],
+  "finally": [
+    {"stage_id": "after", "snake": "hermes/kanban/manager", "verb": ["hermes", "kanban", "manager"], "arguments": {"position": null}}
+  ],
+  "commands": ["staff intent"],
+  "receipt": "caduceus.staff.receipt.v1",
+  "ledger_deed": {"organ": "hermes", "verb": "kanban-manager", "target": "board"}
+}

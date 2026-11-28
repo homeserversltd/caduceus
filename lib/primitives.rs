@@ -1,6 +1,8 @@
 //! Enumerable C2 Rust serve primitive registry.
 // Names are concrete leaf operations, never generic router façades.
 pub static RUST_PRIMITIVES: &[&str] = &[
+    "hermes/kanban-manager/disable-the-kanban-beat-routine-unless-the-asked-position-is-ours",
+    "hermes/kanban-manager/enable-the-kanban-beat-routine-when-the-asked-position-is-ours",
     "appliance/appliance-stats-sampler/ask-the-stats-sampler-to-verify-model-lanes-on-its-next-tick",
     "appliance/appliance-identity/read-the-appliance-identity-from-its-profile-file",
     "appliance/appliance-health-report/read-the-appliance-health-report-of-profile-presence",
@@ -93,6 +95,8 @@ pub fn contains(name: &str) -> bool {
 }
 
 enum NativeCommand {
+    KanbanBeatOff,
+    KanbanBeatOn,
     ModelLanePulse,
     ApplianceIdentity,
     ApplianceHealth,
@@ -144,6 +148,8 @@ enum NativeCommand {
 
 fn command(name: &str) -> Option<NativeCommand> {
     match name {
+        "hermes/kanban-manager/disable-the-kanban-beat-routine-unless-the-asked-position-is-ours" => Some(NativeCommand::KanbanBeatOff),
+        "hermes/kanban-manager/enable-the-kanban-beat-routine-when-the-asked-position-is-ours" => Some(NativeCommand::KanbanBeatOn),
         "appliance/appliance-stats-sampler/ask-the-stats-sampler-to-verify-model-lanes-on-its-next-tick" => Some(NativeCommand::ModelLanePulse),
         "appliance/appliance-identity/read-the-appliance-identity-from-its-profile-file" => Some(NativeCommand::ApplianceIdentity),
         "appliance/appliance-health-report/read-the-appliance-health-report-of-profile-presence" => Some(NativeCommand::ApplianceHealth),
@@ -217,6 +223,40 @@ fn kea_read_answer(mut value: serde_json::Value) -> Result<serde_json::Value, St
 
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
     match command(name) {
+        Some(action @ (NativeCommand::KanbanBeatOff | NativeCommand::KanbanBeatOn)) => {
+            #[cfg(leaf_pid2)]
+            {
+                let position = envelope.pointer("/payload/position").and_then(serde_json::Value::as_str);
+                let result = match (action, position) {
+                    (NativeCommand::KanbanBeatOff, Some("theirs" | "none")) => {
+                        crate::pid2::disable("hermes-kanban-beat").map(|receipt| (false, receipt))
+                    }
+                    (NativeCommand::KanbanBeatOn, Some("ours")) => {
+                        let home = std::env::var("CADUCEUS_HERMES_HOME")
+                            .unwrap_or_else(|_| "/home/hermes/.hermes".to_owned());
+                        let routine = serde_json::json!({
+                            "schema": "caduceus.pid2.routine.v1",
+                            "intent_id": envelope.get("intent_id").cloned().unwrap_or(serde_json::json!("hermes-kanban-beat")),
+                            "transition": "enable",
+                            "version": envelope.get("version").cloned().unwrap_or(serde_json::json!(env!("CARGO_PKG_VERSION"))),
+                            "timestamp": envelope.get("timestamp").cloned().unwrap_or(serde_json::json!(chrono::Utc::now().to_rfc3339())),
+                            "routine": {"routine_id": "hermes-kanban-beat", "stages": [{"line": "beat", "needs": [{"kind": "observe-kanban", "home": home}], "do": [{"route": "hermes/kanban/beat", "keep": ["ok"]}]}]}
+                        });
+                        crate::pid2::enable(routine.to_string().as_bytes()).map(|receipt| (true, receipt))
+                    }
+                    _ => return Ok(serde_json::json!({"ok": true, "changed": false})),
+                };
+                match result {
+                    Ok((enabled, receipt)) => Ok(serde_json::json!({"ok": true, "routine_enabled": enabled, "changed": receipt.get("changed").and_then(serde_json::Value::as_bool)})),
+                    Err(_) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": "hermes-kanban-routine-move-failed"})),
+                }
+            }
+            #[cfg(not(leaf_pid2))]
+            {
+                let _ = (action, envelope);
+                Ok(serde_json::json!({"ok": false, "firstMissingSignal": "hermes-kanban-routine-move-failed"}))
+            }
+        }
         Some(NativeCommand::ModelLanePulse) => {
             let mut value = match crate::stats::request_model_lane_pulse() {
                 Ok(result) => serde_json::json!({"ok": true, "result": result}),
