@@ -187,6 +187,7 @@
     "network/kea-dhcp/verify-the-health-of-the-kea-dhcp4-service-and-its-configuration",
     "network/lan-device-identity/verify-whether-a-device-identity-would-take-by-its-mac-hostname-and-ip-without-writing",
     "network/lan-device-notes/read-the-free-text-notes-of-network-devices-from-the-state-file",
+    "network/lan-device-notes/set-the-free-text-note-of-a-network-device-by-its-mac",
     "network/lan0-neighbor-table/ask-the-quiet-ipv4-neighbors-on-lan0-to-answer-unicast-arp-then-list-them",
     "network/lan0-neighbor-table/list-the-ipv4-neighbors-on-lan0-from-the-kernel-neighbour-table-without-sending-packets",
     "network/neighbor/probe",

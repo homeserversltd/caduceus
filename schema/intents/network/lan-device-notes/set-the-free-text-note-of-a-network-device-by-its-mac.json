@@ -77,6 +77,9 @@
         "caduceus-administrative-request-too-large",
         "caduceus-administrative-request-invalid",
         "caduceus-request-body-invalid",
+        "caduceus-one-name-required-field-missing",
+        "caduceus-request-body-required",
+        "caduceus-request-body-object-required",
         "caduceus-request-content-type-invalid",
         "caduceus-request-body-too-large",
         "caduceus-request-invalid"

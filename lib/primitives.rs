@@ -12,6 +12,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "network/networkmanager-wifi/status-the-wifi-link-of-this-seat",
     "network/transmission-vpn-tunnel/status-the-openvpn-and-transmission-processes-and-the-vpn-unit-enabled-flag",
     "network/lan-device-notes/read-the-free-text-notes-of-network-devices-from-the-state-file",
+    "network/lan-device-notes/set-the-free-text-note-of-a-network-device-by-its-mac",
     "network/kea-dhcp/list-the-dhcp-doorways-from-the-kea-configuration",
     "network/kea-dhcp/list-the-dhcp-leases-from-the-kea-lease-file",
     "network/kea-dhcp/list-the-dhcp-reservations-from-the-kea-configuration",
@@ -102,6 +103,7 @@ enum NativeCommand {
     WifiStatus,
     TransmissionVpnStatus,
     NetworkNotesRead,
+    NetworkNotesWrite,
     KeaDoorways,
     KeaLeases,
     KeaReservations,
@@ -146,6 +148,7 @@ fn command(name: &str) -> Option<NativeCommand> {
         "network/networkmanager-wifi/status-the-wifi-link-of-this-seat" => Some(NativeCommand::WifiStatus),
         "network/transmission-vpn-tunnel/status-the-openvpn-and-transmission-processes-and-the-vpn-unit-enabled-flag" => Some(NativeCommand::TransmissionVpnStatus),
         "network/lan-device-notes/read-the-free-text-notes-of-network-devices-from-the-state-file" => Some(NativeCommand::NetworkNotesRead),
+        "network/lan-device-notes/set-the-free-text-note-of-a-network-device-by-its-mac" => Some(NativeCommand::NetworkNotesWrite),
         "network/kea-dhcp/list-the-dhcp-doorways-from-the-kea-configuration" => Some(NativeCommand::KeaDoorways),
         "network/kea-dhcp/list-the-dhcp-leases-from-the-kea-lease-file" => Some(NativeCommand::KeaLeases),
         "network/kea-dhcp/list-the-dhcp-reservations-from-the-kea-configuration" => Some(NativeCommand::KeaReservations),
@@ -298,6 +301,33 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             let mut value = match crate::routes::leaf_network_device_annotate::read_json() {
                 Ok(value) => value,
                 Err(error) => native_read_failure(&error),
+            };
+            crate::shared::load_trace::enrich_json(&mut value);
+            Ok(value)
+        }
+        Some(NativeCommand::NetworkNotesWrite) => {
+            let payload = envelope.get("payload");
+            let mac = payload.and_then(|p| p.get("mac")).and_then(serde_json::Value::as_str);
+            let note = payload.and_then(|p| p.get("note")).and_then(serde_json::Value::as_str);
+            let (Some(mac), Some(note)) = (mac, note) else {
+                return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-request-body-invalid", "outcome": "request-invalid"}));
+            };
+            let context = crate::shared::load_trace::current();
+            let invocation = context.as_ref().map(crate::shared::load_trace::begin_invocation);
+            let result = crate::routes::leaf_network_device_annotate::write_json(mac, note);
+            if let (Some(context), Some(invocation)) = (context, invocation) {
+                crate::shared::load_trace::finish_invocation(
+                    &context, invocation, "caduceus.network.device.annotate.write", "native",
+                    "local-state-file", "not-applicable",
+                    if result.is_ok() { "ok" } else { "failed" }, None, false,
+                );
+            }
+            let mut value = match result {
+                Ok(value) => value,
+                Err(signal) => {
+                    let outcome = if signal == "caduceus-network-notes-mac-invalid" || signal == "caduceus-network-notes-note-invalid" { "request-invalid" } else { "failed" };
+                    serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
+                }
             };
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)

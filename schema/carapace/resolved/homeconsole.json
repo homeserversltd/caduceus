@@ -85,6 +85,7 @@
     "network/house-ca/install-the-house-ca-trust-bundle-into-this-seats-trust-store-by-its-platform",
     "network/house-ca/status-the-house-ca-root-and-leaf-certificates-and-their-validity",
     "network/lan-device-notes/read-the-free-text-notes-of-network-devices-from-the-state-file",
+    "network/lan-device-notes/set-the-free-text-note-of-a-network-device-by-its-mac",
     "network/seat-tunnels/status-whether-the-openvpn-port-forwarding-and-tailscale-tunnels-are-up-on-this-seat",
     "network/status",
     "network/tailnet",

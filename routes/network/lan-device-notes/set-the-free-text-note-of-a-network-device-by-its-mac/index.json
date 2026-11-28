@@ -1,0 +1,25 @@
+{
+  "namespace": "network/lan-device-notes/set-the-free-text-note-of-a-network-device-by-its-mac",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "network notes write"
+  ],
+  "serve": [
+    {
+      "rust": "network/lan-device-notes/set-the-free-text-note-of-a-network-device-by-its-mac"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/lan-device-notes/set-the-free-text-note-of-a-network-device-by-its-mac",
+  "body": "required",
+  "mutation_allowed": true,
+  "administrative": true,
+  "status_table": {
+    "request-invalid": 400,
+    "failed": 503
+  }
+}
