@@ -6,6 +6,7 @@
   "http_path": "/api/v1/hermes/kanban/manager",
   "body": "optional",
   "deadline_seconds": 120,
+  "administrative": true,
   "mutation_allowed": true,
   "profiles": ["homesi"],
   "needs": ["hermes"],
@@ -19,6 +20,6 @@
     {"stage_id": "after", "snake": "hermes/kanban/manager", "verb": ["hermes", "kanban", "manager"], "arguments": {"position": null}}
   ],
   "commands": ["staff intent"],
-  "receipt": "caduceus.staff.receipt.v1",
+  "receipt": "caduceus.chord.receipt.v1",
   "ledger_deed": {"organ": "hermes", "verb": "kanban-manager", "target": "board"}
 }
