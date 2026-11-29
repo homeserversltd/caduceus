@@ -1,0 +1,29 @@
+{
+  "namespace": "appliance/homeserver-sbin-discovery/read-the-homeserver-sbin-discovery-projection-entry-for-one-id-by-its-id",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "nas"
+  ],
+  "commands": [
+    {
+      "name": "homeserver-sbin show",
+      "needs": [
+        "nas"
+      ]
+    }
+  ],
+  "serve": [
+    {
+      "rust": "appliance/homeserver-sbin-discovery/read-the-homeserver-sbin-discovery-projection-entry-for-one-id-by-its-id"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/homeserver-sbin-discovery/read-the-homeserver-sbin-discovery-projection-entry-for-one-id-by-its-id",
+  "body": "required",
+  "mutation_allowed": false,
+  "status_table": {
+    "forbidden": 403,
+    "failed": 503
+  }
+}

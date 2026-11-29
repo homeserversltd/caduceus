@@ -320,6 +320,18 @@ pub(crate) fn import_catalog_at_serve_start() {
     let _ = catalog::import_legacy();
 }
 
+pub fn import_known_catalog_json() -> Result<Value, String> {
+    catalog::import_legacy().map(|(changed, signal)| {
+        json!({
+            "ok": true,
+            "changed": changed,
+            "outcome": if changed { "applied" } else { "unchanged" },
+            "signal": signal,
+            "firstMissingSignal": "none"
+        })
+    }).map_err(|error| format!("caduceus-pjlink-catalog-import-failed: {error}"))
+}
+
 pub fn import_known_catalog() -> i32 {
     match catalog::import_legacy() {
         Ok((changed, signal)) => {

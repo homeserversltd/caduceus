@@ -1,0 +1,24 @@
+{
+  "namespace": "network/pjlink-projector-catalog/list-the-known-projector-products-in-the-catalog-store",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "pjlink known-products"
+  ],
+  "serve": [
+    {
+      "rust": "network/pjlink-projector-catalog/list-the-known-projector-products-in-the-catalog-store"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/pjlink-projector-catalog/list-the-known-projector-products-in-the-catalog-store",
+  "body": "optional",
+  "mutation_allowed": false,
+  "status_table": {
+    "forbidden": 403,
+    "failed": 503
+  }
+}

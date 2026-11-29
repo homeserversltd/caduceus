@@ -1,6 +1,18 @@
 //! Enumerable C2 Rust serve primitive registry.
 // Names are concrete leaf operations, never generic router façades.
 pub static RUST_PRIMITIVES: &[&str] = &[
+    "appliance/legacy-sbin-discovery/list-the-legacy-sbin-discovery-projection-entries",
+    "appliance/legacy-sbin-discovery/read-the-legacy-sbin-discovery-projection-entry-for-one-id-by-its-id",
+    "appliance/homeserver-sbin-discovery/list-the-homeserver-sbin-discovery-projection-entries",
+    "appliance/homeserver-sbin-discovery/read-the-homeserver-sbin-discovery-projection-entry-for-one-id-by-its-id",
+    "network/pjlink-projector-device/list-the-pjlink-projectors-declared-in-the-carapace-profile",
+    "network/pjlink-projector-device/verify-the-product-identity-of-a-pjlink-projector-over-the-wire-by-its-device-id",
+    "network/pjlink-projector-catalog/list-the-known-projector-products-in-the-catalog-store",
+    "network/pjlink-projector-catalog/add-a-scanned-projector-product-to-the-catalog-store-by-its-device-id",
+    "network/pjlink-projector-catalog/remove-a-known-projector-product-entry-from-the-catalog-store-by-its-entry-id",
+    "network/pjlink-projector-catalog/ingest-the-legacy-known-products-file-into-the-catalog-store-and-unlink-it",
+    "network/pjlink-projector-power/read-the-power-state-of-a-pjlink-projector-by-its-device-id",
+    "network/pjlink-projector-power/set-the-power-state-of-a-pjlink-projector-to-on-or-off-by-its-device-id",
     "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity",
     "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan",
     "appliance/caduceus-schema-registry/list-every-schema-seat-id",
@@ -117,6 +129,18 @@ pub fn contains(name: &str) -> bool {
 }
 
 enum NativeCommand {
+    LegacyList,
+    LegacyRead,
+    HomeserverList,
+    HomeserverRead,
+    PjDevices,
+    PjScan,
+    PjProducts,
+    PjAdd,
+    PjRemove,
+    PjImport,
+    PjPowerRead,
+    PjPowerSet,
     CarapaceRead,
     #[cfg(leaf_hermes)]
     HermesAlive,
@@ -203,6 +227,18 @@ enum NativeCommand {
 
 fn command(name: &str) -> Option<NativeCommand> {
     match name {
+        "appliance/legacy-sbin-discovery/list-the-legacy-sbin-discovery-projection-entries" => Some(NativeCommand::LegacyList),
+        "appliance/legacy-sbin-discovery/read-the-legacy-sbin-discovery-projection-entry-for-one-id-by-its-id" => Some(NativeCommand::LegacyRead),
+        "appliance/homeserver-sbin-discovery/list-the-homeserver-sbin-discovery-projection-entries" => Some(NativeCommand::HomeserverList),
+        "appliance/homeserver-sbin-discovery/read-the-homeserver-sbin-discovery-projection-entry-for-one-id-by-its-id" => Some(NativeCommand::HomeserverRead),
+        "network/pjlink-projector-device/list-the-pjlink-projectors-declared-in-the-carapace-profile" => Some(NativeCommand::PjDevices),
+        "network/pjlink-projector-device/verify-the-product-identity-of-a-pjlink-projector-over-the-wire-by-its-device-id" => Some(NativeCommand::PjScan),
+        "network/pjlink-projector-catalog/list-the-known-projector-products-in-the-catalog-store" => Some(NativeCommand::PjProducts),
+        "network/pjlink-projector-catalog/add-a-scanned-projector-product-to-the-catalog-store-by-its-device-id" => Some(NativeCommand::PjAdd),
+        "network/pjlink-projector-catalog/remove-a-known-projector-product-entry-from-the-catalog-store-by-its-entry-id" => Some(NativeCommand::PjRemove),
+        "network/pjlink-projector-catalog/ingest-the-legacy-known-products-file-into-the-catalog-store-and-unlink-it" => Some(NativeCommand::PjImport),
+        "network/pjlink-projector-power/read-the-power-state-of-a-pjlink-projector-by-its-device-id" => Some(NativeCommand::PjPowerRead),
+        "network/pjlink-projector-power/set-the-power-state-of-a-pjlink-projector-to-on-or-off-by-its-device-id" => Some(NativeCommand::PjPowerSet),
         "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity" => Some(NativeCommand::CarapaceRead),
         #[cfg(leaf_hermes)]
         "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan" => Some(NativeCommand::HermesAlive),
@@ -323,6 +359,39 @@ fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::
 
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
     match command(name) {
+        Some(action @ (NativeCommand::LegacyList | NativeCommand::LegacyRead | NativeCommand::HomeserverList | NativeCommand::HomeserverRead | NativeCommand::PjDevices | NativeCommand::PjScan | NativeCommand::PjProducts | NativeCommand::PjAdd | NativeCommand::PjRemove | NativeCommand::PjImport | NativeCommand::PjPowerRead | NativeCommand::PjPowerSet)) => {
+            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
+            let id = payload.get("id").and_then(serde_json::Value::as_str).unwrap_or("");
+            let device_id = payload.get("deviceId").and_then(serde_json::Value::as_str).unwrap_or("");
+            let entry_id = payload.get("entry_id").and_then(serde_json::Value::as_str).unwrap_or("");
+            let state = payload.get("state").and_then(serde_json::Value::as_str).unwrap_or("");
+            let dry_run = payload.get("dryRun").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            let from_profile = payload.get("fromProfile").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            let result = match action {
+                NativeCommand::LegacyList => crate::routes::discovery::legacy_sbin_list_json(),
+                NativeCommand::LegacyRead => crate::routes::discovery::legacy_sbin_show_json(id),
+                NativeCommand::HomeserverList => crate::routes::discovery::homeserver_sbin_list_json(),
+                NativeCommand::HomeserverRead => crate::routes::discovery::homeserver_sbin_show_json(id),
+                NativeCommand::PjDevices => crate::routes::control_projector::devices_json(),
+                NativeCommand::PjScan => crate::routes::control_projector::scan_product_json(device_id, dry_run),
+                NativeCommand::PjProducts => crate::routes::control_projector::known_products_json(),
+                NativeCommand::PjAdd => crate::routes::control_projector::add_known_product_json(device_id, dry_run, from_profile),
+                NativeCommand::PjRemove => crate::routes::control_projector::remove_known_product_json(entry_id),
+                NativeCommand::PjImport => crate::routes::control_projector::import_known_catalog_json(),
+                NativeCommand::PjPowerRead => crate::routes::control_projector::power_status_json(device_id),
+                NativeCommand::PjPowerSet => crate::routes::control_projector::power_json(device_id, state, dry_run),
+                _ => unreachable!(),
+            };
+            match result {
+                Ok(mut value) => {
+                    if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+                        value["outcome"] = serde_json::json!("failed");
+                    }
+                    Ok(value)
+                }
+                Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "forbidden"})),
+            }
+        }
         Some(NativeCommand::CarapaceRead) => Ok(crate::shared::config::carapace_with_build_identity()),
         #[cfg(leaf_hermes)]
         Some(NativeCommand::HermesAlive) => match crate::routes::leaf_hermes::observation() {

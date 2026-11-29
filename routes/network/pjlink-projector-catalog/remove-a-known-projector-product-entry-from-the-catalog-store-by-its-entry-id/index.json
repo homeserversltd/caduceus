@@ -1,0 +1,24 @@
+{
+  "namespace": "network/pjlink-projector-catalog/remove-a-known-projector-product-entry-from-the-catalog-store-by-its-entry-id",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "pjlink known remove"
+  ],
+  "serve": [
+    {
+      "rust": "network/pjlink-projector-catalog/remove-a-known-projector-product-entry-from-the-catalog-store-by-its-entry-id"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/pjlink-projector-catalog/remove-a-known-projector-product-entry-from-the-catalog-store-by-its-entry-id",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {
+    "forbidden": 403,
+    "failed": 503
+  }
+}

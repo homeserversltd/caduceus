@@ -1,0 +1,24 @@
+{
+  "namespace": "network/pjlink-projector-power/read-the-power-state-of-a-pjlink-projector-by-its-device-id",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "pjlink power status"
+  ],
+  "serve": [
+    {
+      "rust": "network/pjlink-projector-power/read-the-power-state-of-a-pjlink-projector-by-its-device-id"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/pjlink-projector-power/read-the-power-state-of-a-pjlink-projector-by-its-device-id",
+  "body": "required",
+  "mutation_allowed": false,
+  "status_table": {
+    "forbidden": 403,
+    "failed": 503
+  }
+}

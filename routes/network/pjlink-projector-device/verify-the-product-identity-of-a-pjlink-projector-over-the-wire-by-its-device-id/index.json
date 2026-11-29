@@ -1,0 +1,24 @@
+{
+  "namespace": "network/pjlink-projector-device/verify-the-product-identity-of-a-pjlink-projector-over-the-wire-by-its-device-id",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "pjlink scan"
+  ],
+  "serve": [
+    {
+      "rust": "network/pjlink-projector-device/verify-the-product-identity-of-a-pjlink-projector-over-the-wire-by-its-device-id"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/pjlink-projector-device/verify-the-product-identity-of-a-pjlink-projector-over-the-wire-by-its-device-id",
+  "body": "required",
+  "mutation_allowed": false,
+  "status_table": {
+    "forbidden": 403,
+    "failed": 503
+  }
+}

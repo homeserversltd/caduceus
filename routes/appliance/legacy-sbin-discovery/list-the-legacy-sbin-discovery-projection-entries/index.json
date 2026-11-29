@@ -1,0 +1,24 @@
+{
+  "namespace": "appliance/legacy-sbin-discovery/list-the-legacy-sbin-discovery-projection-entries",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "legacy-sbin list"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/legacy-sbin-discovery/list-the-legacy-sbin-discovery-projection-entries"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/legacy-sbin-discovery/list-the-legacy-sbin-discovery-projection-entries",
+  "body": "optional",
+  "mutation_allowed": false,
+  "status_table": {
+    "forbidden": 403,
+    "failed": 503
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "namespace": "network/pjlink-projector-power/set-the-power-state-of-a-pjlink-projector-to-on-or-off-by-its-device-id",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "pjlink power set"
+  ],
+  "serve": [
+    {
+      "rust": "network/pjlink-projector-power/set-the-power-state-of-a-pjlink-projector-to-on-or-off-by-its-device-id"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/pjlink-projector-power/set-the-power-state-of-a-pjlink-projector-to-on-or-off-by-its-device-id",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {
+    "forbidden": 403,
+    "failed": 503
+  }
+}

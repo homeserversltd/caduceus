@@ -1,0 +1,24 @@
+{
+  "namespace": "network/pjlink-projector-catalog/add-a-scanned-projector-product-to-the-catalog-store-by-its-device-id",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "pjlink known add"
+  ],
+  "serve": [
+    {
+      "rust": "network/pjlink-projector-catalog/add-a-scanned-projector-product-to-the-catalog-store-by-its-device-id"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/pjlink-projector-catalog/add-a-scanned-projector-product-to-the-catalog-store-by-its-device-id",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {
+    "forbidden": 403,
+    "failed": 503
+  }
+}

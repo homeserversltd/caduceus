@@ -1,0 +1,24 @@
+{
+  "namespace": "network/pjlink-projector-catalog/ingest-the-legacy-known-products-file-into-the-catalog-store-and-unlink-it",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "pjlink catalog import"
+  ],
+  "serve": [
+    {
+      "rust": "network/pjlink-projector-catalog/ingest-the-legacy-known-products-file-into-the-catalog-store-and-unlink-it"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/pjlink-projector-catalog/ingest-the-legacy-known-products-file-into-the-catalog-store-and-unlink-it",
+  "body": "optional",
+  "mutation_allowed": true,
+  "status_table": {
+    "forbidden": 403,
+    "failed": 503
+  }
+}
