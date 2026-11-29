@@ -1,0 +1,13 @@
+{
+  "namespace": "appliance/exousia-attendance/reset-the-exousia-attendance-posture-by-ending-the-current-attendance",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["admin admittance invalidate"],
+  "serve": [{"rust": "appliance/exousia-attendance/reset-the-exousia-attendance-posture-by-ending-the-current-attendance"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/exousia-attendance/reset-the-exousia-attendance-posture-by-ending-the-current-attendance",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {"forbidden": 403}
+}

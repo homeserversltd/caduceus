@@ -1,0 +1,13 @@
+{
+  "namespace": "appliance/exousia-attendance/hold-the-current-exousia-attendance-open-by-touching-it",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["admin admittance touch"],
+  "serve": [{"rust": "appliance/exousia-attendance/hold-the-current-exousia-attendance-open-by-touching-it"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/exousia-attendance/hold-the-current-exousia-attendance-open-by-touching-it",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {"forbidden": 403}
+}

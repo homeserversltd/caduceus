@@ -39,6 +39,12 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-off-by-its-id",
     "appliance/harmonia-update-engine/list-every-harmonia-update-history-entry",
     "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata",
+    "appliance/household-config/set-one-household-config-value-by-its-path",
+    "appliance/household-config/set-many-household-config-values-by-merging-a-patch",
+    "appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id",
+    "appliance/exousia-attendance/hold-the-current-exousia-attendance-open-by-touching-it",
+    "appliance/exousia-attendance/reset-the-exousia-attendance-posture-by-ending-the-current-attendance",
+    "appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required",
     "appliance/household-config/read-the-household-config-device-path-and-profile",
     "appliance/household-config/read-the-whole-public-household-config",
     "appliance/household-config/read-one-public-household-config-value-by-its-path",
@@ -163,6 +169,12 @@ enum NativeCommand {
     InteractableUnsilence,
     UpdateHistory,
     ModulesList,
+    ConfigSet,
+    ConfigPatch,
+    ExousiaOpen,
+    ExousiaTouch,
+    ExousiaInvalidate,
+    SetPinRequiredFlag,
     ConfigPath,
     ConfigShow,
     ConfigGet,
@@ -243,6 +255,12 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-off-by-its-id" => Some(NativeCommand::InteractableUnsilence),
         "appliance/harmonia-update-engine/list-every-harmonia-update-history-entry" => Some(NativeCommand::UpdateHistory),
         "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata" => Some(NativeCommand::ModulesList),
+        "appliance/household-config/set-one-household-config-value-by-its-path" => Some(NativeCommand::ConfigSet),
+        "appliance/household-config/set-many-household-config-values-by-merging-a-patch" => Some(NativeCommand::ConfigPatch),
+        "appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id" => Some(NativeCommand::ExousiaOpen),
+        "appliance/exousia-attendance/hold-the-current-exousia-attendance-open-by-touching-it" => Some(NativeCommand::ExousiaTouch),
+        "appliance/exousia-attendance/reset-the-exousia-attendance-posture-by-ending-the-current-attendance" => Some(NativeCommand::ExousiaInvalidate),
+        "appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required" => Some(NativeCommand::SetPinRequiredFlag),
         "appliance/household-config/read-the-household-config-device-path-and-profile" => Some(NativeCommand::ConfigPath),
         "appliance/household-config/read-the-whole-public-household-config" => Some(NativeCommand::ConfigShow),
         "appliance/household-config/read-one-public-household-config-value-by-its-path" => Some(NativeCommand::ConfigGet),
@@ -666,6 +684,69 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 Ok(value)
             }
         },
+        Some(action @ (NativeCommand::ConfigSet | NativeCommand::ConfigPatch)) => {
+            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
+            let result = match action {
+                NativeCommand::ConfigSet => {
+                    let Some(path) = payload.get("path").and_then(serde_json::Value::as_str) else {
+                        return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-household-config-path-invalid", "outcome": "request-invalid"}));
+                    };
+                    crate::shared::config::set_json(path, payload.get("value").cloned().unwrap_or(serde_json::Value::Null))
+                }
+                NativeCommand::ConfigPatch => crate::shared::config::patch_json(payload.get("merge").cloned().unwrap_or(serde_json::Value::Null)),
+                _ => unreachable!(),
+            };
+            match result {
+                Ok(mut value) => {
+                    if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+                        value["outcome"] = serde_json::json!("failed");
+                    }
+                    Ok(value)
+                }
+                Err(signal) => {
+                    let outcome = if signal.contains("config-path-invalid") { "request-invalid" } else { "forbidden" };
+                    Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome}))
+                }
+            }
+        }
+        Some(action @ (NativeCommand::ExousiaOpen | NativeCommand::ExousiaTouch | NativeCommand::ExousiaInvalidate)) => {
+            let started = std::time::Instant::now();
+            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
+            let (verb, result) = match action {
+                NativeCommand::ExousiaOpen => ("open", crate::shared::attendance::open_request_json(payload)),
+                NativeCommand::ExousiaTouch => ("touch", crate::shared::attendance::touch_json(payload)),
+                NativeCommand::ExousiaInvalidate => ("invalidate", crate::shared::attendance::invalidate_json(payload)),
+                _ => unreachable!(),
+            };
+            let signal = match &result {
+                Ok(value) => value.get("code").and_then(serde_json::Value::as_str).unwrap_or("none").to_owned(),
+                Err(signal) => signal.clone(),
+            };
+            let ok = signal == "none";
+            let _ = crate::shared::hyalos::reflect_json(serde_json::json!({
+                "organ": "caduceus-attendance", "kind": "admin-admission", "ok": ok,
+                "level": if ok { "info" } else { "warn" }, "message": "attendance deed",
+                "attributes_redacted": {
+                    "who": "caduceus-attendance", "verb": verb, "target": format!("/api/v1/{name}"),
+                    "outcome": if ok { "success" } else { "failure" },
+                    "duration_ms": u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    "signal": if ok { serde_json::Value::Null } else { serde_json::Value::String(signal) },
+                }
+            }));
+            match result {
+                Ok(value) if value.get("ok").and_then(serde_json::Value::as_bool) == Some(true) => Ok(value),
+                Ok(value) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": value.get("code").and_then(serde_json::Value::as_str).unwrap_or("caduceus-attendance-refused"), "outcome": "forbidden"})),
+                Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "forbidden"})),
+            }
+        }
+        Some(NativeCommand::SetPinRequiredFlag) => {
+            let mut payload = envelope.get("payload").cloned().unwrap_or_else(|| serde_json::json!({}));
+            crate::gate::strip_administrative_flags(&mut payload);
+            match crate::shared::attendance::set_pin_mode_json(&payload) {
+                Ok(value) => Ok(value),
+                Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "forbidden"})),
+            }
+        }
         Some(NativeCommand::ConfigPath | NativeCommand::ConfigShow | NativeCommand::ConfigGet) => {
             let result = match command(name) {
                 Some(NativeCommand::ConfigPath) => crate::shared::config::path_json(),
