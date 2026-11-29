@@ -1,0 +1,22 @@
+{
+  "namespace": "network/default-gateway/read-the-ipv4-default-gateway-from-the-kernel-route-table",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "network/default-gateway/read-the-ipv4-default-gateway-from-the-kernel-route-table"
+    }
+  ],
+  "commands": [
+    "staff intent"
+  ],
+  "needs": [
+    "all"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/default-gateway/read-the-ipv4-default-gateway-from-the-kernel-route-table",
+  "body": "optional",
+  "mutation_allowed": false,
+  "deadline_seconds": 60,
+  "receipt": "caduceus.staff.receipt.v1"
+}

@@ -1,0 +1,22 @@
+{
+  "namespace": "appliance/appliance-config/read-the-caduceus-seat-port-from-the-appliance-config-file",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "appliance/appliance-config/read-the-caduceus-seat-port-from-the-appliance-config-file"
+    }
+  ],
+  "commands": [
+    "staff intent"
+  ],
+  "needs": [
+    "all"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/appliance-config/read-the-caduceus-seat-port-from-the-appliance-config-file",
+  "body": "optional",
+  "mutation_allowed": false,
+  "deadline_seconds": 60,
+  "receipt": "caduceus.staff.receipt.v1"
+}
