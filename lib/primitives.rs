@@ -34,6 +34,9 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/exousia-attendance/read-the-pin-required-flag",
     "appliance/hyalos-appliance-log/read-the-latest-appliance-receipt-body",
     "appliance/hyalos-appliance-log/set-the-appliance-log-level",
+    "appliance/hyalos-appliance-log/read-the-appliance-log-level",
+    "appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit",
+    "appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok",
     "appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window",
     "appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence",
     "appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check",
@@ -133,6 +136,9 @@ enum NativeCommand {
     #[cfg(leaf_log_receipts)]
     LatestReceipt,
     SetLogLevel,
+    ReadLogLevel,
+    ReadLogPage,
+    ReadLogTail,
     #[cfg(leaf_face_meter)]
     FaceMeter,
     DoorsList,
@@ -186,6 +192,9 @@ fn command(name: &str) -> Option<NativeCommand> {
         #[cfg(leaf_log_receipts)]
         "appliance/hyalos-appliance-log/read-the-latest-appliance-receipt-body" => Some(NativeCommand::LatestReceipt),
         "appliance/hyalos-appliance-log/set-the-appliance-log-level" => Some(NativeCommand::SetLogLevel),
+        "appliance/hyalos-appliance-log/read-the-appliance-log-level" => Some(NativeCommand::ReadLogLevel),
+        "appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit" => Some(NativeCommand::ReadLogPage),
+        "appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok" => Some(NativeCommand::ReadLogTail),
         #[cfg(leaf_face_meter)]
         "face_meter_read" => Some(NativeCommand::FaceMeter),
         "appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile" => Some(NativeCommand::DoorsList),
@@ -550,6 +559,54 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                         value["outcome"] = serde_json::json!("failed");
                     }
                     Ok(value)
+                }
+            }
+        }
+        Some(NativeCommand::ReadLogLevel) => {
+            let mut value = crate::shared::hyalos::level_json();
+            if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+                value["outcome"] = serde_json::json!("failed");
+            }
+            Ok(value)
+        }
+        Some(NativeCommand::ReadLogPage) => {
+            let payload = envelope.get("payload");
+            let field = |name: &str| payload.and_then(|p| p.get(name));
+            let number = |name: &str, default: usize| field(name)
+                .and_then(|v| v.as_u64().and_then(|n| usize::try_from(n).ok())
+                    .or_else(|| v.as_str().and_then(|s| s.parse::<usize>().ok())))
+                .unwrap_or(default);
+            let string = |name: &str| field(name).and_then(serde_json::Value::as_str).map(str::to_owned);
+            let level = match field("level") {
+                None | Some(serde_json::Value::Null) => None,
+                Some(value) => match value.as_i64().or_else(|| value.as_str().and_then(|s| s.parse().ok())) {
+                    Some(level) => Some(level),
+                    None => return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-hyalos-read-level-invalid", "outcome": "request-invalid"})),
+                },
+            };
+            let filters = crate::shared::hyalos::LogFilters {
+                kind: string("kind"), organ: string("organ"), verb: string("verb"), level, since: string("since"),
+            };
+            let mut value = crate::routes::logs::read_filtered(number("offset", 0), number("limit", crate::routes::logs::DEFAULT_LIMIT), filters);
+            if crate::routes::logs::is_failure(&value) { value["outcome"] = serde_json::json!("failed"); }
+            Ok(value)
+        }
+        Some(NativeCommand::ReadLogTail) => {
+            let payload = envelope.get("payload");
+            let field = |name: &str| payload.and_then(|p| p.get(name));
+            let string = |name: &str| field(name).and_then(serde_json::Value::as_str).map(str::to_owned);
+            let filters = crate::shared::hyalos::TailFilters {
+                count: field("count").and_then(|v| v.as_u64().and_then(|n| usize::try_from(n).ok()).or_else(|| v.as_str().and_then(|s| s.parse().ok()))).unwrap_or(20),
+                kind: string("kind"), organ: string("organ"), world: string("world"),
+                correlation_id: string("correlation_id").or_else(|| string("correlationId")),
+                level: field("level").and_then(|v| v.as_str().map(str::to_owned).or_else(|| v.as_i64().map(|n| n.to_string())).or_else(|| v.as_u64().map(|n| n.to_string()))),
+                ok: field("ok").and_then(|v| v.as_bool().or_else(|| v.as_str().and_then(|s| s.parse::<bool>().ok()))),
+            };
+            match crate::routes::hyalos::tail_json(filters) {
+                Ok(value) => Ok(value),
+                Err(signal) => {
+                    let outcome = if matches!(signal.as_str(), "hyalos-tail-level-invalid" | "hyalos-tail-world-unavailable") { "request-invalid" } else { "failed" };
+                    Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome}))
                 }
             }
         }

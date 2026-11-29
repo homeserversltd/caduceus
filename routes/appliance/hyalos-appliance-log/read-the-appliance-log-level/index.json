@@ -1,0 +1,14 @@
+{
+  "namespace": "appliance/hyalos-appliance-log/read-the-appliance-log-level",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["hyalos level"],
+  "serve": [{"rust": "appliance/hyalos-appliance-log/read-the-appliance-log-level"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/hyalos-appliance-log/read-the-appliance-log-level",
+  "body": "optional",
+  "mutation_allowed": false,
+  "administrative": true,
+  "status_table": {"failed": 503}
+}

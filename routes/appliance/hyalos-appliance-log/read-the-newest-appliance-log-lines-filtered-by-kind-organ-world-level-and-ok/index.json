@@ -1,0 +1,14 @@
+{
+  "namespace": "appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["hyalos tail"],
+  "serve": [{"rust": "appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok",
+  "body": "optional",
+  "mutation_allowed": false,
+  "administrative": true,
+  "status_table": {"request-invalid": 400, "failed": 503}
+}

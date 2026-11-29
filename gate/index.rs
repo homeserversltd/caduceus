@@ -1024,7 +1024,10 @@ async fn administrative_route_gate(mut request: Request<Body>, next: middleware:
     let hyalos_read = declaration.as_ref().is_some_and(|declaration| {
         matches!(
             declaration["namespace"].as_str(),
-            Some("log/read" | "log/tail")
+            Some("log/read" | "log/tail"
+                | "appliance/hyalos-appliance-log/read-the-appliance-log-level"
+                | "appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit"
+                | "appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok")
         ) || (declaration["namespace"].as_str() == Some("log/level")
             && matches!(method.as_str(), "GET" | "HEAD"))
     });

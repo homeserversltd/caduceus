@@ -1,0 +1,14 @@
+{
+  "namespace": "appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["logs read"],
+  "serve": [{"rust": "appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit",
+  "body": "optional",
+  "mutation_allowed": false,
+  "administrative": true,
+  "status_table": {"request-invalid": 400, "failed": 503}
+}
