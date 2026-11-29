@@ -1,0 +1,30 @@
+{
+  "namespace": "network/ruyi-staff-roster/list-the-ruyi-staves-of-the-lan-with-their-trust-by-reading-the-store-and-sweeping-the-peers",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "staff intent"
+  ],
+  "serve": [
+    {
+      "rust": "network/ruyi-staff-roster/list-the-ruyi-staves-of-the-lan-with-their-trust-by-reading-the-store-and-sweeping-the-peers"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/ruyi-staff-roster/list-the-ruyi-staves-of-the-lan-with-their-trust-by-reading-the-store-and-sweeping-the-peers",
+  "body": "optional",
+  "mutation_allowed": false,
+  "status_table": {
+    "ok": 200,
+    "request-invalid": 400,
+    "unauthorized": 401,
+    "forbidden": 403,
+    "not-found": 404,
+    "conflict": 409,
+    "bad-gateway": 502,
+    "failed": 503
+  }
+}

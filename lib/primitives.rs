@@ -1,6 +1,12 @@
 //! Enumerable C2 Rust serve primitive registry.
 // Names are concrete leaf operations, never generic router façades.
 pub static RUST_PRIMITIVES: &[&str] = &[
+    "network/ruyi-beam/read-the-beam-identity-of-this-seat-with-its-build-and-stamp-shas",
+    "network/ruyi-staff-roster/read-the-identity-of-this-seat-by-its-own-mac-with-optional-stats",
+    "network/ruyi-staff-roster/list-the-ruyi-staves-of-the-lan-with-their-trust-by-reading-the-store-and-sweeping-the-peers",
+    "network/ruyi-staff-roster/set-the-stored-row-of-a-ruyi-seat-by-its-mac",
+    "network/ruyi-staff-roster/remove-the-stored-row-of-a-ruyi-seat-by-its-mac",
+    "network/ruyi-road-relay/read-the-stats-of-a-ruyi-seat-by-its-mac",
     "appliance/household-notification-ledger/list-every-household-notification-in-the-ledger",
     "appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id",
     "appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id",
@@ -163,6 +169,18 @@ pub fn contains(name: &str) -> bool {
 }
 
 enum NativeCommand {
+    #[cfg(leaf_beam)]
+    RuyiBeam,
+    #[cfg(leaf_ruyi)]
+    RuyiSeat,
+    #[cfg(leaf_ruyi)]
+    RuyiList,
+    #[cfg(leaf_ruyi)]
+    RuyiPut,
+    #[cfg(leaf_ruyi)]
+    RuyiRemove,
+    #[cfg(leaf_ruyi)]
+    RuyiStats,
     #[cfg(leaf_notifications)]
     NotificationList,
     #[cfg(leaf_notifications)]
@@ -329,6 +347,18 @@ enum NativeCommand {
 
 fn command(name: &str) -> Option<NativeCommand> {
     match name {
+        #[cfg(leaf_beam)]
+        "network/ruyi-beam/read-the-beam-identity-of-this-seat-with-its-build-and-stamp-shas" => Some(NativeCommand::RuyiBeam),
+        #[cfg(leaf_ruyi)]
+        "network/ruyi-staff-roster/read-the-identity-of-this-seat-by-its-own-mac-with-optional-stats" => Some(NativeCommand::RuyiSeat),
+        #[cfg(leaf_ruyi)]
+        "network/ruyi-staff-roster/list-the-ruyi-staves-of-the-lan-with-their-trust-by-reading-the-store-and-sweeping-the-peers" => Some(NativeCommand::RuyiList),
+        #[cfg(leaf_ruyi)]
+        "network/ruyi-staff-roster/set-the-stored-row-of-a-ruyi-seat-by-its-mac" => Some(NativeCommand::RuyiPut),
+        #[cfg(leaf_ruyi)]
+        "network/ruyi-staff-roster/remove-the-stored-row-of-a-ruyi-seat-by-its-mac" => Some(NativeCommand::RuyiRemove),
+        #[cfg(leaf_ruyi)]
+        "network/ruyi-road-relay/read-the-stats-of-a-ruyi-seat-by-its-mac" => Some(NativeCommand::RuyiStats),
         #[cfg(leaf_notifications)]
         "appliance/household-notification-ledger/list-every-household-notification-in-the-ledger" => Some(NativeCommand::NotificationList),
         #[cfg(leaf_notifications)]
@@ -503,7 +533,7 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
 }
 
-#[cfg(any(leaf_notifications, leaf_storage_backup_pair))]
+#[cfg(any(leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi))]
 async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
     let status = response.status().as_u16();
     let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await
@@ -571,6 +601,44 @@ fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::
 
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
     match command(name) {
+        #[cfg(leaf_beam)]
+        Some(NativeCommand::RuyiBeam) => {
+            use axum::response::IntoResponse;
+            let response = match crate::routes::leaf_beam::beam_body().await {
+                Ok(body) => axum::Json(body).into_response(),
+                Err(error) => error.into_response(),
+            };
+            response_to_primitive_value(response).await
+        }
+        #[cfg(leaf_ruyi)]
+        Some(cmd @ (NativeCommand::RuyiSeat | NativeCommand::RuyiList | NativeCommand::RuyiPut | NativeCommand::RuyiRemove | NativeCommand::RuyiStats)) => {
+            use axum::response::IntoResponse;
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let invalid = || native_error("caduceus-ruyi-row-invalid", "request-invalid");
+            let response = match cmd {
+                NativeCommand::RuyiSeat | NativeCommand::RuyiList => {
+                    let seat = matches!(cmd, NativeCommand::RuyiSeat);
+                    if seat && payload.get("seat").and_then(serde_json::Value::as_str) != Some("1") { return Ok(invalid()); }
+                    let stats = payload.get("stats").and_then(serde_json::Value::as_str) == Some("1");
+                    match crate::routes::leaf_ruyi::list_roster(seat, stats, false).await { Ok(value) => value, Err(error) => error.into_response() }
+                }
+                NativeCommand::RuyiPut => {
+                    if payload.get("schema").and_then(serde_json::Value::as_str) != Some("caduceus.ruyi.v1") { return Ok(invalid()); }
+                    let Some(mac) = payload.get("mac").and_then(serde_json::Value::as_str).map(str::to_owned) else { return Ok(invalid()); };
+                    match crate::routes::leaf_ruyi::put_row(mac, payload).await { Ok(value) => value.into_response(), Err(error) => error.into_response() }
+                }
+                NativeCommand::RuyiRemove => {
+                    let Some(mac) = payload.get("mac").and_then(serde_json::Value::as_str).map(str::to_owned) else { return Ok(invalid()); };
+                    match crate::routes::leaf_ruyi::remove_row(mac).await { Ok(value) => value.into_response(), Err(error) => error.into_response() }
+                }
+                _ => {
+                    if payload.get("thing").and_then(serde_json::Value::as_str) != Some("stats") { return Ok(invalid()); }
+                    let Some(target) = payload.get("target").and_then(serde_json::Value::as_str) else { return Ok(invalid()); };
+                    match crate::routes::leaf_ruyi::road::road_get(Some(target), Some("stats")).await { Ok(value) => value.into_response(), Err(error) => error.into_response() }
+                }
+            };
+            response_to_primitive_value(response).await
+        }
         #[cfg(leaf_notifications)]
         Some(NativeCommand::NotificationList) => {
             let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);

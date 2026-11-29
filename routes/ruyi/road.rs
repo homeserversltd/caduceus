@@ -127,7 +127,7 @@ pub(crate) async fn post(body: Bytes) -> Result<(StatusCode, Json<Value>), Failu
         return Ok((status, Json(road_body(self_mac, &hostname, &thing, entry))));
     }
 
-    let Json(beam) = crate::routes::leaf_beam::route().await?;
+    let beam = crate::routes::leaf_beam::beam_body().await?;
     let hostname = beam.hostname.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| "unknown".to_owned());
     let row_target = target.clone();
     let row = crate::gate::blocking_task("ruyi", move || {
@@ -217,13 +217,17 @@ pub(crate) async fn post(body: Bytes) -> Result<(StatusCode, Json<Value>), Failu
 pub(super) async fn get(
     Query(query): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Value>, (StatusCode, Json<crate::gate::ApiErrorBody>)> {
-    let raw_target = query.get("target").ok_or_else(|| error(StatusCode::BAD_REQUEST, "target-invalid"))?;
+    road_get(query.get("target").map(String::as_str), query.get("thing").map(String::as_str)).await
+}
+
+pub(crate) async fn road_get(raw_target: Option<&str>, raw_thing: Option<&str>) -> Result<Json<Value>, (StatusCode, Json<crate::gate::ApiErrorBody>)> {
+    let raw_target = raw_target.ok_or_else(|| error(StatusCode::BAD_REQUEST, "target-invalid"))?;
     let target = if raw_target == "every" {
         "every".to_owned()
     } else {
         normalized_mac(raw_target).ok_or_else(|| error(StatusCode::BAD_REQUEST, "target-invalid"))?
     };
-    let thing = query.get("thing").cloned().unwrap_or_default();
+    let thing = raw_thing.unwrap_or_default().to_owned();
     let declared = GET_THINGS.iter().find(|(name, _, _)| *name == thing).copied();
     let (rows, identity) = crate::gate::blocking_task("ruyi", || {
         let stored = crate::stats::ruyi_snapshot().map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "caduceus-ruyi-store-failed"))?;
@@ -241,7 +245,7 @@ pub(super) async fn get(
     }).await??;
     let known_self_mac = identity.mac;
     let self_mac = known_self_mac.as_deref().unwrap_or("unknown");
-    let Json(beam) = crate::routes::leaf_beam::route().await?;
+    let beam = crate::routes::leaf_beam::beam_body().await?;
     let hostname = beam.hostname.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| "unknown".to_owned());
     let mut answers = Vec::new();
     let mut tasks = JoinSet::new();

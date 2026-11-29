@@ -58,7 +58,7 @@ struct RuyiLastUpdate {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
-struct RuyiRow {
+pub(crate) struct RuyiRow {
     schema: String,
     mac: String,
     hostname: String,
@@ -930,8 +930,12 @@ async fn put(
     Path(path_mac): Path<String>,
     payload: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
 ) -> Result<(StatusCode, Json<RuyiRow>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
-    let Json(mut value) =
+    let Json(value) =
         payload.map_err(|_| error(StatusCode::BAD_REQUEST, "caduceus-ruyi-row-invalid"))?;
+    put_row(path_mac, value).await
+}
+
+pub(crate) async fn put_row(path_mac: String, mut value: Value) -> Result<(StatusCode, Json<RuyiRow>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
     if !crate::routes::leaf_schema::accepts_form(row_schema(), "row", &value) {
         return Err(error(StatusCode::BAD_REQUEST, "caduceus-ruyi-row-invalid"));
     }
@@ -1022,12 +1026,16 @@ async fn put(
 async fn list(
     OriginalUri(uri): OriginalUri,
 ) -> Result<Response, (StatusCode, Json<crate::gate::ApiErrorBody>)> {
+    let seat = uri.query().is_some_and(|query| query.split('&').any(|part| part == "seat=1"));
+    list_roster(seat, stats_requested(&uri), stream_requested(&uri)).await
+}
+
+pub(crate) async fn list_roster(seat: bool, include_stats: bool, stream: bool) -> Result<Response, (StatusCode, Json<crate::gate::ApiErrorBody>)> {
     let stream_deadline = Instant::now() + RUYI_STREAM_SWEEP_TIMEOUT;
-    let include_stats = stats_requested(&uri);
     // A peer may ask for the seat without recursively starting another sweep.
-    if uri.query().is_some_and(|query| query.split('&').any(|part| part == "seat=1")) {
+    if seat {
         let identity = crate::gate::blocking_task("ruyi", current_identity).await?;
-        let Json(beam) = crate::routes::leaf_beam::route().await?;
+        let beam = crate::routes::leaf_beam::beam_body().await?;
         let (stats, stats_signal) = if include_stats { local_stats() } else { (None, None) };
         return Ok(Json(RuyiListBody {
             schema: row_schema(), ok: true, service: "caduceus",
@@ -1041,7 +1049,7 @@ async fn list(
             staves: Vec::new(), perspectives: BTreeMap::new(), trust: Vec::new(), dns_unresolved: Vec::new(),
         }).into_response());
     }
-    if include_stats && stream_requested(&uri) {
+    if include_stats && stream {
         return stream_list(include_stats, stream_deadline).await;
     }
     let (mut announced, mut perspectives, mut received, identity) =
@@ -1107,7 +1115,7 @@ async fn list(
         })
         .await??;
     let self_mac = identity.mac.clone();
-    let Json(self_beam) = crate::routes::leaf_beam::route().await?;
+    let self_beam = crate::routes::leaf_beam::beam_body().await?;
     let self_beam_hostname = self_beam
         .hostname
         .filter(|hostname| !hostname.trim().is_empty());
@@ -1331,7 +1339,7 @@ async fn stream_list(
         })
         .await??;
     let self_mac = identity.mac.clone();
-    let Json(self_beam) = crate::routes::leaf_beam::route().await?;
+    let self_beam = crate::routes::leaf_beam::beam_body().await?;
     let self_beam_hostname = self_beam
         .hostname
         .filter(|hostname| !hostname.trim().is_empty());
@@ -1836,6 +1844,10 @@ pub(crate) fn local_stamp_sha() -> Result<Option<String>, String> {
 async fn remove(
     Path(mac): Path<String>,
 ) -> Result<Json<Value>, (StatusCode, Json<crate::gate::ApiErrorBody>)> {
+    remove_row(mac).await
+}
+
+pub(crate) async fn remove_row(mac: String) -> Result<Json<Value>, (StatusCode, Json<crate::gate::ApiErrorBody>)> {
     let started = Instant::now();
     if !valid_mac(&mac) {
         return Err(error(StatusCode::BAD_REQUEST, "caduceus-ruyi-row-invalid"));

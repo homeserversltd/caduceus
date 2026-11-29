@@ -1,0 +1,30 @@
+{
+  "namespace": "network/ruyi-staff-roster/remove-the-stored-row-of-a-ruyi-seat-by-its-mac",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "staff intent"
+  ],
+  "serve": [
+    {
+      "rust": "network/ruyi-staff-roster/remove-the-stored-row-of-a-ruyi-seat-by-its-mac"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/ruyi-staff-roster/remove-the-stored-row-of-a-ruyi-seat-by-its-mac",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {
+    "ok": 200,
+    "request-invalid": 400,
+    "unauthorized": 401,
+    "forbidden": 403,
+    "not-found": 404,
+    "conflict": 409,
+    "bad-gateway": 502,
+    "failed": 503
+  }
+}

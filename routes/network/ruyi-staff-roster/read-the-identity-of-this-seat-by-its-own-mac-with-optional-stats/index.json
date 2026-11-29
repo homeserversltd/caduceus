@@ -1,0 +1,30 @@
+{
+  "namespace": "network/ruyi-staff-roster/read-the-identity-of-this-seat-by-its-own-mac-with-optional-stats",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "staff intent"
+  ],
+  "serve": [
+    {
+      "rust": "network/ruyi-staff-roster/read-the-identity-of-this-seat-by-its-own-mac-with-optional-stats"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/ruyi-staff-roster/read-the-identity-of-this-seat-by-its-own-mac-with-optional-stats",
+  "body": "required",
+  "mutation_allowed": false,
+  "status_table": {
+    "ok": 200,
+    "request-invalid": 400,
+    "unauthorized": 401,
+    "forbidden": 403,
+    "not-found": 404,
+    "conflict": 409,
+    "bad-gateway": 502,
+    "failed": 503
+  }
+}

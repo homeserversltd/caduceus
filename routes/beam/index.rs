@@ -22,6 +22,10 @@ pub(crate) struct BeamBody {
 
 pub(crate) async fn route() -> Result<Json<BeamBody>, (StatusCode, Json<crate::gate::ApiErrorBody>)>
 {
+    beam_body().await.map(Json)
+}
+
+pub(crate) async fn beam_body() -> Result<BeamBody, (StatusCode, Json<crate::gate::ApiErrorBody>)> {
     let failure = |signal: &str| {
         (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -62,7 +66,7 @@ pub(crate) async fn route() -> Result<Json<BeamBody>, (StatusCode, Json<crate::g
     if !crate::routes::leaf_schema::accepts(body.schema, &value) {
         return Err(failure("caduceus-schema-desync"));
     }
-    Ok(Json(body))
+    Ok(body)
 }
 
 pub fn register(router: axum::Router) -> axum::Router {
