@@ -1,0 +1,25 @@
+{
+  "namespace": "storage/keyman-vault/status-the-keyman-vault-key-state",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {},
+  "needs": [
+    "keyman"
+  ],
+  "commands": [
+    "keyman key-status"
+  ],
+  "serve": [
+    {
+      "rust": "storage/keyman-vault/status-the-keyman-vault-key-state"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/keyman-vault/status-the-keyman-vault-key-state",
+  "body": "optional",
+  "mutation_allowed": false,
+  "deadline_seconds": 60,
+  "status_table": {
+    "failed": 503
+  }
+}

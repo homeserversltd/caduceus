@@ -1,6 +1,10 @@
 //! Enumerable C2 Rust serve primitive registry.
 // Names are concrete leaf operations, never generic router façades.
 pub static RUST_PRIMITIVES: &[&str] = &[
+    "storage/keyman-vault/status-the-keyman-vault-key-state",
+    "storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
+    "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
+    "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
     "network/lan-devices/list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names",
     "appliance/hyalos-appliance-log/list-one-page-of-the-harmonia-receipt-ledger-by-its-page-per-page-and-module",
     "appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it",
@@ -153,6 +157,14 @@ pub fn contains(name: &str) -> bool {
 }
 
 enum NativeCommand {
+    #[cfg(leaf_keyman_key_status)]
+    KeymanStatus,
+    #[cfg(leaf_keyman_create_key)]
+    KeymanCreate,
+    #[cfg(leaf_keyman_update_key)]
+    KeymanUpdate,
+    #[cfg(leaf_keyman_admin_password)]
+    KeymanAdminPassword,
     #[cfg(leaf_network_devices)]
     LanDevicesList,
     #[cfg(leaf_log_receipts)]
@@ -299,6 +311,14 @@ enum NativeCommand {
 
 fn command(name: &str) -> Option<NativeCommand> {
     match name {
+        #[cfg(leaf_keyman_key_status)]
+        "storage/keyman-vault/status-the-keyman-vault-key-state" => Some(NativeCommand::KeymanStatus),
+        #[cfg(leaf_keyman_create_key)]
+        "storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy" => Some(NativeCommand::KeymanCreate),
+        #[cfg(leaf_keyman_update_key)]
+        "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password" => Some(NativeCommand::KeymanUpdate),
+        #[cfg(leaf_keyman_admin_password)]
+        "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password" => Some(NativeCommand::KeymanAdminPassword),
         #[cfg(leaf_network_devices)]
         "network/lan-devices/list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names" => Some(NativeCommand::LanDevicesList),
         #[cfg(leaf_log_receipts)]
@@ -458,6 +478,21 @@ fn native_api_error((status, axum::Json(error)): (axum::http::StatusCode, axum::
     serde_json::json!({"ok": error.ok, "command": error.command, "firstMissingSignal": error.first_missing_signal, "outcome": outcome})
 }
 
+#[cfg(any(leaf_keyman_key_status, leaf_keyman_create_key, leaf_keyman_update_key, leaf_keyman_admin_password))]
+async fn execute_keyman(command: &'static str, verb: &'static str, payload: serde_json::Value) -> Result<serde_json::Value, String> {
+    match crate::gate::blocking_task(command, move || crate::gate::keyman::execute(verb, &payload, std::time::Duration::from_secs(30))).await {
+        Ok(Ok(mut receipt)) => {
+            if receipt.get("ok").and_then(serde_json::Value::as_bool) != Some(true)
+                || receipt.get("converged").and_then(serde_json::Value::as_bool) == Some(false) {
+                receipt["outcome"] = serde_json::json!("failed");
+            }
+            Ok(receipt)
+        }
+        Ok(Err(signal)) => Ok(native_error(&signal, "failed")),
+        Err(error) => Ok(native_api_error(error)),
+    }
+}
+
 fn native_read_failure(error: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": crate::gate::missing_signal(error), "outcome": "failed"})
 }
@@ -488,6 +523,14 @@ fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::
 
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
     match command(name) {
+        #[cfg(leaf_keyman_key_status)]
+        Some(NativeCommand::KeymanStatus) => execute_keyman("keyman key-status", "key-status", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
+        #[cfg(leaf_keyman_create_key)]
+        Some(NativeCommand::KeymanCreate) => execute_keyman("keyman create-key", "create-key", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
+        #[cfg(leaf_keyman_update_key)]
+        Some(NativeCommand::KeymanUpdate) => execute_keyman("keyman update-key", "update-key", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
+        #[cfg(leaf_keyman_admin_password)]
+        Some(NativeCommand::KeymanAdminPassword) => execute_keyman("keyman admin-password", "admin-password", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
         #[cfg(leaf_network_devices)]
         Some(NativeCommand::LanDevicesList) => Ok(crate::routes::leaf_network_devices::answer_json().await),
         #[cfg(leaf_log_receipts)]

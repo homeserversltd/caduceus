@@ -1,0 +1,25 @@
+{
+  "namespace": "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {},
+  "needs": [
+    "keyman"
+  ],
+  "commands": [
+    "keyman admin-password"
+  ],
+  "serve": [
+    {
+      "rust": "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
+  "body": "required",
+  "mutation_allowed": true,
+  "deadline_seconds": 60,
+  "status_table": {
+    "failed": 503
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "namespace": "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {},
+  "needs": [
+    "keyman"
+  ],
+  "commands": [
+    "keyman update-key"
+  ],
+  "serve": [
+    {
+      "rust": "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
+  "body": "required",
+  "mutation_allowed": true,
+  "deadline_seconds": 60,
+  "status_table": {
+    "failed": 503
+  }
+}
