@@ -1,0 +1,30 @@
+{
+  "namespace": "appliance/xenia-guest-register/admit-one-guest-xenos-by-its-manifest-id",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    {
+      "name": "xenia mutate",
+      "needs": [
+        "nas"
+      ]
+    }
+  ],
+  "serve": [
+    {
+      "rust": "appliance/xenia-guest-register/admit-one-guest-xenos-by-its-manifest-id"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/xenia-guest-register/admit-one-guest-xenos-by-its-manifest-id",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {
+    "forbidden": 403,
+    "unprocessable": 422,
+    "failed": 503
+  }
+}

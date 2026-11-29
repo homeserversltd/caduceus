@@ -67,6 +67,12 @@
     "appliance/stats",
     "appliance/stats/admin",
     "appliance/stats/history",
+    "appliance/xenia-guest-register/admit-one-guest-xenos-by-its-manifest-id",
+    "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status",
+    "appliance/xenia-guest-register/set-one-guest-xenos-installed-or-discovered-snapshot-by-its-id",
+    "appliance/xenia-guest-register/status-one-guest-xenos-runtime-census-by-its-id",
+    "appliance/xenia-guest-register/uninstall-one-guest-xenos-and-drop-its-register-and-tab-rows-by-its-id",
+    "appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id",
     "beam",
     "carapace",
     "cartridges/admit",
@@ -667,7 +673,8 @@
     "vault status",
     "vault unlock",
     "vpn status",
-    "xenia mutate"
+    "xenia mutate",
+    "xenia status"
   ],
   "sclerites": [
     "all",

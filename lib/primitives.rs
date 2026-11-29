@@ -1,6 +1,12 @@
 //! Enumerable C2 Rust serve primitive registry.
 // Names are concrete leaf operations, never generic router façades.
 pub static RUST_PRIMITIVES: &[&str] = &[
+    "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status",
+    "appliance/xenia-guest-register/status-one-guest-xenos-runtime-census-by-its-id",
+    "appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id",
+    "appliance/xenia-guest-register/admit-one-guest-xenos-by-its-manifest-id",
+    "appliance/xenia-guest-register/set-one-guest-xenos-installed-or-discovered-snapshot-by-its-id",
+    "appliance/xenia-guest-register/uninstall-one-guest-xenos-and-drop-its-register-and-tab-rows-by-its-id",
     "appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id",
     "appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id",
     "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying",
@@ -102,6 +108,18 @@ pub fn contains(name: &str) -> bool {
 }
 
 enum NativeCommand {
+    #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
+    XeniaList,
+    #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
+    XeniaStatus,
+    #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
+    XeniaValidate,
+    #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
+    XeniaAdmit,
+    #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
+    XeniaObserve,
+    #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
+    XeniaRemove,
     #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
     CartridgeAdd,
     #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
@@ -166,6 +184,18 @@ enum NativeCommand {
 
 fn command(name: &str) -> Option<NativeCommand> {
     match name {
+        #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
+        "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status" => Some(NativeCommand::XeniaList),
+        #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
+        "appliance/xenia-guest-register/status-one-guest-xenos-runtime-census-by-its-id" => Some(NativeCommand::XeniaStatus),
+        #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
+        "appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id" => Some(NativeCommand::XeniaValidate),
+        #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
+        "appliance/xenia-guest-register/admit-one-guest-xenos-by-its-manifest-id" => Some(NativeCommand::XeniaAdmit),
+        #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
+        "appliance/xenia-guest-register/set-one-guest-xenos-installed-or-discovered-snapshot-by-its-id" => Some(NativeCommand::XeniaObserve),
+        #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
+        "appliance/xenia-guest-register/uninstall-one-guest-xenos-and-drop-its-register-and-tab-rows-by-its-id" => Some(NativeCommand::XeniaRemove),
         #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
         "appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id" => Some(NativeCommand::CartridgeAdd),
         #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
@@ -250,8 +280,42 @@ fn kea_read_answer(mut value: serde_json::Value) -> Result<serde_json::Value, St
     Ok(value)
 }
 
+#[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
+fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::Json<serde_json::Value>)) -> Result<serde_json::Value, String> {
+    if status != axum::http::StatusCode::OK {
+        value["outcome"] = serde_json::json!(match status.as_u16() {
+            403 => "forbidden",
+            422 => "unprocessable",
+            _ => "failed",
+        });
+    }
+    Ok(value)
+}
+
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
     match command(name) {
+        #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
+        Some(action @ (NativeCommand::XeniaList | NativeCommand::XeniaStatus | NativeCommand::XeniaValidate | NativeCommand::XeniaAdmit | NativeCommand::XeniaObserve | NativeCommand::XeniaRemove)) => {
+            use crate::routes::xenia_support::doors;
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let answer = match action {
+                NativeCommand::XeniaList => doors::status().await,
+                NativeCommand::XeniaStatus => {
+                    let id = payload.get("id").and_then(serde_json::Value::as_str).unwrap_or("").to_owned();
+                    doors::status_id(axum::extract::Path(id)).await
+                }
+                NativeCommand::XeniaValidate => doors::validate(Ok(axum::Json(payload))).await,
+                NativeCommand::XeniaAdmit => doors::admit(Ok(axum::Json(payload))).await,
+                NativeCommand::XeniaObserve => {
+                    let mut rest = payload.as_object().cloned().unwrap_or_default();
+                    let id = rest.remove("id").and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+                    doors::observe(axum::extract::Path(id), Ok(axum::Json(serde_json::Value::Object(rest)))).await
+                }
+                NativeCommand::XeniaRemove => doors::remove(Ok(axum::Json(payload))).await,
+                _ => unreachable!(),
+            };
+            xenia_answer(answer)
+        }
         #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
         Some(NativeCommand::CartridgeAdd) => {
             let cartridge = envelope.get("payload").cloned().and_then(|payload| serde_json::from_value::<crate::routes::cartridges_shared::Cartridge>(payload).ok());
