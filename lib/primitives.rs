@@ -232,8 +232,8 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                         crate::pid2::disable("hermes-kanban-beat").map(|receipt| (false, receipt))
                     }
                     (NativeCommand::KanbanBeatOn, Some("ours")) => {
-                        let home = std::env::var("CADUCEUS_HERMES_HOME")
-                            .unwrap_or_else(|_| "/home/hermes/.hermes".to_owned());
+                        let home = std::env::var("CADUCEUS_HERMES_KANBAN_HOME")
+                            .unwrap_or_else(|_| "/var/lib/hermes-kanban".to_owned());
                         let routine = serde_json::json!({
                             "schema": "caduceus.pid2.routine.v1",
                             "intent_id": envelope.get("intent_id").cloned().unwrap_or(serde_json::json!("hermes-kanban-beat")),
