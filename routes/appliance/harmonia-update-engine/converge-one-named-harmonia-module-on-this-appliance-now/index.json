@@ -1,0 +1,25 @@
+{
+  "namespace": "appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "console-management"
+  ],
+  "commands": [
+    "update module"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now",
+  "body": "required",
+  "mutation_allowed": true,
+  "deadline_seconds": 600,
+  "status_table": {
+    "request-invalid": 400,
+    "failed": 503
+  }
+}

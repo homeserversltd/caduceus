@@ -1,0 +1,25 @@
+{
+  "namespace": "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "console-management"
+  ],
+  "commands": [
+    "update module"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying",
+  "body": "required",
+  "mutation_allowed": false,
+  "deadline_seconds": 600,
+  "status_table": {
+    "request-invalid": 400,
+    "failed": 503
+  }
+}

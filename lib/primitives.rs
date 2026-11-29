@@ -1,6 +1,10 @@
 //! Enumerable C2 Rust serve primitive registry.
 // Names are concrete leaf operations, never generic router façades.
 pub static RUST_PRIMITIVES: &[&str] = &[
+    "appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id",
+    "appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id",
+    "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying",
+    "appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now",
     "hermes/kanban-manager/disable-the-kanban-beat-routine-unless-the-asked-position-is-ours",
     "hermes/kanban-manager/enable-the-kanban-beat-routine-when-the-asked-position-is-ours",
     "appliance/appliance-stats-sampler/ask-the-stats-sampler-to-verify-model-lanes-on-its-next-tick",
@@ -98,6 +102,14 @@ pub fn contains(name: &str) -> bool {
 }
 
 enum NativeCommand {
+    #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
+    CartridgeAdd,
+    #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
+    CartridgeRemove,
+    #[cfg(leaf_update_module)]
+    ModuleVerify,
+    #[cfg(leaf_update_module)]
+    ModuleConverge,
     KanbanBeatOff,
     KanbanBeatOn,
     ModelLanePulse,
@@ -154,6 +166,14 @@ enum NativeCommand {
 
 fn command(name: &str) -> Option<NativeCommand> {
     match name {
+        #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
+        "appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id" => Some(NativeCommand::CartridgeAdd),
+        #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
+        "appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id" => Some(NativeCommand::CartridgeRemove),
+        #[cfg(leaf_update_module)]
+        "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying" => Some(NativeCommand::ModuleVerify),
+        #[cfg(leaf_update_module)]
+        "appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now" => Some(NativeCommand::ModuleConverge),
         "hermes/kanban-manager/disable-the-kanban-beat-routine-unless-the-asked-position-is-ours" => Some(NativeCommand::KanbanBeatOff),
         "hermes/kanban-manager/enable-the-kanban-beat-routine-when-the-asked-position-is-ours" => Some(NativeCommand::KanbanBeatOn),
         "appliance/appliance-stats-sampler/ask-the-stats-sampler-to-verify-model-lanes-on-its-next-tick" => Some(NativeCommand::ModelLanePulse),
@@ -232,6 +252,58 @@ fn kea_read_answer(mut value: serde_json::Value) -> Result<serde_json::Value, St
 
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
     match command(name) {
+        #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
+        Some(NativeCommand::CartridgeAdd) => {
+            let cartridge = envelope.get("payload").cloned().and_then(|payload| serde_json::from_value::<crate::routes::cartridges_shared::Cartridge>(payload).ok());
+            let Some(cartridge) = cartridge else {
+                return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-cartridge-request-invalid", "outcome": "request-invalid"}));
+            };
+            match crate::routes::cartridges_shared::admit(cartridge) {
+                Ok(value) => Ok(value),
+                Err(err) => {
+                    let outcome = match err.status { 400 => "request-invalid", 409 => "conflict", _ => "failed" };
+                    Ok(serde_json::json!({"ok": false, "firstMissingSignal": err.signal, "outcome": outcome}))
+                }
+            }
+        }
+        #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
+        Some(NativeCommand::CartridgeRemove) => {
+            let Some(id) = envelope.get("payload").and_then(|p| p.get("id")).and_then(serde_json::Value::as_str) else {
+                return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-cartridge-id-invalid", "outcome": "request-invalid"}));
+            };
+            match crate::routes::cartridges_shared::remove(id) {
+                Ok(value) => Ok(value),
+                Err(err) => {
+                    let outcome = match err.status { 400 => "request-invalid", 404 => "not-found", _ => "failed" };
+                    Ok(serde_json::json!({"ok": false, "firstMissingSignal": err.signal, "outcome": outcome}))
+                }
+            }
+        }
+        #[cfg(leaf_update_module)]
+        Some(action @ (NativeCommand::ModuleVerify | NativeCommand::ModuleConverge)) => {
+            let payload = envelope.get("payload");
+            let Some(module) = payload.and_then(|p| p.get("target")).and_then(|t| t.get("module")).and_then(serde_json::Value::as_str).filter(|module| !module.is_empty()) else {
+                return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-update-module-target-missing", "outcome": "request-invalid"}));
+            };
+            let apply = matches!(action, NativeCommand::ModuleConverge);
+            if apply && payload.and_then(|p| p.get("flags")).and_then(|f| f.get("apply")).and_then(serde_json::Value::as_bool) != Some(true) {
+                return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-update-module-apply-required", "outcome": "request-invalid"}));
+            }
+            let raw = serde_json::json!({
+                "schema": "caduceus.staff.v1", "intent_id": name, "transition": "update.module",
+                "version": "1", "timestamp": "0", "origin_of_intent": "near",
+                "target": {"module": module}, "flags": {"apply": apply}
+            });
+            match crate::routes::update_module::execute_envelope(raw) {
+                Ok(mut value) => {
+                    if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+                        value["outcome"] = serde_json::json!("failed");
+                    }
+                    Ok(value)
+                }
+                Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "failed"})),
+            }
+        }
         Some(action @ (NativeCommand::KanbanBeatOff | NativeCommand::KanbanBeatOn)) => {
             #[cfg(leaf_pid2)]
             {

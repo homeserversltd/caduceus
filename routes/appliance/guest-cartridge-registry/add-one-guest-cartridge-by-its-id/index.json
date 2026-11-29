@@ -1,0 +1,30 @@
+{
+  "namespace": "appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "nas"
+  ],
+  "commands": [
+    {
+      "name": "cartridges mutate",
+      "needs": [
+        "nas"
+      ]
+    }
+  ],
+  "serve": [
+    {
+      "rust": "appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {
+    "request-invalid": 400,
+    "conflict": 409,
+    "failed": 503
+  }
+}

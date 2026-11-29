@@ -18,6 +18,8 @@
     "appliance/exousia-attendance/read-exousia-posture-bound-or-unbound",
     "appliance/exousia-attendance/read-the-pin-required-flag",
     "appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
+    "appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id",
+    "appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id",
     "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata",
     "appliance/harmonia-module-profile/set-one-module-enabled-state-by-its-id",
     "appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable",
