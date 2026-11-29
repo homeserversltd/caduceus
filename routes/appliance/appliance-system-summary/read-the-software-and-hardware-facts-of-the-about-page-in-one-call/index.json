@@ -17,6 +17,5 @@
   "http_path": "/api/v1/appliance/appliance-system-summary/read-the-software-and-hardware-facts-of-the-about-page-in-one-call",
   "body": "optional",
   "mutation_allowed": false,
-  "deadline_seconds": 60,
-  "receipt": "caduceus.staff.receipt.v1"
+  "deadline_seconds": 60
 }
