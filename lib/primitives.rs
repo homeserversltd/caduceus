@@ -286,7 +286,9 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-update-module-target-missing", "outcome": "request-invalid"}));
             };
             let apply = matches!(action, NativeCommand::ModuleConverge);
-            if apply && payload.and_then(|p| p.get("flags")).and_then(|f| f.get("apply")).and_then(serde_json::Value::as_bool) != Some(true) {
+            if apply && envelope.get("flags").and_then(|f| f.get("apply"))
+                .or_else(|| envelope.get("payload").and_then(|p| p.get("flags")).and_then(|f| f.get("apply")))
+                .and_then(serde_json::Value::as_bool) != Some(true) {
                 return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-update-module-apply-required", "outcome": "request-invalid"}));
             }
             let raw = serde_json::json!({
