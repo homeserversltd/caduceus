@@ -8,5 +8,6 @@
   "http_method": "POST",
   "http_path": "/api/v1/appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity",
   "body": "optional",
-  "mutation_allowed": false
+  "mutation_allowed": false,
+  "status_table": {"failure": 200}
 }
