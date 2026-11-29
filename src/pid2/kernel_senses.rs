@@ -36,9 +36,9 @@ impl FileRow {
     }
 }
 #[derive(Default)]
-struct Rows { names:HashMap<String,Option<bool>>, links:HashMap<(String,String),Option<String>>, files:HashMap<PathBuf,HashMap<FileFields,FileRow>>, kanban:HashMap<PathBuf,Option<String>> }
+struct Rows { names:HashMap<String,Option<bool>>, links:HashMap<(String,String),Option<String>>, files:HashMap<PathBuf,HashMap<FileFields,FileRow>>, kanban:HashMap<PathBuf,Option<String>>, kanban_failed:HashSet<PathBuf> }
 #[derive(Default)]
-pub(in crate::pid2) struct Cache { rows:RwLock<Rows>, watch_set_online:AtomicBool }
+pub(in crate::pid2) struct Cache { rows:RwLock<Rows>, watch_set_online:AtomicBool, kanban_retry:tokio::sync::Notify }
 impl Cache {
     pub fn netns(&self,name:&str)->Option<bool> { if !self.watch_set_online.load(Ordering::Acquire) {return None;} self.rows.read().ok()?.names.get(name).copied().flatten() }
     pub fn link(&self,ns:&str,link:&str)->Option<String> { if !self.watch_set_online.load(Ordering::Acquire) {return None;} self.rows.read().ok()?.links.get(&(ns.into(),link.into())).cloned().flatten() }
@@ -46,6 +46,12 @@ impl Cache {
     pub fn kanban(&self,home:&Path)->Option<String> { if !self.watch_set_online.load(Ordering::Acquire) {return None;} self.rows.read().ok()?.kanban.get(home)?.clone() }
     fn kanban_value(&self,tx:&Wake,home:&Path,value:Option<String>) {
         if let Ok(mut rows)=self.rows.write() {if let Some(old)=rows.kanban.get_mut(home) {if *old!=value {*old=value;drop(rows);tx.push(DirtyKey::Kanban(home.into()));}}}
+    }
+    fn kanban_scan_failed(&self,home:&Path,failed:bool) {
+        if let Ok(mut rows)=self.rows.write() {if failed {rows.kanban_failed.insert(home.to_owned());} else {rows.kanban_failed.remove(home);}}
+    }
+    pub fn retry_kanban(&self) {
+        if self.rows.read().is_ok_and(|rows|!rows.kanban_failed.is_empty()) {self.kanban_retry.notify_one();}
     }
     pub fn offline_keys(&self)->Vec<DirtyKey> {
         let Ok(r)=self.rows.read() else {return Vec::new();};
@@ -56,7 +62,7 @@ impl Cache {
                 if row.value.is_none() {row.dirty_keys(path,fields,&mut keys);}
             }
         }
-        keys.extend(r.kanban.iter().filter_map(|(home,value)|value.is_none().then(||DirtyKey::Kanban(home.clone()))));
+        keys.extend(r.kanban.iter().filter_map(|(home,value)|(value.is_none() || r.kanban_failed.contains(home)).then(||DirtyKey::Kanban(home.clone()))));
         keys
     }
     fn invalidate(&self) {
@@ -490,6 +496,7 @@ pub(super) async fn run(tx:Wake,cache:Arc<Cache>,mut changed:watch::Receiver<()>
                 if let Ok(mut rows)=cache.rows.write() {
                     rows.names.retain(|k,_|next.names.contains(k));rows.links.retain(|k,_|next.links.contains(k));rows.files.retain(|k,_|next.files.contains_key(k));
                     rows.kanban.retain(|k,_|next.kanban.contains(k));
+                    rows.kanban_failed.retain(|k|next.kanban.contains(k));
                     for home in &next.kanban {rows.kanban.entry(home.clone()).or_insert(None);}
                     for name in &next.names {rows.names.entry(name.clone()).or_insert(None);}
                     for link in &next.links {rows.links.entry(link.clone()).or_insert(None);}

@@ -9,7 +9,7 @@ use tokio::{io::unix::AsyncFd, sync::watch, time::Instant};
 
 struct Board { path:PathBuf, db:Option<Connection>, attempted:bool, offline:String }
 #[derive(Default)]
-struct Home { boards:BTreeMap<String,Board>, exits:u64, dead:HashSet<i32> }
+struct Home { boards:BTreeMap<String,Board>, exits:u64, dead:HashSet<i32>, scan_failed:bool }
 struct Ear { fd:AsyncFd<OwnedFd>, dirs:HashMap<i32,PathBuf>, paths:HashMap<PathBuf,i32> }
 impl Ear {
     fn new()->io::Result<Self> {
@@ -20,7 +20,7 @@ impl Ear {
     fn add(&mut self,path:&Path)->io::Result<()> {
         if self.paths.contains_key(path) || !path.is_dir() {return Ok(());}
         let name=CString::new(path.as_os_str().as_bytes()).map_err(|_|io::Error::new(io::ErrorKind::InvalidInput,"NUL in path"))?;
-        let flags=libc::IN_ONLYDIR|libc::IN_MODIFY|libc::IN_CREATE|libc::IN_DELETE|libc::IN_MOVED_FROM|libc::IN_MOVED_TO;
+        let flags=libc::IN_ONLYDIR|libc::IN_MODIFY|libc::IN_CLOSE_WRITE|libc::IN_ATTRIB|libc::IN_CREATE|libc::IN_DELETE|libc::IN_MOVED_FROM|libc::IN_MOVED_TO;
         let wd=unsafe {libc::inotify_add_watch(self.fd.get_ref().as_raw_fd(),name.as_ptr(),flags)};
         if wd<0 {return Err(io::Error::last_os_error());}
         self.dirs.insert(wd,path.to_owned()); self.paths.insert(path.to_owned(),wd); Ok(())
@@ -51,6 +51,8 @@ impl Ear {
 }
 fn scan(home:&Path,state:&mut Home,ear:&mut Ear,wanted:&mut HashSet<PathBuf>)->io::Result<()> {
     if !home.is_absolute() {return Err(io::Error::new(io::ErrorKind::InvalidInput,"relative kanban home"));}
+    // Retain the nearest existing ancestor even when the home itself is unreadable.
+    if let Some(parent)=home.ancestors().skip(1).find(|p|p.is_dir()) {wanted.insert(parent.to_owned());ear.add(parent)?;}
     wanted.insert(home.to_owned()); ear.add(home)?;
     // The boards directory can be born after the sense starts. Its parent is
     // watched only for that directory entry, never for arbitrary home noise.
@@ -75,12 +77,12 @@ fn read_home(home:&Path,state:&mut Home,cache:&Cache,tx:&Wake)->io::Result<(Opti
         if board.db.is_none() && !board.attempted {
             board.attempted=true;
             let path=board.path.join("kanban.db");
-            if path.exists() {
+            if path.exists() && board.path.join("kanban.db-wal").exists() && board.path.join("kanban.db-shm").exists() {
                 match Connection::open_with_flags(path,OpenFlags::SQLITE_OPEN_READ_ONLY|OpenFlags::SQLITE_OPEN_NO_MUTEX) {
                     Ok(db)=>board.db=Some(db),
                     Err(error)=>board.offline=error.sqlite_error_code().map(|c|format!("{c:?}")).unwrap_or_else(||"open".to_owned()),
                 }
-            } else {board.offline="missing".to_owned();}
+            } else {board.offline="unpublished".to_owned();}
         }
         let result=board.db.as_ref().map(|db| -> rusqlite::Result<_> {
             let event=db.query_row("SELECT MAX(id) FROM task_events",[],|r|r.get::<_,Option<i64>>(0))?;
@@ -126,11 +128,15 @@ pub(super) async fn run(tx:Wake,cache:Arc<Cache>,mut changes:watch::Receiver<Has
     loop {
         let requested=changes.borrow_and_update().clone();homes.retain(|h,_|requested.contains(h));for home in &requested {homes.entry(home.clone()).or_default();}
         let mut dirs=HashSet::new();let mut dirty=HashSet::new();
-        for (home,state) in &mut homes {match scan(home,state,&mut ear,&mut dirs) {Ok(())=>{dirty.insert(home.clone());},Err(e)=>{eprintln!("pid2-kanban-watch: {e}");cache.kanban_value(&tx,home,None);}}}
+        for (home,state) in &mut homes {match scan(home,state,&mut ear,&mut dirs) {
+            Ok(())=>{state.scan_failed=false;cache.kanban_scan_failed(home,false);dirty.insert(home.clone());},
+            Err(e)=>{state.scan_failed=true;cache.kanban_scan_failed(home,true);eprintln!("pid2-kanban-watch: {e}");cache.kanban_value(&tx,home,Some(json!({"offline":e.to_string()}).to_string()));}
+        }}
         ear.retain(&dirs);
         'refresh: loop {
             let mut next=None;let mut live=HashSet::new();
             for (home,state) in &mut homes {
+                if state.scan_failed {continue;}
                 match read_home(home,state,&cache,&tx) {
                     Ok((d,workers))=>{if let Some(d)=d {next=Some(next.map_or(d,|n:i64|n.min(d)));}state.dead.retain(|pid|workers.contains(pid));for pid in workers {live.insert((home.clone(),pid));}},
                     Err(e)=>{eprintln!("pid2-kanban-read: {e}");cache.kanban_value(&tx,home,None);},
@@ -146,6 +152,7 @@ pub(super) async fn run(tx:Wake,cache:Arc<Cache>,mut changes:watch::Receiver<Has
         loop {
             tokio::select! {
                 changed=changes.changed()=>if changed.is_err(){return;}else{break;},
+                _=cache.kanban_retry.notified()=>break,
                 events=ear.events()=>match events {
                     Err(e)=>{eprintln!("pid2-kanban-lost: {e}");for home in homes.keys(){cache.kanban_value(&tx,home,None);}break;},
                     Ok(events)=>{
@@ -153,6 +160,7 @@ pub(super) async fn run(tx:Wake,cache:Arc<Cache>,mut changes:watch::Receiver<Has
                         for (dir,mask,name) in events {
                             for (home,state) in &mut homes {
                                 let boards=home.join("kanban/boards");
+                                if state.scan_failed && (home.starts_with(&dir) || dir.starts_with(home)) {relevant=true;}
                                 if dir==*home && name==b"kanban" && mask&libc::IN_ISDIR!=0 && mask&(libc::IN_CREATE|libc::IN_DELETE|libc::IN_MOVED_FROM|libc::IN_MOVED_TO)!=0 {relevant=true;}
                                 if dir==home.join("kanban") && name==b"boards" && mask&libc::IN_ISDIR!=0 && mask&(libc::IN_CREATE|libc::IN_DELETE|libc::IN_MOVED_FROM|libc::IN_MOVED_TO)!=0 {relevant=true;}
                                 if dir==boards && mask&libc::IN_ISDIR!=0 && mask&(libc::IN_CREATE|libc::IN_DELETE|libc::IN_MOVED_FROM|libc::IN_MOVED_TO)!=0 {relevant=true;}

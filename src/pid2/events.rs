@@ -1006,6 +1006,7 @@ pub async fn run() {
                         if bits&bit!=0 || is_offline { tx.push(DirtyKey::Offline(scope.to_owned())); }
                     }
                     for key in senses.kernel.offline_keys() {tx.push(key);}
+                    senses.kernel.retry_kanban();
                     if durable {break;}
                 },
                 _=tokio::time::sleep_until(clock_deadline)=>break,
