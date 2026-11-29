@@ -827,9 +827,10 @@ pub async fn execute_ordered_serve_with_timeout(
                     let envelope = base_envelope.clone();
                     let runtime = tokio::runtime::Handle::current();
                     let context = crate::shared::load_trace::current();
+                    let caller = crate::gate::door::current_caller().unwrap_or_default();
                     let task = tokio::task::spawn_blocking(move || {
                         crate::shared::load_trace::with_blocking_context(context, || {
-                            runtime.block_on(crate::shared::primitives::execute(&command, &envelope))
+                            runtime.block_on(crate::gate::door::scope_caller(caller, crate::shared::primitives::execute(&command, &envelope)))
                         })
                     });
                     tokio::time::timeout(timeout, task).await

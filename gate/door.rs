@@ -15,6 +15,24 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Clone, Default)]
+pub(crate) struct CallerContext {
+    pub(crate) headers: HeaderMap,
+    pub(crate) peer: Option<crate::gate::ConnectionInfo>,
+}
+
+tokio::task_local! {
+    static CALLER_CONTEXT: CallerContext;
+}
+
+pub(crate) fn current_caller() -> Option<CallerContext> {
+    CALLER_CONTEXT.try_with(Clone::clone).ok()
+}
+
+pub(crate) async fn scope_caller<F: std::future::Future>(caller: CallerContext, fut: F) -> F::Output {
+    CALLER_CONTEXT.scope(caller, fut).await
+}
+
 const DEFAULT_GATE_DEADLINE: Duration = Duration::from_secs(30);
 pub(crate) const ARPEGGIO_SERVE: &str = "serve";
 pub(crate) const ARPEGGIO_RESCUE: &str = "rescue";
@@ -195,6 +213,16 @@ async fn handle_request(
         }
         None => None,
     };
+    let mut caller_headers = HeaderMap::new();
+    for name in ["x-caduceus-document", "x-caduceus-attendance"] {
+        for value in parts.headers.get_all(name) {
+            caller_headers.append(name, value.clone());
+        }
+    }
+    let caller = CallerContext {
+        headers: caller_headers,
+        peer: parts.extensions.get::<axum::extract::ConnectInfo<crate::gate::ConnectionInfo>>().map(|c| c.0),
+    };
     let payload = match read_payload(parts.headers, body, &declaration).await {
         Ok(payload) => payload,
         Err(failure) => {
@@ -225,7 +253,7 @@ async fn handle_request(
     let task_request_id = request_id.clone();
     let task_method = method.clone();
     let context = crate::shared::load_trace::current();
-    let task = tokio::spawn(crate::shared::load_trace::scope_context(context, async move {
+    let task = tokio::spawn(scope_caller(caller, crate::shared::load_trace::scope_context(context, async move {
         let result = dispatch(&task_declaration, &task_namespace, &task_request_id, payload, receipt_schema.as_deref(), &mut deed).await;
         #[cfg(leaf_pid2)]
         let changed = result.as_ref().is_ok_and(|reply| reply.status.is_success() && reply.changed == Some(true) && reply.receipt.get("ok").and_then(Value::as_bool)==Some(true) && reply.receipt.get("converged").and_then(Value::as_bool)!=Some(false));
@@ -266,7 +294,7 @@ async fn handle_request(
         #[cfg(leaf_pid2)]
         if changed { crate::pid2::events::notify(); }
         response
-    }));
+    })));
     match task.await {
         Ok(response) => response,
         Err(_) => {

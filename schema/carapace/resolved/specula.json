@@ -388,6 +388,8 @@
     "settings/ssh/verify",
     "settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config",
     "settings/transmission-vpn-settings/set-the-transmission-vpn-settings-in-the-appliance-config-atomically",
+    "storage/backup-box-pairing/add-a-pending-member-for-a-lan-box-that-requests-pairing",
+    "storage/backup-box-pairing/status-one-pair-member-named-by-mac-and-credential-in-the-payload",
     "storage/backup/backblaze/bucket-add",
     "storage/backup/backblaze/bucket-credentials",
     "storage/backup/backblaze/bucket-items/add",

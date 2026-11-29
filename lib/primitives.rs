@@ -1,6 +1,12 @@
 //! Enumerable C2 Rust serve primitive registry.
 // Names are concrete leaf operations, never generic router façades.
 pub static RUST_PRIMITIVES: &[&str] = &[
+    "appliance/household-notification-ledger/list-every-household-notification-in-the-ledger",
+    "appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id",
+    "appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id",
+    "appliance/household-notification-ledger/set-one-household-notification-hidden-off-by-its-id",
+    "storage/backup-box-pairing/add-a-pending-member-for-a-lan-box-that-requests-pairing",
+    "storage/backup-box-pairing/status-one-pair-member-named-by-mac-and-credential-in-the-payload",
     "storage/keyman-vault/status-the-keyman-vault-key-state",
     "storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
     "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
@@ -157,6 +163,18 @@ pub fn contains(name: &str) -> bool {
 }
 
 enum NativeCommand {
+    #[cfg(leaf_notifications)]
+    NotificationList,
+    #[cfg(leaf_notifications)]
+    NotificationAdmit,
+    #[cfg(leaf_notifications)]
+    NotificationHide,
+    #[cfg(leaf_notifications)]
+    NotificationUnhide,
+    #[cfg(leaf_storage_backup_pair)]
+    BackupPairRequest,
+    #[cfg(leaf_storage_backup_pair)]
+    BackupPairStatus,
     #[cfg(leaf_keyman_key_status)]
     KeymanStatus,
     #[cfg(leaf_keyman_create_key)]
@@ -311,6 +329,18 @@ enum NativeCommand {
 
 fn command(name: &str) -> Option<NativeCommand> {
     match name {
+        #[cfg(leaf_notifications)]
+        "appliance/household-notification-ledger/list-every-household-notification-in-the-ledger" => Some(NativeCommand::NotificationList),
+        #[cfg(leaf_notifications)]
+        "appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id" => Some(NativeCommand::NotificationAdmit),
+        #[cfg(leaf_notifications)]
+        "appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id" => Some(NativeCommand::NotificationHide),
+        #[cfg(leaf_notifications)]
+        "appliance/household-notification-ledger/set-one-household-notification-hidden-off-by-its-id" => Some(NativeCommand::NotificationUnhide),
+        #[cfg(leaf_storage_backup_pair)]
+        "storage/backup-box-pairing/add-a-pending-member-for-a-lan-box-that-requests-pairing" => Some(NativeCommand::BackupPairRequest),
+        #[cfg(leaf_storage_backup_pair)]
+        "storage/backup-box-pairing/status-one-pair-member-named-by-mac-and-credential-in-the-payload" => Some(NativeCommand::BackupPairStatus),
         #[cfg(leaf_keyman_key_status)]
         "storage/keyman-vault/status-the-keyman-vault-key-state" => Some(NativeCommand::KeymanStatus),
         #[cfg(leaf_keyman_create_key)]
@@ -473,6 +503,24 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
 }
 
+#[cfg(any(leaf_notifications, leaf_storage_backup_pair))]
+async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
+    let status = response.status().as_u16();
+    let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await
+        .map_err(|_| "caduceus-native-response-body-unreadable".to_owned())?;
+    let mut value: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|_| "caduceus-native-response-invalid".to_owned())?;
+    let outcome = match status {
+        200..=299 if value.get("outcome").is_some() => return Ok(value),
+        200..=299 => "ok", 400 => "request-invalid", 401 => "unauthorized",
+        403 => "forbidden", 404 => "not-found", 409 => "conflict",
+        502 => "bad-gateway", _ => "failed",
+    };
+    let object = value.as_object_mut().ok_or("caduceus-native-response-invalid")?;
+    object.insert("outcome".into(), serde_json::json!(outcome));
+    Ok(value)
+}
+
 fn native_api_error((status, axum::Json(error)): (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>)) -> serde_json::Value {
     let outcome = match status.as_u16() { 400 => "request-invalid", 403 => "forbidden", _ => "failed" };
     serde_json::json!({"ok": error.ok, "command": error.command, "firstMissingSignal": error.first_missing_signal, "outcome": outcome})
@@ -523,6 +571,40 @@ fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::
 
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
     match command(name) {
+        #[cfg(leaf_notifications)]
+        Some(NativeCommand::NotificationList) => {
+            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
+            if payload.get("all").and_then(serde_json::Value::as_str) != Some("1") {
+                return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"firstMissingSignal":"notification-row-invalid","outcome":"request-invalid"}));
+            }
+            let caller = crate::gate::door::current_caller().unwrap_or_default();
+            response_to_primitive_value(crate::routes::leaf_notifications::list_all_named(caller.headers).await).await
+        }
+        #[cfg(leaf_notifications)]
+        Some(cmd @ (NativeCommand::NotificationAdmit | NativeCommand::NotificationHide | NativeCommand::NotificationUnhide)) => {
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let Some(id) = payload.get("id").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned) else {
+                return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"firstMissingSignal":"notification-row-invalid","outcome":"request-invalid"}));
+            };
+            let response = match cmd {
+                NativeCommand::NotificationAdmit => {
+                    let caller = crate::gate::door::current_caller().unwrap_or_default();
+                    crate::routes::leaf_notifications::accept_named(id, caller.headers, payload).await
+                }
+                NativeCommand::NotificationHide => crate::routes::leaf_notifications::set_hidden_named(id, true).await,
+                _ => crate::routes::leaf_notifications::set_hidden_named(id, false).await,
+            };
+            response_to_primitive_value(response).await
+        }
+        #[cfg(leaf_storage_backup_pair)]
+        Some(cmd @ (NativeCommand::BackupPairRequest | NativeCommand::BackupPairStatus)) => {
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let (verb, peer) = match cmd {
+                NativeCommand::BackupPairRequest => ("request", crate::gate::door::current_caller().unwrap_or_default().peer.map(axum::extract::ConnectInfo)),
+                _ => ("status", None),
+            };
+            response_to_primitive_value(crate::routes::leaf_storage_backup_pair::handle_named(verb, peer, payload).await).await
+        }
         #[cfg(leaf_keyman_key_status)]
         Some(NativeCommand::KeymanStatus) => execute_keyman("keyman key-status", "key-status", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
         #[cfg(leaf_keyman_create_key)]

@@ -471,7 +471,25 @@ fn basic(verb: &str, body: &Value, peer: Option<ConnectInfo<crate::gate::Connect
 }
 
 async fn handle(OriginalUri(uri): OriginalUri, peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>, Json(body): Json<Value>) -> Response {
-    let verb = uri.path().rsplit('/').next().unwrap_or("").to_owned();
+    let verb = match uri.path().rsplit('/').next().unwrap_or("") {
+        "request" => "request",
+        "status" => "status",
+        "list" => "list",
+        "accept" => "accept",
+        "revoke" => "revoke",
+        "report" => "report",
+        "copy-now" => "copy-now",
+        _ => "",
+    };
+    handle_named(verb, peer, body).await
+}
+
+pub(crate) async fn handle_named(
+    verb: &'static str,
+    peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>,
+    body: Value,
+) -> Response {
+    let verb = verb.to_owned();
     let started = Instant::now();
     let mutation = matches!(verb.as_str(), "request" | "accept" | "revoke" | "report" | "copy-now");
     let is_copy_now = verb == "copy-now";

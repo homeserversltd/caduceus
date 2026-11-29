@@ -1,0 +1,36 @@
+{
+  "namespace": "appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "profiles": [
+    "homeserver",
+    "homesi",
+    "hometv",
+    "homeconsole"
+  ],
+  "commands": [
+    "staff intent"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {
+    "ok": 200,
+    "request-invalid": 400,
+    "unauthorized": 401,
+    "forbidden": 403,
+    "not-found": 404,
+    "conflict": 409,
+    "bad-gateway": 502,
+    "failed": 503
+  }
+}

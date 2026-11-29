@@ -234,6 +234,16 @@ async fn list(headers: HeaderMap, uri: axum::http::Uri) -> Response {
     }
 }
 
+pub(crate) async fn list_all_named(headers: HeaderMap) -> Response {
+    list(
+        headers,
+        "/api/v1/notifications?all=1"
+            .parse()
+            .expect("static notifications URI is valid"),
+    )
+    .await
+}
+
 // Admin Mode is the existing document-attendance admission, not a new key or
 // an owner claim in the request. Check it in every mutation handler, even with
 // the PIN switch off, and never trust the middleware's internal marker header.
@@ -637,6 +647,15 @@ async fn accept(
     }
 }
 
+pub(crate) async fn accept_named(id: String, headers: HeaderMap, payload: Value) -> Response {
+    accept(
+        axum::extract::Path(id),
+        headers,
+        Ok(Json(payload)),
+    )
+    .await
+}
+
 async fn dismiss(
     axum::extract::Path(id): axum::extract::Path<String>,
     headers: HeaderMap,
@@ -658,6 +677,29 @@ async fn set_hidden(id: String, hidden: bool, path: &str) -> Response {
         Ok(Err(error)) => refusal(error),
         Err(_) => refusal(unavailable("notification-state-unavailable")),
     }
+}
+
+pub(crate) async fn set_hidden_named(id: String, hidden: bool) -> Response {
+    use std::fmt::Write;
+    // The ID is one path segment even when it contains reserved characters.
+    // Percent-encode bytes rather than interpolating an ID into an HTTP request.
+    let mut segment = String::new();
+    for byte in id.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'~') {
+            segment.push(char::from(byte));
+        } else {
+            write!(&mut segment, "%{byte:02X}").expect("writing to String cannot fail");
+        }
+    }
+    set_hidden(
+        id,
+        hidden,
+        &format!(
+            "/api/v1/notifications/{segment}/{}",
+            if hidden { "hide" } else { "unhide" }
+        ),
+    )
+    .await
 }
 
 async fn hide(axum::extract::Path(id): axum::extract::Path<String>, uri: axum::http::Uri) -> Response { set_hidden(id, true, uri.path()).await }

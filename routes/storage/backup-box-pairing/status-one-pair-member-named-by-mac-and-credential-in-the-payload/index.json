@@ -1,0 +1,30 @@
+{
+  "namespace": "storage/backup-box-pairing/status-one-pair-member-named-by-mac-and-credential-in-the-payload",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "nas"
+  ],
+  "commands": [
+    "staff intent"
+  ],
+  "serve": [
+    {
+      "rust": "storage/backup-box-pairing/status-one-pair-member-named-by-mac-and-credential-in-the-payload"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/backup-box-pairing/status-one-pair-member-named-by-mac-and-credential-in-the-payload",
+  "body": "required",
+  "mutation_allowed": false,
+  "status_table": {
+    "ok": 200,
+    "request-invalid": 400,
+    "unauthorized": 401,
+    "forbidden": 403,
+    "not-found": 404,
+    "conflict": 409,
+    "bad-gateway": 502,
+    "failed": 503
+  }
+}
