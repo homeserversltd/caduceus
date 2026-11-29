@@ -1,0 +1,25 @@
+{
+  "namespace": "appliance/hyalos-appliance-log/add-one-schema-stamped-channel-event-to-the-appliance-log-by-appending-it",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "hyalos append"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/hyalos-appliance-log/add-one-schema-stamped-channel-event-to-the-appliance-log-by-appending-it"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/hyalos-appliance-log/add-one-schema-stamped-channel-event-to-the-appliance-log-by-appending-it",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {
+    "request-invalid": 400,
+    "forbidden": 403,
+    "failed": 503
+  }
+}

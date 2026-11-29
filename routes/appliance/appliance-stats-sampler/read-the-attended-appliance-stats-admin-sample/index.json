@@ -1,0 +1,26 @@
+{
+  "namespace": "appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "nas"
+  ],
+  "commands": [
+    "appliance stats admin"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample",
+  "body": "optional",
+  "mutation_allowed": false,
+  "status_table": {
+    "request-invalid": 400,
+    "forbidden": 403,
+    "failed": 503
+  },
+  "administrative": true
+}

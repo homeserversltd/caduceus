@@ -1,6 +1,14 @@
 //! Enumerable C2 Rust serve primitive registry.
 // Names are concrete leaf operations, never generic router façades.
 pub static RUST_PRIMITIVES: &[&str] = &[
+    "network/lan-devices/list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names",
+    "appliance/hyalos-appliance-log/list-one-page-of-the-harmonia-receipt-ledger-by-its-page-per-page-and-module",
+    "appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it",
+    "appliance/hyalos-appliance-log/add-one-schema-stamped-channel-event-to-the-appliance-log-by-appending-it",
+    "appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample",
+    "network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat",
+    "settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config",
+    "settings/transmission-vpn-settings/set-the-transmission-vpn-settings-in-the-appliance-config-atomically",
     "appliance/legacy-sbin-discovery/list-the-legacy-sbin-discovery-projection-entries",
     "appliance/legacy-sbin-discovery/read-the-legacy-sbin-discovery-projection-entry-for-one-id-by-its-id",
     "appliance/homeserver-sbin-discovery/list-the-homeserver-sbin-discovery-projection-entries",
@@ -145,6 +153,22 @@ pub fn contains(name: &str) -> bool {
 }
 
 enum NativeCommand {
+    #[cfg(leaf_network_devices)]
+    LanDevicesList,
+    #[cfg(leaf_log_receipts)]
+    HyalosReceiptLedgerPage,
+    #[cfg(leaf_log_reflect)]
+    HyalosReflectAdd,
+    #[cfg(leaf_log_write)]
+    HyalosChannelEventAdd,
+    #[cfg(leaf_appliance_stats_admin)]
+    StatsAdminRead,
+    #[cfg(leaf_network_bandwidth_measure)]
+    BandwidthCapture,
+    #[cfg(leaf_transmission_vpn_settings)]
+    TransmissionVpnSettingsRead,
+    #[cfg(leaf_transmission_vpn_settings)]
+    TransmissionVpnSettingsSet,
     LegacyList,
     LegacyRead,
     HomeserverList,
@@ -275,6 +299,22 @@ enum NativeCommand {
 
 fn command(name: &str) -> Option<NativeCommand> {
     match name {
+        #[cfg(leaf_network_devices)]
+        "network/lan-devices/list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names" => Some(NativeCommand::LanDevicesList),
+        #[cfg(leaf_log_receipts)]
+        "appliance/hyalos-appliance-log/list-one-page-of-the-harmonia-receipt-ledger-by-its-page-per-page-and-module" => Some(NativeCommand::HyalosReceiptLedgerPage),
+        #[cfg(leaf_log_reflect)]
+        "appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it" => Some(NativeCommand::HyalosReflectAdd),
+        #[cfg(leaf_log_write)]
+        "appliance/hyalos-appliance-log/add-one-schema-stamped-channel-event-to-the-appliance-log-by-appending-it" => Some(NativeCommand::HyalosChannelEventAdd),
+        #[cfg(leaf_appliance_stats_admin)]
+        "appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample" => Some(NativeCommand::StatsAdminRead),
+        #[cfg(leaf_network_bandwidth_measure)]
+        "network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat" => Some(NativeCommand::BandwidthCapture),
+        #[cfg(leaf_transmission_vpn_settings)]
+        "settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config" => Some(NativeCommand::TransmissionVpnSettingsRead),
+        #[cfg(leaf_transmission_vpn_settings)]
+        "settings/transmission-vpn-settings/set-the-transmission-vpn-settings-in-the-appliance-config-atomically" => Some(NativeCommand::TransmissionVpnSettingsSet),
         "appliance/legacy-sbin-discovery/list-the-legacy-sbin-discovery-projection-entries" => Some(NativeCommand::LegacyList),
         "appliance/legacy-sbin-discovery/read-the-legacy-sbin-discovery-projection-entry-for-one-id-by-its-id" => Some(NativeCommand::LegacyRead),
         "appliance/homeserver-sbin-discovery/list-the-homeserver-sbin-discovery-projection-entries" => Some(NativeCommand::HomeserverList),
@@ -409,6 +449,15 @@ pub(crate) fn has_command(name: &str) -> bool {
     command(name).is_some()
 }
 
+fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
+    serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
+}
+
+fn native_api_error((status, axum::Json(error)): (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>)) -> serde_json::Value {
+    let outcome = match status.as_u16() { 400 => "request-invalid", 403 => "forbidden", _ => "failed" };
+    serde_json::json!({"ok": error.ok, "command": error.command, "firstMissingSignal": error.first_missing_signal, "outcome": outcome})
+}
+
 fn native_read_failure(error: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": crate::gate::missing_signal(error), "outcome": "failed"})
 }
@@ -439,6 +488,71 @@ fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::
 
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
     match command(name) {
+        #[cfg(leaf_network_devices)]
+        Some(NativeCommand::LanDevicesList) => Ok(crate::routes::leaf_network_devices::answer_json().await),
+        #[cfg(leaf_log_receipts)]
+        Some(NativeCommand::HyalosReceiptLedgerPage) => {
+            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
+            let number = |value: Option<&serde_json::Value>, default| value.and_then(|v| v.as_u64().and_then(|n| usize::try_from(n).ok()).or_else(|| v.as_str().and_then(|s| s.parse().ok()))).unwrap_or(default);
+            let page = number(payload.get("page"), 1);
+            let per_page = number(payload.get("per_page").or_else(|| payload.get("perPage")), 10);
+            let module = payload.get("module").and_then(serde_json::Value::as_str).map(str::to_owned);
+            match crate::gate::blocking_task("receipts ledger", move || crate::routes::leaf_log_receipts::read_ledger_json(page, per_page, module.as_deref())).await {
+                Ok(Ok(value)) => Ok(value),
+                Ok(Err(_)) => Ok(native_error("caduceus-harmonia-ledger-unreadable", "failed")),
+                Err(error) => Ok(native_api_error(error)),
+            }
+        }
+        #[cfg(leaf_log_reflect)]
+        Some(NativeCommand::HyalosReflectAdd) => {
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            match crate::gate::blocking_task("hyalos reflect", move || crate::routes::hyalos::reflect_json(payload)).await {
+                Ok(Ok(value)) => Ok(value),
+                Ok(Err(signal)) => {
+                    let outcome = if matches!(signal.as_str(), "hyalos-reflection-invalid" | "hyalos-level-invalid" | "hyalos-reflection-required-field-missing") { "request-invalid" } else { "forbidden" };
+                    Ok(native_error(&signal, outcome))
+                }
+                Err(error) => Ok(native_api_error(error)),
+            }
+        }
+        #[cfg(leaf_log_write)]
+        Some(NativeCommand::HyalosChannelEventAdd) => {
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            match crate::gate::blocking_task("hyalos append", move || crate::routes::hyalos::append_json(payload)).await {
+                Ok(Ok(value)) => Ok(value),
+                Ok(Err(signal)) => Ok(native_error(&signal, "forbidden")),
+                Err(error) => Ok(native_api_error(error)),
+            }
+        }
+        #[cfg(leaf_appliance_stats_admin)]
+        Some(NativeCommand::StatsAdminRead) => {
+            match crate::gate::blocking_task("appliance stats admin", crate::stats::current_admin).await {
+                Ok(Ok(body)) => match serde_json::from_str(&body) {
+                    Ok(value) => Ok(value),
+                    Err(_) => Ok(native_error("caduceus-operation-failed", "failed")),
+                },
+                Ok(Err(error)) => Ok(native_error(crate::gate::missing_signal(&error), "failed")),
+                Err(error) => Ok(native_api_error(error)),
+            }
+        }
+        #[cfg(leaf_network_bandwidth_measure)]
+        Some(NativeCommand::BandwidthCapture) => match crate::gate::gated_json("network speedtest", crate::routes::leaf_network_bandwidth_measure::run_json).await {
+            Ok(axum::Json(value)) => Ok(value),
+            Err(error) => Ok(native_api_error(error)),
+        },
+        #[cfg(leaf_transmission_vpn_settings)]
+        Some(NativeCommand::TransmissionVpnSettingsRead) => match crate::routes::leaf_transmission_vpn_settings::read_settings_json().await {
+            Ok((_, axum::Json(value))) => Ok(value),
+            Err(error) => Ok(native_api_error(error)),
+        },
+        #[cfg(leaf_transmission_vpn_settings)]
+        Some(NativeCommand::TransmissionVpnSettingsSet) => {
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            match crate::routes::leaf_transmission_vpn_settings::set_settings_payload(payload).await {
+                Ok((_, axum::Json(value))) => Ok(value),
+                Err(error) => Ok(native_api_error(error)),
+            }
+        }
         Some(action @ (NativeCommand::LegacyList | NativeCommand::LegacyRead | NativeCommand::HomeserverList | NativeCommand::HomeserverRead | NativeCommand::PjDevices | NativeCommand::PjScan | NativeCommand::PjProducts | NativeCommand::PjAdd | NativeCommand::PjRemove | NativeCommand::PjImport | NativeCommand::PjPowerRead | NativeCommand::PjPowerSet)) => {
             let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
             let id = payload.get("id").and_then(serde_json::Value::as_str).unwrap_or("");

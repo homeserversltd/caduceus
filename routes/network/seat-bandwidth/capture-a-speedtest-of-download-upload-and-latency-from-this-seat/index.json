@@ -1,0 +1,27 @@
+{
+  "namespace": "network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "network speedtest"
+  ],
+  "serve": [
+    {
+      "rust": "network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat",
+  "body": "optional",
+  "mutation_allowed": false,
+  "status_table": {
+    "request-invalid": 400,
+    "forbidden": 403,
+    "failed": 503
+  },
+  "administrative": true,
+  "deadline_seconds": 180
+}

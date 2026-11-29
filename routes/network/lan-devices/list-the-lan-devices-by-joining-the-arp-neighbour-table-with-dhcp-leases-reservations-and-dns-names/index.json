@@ -1,0 +1,25 @@
+{
+  "namespace": "network/lan-devices/list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "kea"
+  ],
+  "commands": [
+    "network devices"
+  ],
+  "serve": [
+    {
+      "rust": "network/lan-devices/list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/lan-devices/list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names",
+  "body": "optional",
+  "mutation_allowed": false,
+  "status_table": {
+    "request-invalid": 400,
+    "forbidden": 403,
+    "failed": 503
+  }
+}

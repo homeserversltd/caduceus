@@ -249,7 +249,7 @@ fn checked_response(document: &Value, seat: &Value, changed: Option<bool>) -> Re
     Ok(output)
 }
 
-async fn get_route() -> ApiResponse {
+pub(crate) async fn read_settings_json() -> ApiResponse {
     profile_admits()?;
     let seat = seat()?;
     let shown = crate::shared::config::show_json().map_err(|_| {
@@ -262,14 +262,24 @@ async fn get_route() -> ApiResponse {
     Ok((StatusCode::OK, Json(output)))
 }
 
+async fn get_route() -> ApiResponse {
+    read_settings_json().await
+}
+
 async fn post_route(headers: HeaderMap, body: Result<Json<Value>, JsonRejection>) -> ApiResponse {
     profile_admits()?;
     let started = Instant::now();
-    let mut body = match body {
+    let body = match body {
         Ok(Json(body)) => body,
         Err(_) => return Err(invalid_request(started, "request")),
     };
     crate::gate::access_attendance_admits(&headers, &body, HTTP_PATH)?;
+    set_settings_payload(body).await
+}
+
+pub(crate) async fn set_settings_payload(mut body: Value) -> ApiResponse {
+    profile_admits()?;
+    let started = Instant::now();
     crate::gate::strip_administrative_flags(&mut body);
     let seat = match seat() {
         Ok(seat) => seat,

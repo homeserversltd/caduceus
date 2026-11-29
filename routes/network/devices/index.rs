@@ -111,15 +111,19 @@ fn answer() -> Value {
     })
 }
 
-async fn devices_route() -> Json<Value> {
+pub(crate) async fn answer_json() -> Value {
     match tokio::task::spawn_blocking(answer).await {
-        Ok(receipt) => Json(receipt),
-        Err(_) => Json(json!({"schema":"caduceus.staff.receipt.v1", "ok":true,
+        Ok(receipt) => receipt,
+        Err(_) => json!({"schema":"caduceus.staff.receipt.v1", "ok":true,
             "stop":{"noun":"network","verb":"devices"},
             "observed":{"devices":[],"unavailable_parts":["neighbour","unbound","leases","reservations"],"skipped_reservations":[]},
             "could_change_to":{"deferred":["child","enforcement","notes","owner","label","aliases","first_seen","last_seen","ruyi","backup_pair"]},
-            "attempt":null,"final_receipt":{"ok":true,"firstMissingSignal":"neighbour-unavailable"}})),
+            "attempt":null,"final_receipt":{"ok":true,"firstMissingSignal":"neighbour-unavailable"}}),
     }
+}
+
+async fn devices_route() -> Json<Value> {
+    Json(answer_json().await)
 }
 
 pub fn register(router: Router) -> Router {

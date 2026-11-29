@@ -1021,6 +1021,13 @@ async fn administrative_route_gate(mut request: Request<Body>, next: middleware:
     let declaration = administrative
         .then(|| declared_http_route(&method, &path))
         .flatten();
+    if matches!(path.as_str(),
+        "/api/v1/appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it"
+        | "/api/v1/appliance/hyalos-appliance-log/add-one-schema-stamped-channel-event-to-the-appliance-log-by-appending-it")
+        && !is_local_connection(&request)
+    {
+        return api_error_signal("hyalos write", "caduceus-hyalos-write-local-only").into_response();
+    }
     let hyalos_read = declaration.as_ref().is_some_and(|declaration| {
         matches!(
             declaration["namespace"].as_str(),
@@ -1334,11 +1341,8 @@ fn request_connection(request: &Request<Body>) -> Option<ConnectionInfo> {
         .map(|info| info.0)
 }
 
-pub(crate) async fn hyalos_local_write_gate(
-    request: Request<Body>,
-    next: middleware::Next,
-) -> Response {
-    let local = match request_connection(&request) {
+fn is_local_connection(request: &Request<Body>) -> bool {
+    match request_connection(request) {
         Some(ConnectionInfo::Unix { .. }) => true,
         Some(ConnectionInfo::Tcp(peer)) => {
             let peer = peer.ip().to_canonical();
@@ -1350,8 +1354,14 @@ pub(crate) async fn hyalos_local_write_gate(
                     .is_some_and(|local| local.to_canonical() == peer)
         }
         None => false,
-    };
-    if !local {
+    }
+}
+
+pub(crate) async fn hyalos_local_write_gate(
+    request: Request<Body>,
+    next: middleware::Next,
+) -> Response {
+    if !is_local_connection(&request) {
         return api_error_signal("hyalos write", "caduceus-hyalos-write-local-only").into_response();
     }
     next.run(request).await

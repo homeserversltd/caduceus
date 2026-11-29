@@ -1,0 +1,25 @@
+{
+  "namespace": "settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "transmission"
+  ],
+  "commands": [
+    "transmission vpn settings"
+  ],
+  "serve": [
+    {
+      "rust": "settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config",
+  "body": "optional",
+  "mutation_allowed": false,
+  "status_table": {
+    "request-invalid": 400,
+    "forbidden": 403,
+    "failed": 503
+  }
+}
