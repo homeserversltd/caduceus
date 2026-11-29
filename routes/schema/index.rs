@@ -267,8 +267,12 @@ pub(crate) fn accepts_form(id: &str, form: &str, value: &Value) -> bool {
             })
 }
 
+pub(crate) fn list_json() -> Value {
+    json!({"ok": true, "schemas": seats().keys().collect::<Vec<_>>()})
+}
+
 async fn list() -> Json<Value> {
-    Json(json!({"ok": true, "schemas": seats().keys().collect::<Vec<_>>()}))
+    Json(list_json())
 }
 
 async fn get(Path(id): Path<String>) -> Response {

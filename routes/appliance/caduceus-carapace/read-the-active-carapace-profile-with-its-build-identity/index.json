@@ -1,0 +1,12 @@
+{
+  "namespace": "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["carapace read"],
+  "serve": [{"rust": "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity",
+  "body": "optional",
+  "mutation_allowed": false
+}

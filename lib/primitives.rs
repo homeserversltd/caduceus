@@ -1,6 +1,9 @@
 //! Enumerable C2 Rust serve primitive registry.
 // Names are concrete leaf operations, never generic router façades.
 pub static RUST_PRIMITIVES: &[&str] = &[
+    "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity",
+    "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan",
+    "appliance/caduceus-schema-registry/list-every-schema-seat-id",
     "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status",
     "appliance/xenia-guest-register/status-one-guest-xenos-runtime-census-by-its-id",
     "appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id",
@@ -108,6 +111,10 @@ pub fn contains(name: &str) -> bool {
 }
 
 enum NativeCommand {
+    CarapaceRead,
+    #[cfg(leaf_hermes)]
+    HermesAlive,
+    SchemaList,
     #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
     XeniaList,
     #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
@@ -184,6 +191,10 @@ enum NativeCommand {
 
 fn command(name: &str) -> Option<NativeCommand> {
     match name {
+        "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity" => Some(NativeCommand::CarapaceRead),
+        #[cfg(leaf_hermes)]
+        "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan" => Some(NativeCommand::HermesAlive),
+        "appliance/caduceus-schema-registry/list-every-schema-seat-id" => Some(NativeCommand::SchemaList),
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
         "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status" => Some(NativeCommand::XeniaList),
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
@@ -294,6 +305,13 @@ fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::
 
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
     match command(name) {
+        Some(NativeCommand::CarapaceRead) => Ok(crate::shared::config::carapace_with_build_identity()),
+        #[cfg(leaf_hermes)]
+        Some(NativeCommand::HermesAlive) => match crate::routes::leaf_hermes::observation() {
+            Ok(value) => Ok(value),
+            Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "failed"})),
+        },
+        Some(NativeCommand::SchemaList) => Ok(crate::routes::leaf_schema::list_json()),
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
         Some(action @ (NativeCommand::XeniaList | NativeCommand::XeniaStatus | NativeCommand::XeniaValidate | NativeCommand::XeniaAdmit | NativeCommand::XeniaObserve | NativeCommand::XeniaRemove)) => {
             use crate::routes::xenia_support::doors;

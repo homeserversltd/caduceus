@@ -1,0 +1,12 @@
+{
+  "namespace": "appliance/caduceus-schema-registry/list-every-schema-seat-id",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["schema list"],
+  "serve": [{"rust": "appliance/caduceus-schema-registry/list-every-schema-seat-id"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/caduceus-schema-registry/list-every-schema-seat-id",
+  "body": "optional",
+  "mutation_allowed": false
+}

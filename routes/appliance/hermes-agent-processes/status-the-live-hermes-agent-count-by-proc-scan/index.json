@@ -1,0 +1,14 @@
+{
+  "namespace": "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan",
+  "admittance": "open",
+  "flags": {},
+  "profiles": ["homesi", "specula"],
+  "needs": ["hermes"],
+  "commands": ["hermes alive"],
+  "serve": [{"rust": "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan",
+  "body": "optional",
+  "mutation_allowed": false,
+  "status_table": {"failed": 503}
+}

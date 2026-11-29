@@ -141,7 +141,7 @@ fn count_alive() -> Result<u64, &'static str> {
     Ok(alive)
 }
 
-fn observation() -> Result<serde_json::Value, &'static str> {
+pub(crate) fn observation() -> Result<serde_json::Value, &'static str> {
     let mut cache = CACHE
         .lock()
         .map_err(|_| "caduceus-hermes-cache-unavailable")?;
