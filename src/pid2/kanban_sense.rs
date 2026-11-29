@@ -160,6 +160,8 @@ pub(super) async fn run(tx:Wake,cache:Arc<Cache>,mut changes:watch::Receiver<Has
                         for (dir,mask,name) in events {
                             for (home,state) in &mut homes {
                                 let boards=home.join("kanban/boards");
+                                // A missing home can be born beneath its watched ancestor.
+                                if home.strip_prefix(&dir).ok().and_then(|p|p.components().next()).is_some_and(|part|part.as_os_str().as_bytes()==name.as_slice()) {relevant=true;}
                                 if state.scan_failed && (home.starts_with(&dir) || dir.starts_with(home)) {relevant=true;}
                                 if dir==*home && name==b"kanban" && mask&libc::IN_ISDIR!=0 && mask&(libc::IN_CREATE|libc::IN_DELETE|libc::IN_MOVED_FROM|libc::IN_MOVED_TO)!=0 {relevant=true;}
                                 if dir==home.join("kanban") && name==b"boards" && mask&libc::IN_ISDIR!=0 && mask&(libc::IN_CREATE|libc::IN_DELETE|libc::IN_MOVED_FROM|libc::IN_MOVED_TO)!=0 {relevant=true;}
