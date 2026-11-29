@@ -17,5 +17,6 @@
   "http_path": "/api/v1/settings/installed-fonts/read-the-installed-font-families-with-their-styles-and-folders-by-fontconfig",
   "body": "optional",
   "mutation_allowed": false,
-  "deadline_seconds": 60
+  "deadline_seconds": 60,
+  "receipt": "caduceus.staff.receipt.v1"
 }
