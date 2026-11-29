@@ -551,6 +551,21 @@ async fn response_to_primitive_value(response: axum::response::Response) -> Resu
     Ok(value)
 }
 
+#[cfg(any(leaf_beam, leaf_ruyi))]
+fn ruyi_error_response(
+    (status, axum::Json(error)): (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>),
+    name: &str,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let (noun, verb) = name.rsplit_once('/').unwrap_or((name, ""));
+    (status, axum::Json(serde_json::json!({
+        "ok": error.ok,
+        "command": error.command,
+        "firstMissingSignal": error.first_missing_signal,
+        "stop": {"noun": noun, "verb": verb}
+    }))).into_response()
+}
+
 fn native_api_error((status, axum::Json(error)): (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>)) -> serde_json::Value {
     let outcome = match status.as_u16() { 400 => "request-invalid", 403 => "forbidden", _ => "failed" };
     serde_json::json!({"ok": error.ok, "command": error.command, "firstMissingSignal": error.first_missing_signal, "outcome": outcome})
@@ -606,7 +621,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             use axum::response::IntoResponse;
             let response = match crate::routes::leaf_beam::beam_body().await {
                 Ok(body) => axum::Json(body).into_response(),
-                Err(error) => error.into_response(),
+                Err(error) => ruyi_error_response(error, name),
             };
             response_to_primitive_value(response).await
         }
@@ -620,21 +635,21 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     let seat = matches!(cmd, NativeCommand::RuyiSeat);
                     if seat && payload.get("seat").and_then(serde_json::Value::as_str) != Some("1") { return Ok(invalid()); }
                     let stats = payload.get("stats").and_then(serde_json::Value::as_str) == Some("1");
-                    match crate::routes::leaf_ruyi::list_roster(seat, stats, false).await { Ok(value) => value, Err(error) => error.into_response() }
+                    match crate::routes::leaf_ruyi::list_roster(seat, stats, false).await { Ok(value) => value, Err(error) => ruyi_error_response(error, name) }
                 }
                 NativeCommand::RuyiPut => {
                     if payload.get("schema").and_then(serde_json::Value::as_str) != Some("caduceus.ruyi.v1") { return Ok(invalid()); }
                     let Some(mac) = payload.get("mac").and_then(serde_json::Value::as_str).map(str::to_owned) else { return Ok(invalid()); };
-                    match crate::routes::leaf_ruyi::put_row(mac, payload).await { Ok(value) => value.into_response(), Err(error) => error.into_response() }
+                    match crate::routes::leaf_ruyi::put_row(mac, payload).await { Ok(value) => value.into_response(), Err(error) => ruyi_error_response(error, name) }
                 }
                 NativeCommand::RuyiRemove => {
                     let Some(mac) = payload.get("mac").and_then(serde_json::Value::as_str).map(str::to_owned) else { return Ok(invalid()); };
-                    match crate::routes::leaf_ruyi::remove_row(mac).await { Ok(value) => value.into_response(), Err(error) => error.into_response() }
+                    match crate::routes::leaf_ruyi::remove_row(mac).await { Ok(value) => value.into_response(), Err(error) => ruyi_error_response(error, name) }
                 }
                 _ => {
                     if payload.get("thing").and_then(serde_json::Value::as_str) != Some("stats") { return Ok(invalid()); }
                     let Some(target) = payload.get("target").and_then(serde_json::Value::as_str) else { return Ok(invalid()); };
-                    match crate::routes::leaf_ruyi::road::road_get(Some(target), Some("stats")).await { Ok(value) => value.into_response(), Err(error) => error.into_response() }
+                    match crate::routes::leaf_ruyi::road::road_get(Some(target), Some("stats")).await { Ok(value) => value.into_response(), Err(error) => ruyi_error_response(error, name) }
                 }
             };
             response_to_primitive_value(response).await
