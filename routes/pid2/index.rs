@@ -48,7 +48,17 @@ where F: FnOnce()->Result<Value,String> + Send + 'static {
     let permit=IN_FLIGHT.try_acquire().map_err(|_|"pid2-door-busy".to_string())?;
     tokio::task::spawn_blocking(move || { let _permit=permit; run() }).await.map_err(|_|"pid2-door-task-failed".to_string())?
 }
-async fn list() -> Response { respond(work(crate::pid2::list).await,None,"pid2-list","pid2","list","GET /api/v1/pid2/list",None) }
+pub(crate) async fn list_read(noun: &str, verb: &str, route: &str) -> Response {
+    respond(work(crate::pid2::list).await,None,"pid2-list",noun,verb,route,None)
+}
+async fn list() -> Response { list_read("pid2","list","GET /api/v1/pid2/list").await }
+pub(crate) async fn enable_payload(payload: Value, noun: &str, verb: &str, route: &str) -> Response {
+    let bytes = match serde_json::to_vec(&payload) {
+        Ok(bytes) => bytes,
+        Err(error) => return respond(Err(format!("pid2-invalid-json: {error}")),Some(payload),"pid2-enable",noun,verb,route,Some(false)),
+    };
+    respond(work(move || crate::pid2::enable(&bytes)).await,Some(payload),"pid2-enable",noun,verb,route,None)
+}
 pub(crate) async fn status_read(id: String, noun: &str, verb: &str, route: &str) -> Response {
     respond(work(move || crate::pid2::status(&id)).await,None,"pid2-status",noun,verb,route,None)
 }
@@ -105,14 +115,23 @@ pub(crate) fn unit_control_with_timeout(payload: &Value, timeout: std::time::Dur
     Ok(receipt)
 }
 
-async fn schedule_list() -> Response { respond(work(crate::pid2::schedule::list).await,None,"schedule-list","pid2/schedule","list","GET /api/v1/pid2/schedule/list",None) }
-async fn schedule_status(Path(id): Path<String>) -> Response { respond(work(move || crate::pid2::schedule::status(&id)).await,None,"schedule-status","pid2/schedule","status","GET /api/v1/pid2/schedule/status/{id}",None) }
+pub(crate) async fn schedule_list_read(noun: &str, verb: &str, route: &str) -> Response {
+    respond(work(crate::pid2::schedule::list).await,None,"schedule-list",noun,verb,route,None)
+}
+async fn schedule_list() -> Response { schedule_list_read("pid2/schedule","list","GET /api/v1/pid2/schedule/list").await }
+pub(crate) async fn schedule_status_read(id: String, noun: &str, verb: &str, route: &str) -> Response {
+    respond(work(move || crate::pid2::schedule::status(&id)).await,None,"schedule-status",noun,verb,route,None)
+}
+async fn schedule_status(Path(id): Path<String>) -> Response { schedule_status_read(id,"pid2/schedule","status","GET /api/v1/pid2/schedule/status/{id}").await }
 async fn schedule_actuator(Json(body):Json<Value>) -> Response {
     let route="POST /api/v1/pid2/schedule/actuator";
     if body.get("actuator").and_then(Value::as_str)!=Some("nas-sync") {return respond(Err("pid2-schedule-actuator-unknown".into()),None,"schedule-actuator","pid2/schedule","actuator",route,Some(false));}
     let metadata=body.get("metadata").cloned().unwrap_or(Value::Null);
+    schedule_actuator_payload(metadata,"pid2/schedule","actuator",route).await
+}
+pub(crate) async fn schedule_actuator_payload(metadata: Value, noun: &str, verb: &str, route: &str) -> Response {
     let pre_act = !matches!(metadata.get("action").and_then(Value::as_str), Some("sync-now"|"sync-job-status"|"sync-schedule"|"sync-schedule-update"));
-    work(move || crate::pid2::schedule::face(&metadata)).await.map(Json).map_err(|signal|refusal(signal,"pid2/schedule","actuator",route,if pre_act {Some(false)} else {None}))
+    work(move || crate::pid2::schedule::face(&metadata)).await.map(Json).map_err(|signal|refusal(signal,noun,verb,route,if pre_act {Some(false)} else {None}))
 }
 async fn schedule_command(Path(verb): Path<String>, body: Bytes) -> Response {
     let stop_verb=match verb.as_str() {"register"=>"register", "enable"=>"enable", "disable"=>"disable", "update"=>"update", "run"=>"run", _=>"unplaced-verb"};
@@ -121,6 +140,16 @@ async fn schedule_command(Path(verb): Path<String>, body: Bytes) -> Response {
     if verb=="register" {return respond(work(move || crate::pid2::schedule::register(&body)).await,Some(value),"schedule-register","pid2/schedule",stop_verb,route,None);}
     if let Err(signal)=crate::protocol::Envelope::parse(value.clone()) {return respond(Err(signal),Some(value),&verb,"pid2/schedule",stop_verb,route,Some(false));}
     let payload=value.get("payload").filter(|v|v.is_object()).unwrap_or(&value).clone();
+    schedule_command_payload(verb,payload,value,"pid2/schedule",stop_verb,route).await
+}
+pub(crate) async fn schedule_command_payload(verb: String, payload: Value, request: Value, noun: &str, stop_verb: &str, route: &str) -> Response {
+    if verb == "register" {
+        let bytes = match serde_json::to_vec(&payload) {
+            Ok(bytes) => bytes,
+            Err(error) => return respond(Err(format!("pid2-invalid-json: {error}")),Some(request),"schedule-register",noun,stop_verb,route,Some(false)),
+        };
+        return respond(work(move || crate::pid2::schedule::register(&bytes)).await,Some(request),"schedule-register",noun,stop_verb,route,None);
+    }
     let transition=format!("schedule-{verb}");
     let result=work(move || {
         let id=payload.get("schedule_id").and_then(Value::as_str).unwrap_or("");
@@ -132,7 +161,7 @@ async fn schedule_command(Path(verb): Path<String>, body: Bytes) -> Response {
             _=>Err("pid2-schedule-action-unknown".into()),
         }
     }).await;
-    respond(result,Some(value),&transition,"pid2/schedule",stop_verb,route,if stop_verb == "unplaced-verb" {Some(false)} else {None})
+    respond(result,Some(request),&transition,noun,stop_verb,route,if stop_verb == "unplaced-verb" {Some(false)} else {None})
 }
 
 pub fn register(router: Router) -> Router {

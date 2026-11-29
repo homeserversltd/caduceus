@@ -1,0 +1,30 @@
+{
+  "namespace": "appliance/caduceus-pid2-schedules/set-one-schedule-row-by-its-schedule-id-from-a-stdin-envelope",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {},
+  "needs": [],
+  "commands": [
+    "enable"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/caduceus-pid2-schedules/set-one-schedule-row-by-its-schedule-id-from-a-stdin-envelope"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/caduceus-pid2-schedules/set-one-schedule-row-by-its-schedule-id-from-a-stdin-envelope",
+  "body": "required",
+  "deadline_seconds": 600,
+  "profiles": [
+    "homeserver",
+    "homesi",
+    "hometv",
+    "specula"
+  ],
+  "ledger_deed": {
+    "organ": "pid2",
+    "verb": "schedule",
+    "target": "schedule"
+  }
+}

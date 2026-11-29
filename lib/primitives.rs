@@ -72,6 +72,22 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence",
     "appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check",
     "network/seat-tunnels/status-whether-the-openvpn-port-forwarding-and-tailscale-tunnels-are-up-on-this-seat",
+    "appliance/caduceus-pid2-routines/list-all-routine-registrations-and-unit-programs",
+    "appliance/caduceus-pid2-routines/enable-one-routine-registration-from-its-envelope",
+    "appliance/caduceus-pid2-routines/disable-one-routine-by-its-routine-id",
+    "appliance/caduceus-pid2-routines/release-one-held-routine-by-its-routine-id",
+    "appliance/caduceus-pid2-routines/set-one-owner-answer-on-a-routine-line-by-its-routine-id-and-line-name",
+    "appliance/caduceus-pid2-unit-programs/start-one-unit-by-queuing-its-run-intent-by-its-unit-name",
+    "appliance/caduceus-pid2-unit-programs/stop-one-unit-by-queuing-its-stop-intent-by-its-unit-name",
+    "appliance/caduceus-pid2-unit-programs/restart-one-unit-by-queuing-its-restart-intent-by-its-unit-name",
+    "appliance/caduceus-pid2-schedules/list-all-schedules",
+    "appliance/caduceus-pid2-schedules/status-one-schedule-and-its-last-fire-by-its-schedule-id",
+    "appliance/caduceus-pid2-schedules/set-one-schedule-row-by-its-schedule-id-from-a-stdin-envelope",
+    "appliance/caduceus-pid2-schedules/enable-one-schedule-by-its-schedule-id",
+    "appliance/caduceus-pid2-schedules/disable-one-schedule-by-its-schedule-id",
+    "appliance/caduceus-pid2-schedules/set-one-schedule-calendar-and-enabled-state-from-a-patch-by-its-schedule-id",
+    "appliance/caduceus-pid2-schedules/run-one-schedule-by-queuing-one-fire-by-its-schedule-id",
+    "appliance/nas-sync-actuator/status-the-nas-sync-job-by-its-job-handle-through-its-actuator",
     "appliance/caduceus-pid2-routines/hold-one-routine-by-its-routine-id",
     "appliance/caduceus-pid2-routines/status-one-routine-by-its-routine-id",
     "appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile",
@@ -220,6 +236,38 @@ enum NativeCommand {
     StatsLatest,
     SeatTunnels,
     #[cfg(leaf_pid2)]
+    RoutineList,
+    #[cfg(leaf_pid2)]
+    RoutineEnable,
+    #[cfg(leaf_pid2)]
+    RoutineDisable,
+    #[cfg(leaf_pid2)]
+    RoutineRelease,
+    #[cfg(leaf_pid2)]
+    RoutineOwnerAnswer,
+    #[cfg(leaf_pid2)]
+    UnitStart,
+    #[cfg(leaf_pid2)]
+    UnitStop,
+    #[cfg(leaf_pid2)]
+    UnitRestart,
+    #[cfg(leaf_pid2)]
+    ScheduleList,
+    #[cfg(leaf_pid2)]
+    ScheduleStatus,
+    #[cfg(leaf_pid2)]
+    ScheduleRegister,
+    #[cfg(leaf_pid2)]
+    ScheduleEnable,
+    #[cfg(leaf_pid2)]
+    ScheduleDisable,
+    #[cfg(leaf_pid2)]
+    ScheduleUpdate,
+    #[cfg(leaf_pid2)]
+    ScheduleRun,
+    #[cfg(leaf_pid2)]
+    NasSyncActuatorStatus,
+    #[cfg(leaf_pid2)]
     RoutineStatus,
     #[cfg(leaf_pid2)]
     RoutineHold,
@@ -317,6 +365,38 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence" => Some(NativeCommand::UpdateState),
         "appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check" => Some(NativeCommand::StatsLatest),
         "network/seat-tunnels/status-whether-the-openvpn-port-forwarding-and-tailscale-tunnels-are-up-on-this-seat" => Some(NativeCommand::SeatTunnels),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-routines/list-all-routine-registrations-and-unit-programs" => Some(NativeCommand::RoutineList),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-routines/enable-one-routine-registration-from-its-envelope" => Some(NativeCommand::RoutineEnable),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-routines/disable-one-routine-by-its-routine-id" => Some(NativeCommand::RoutineDisable),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-routines/release-one-held-routine-by-its-routine-id" => Some(NativeCommand::RoutineRelease),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-routines/set-one-owner-answer-on-a-routine-line-by-its-routine-id-and-line-name" => Some(NativeCommand::RoutineOwnerAnswer),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-unit-programs/start-one-unit-by-queuing-its-run-intent-by-its-unit-name" => Some(NativeCommand::UnitStart),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-unit-programs/stop-one-unit-by-queuing-its-stop-intent-by-its-unit-name" => Some(NativeCommand::UnitStop),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-unit-programs/restart-one-unit-by-queuing-its-restart-intent-by-its-unit-name" => Some(NativeCommand::UnitRestart),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-schedules/list-all-schedules" => Some(NativeCommand::ScheduleList),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-schedules/status-one-schedule-and-its-last-fire-by-its-schedule-id" => Some(NativeCommand::ScheduleStatus),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-schedules/set-one-schedule-row-by-its-schedule-id-from-a-stdin-envelope" => Some(NativeCommand::ScheduleRegister),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-schedules/enable-one-schedule-by-its-schedule-id" => Some(NativeCommand::ScheduleEnable),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-schedules/disable-one-schedule-by-its-schedule-id" => Some(NativeCommand::ScheduleDisable),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-schedules/set-one-schedule-calendar-and-enabled-state-from-a-patch-by-its-schedule-id" => Some(NativeCommand::ScheduleUpdate),
+        #[cfg(leaf_pid2)]
+        "appliance/caduceus-pid2-schedules/run-one-schedule-by-queuing-one-fire-by-its-schedule-id" => Some(NativeCommand::ScheduleRun),
+        #[cfg(leaf_pid2)]
+        "appliance/nas-sync-actuator/status-the-nas-sync-job-by-its-job-handle-through-its-actuator" => Some(NativeCommand::NasSyncActuatorStatus),
         #[cfg(leaf_pid2)]
         "appliance/caduceus-pid2-routines/status-one-routine-by-its-routine-id" => Some(NativeCommand::RoutineStatus),
         #[cfg(leaf_pid2)]
@@ -950,6 +1030,190 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 Err(_) => Err("caduceus-blocking-task-join-failed".into()),
             }
         }
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::RoutineList) => {
+            let noun = "appliance/caduceus-pid2-routines";
+            let verb = "list-all-routine-registrations-and-unit-programs";
+            let route = "POST /api/v1/appliance/caduceus-pid2-routines/list-all-routine-registrations-and-unit-programs";
+            let receipt = match crate::routes::leaf_pid2::list_read(noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::RoutineEnable) => {
+            let noun = "appliance/caduceus-pid2-routines";
+            let verb = "enable-one-routine-registration-from-its-envelope";
+            let route = "POST /api/v1/appliance/caduceus-pid2-routines/enable-one-routine-registration-from-its-envelope";
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let receipt = match crate::routes::leaf_pid2::enable_payload(payload, noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::RoutineDisable) => {
+            let noun = "appliance/caduceus-pid2-routines";
+            let verb = "disable-one-routine-by-its-routine-id";
+            let route = "POST /api/v1/appliance/caduceus-pid2-routines/disable-one-routine-by-its-routine-id";
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let receipt = match crate::routes::leaf_pid2::command_payload("disable".to_owned(), payload, envelope.clone(), noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::RoutineRelease) => {
+            let noun = "appliance/caduceus-pid2-routines";
+            let verb = "release-one-held-routine-by-its-routine-id";
+            let route = "POST /api/v1/appliance/caduceus-pid2-routines/release-one-held-routine-by-its-routine-id";
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let receipt = match crate::routes::leaf_pid2::command_payload("release".to_owned(), payload, envelope.clone(), noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::RoutineOwnerAnswer) => {
+            let noun = "appliance/caduceus-pid2-routines";
+            let verb = "set-one-owner-answer-on-a-routine-line-by-its-routine-id-and-line-name";
+            let route = "POST /api/v1/appliance/caduceus-pid2-routines/set-one-owner-answer-on-a-routine-line-by-its-routine-id-and-line-name";
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let receipt = match crate::routes::leaf_pid2::command_payload("answer".to_owned(), payload, envelope.clone(), noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::UnitStart) => {
+            let noun = "appliance/caduceus-pid2-unit-programs";
+            let verb = "start-one-unit-by-queuing-its-run-intent-by-its-unit-name";
+            let route = "POST /api/v1/appliance/caduceus-pid2-unit-programs/start-one-unit-by-queuing-its-run-intent-by-its-unit-name";
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let receipt = match crate::routes::leaf_pid2::command_payload("start".to_owned(), payload, envelope.clone(), noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::UnitStop) => {
+            let noun = "appliance/caduceus-pid2-unit-programs";
+            let verb = "stop-one-unit-by-queuing-its-stop-intent-by-its-unit-name";
+            let route = "POST /api/v1/appliance/caduceus-pid2-unit-programs/stop-one-unit-by-queuing-its-stop-intent-by-its-unit-name";
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let receipt = match crate::routes::leaf_pid2::command_payload("stop".to_owned(), payload, envelope.clone(), noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::UnitRestart) => {
+            let noun = "appliance/caduceus-pid2-unit-programs";
+            let verb = "restart-one-unit-by-queuing-its-restart-intent-by-its-unit-name";
+            let route = "POST /api/v1/appliance/caduceus-pid2-unit-programs/restart-one-unit-by-queuing-its-restart-intent-by-its-unit-name";
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let receipt = match crate::routes::leaf_pid2::command_payload("restart".to_owned(), payload, envelope.clone(), noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::ScheduleList) => {
+            let noun = "appliance/caduceus-pid2-schedules";
+            let verb = "list-all-schedules";
+            let route = "POST /api/v1/appliance/caduceus-pid2-schedules/list-all-schedules";
+            let receipt = match crate::routes::leaf_pid2::schedule_list_read(noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::ScheduleStatus) => {
+            let noun = "appliance/caduceus-pid2-schedules";
+            let verb = "status-one-schedule-and-its-last-fire-by-its-schedule-id";
+            let route = "POST /api/v1/appliance/caduceus-pid2-schedules/status-one-schedule-and-its-last-fire-by-its-schedule-id";
+            let id = envelope.get("payload").and_then(|p| p.get("id")).and_then(serde_json::Value::as_str).filter(|id| !id.is_empty());
+            let Some(id) = id else {
+                let (_, axum::Json(mut receipt)) = crate::routes::leaf_pid2::refusal("caduceus-one-name-path-field-missing".into(), noun, verb, route, Some(false));
+                receipt["outcome"] = serde_json::json!("request-invalid");
+                return Ok(receipt);
+            };
+            let receipt = match crate::routes::leaf_pid2::schedule_status_read(id.to_owned(), noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::ScheduleRegister) => {
+            let noun = "appliance/caduceus-pid2-schedules";
+            let verb = "set-one-schedule-row-by-its-schedule-id-from-a-stdin-envelope";
+            let route = "POST /api/v1/appliance/caduceus-pid2-schedules/set-one-schedule-row-by-its-schedule-id-from-a-stdin-envelope";
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let receipt = match crate::routes::leaf_pid2::schedule_command_payload("register".to_owned(), payload, envelope.clone(), noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::ScheduleEnable) => {
+            let noun = "appliance/caduceus-pid2-schedules";
+            let verb = "enable-one-schedule-by-its-schedule-id";
+            let route = "POST /api/v1/appliance/caduceus-pid2-schedules/enable-one-schedule-by-its-schedule-id";
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let receipt = match crate::routes::leaf_pid2::schedule_command_payload("enable".to_owned(), payload, envelope.clone(), noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::ScheduleDisable) => {
+            let noun = "appliance/caduceus-pid2-schedules";
+            let verb = "disable-one-schedule-by-its-schedule-id";
+            let route = "POST /api/v1/appliance/caduceus-pid2-schedules/disable-one-schedule-by-its-schedule-id";
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let receipt = match crate::routes::leaf_pid2::schedule_command_payload("disable".to_owned(), payload, envelope.clone(), noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::ScheduleUpdate) => {
+            let noun = "appliance/caduceus-pid2-schedules";
+            let verb = "set-one-schedule-calendar-and-enabled-state-from-a-patch-by-its-schedule-id";
+            let route = "POST /api/v1/appliance/caduceus-pid2-schedules/set-one-schedule-calendar-and-enabled-state-from-a-patch-by-its-schedule-id";
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let receipt = match crate::routes::leaf_pid2::schedule_command_payload("update".to_owned(), payload, envelope.clone(), noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::ScheduleRun) => {
+            let noun = "appliance/caduceus-pid2-schedules";
+            let verb = "run-one-schedule-by-queuing-one-fire-by-its-schedule-id";
+            let route = "POST /api/v1/appliance/caduceus-pid2-schedules/run-one-schedule-by-queuing-one-fire-by-its-schedule-id";
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let receipt = match crate::routes::leaf_pid2::schedule_command_payload("run".to_owned(), payload, envelope.clone(), noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::NasSyncActuatorStatus) => {
+            let noun = "appliance/nas-sync-actuator";
+            let verb = "status-the-nas-sync-job-by-its-job-handle-through-its-actuator";
+            let route = "POST /api/v1/appliance/nas-sync-actuator/status-the-nas-sync-job-by-its-job-handle-through-its-actuator";
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            if payload.get("action").and_then(serde_json::Value::as_str) != Some("sync-job-status") {
+                let (_, axum::Json(mut receipt)) = crate::routes::leaf_pid2::refusal("pid2-schedule-invalid".into(), noun, verb, route, Some(false));
+                receipt["outcome"] = serde_json::json!("request-invalid");
+                return Ok(receipt);
+            }
+            let receipt = match crate::routes::leaf_pid2::schedule_actuator_payload(payload, noun, verb, route).await {
+                Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
+            };
+            Ok(receipt)
+        },
         #[cfg(leaf_pid2)]
         Some(NativeCommand::RoutineStatus) => {
             let noun = "appliance/caduceus-pid2-routines";

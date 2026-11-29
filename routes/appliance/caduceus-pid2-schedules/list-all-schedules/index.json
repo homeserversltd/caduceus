@@ -1,0 +1,23 @@
+{
+  "namespace": "appliance/caduceus-pid2-schedules/list-all-schedules",
+  "admittance": "open",
+  "flags": {},
+  "needs": [],
+  "commands": [
+    "list"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/caduceus-pid2-schedules/list-all-schedules"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/caduceus-pid2-schedules/list-all-schedules",
+  "body": "optional",
+  "profiles": [
+    "homeserver",
+    "homesi",
+    "hometv",
+    "specula"
+  ]
+}

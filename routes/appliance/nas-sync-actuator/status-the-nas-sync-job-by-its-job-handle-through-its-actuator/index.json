@@ -1,0 +1,33 @@
+{
+  "namespace": "appliance/nas-sync-actuator/status-the-nas-sync-job-by-its-job-handle-through-its-actuator",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {},
+  "needs": [],
+  "commands": [
+    "status"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/nas-sync-actuator/status-the-nas-sync-job-by-its-job-handle-through-its-actuator"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/nas-sync-actuator/status-the-nas-sync-job-by-its-job-handle-through-its-actuator",
+  "body": "required",
+  "deadline_seconds": 600,
+  "status_table": {
+    "request-invalid": 400
+  },
+  "profiles": [
+    "homeserver",
+    "homesi",
+    "hometv",
+    "specula"
+  ],
+  "ledger_deed": {
+    "organ": "pid2",
+    "verb": "schedule-actuator",
+    "target": "schedule"
+  }
+}

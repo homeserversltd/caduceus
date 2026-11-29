@@ -1,0 +1,30 @@
+{
+  "namespace": "appliance/caduceus-pid2-schedules/disable-one-schedule-by-its-schedule-id",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {},
+  "needs": [],
+  "commands": [
+    "disable"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/caduceus-pid2-schedules/disable-one-schedule-by-its-schedule-id"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/caduceus-pid2-schedules/disable-one-schedule-by-its-schedule-id",
+  "body": "required",
+  "deadline_seconds": 600,
+  "profiles": [
+    "homeserver",
+    "homesi",
+    "hometv",
+    "specula"
+  ],
+  "ledger_deed": {
+    "organ": "pid2",
+    "verb": "schedule",
+    "target": "schedule"
+  }
+}

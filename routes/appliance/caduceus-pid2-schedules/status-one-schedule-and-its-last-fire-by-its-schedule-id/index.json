@@ -1,0 +1,26 @@
+{
+  "namespace": "appliance/caduceus-pid2-schedules/status-one-schedule-and-its-last-fire-by-its-schedule-id",
+  "admittance": "open",
+  "flags": {},
+  "needs": [],
+  "commands": [
+    "status"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/caduceus-pid2-schedules/status-one-schedule-and-its-last-fire-by-its-schedule-id"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/caduceus-pid2-schedules/status-one-schedule-and-its-last-fire-by-its-schedule-id",
+  "body": "required",
+  "status_table": {
+    "request-invalid": 400
+  },
+  "profiles": [
+    "homeserver",
+    "homesi",
+    "hometv",
+    "specula"
+  ]
+}

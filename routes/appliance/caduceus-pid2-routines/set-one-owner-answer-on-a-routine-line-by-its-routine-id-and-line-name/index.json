@@ -1,0 +1,30 @@
+{
+  "namespace": "appliance/caduceus-pid2-routines/set-one-owner-answer-on-a-routine-line-by-its-routine-id-and-line-name",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {},
+  "needs": [],
+  "commands": [
+    "enable"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/caduceus-pid2-routines/set-one-owner-answer-on-a-routine-line-by-its-routine-id-and-line-name"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/caduceus-pid2-routines/set-one-owner-answer-on-a-routine-line-by-its-routine-id-and-line-name",
+  "body": "required",
+  "deadline_seconds": 600,
+  "profiles": [
+    "homeserver",
+    "homesi",
+    "hometv",
+    "specula"
+  ],
+  "ledger_deed": {
+    "organ": "pid2",
+    "verb": "command",
+    "target": "routine"
+  }
+}
