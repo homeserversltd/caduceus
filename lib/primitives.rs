@@ -29,6 +29,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/hyalos-appliance-log/add-one-schema-stamped-channel-event-to-the-appliance-log-by-appending-it",
     "appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample",
     "network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat",
+    "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin",
     "settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config",
     "settings/transmission-vpn-settings/set-the-transmission-vpn-settings-in-the-appliance-config-atomically",
     "appliance/legacy-sbin-discovery/list-the-legacy-sbin-discovery-projection-entries",
@@ -228,6 +229,8 @@ enum NativeCommand {
     StatsAdminRead,
     #[cfg(leaf_network_bandwidth_measure)]
     BandwidthCapture,
+    #[cfg(leaf_network_tailscale_authkey)]
+    TailscaleAuthkey,
     #[cfg(leaf_transmission_vpn_settings)]
     TransmissionVpnSettingsRead,
     #[cfg(leaf_transmission_vpn_settings)]
@@ -418,6 +421,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample" => Some(NativeCommand::StatsAdminRead),
         #[cfg(leaf_network_bandwidth_measure)]
         "network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat" => Some(NativeCommand::BandwidthCapture),
+        #[cfg(leaf_network_tailscale_authkey)]
+        "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin" => Some(NativeCommand::TailscaleAuthkey),
         #[cfg(leaf_transmission_vpn_settings)]
         "settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config" => Some(NativeCommand::TransmissionVpnSettingsRead),
         #[cfg(leaf_transmission_vpn_settings)]
@@ -564,7 +569,7 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
 }
 
-#[cfg(any(leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
+#[cfg(any(leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey))]
 async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
     let status = response.status().as_u16();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await
@@ -840,6 +845,15 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             Ok(axum::Json(value)) => Ok(value),
             Err(error) => Ok(native_api_error(error)),
         },
+        #[cfg(leaf_network_tailscale_authkey)]
+        Some(NativeCommand::TailscaleAuthkey) => {
+            use axum::response::IntoResponse;
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let answer = match Box::pin(crate::routes::leaf_network_tailscale_authkey::tailscale_support::execute_authkey(payload)).await {
+                Ok(answer) | Err(answer) => answer,
+            };
+            response_to_primitive_value(answer.into_response()).await
+        }
         #[cfg(leaf_transmission_vpn_settings)]
         Some(NativeCommand::TransmissionVpnSettingsRead) => match crate::routes::leaf_transmission_vpn_settings::read_settings_json().await {
             Ok((_, axum::Json(value))) => Ok(value),

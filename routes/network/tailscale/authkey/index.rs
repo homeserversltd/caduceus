@@ -1,5 +1,5 @@
 #[path = "../support.rs"]
-mod tailscale_support;
+pub(crate) mod tailscale_support;
 
 pub fn register(router: axum::Router) -> axum::Router {
     router.route(

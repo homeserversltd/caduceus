@@ -1,0 +1,20 @@
+{
+  "namespace": "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {},
+  "needs": ["tailscale"],
+  "commands": ["network tailscale authkey"],
+  "serve": [{"rust": "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin",
+  "body": "required",
+  "mutation_allowed": true,
+  "deadline_seconds": 35,
+  "status_table": {
+    "ok": 200,
+    "request-invalid": 400,
+    "forbidden": 403,
+    "failed": 503
+  }
+}

@@ -309,26 +309,46 @@ fn unknown_receipt(action: &str, signal: &'static str) -> Value {
     receipt
 }
 
-async fn execute(action: &'static str, body: Result<Bytes, BytesRejection>) -> HttpResult {
+fn guard(action: &str) -> Result<(), (StatusCode, Json<Value>)> {
     let command = command(action);
     if crate::routes::profile_routes::ACTIVE_PROFILE != "homeserver" {
         return Err(forbidden(action, "caduceus-public-action-not-allowed"));
     }
     match crate::shared::policy::allows_command(&command) {
-        Ok(true) => {}
-        Ok(false) => return Err(forbidden(action, "caduceus-public-action-not-allowed")),
-        Err(_) => {
-            return Err(forbidden(action, "caduceus-carapace-desync"));
-        }
+        Ok(true) => Ok(()),
+        Ok(false) => Err(forbidden(action, "caduceus-public-action-not-allowed")),
+        Err(_) => Err(forbidden(action, "caduceus-carapace-desync")),
     }
+}
 
+pub(crate) async fn execute_authkey(value: Value) -> HttpResult {
+    let action = "authkey";
+    let command = command(action);
+    guard(action)?;
+    let Some(key) = value.get("key").and_then(Value::as_str) else {
+        return Err(bad_request(&command, "caduceus-network-tailscale-request-invalid"));
+    };
+    if key.is_empty() || key.len() > MAX_AUTHKEY_BYTES {
+        return Err(bad_request(&command, "caduceus-network-tailscale-request-invalid"));
+    }
+    let secret = Some(key.to_string());
+    let payload = json!({"key": key});
+    cross(action, payload, secret).await
+}
+
+async fn execute(action: &'static str, body: Result<Bytes, BytesRejection>) -> HttpResult {
+    if action == "authkey" {
+        let value = body.ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or(Value::Null);
+        return execute_authkey(value).await;
+    }
+    let command = command(action);
+    guard(action)?;
     let body = body.map_err(|_| {
         bad_request(
             &command,
             "caduceus-network-tailscale-request-invalid",
         )
     })?;
-    let mut secret = None;
     let payload = match action {
         "up" | "down" => {
             // Forward the caller's object after the gate strips flags.exousia.pin.
@@ -343,34 +363,6 @@ async fn execute(action: &'static str, body: Result<Bytes, BytesRejection>) -> H
                 }
                 value
             }
-        }
-        "authkey" => {
-            let value = serde_json::from_slice::<Value>(body.as_ref()).map_err(|_| {
-                bad_request(
-                    &command,
-                    "caduceus-network-tailscale-request-invalid",
-                )
-            })?;
-            let Some(object) = value.as_object() else {
-                return Err(bad_request(
-                    &command,
-                    "caduceus-network-tailscale-request-invalid",
-                ));
-            };
-            let Some(key) = object.get("key").and_then(Value::as_str) else {
-                return Err(bad_request(
-                    &command,
-                    "caduceus-network-tailscale-request-invalid",
-                ));
-            };
-            if key.is_empty() || key.len() > MAX_AUTHKEY_BYTES {
-                return Err(bad_request(
-                    &command,
-                    "caduceus-network-tailscale-request-invalid",
-                ));
-            }
-            secret = Some(key.to_string());
-            json!({"key": key})
         }
         "tailnet" => {
             if body.is_empty() {
@@ -404,6 +396,11 @@ async fn execute(action: &'static str, body: Result<Bytes, BytesRejection>) -> H
         }
     };
 
+    cross(action, payload, None).await
+}
+
+async fn cross(action: &'static str, payload: Value, secret: Option<String>) -> HttpResult {
+    let command = command(action);
     let timeout = timeout(action);
     let crossed = if matches!(action, "up" | "down") {
         let envelope = crate::gate::snake::route_envelope(stop(action), &payload);
