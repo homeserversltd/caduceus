@@ -547,9 +547,5 @@ pub fn register(router: Router) -> Router {
     router
         .route("/api/v1/storage/backup/pair/request", axum::routing::post(handle))
         .route("/api/v1/storage/backup/pair/status", axum::routing::post(handle))
-        .route("/api/v1/storage/backup/pair/list", axum::routing::post(handle))
-        .route("/api/v1/storage/backup/pair/accept", axum::routing::post(handle))
-        .route("/api/v1/storage/backup/pair/revoke", axum::routing::post(handle))
         .route("/api/v1/storage/backup/pair/report", axum::routing::post(handle))
-        .route("/api/v1/storage/backup/pair/copy-now", axum::routing::post(handle))
 }

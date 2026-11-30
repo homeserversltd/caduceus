@@ -1,0 +1,13 @@
+{
+  "namespace": "storage/backup/pair/list",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["nas"],
+  "commands": ["staff intent"],
+  "serve": [{"rust": "storage/backup/pair/list"}],
+  "http_method": "POST",
+  "body": "optional",
+  "administrative": true,
+  "mutation_allowed": false,
+  "status_table": {"ok": 200, "request-invalid": 400, "unauthorized": 401, "forbidden": 403, "not-found": 404, "conflict": 409, "bad-gateway": 502, "failed": 503}
+}

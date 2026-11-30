@@ -18,6 +18,10 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/household-notification-ledger/retire-one-household-notification-from-view-by-its-id",
     "storage/backup-box-pairing/add-a-pending-member-for-a-lan-box-that-requests-pairing",
     "storage/backup-box-pairing/status-one-pair-member-named-by-mac-and-credential-in-the-payload",
+    "storage/backup/pair/list",
+    "storage/backup/pair/accept",
+    "storage/backup/pair/revoke",
+    "storage/backup/pair/copy-now",
     "storage/keyman-vault/status-the-keyman-vault-key-state",
     "storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
     "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
@@ -217,6 +221,14 @@ enum NativeCommand {
     BackupPairRequest,
     #[cfg(leaf_storage_backup_pair)]
     BackupPairStatus,
+    #[cfg(leaf_storage_backup_pair)]
+    BackupPairList,
+    #[cfg(leaf_storage_backup_pair)]
+    BackupPairAccept,
+    #[cfg(leaf_storage_backup_pair)]
+    BackupPairRevoke,
+    #[cfg(leaf_storage_backup_pair)]
+    BackupPairCopyNow,
     #[cfg(leaf_keyman_key_status)]
     KeymanStatus,
     #[cfg(leaf_keyman_create_key)]
@@ -425,6 +437,14 @@ fn command(name: &str) -> Option<NativeCommand> {
         "storage/backup-box-pairing/add-a-pending-member-for-a-lan-box-that-requests-pairing" => Some(NativeCommand::BackupPairRequest),
         #[cfg(leaf_storage_backup_pair)]
         "storage/backup-box-pairing/status-one-pair-member-named-by-mac-and-credential-in-the-payload" => Some(NativeCommand::BackupPairStatus),
+        #[cfg(leaf_storage_backup_pair)]
+        "storage/backup/pair/list" => Some(NativeCommand::BackupPairList),
+        #[cfg(leaf_storage_backup_pair)]
+        "storage/backup/pair/accept" => Some(NativeCommand::BackupPairAccept),
+        #[cfg(leaf_storage_backup_pair)]
+        "storage/backup/pair/revoke" => Some(NativeCommand::BackupPairRevoke),
+        #[cfg(leaf_storage_backup_pair)]
+        "storage/backup/pair/copy-now" => Some(NativeCommand::BackupPairCopyNow),
         #[cfg(leaf_keyman_key_status)]
         "storage/keyman-vault/status-the-keyman-vault-key-state" => Some(NativeCommand::KeymanStatus),
         #[cfg(leaf_keyman_create_key)]
@@ -856,6 +876,20 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 _ => ("status", None),
             };
             response_to_primitive_value(crate::routes::leaf_storage_backup_pair::handle_named(verb, peer, payload).await).await
+        }
+        #[cfg(leaf_storage_backup_pair)]
+        Some(cmd @ (NativeCommand::BackupPairList | NativeCommand::BackupPairAccept | NativeCommand::BackupPairRevoke | NativeCommand::BackupPairCopyNow)) => {
+            let mut body = envelope.get("payload").cloned().unwrap_or_else(|| serde_json::json!({}));
+            if let (Some(object), Some(flags)) = (body.as_object_mut(), envelope.get("flags")) {
+                object.insert("flags".into(), flags.clone());
+            }
+            let verb = match cmd {
+                NativeCommand::BackupPairList => "list",
+                NativeCommand::BackupPairAccept => "accept",
+                NativeCommand::BackupPairRevoke => "revoke",
+                _ => "copy-now",
+            };
+            response_to_primitive_value(crate::routes::leaf_storage_backup_pair::handle_named(verb, None, body).await).await
         }
         #[cfg(leaf_keyman_key_status)]
         Some(NativeCommand::KeymanStatus) => execute_keyman("keyman key-status", "key-status", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
