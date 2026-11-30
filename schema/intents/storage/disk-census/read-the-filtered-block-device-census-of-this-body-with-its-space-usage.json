@@ -1,0 +1,20 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": true,
+  "mutation_allowed": false,
+  "returns": {
+    "schema": {"type": "string", "const": "caduceus.disk.census.v1"},
+    "ok": {"type": "boolean"},
+    "readOnly": {"type": "boolean"},
+    "devices": {"type": "array"},
+    "firstMissingSignal": {
+      "type": "string",
+      "enum": ["none", "exousia-pin-required", "exousia-pin-wrong", "caduceus-pjlink-catalog-import-required", "caduceus-identity-missing", "caduceus-operation-failed", "caduceus-blocking-task-join-failed"]
+    }
+  }
+}
