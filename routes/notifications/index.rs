@@ -739,7 +739,7 @@ async fn receive_post(
             let row = envelope.get("notification").and_then(Value::as_object).ok_or((StatusCode::BAD_REQUEST,"notification-row-invalid"))?;
             let id = row.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or((StatusCode::BAD_REQUEST,"notification-row-invalid"))?.to_owned();
             let kind = row.get("kind").and_then(Value::as_str)
-                .filter(|kind| matches!(*kind, "update-available" | "backup-box-missed"))
+                .filter(|kind| matches!(*kind, "update-available" | "backup-box-missed" | "backup-pair-ask"))
                 .ok_or((StatusCode::BAD_REQUEST,"notification-clear-kind-unsupported"))?
                 .to_owned();
             if !gateway_profile() {

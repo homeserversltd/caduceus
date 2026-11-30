@@ -411,6 +411,7 @@
     "settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config",
     "settings/transmission-vpn-settings/set-the-transmission-vpn-settings-in-the-appliance-config-atomically",
     "storage/backup-box-pairing/add-a-pending-member-for-a-lan-box-that-requests-pairing",
+    "storage/backup-box-pairing/ask-one-lan-box-by-its-mac-to-hold-a-backup-drive-checking-its-pin",
     "storage/backup-box-pairing/status-one-pair-member-named-by-mac-and-credential-in-the-payload",
     "storage/backup/backblaze/bucket-add",
     "storage/backup/backblaze/bucket-credentials",

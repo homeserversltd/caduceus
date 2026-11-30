@@ -103,6 +103,7 @@ const UNKNOWN: Failure = (StatusCode::UNAUTHORIZED, "backup-pair-unknown");
 
 fn initialize(db: &Connection) -> Result<(), Failure> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS backup_pairs (mac TEXT PRIMARY KEY, hostname TEXT, ipv4 TEXT, credential_sha256 TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','accepted')), requested_at INTEGER NOT NULL, accepted_at INTEGER);").map_err(|_| UNAVAILABLE)?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS backup_pair_asks (mac TEXT PRIMARY KEY, hostname TEXT, ipv4 TEXT, inlet_name TEXT NOT NULL, main_size_bytes INTEGER NOT NULL, asked_at INTEGER NOT NULL)").map_err(|_| UNAVAILABLE)?;
     let mut stmt = db.prepare("PRAGMA table_info(backup_pairs)").map_err(|_| UNAVAILABLE)?;
     let columns = stmt.query_map([], |r| r.get::<_, String>(1)).map_err(|_| UNAVAILABLE)?
         .collect::<Result<Vec<_>, _>>().map_err(|_| UNAVAILABLE)?;
@@ -314,6 +315,96 @@ async fn act(mac: &str, pin: &str, thing: &str, payload: Option<Value>) -> Resul
     Ok(answer)
 }
 
+async fn ask(mac: String, box_pin: String) -> Result<(Value, bool), Failure> {
+    if !valid_mac(&mac) { return Err(INVALID); }
+    let home = blocking(|| Ok(crate::routes::leaf_ruyi::current_identity().mac)).await?;
+    if home.as_deref().is_some_and(|m| valid_mac(m) && m == mac) { return Err(INVALID); }
+    if box_pin.is_empty() { return Err((StatusCode::BAD_REQUEST, "backup-pair-box-pin-required")); }
+    if box_pin.len() > 511 || box_pin.bytes().any(|c| matches!(c, 0 | b'\r' | b'\n' | b'"')) { return Err(INVALID); }
+    let key = mac.clone();
+    let (accepted, asked) = blocking(move || with_db(|db| {
+        let accepted = db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pairs WHERE mac=?1 AND state='accepted')", [&key], |r| r.get::<_, bool>(0)).map_err(|_| UNAVAILABLE)?;
+        let asked = db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pair_asks WHERE mac=?1)", [&key], |r| r.get::<_, bool>(0)).map_err(|_| UNAVAILABLE)?;
+        Ok((accepted, asked))
+    })).await?;
+    if accepted { return Err((StatusCode::CONFLICT, "backup-pair-already-accepted")); }
+    if asked { return Ok((json!({"ok":true,"state":"asked","mac":mac}), false)); }
+    let size = blocking(|| {
+        #[cfg(leaf_storage_nas_locked_in_list)]
+        let size = crate::routes::leaf_storage_nas_locked_in_list::primary_row().ok().flatten().map(|row| row.size_bytes);
+        #[cfg(not(leaf_storage_nas_locked_in_list))]
+        let size: Option<i64> = None;
+        size.filter(|size| *size > 0).ok_or((StatusCode::CONFLICT, "nas-main-size-unknown"))
+    }).await?;
+    let home = home.filter(|m| valid_mac(m)).ok_or(UNAVAILABLE)?;
+    let key = mac.clone();
+    let roster = blocking(move || with_db(|db| {
+        let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='ruyi')", [], |r| r.get(0)).map_err(|_| UNAVAILABLE)?;
+        if !exists { return Ok(None); }
+        db.query_row("SELECT json_extract(row,'$.hostname'),json_extract(row,'$.ipv4') FROM ruyi WHERE mac=?1", [&key], |r| Ok((r.get::<_,Option<String>>(0)?,r.get::<_,Option<String>>(1)?))).optional().map_err(|_| UNAVAILABLE)
+    })).await?;
+    let (hostname, ipv4) = roster.and_then(|(host, ip)| host.filter(|s| !s.is_empty()).map(|host| (host, ip)))
+        .ok_or((StatusCode::BAD_GATEWAY, "backup-pair-box-unreachable"))?;
+    let inlet = inlet_name(&hostname)?;
+    let key = mac.clone(); let name = inlet.clone();
+    let taken = blocking(move || with_db(|db| db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pairs WHERE mac<>?1 AND inlet_name=?2 UNION ALL SELECT 1 FROM backup_pair_asks WHERE mac<>?1 AND inlet_name=?2)", params![key,name], |r| r.get::<_,bool>(0)).map_err(|_| UNAVAILABLE))).await?;
+    if taken { return Err((StatusCode::CONFLICT, "backup-pair-inlet-name-taken")); }
+    let checked = act(&mac, &box_pin, "pin-check", None).await.map_err(|_| (StatusCode::BAD_GATEWAY, "backup-pair-box-unreachable"))?;
+    if checked.pointer("/answers/0/signal").and_then(Value::as_str) == Some("exousia-pin-wrong") { return Err((StatusCode::FORBIDDEN, "backup-pair-box-pin-wrong")); }
+    if checked.pointer("/answers/0/signal") != Some(&Value::Null) || checked.pointer("/answers/0/answer/answers/0/answer/verified").and_then(Value::as_bool) != Some(true) { return Err((StatusCode::BAD_GATEWAY, "backup-pair-box-unreachable")); }
+    let key = mac.clone(); let name = inlet.clone();
+    blocking(move || {
+        let result = crate::gate::snake::crossing_path("storage/backup/pin-inlet/put", &json!({"name":name,"username":key,"password":box_pin}));
+        match result {
+            Err(signal) if signal == "pin-inlet-name-taken" => Err((StatusCode::CONFLICT, "backup-pair-inlet-name-taken")),
+            Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => Ok(()),
+            _ => Err((StatusCode::BAD_GATEWAY, "backup-pair-inlet-store-failed")),
+        }
+    }).await?;
+    let key = mac.clone(); let name = inlet.clone(); let host = hostname.clone();
+    let inserted = blocking(move || with_db(|db| {
+        db.execute("INSERT INTO backup_pair_asks(mac,hostname,ipv4,inlet_name,main_size_bytes,asked_at) VALUES(?1,?2,?3,?4,?5,?6)", params![key,host,ipv4,name,size,now()]).map_err(|_| UNAVAILABLE)?;
+        Ok(())
+    })).await;
+    if let Err(error) = inserted {
+        let key = mac.clone(); let name = inlet.clone();
+        let _ = blocking(move || { let _ = crate::gate::snake::crossing_path("storage/backup/pin-inlet/delete", &json!({"name":name,"username":key})); Ok(()) }).await;
+        return Err(error);
+    }
+    // Limit escaped bytes as well as characters: JSON can expand quotes and Unicode.
+    fn alert_name(input: &str) -> String {
+        let mut out = String::new();
+        for c in input.chars().filter(|c| !c.is_control()).take(40) {
+            let mut next = out.clone(); next.push(c);
+            if serde_json::to_string(&next).map_or(true, |s| s.len() > 42) { break; }
+            out = next;
+        }
+        out
+    }
+    let name = alert_name(&hostname);
+    let local = crate::shared::seat_identity::local_hostname();
+    let local = alert_name(&local);
+    let sender = if local.is_empty() || local == "unknown" { "Your HomeServer" } else { &local };
+    let envelope = json!({"repost":true,"notification":{"id":format!("backup-pair-ask:{mac}"),"kind":"backup-pair-ask","color":"blue",
+        "title":format!("{name} is asked to hold a backup drive"),
+        "body":format!("{sender} asks {name} to hold a backup drive for the house. Press Yes on {name} to say yes."),
+        "actions":[{"label":"Yes","verb":"pair-yes"}],"act":{"verb":"pair-yes","label":"Yes","fields":{"homeserver_mac":home,"main_size_bytes":size},"target":{"mac":mac,"hostname":name}}}});
+    #[cfg(leaf_notifications)]
+    let posted = blocking(move || Ok(crate::routes::leaf_notifications::post_update_check(envelope))).await.unwrap_or(false);
+    #[cfg(not(leaf_notifications))]
+    let posted = { let _ = envelope; false };
+    if !posted {
+        let key = mac.clone(); let name = inlet.clone();
+        let _ = blocking(move || {
+            let _ = with_db(|db| { db.execute("DELETE FROM backup_pair_asks WHERE mac=?1", [&key]).map_err(|_| UNAVAILABLE)?; Ok(()) });
+            let _ = crate::gate::snake::crossing_path("storage/backup/pin-inlet/delete", &json!({"name":name,"username":key}));
+            Ok(())
+        }).await;
+        return Err((StatusCode::BAD_GATEWAY, "backup-pair-alert-failed"));
+    }
+    Ok((json!({"ok":true,"state":"asked","mac":mac}), true))
+}
+
 async fn accept(mac: String, pin: String) -> Result<(Value, bool), Failure> {
     let key = mac.clone();
     let (hostname, previous, state) = blocking(move || pair_row(&key)).await?;
@@ -491,7 +582,7 @@ pub(crate) async fn handle_named(
 ) -> Response {
     let verb = verb.to_owned();
     let started = Instant::now();
-    let mutation = matches!(verb.as_str(), "request" | "accept" | "revoke" | "report" | "copy-now");
+    let mutation = matches!(verb.as_str(), "request" | "ask" | "accept" | "revoke" | "report" | "copy-now");
     let is_copy_now = verb == "copy-now";
     let work = async move {
         let deed = verb.clone();
@@ -500,6 +591,12 @@ pub(crate) async fn handle_named(
             let mac = target.clone();
             let _guard = PAIR_LOCK.lock().await;
             blocking(move || copy_now(mac)).await
+        } else if verb == "ask" {
+            let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();
+            let box_pin = body.pointer("/flags/inlet/pin").and_then(Value::as_str).unwrap_or("").to_owned();
+            drop(body);
+            let _guard = PAIR_LOCK.lock().await;
+            ask(mac, box_pin).await
         } else if verb == "accept" || verb == "revoke" {
             let pin = body.pointer("/flags/exousia/pin").and_then(Value::as_str).unwrap_or("").to_owned();
             let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();

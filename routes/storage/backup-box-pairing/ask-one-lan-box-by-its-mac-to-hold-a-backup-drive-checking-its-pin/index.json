@@ -1,0 +1,23 @@
+{
+  "namespace": "storage/backup-box-pairing/ask-one-lan-box-by-its-mac-to-hold-a-backup-drive-checking-its-pin",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["nas"],
+  "commands": ["staff intent"],
+  "serve": [{"rust": "storage/backup-box-pairing/ask-one-lan-box-by-its-mac-to-hold-a-backup-drive-checking-its-pin"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/backup-box-pairing/ask-one-lan-box-by-its-mac-to-hold-a-backup-drive-checking-its-pin",
+  "body": "required",
+  "administrative": true,
+  "mutation_allowed": true,
+  "status_table": {
+    "ok": 200,
+    "request-invalid": 400,
+    "unauthorized": 401,
+    "forbidden": 403,
+    "not-found": 404,
+    "conflict": 409,
+    "bad-gateway": 502,
+    "failed": 503
+  }
+}
