@@ -68,15 +68,19 @@ fn road_body(mac: &str, hostname: &str, thing: &str, entry: Value) -> Value {
 }
 
 pub(crate) async fn post(body: Bytes) -> Result<(StatusCode, Json<Value>), Failure> {
-    let started = Instant::now();
     if body.len() > 4096 {
         return Err(error(StatusCode::BAD_REQUEST, "road-act-body-invalid"));
     }
     if body.windows(6).filter(|part| *part == b"\"pin\":").count() > 1 {
         return Err(error(StatusCode::BAD_REQUEST, "road-act-pin-carrier-duplicated"));
     }
-    let mut request: Value = serde_json::from_slice(&body)
+    let request: Value = serde_json::from_slice(&body)
         .map_err(|_| error(StatusCode::BAD_REQUEST, "road-act-body-invalid"))?;
+    post_value(request).await
+}
+
+pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<Value>), Failure> {
+    let started = Instant::now();
     if !request.is_object() || request.get("schema").and_then(Value::as_str) != Some(row_schema()) {
         return Err(error(StatusCode::BAD_REQUEST, "road-act-body-invalid"));
     }

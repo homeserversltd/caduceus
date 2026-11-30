@@ -202,6 +202,8 @@
     "network/pjlink-projector-power/read-the-power-state-of-a-pjlink-projector-by-its-device-id",
     "network/pjlink-projector-power/set-the-power-state-of-a-pjlink-projector-to-on-or-off-by-its-device-id",
     "network/ruyi-beam/read-the-beam-identity-of-this-seat-with-its-build-and-stamp-shas",
+    "network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every",
+    "network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin",
     "network/ruyi-staff-roster/list-the-ruyi-staves-of-the-lan-with-their-trust-by-reading-the-store-and-sweeping-the-peers",
     "network/ruyi-staff-roster/read-the-identity-of-this-seat-by-its-own-mac-with-optional-stats",
     "network/ruyi-staff-roster/remove-the-stored-row-of-a-ruyi-seat-by-its-mac",

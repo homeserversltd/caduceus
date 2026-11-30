@@ -1,0 +1,14 @@
+{
+  "namespace": "network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["staff intent"],
+  "serve": [{"rust": "network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every",
+  "body": "required",
+  "mutation_allowed": false,
+  "deadline_seconds": 80,
+  "status_table": {"ok": 200, "request-invalid": 400, "unauthorized": 401, "forbidden": 403, "not-found": 404, "conflict": 409, "bad-gateway": 502, "failed": 503}
+}

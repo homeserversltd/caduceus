@@ -33,6 +33,8 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/hyalos-appliance-log/add-one-schema-stamped-channel-event-to-the-appliance-log-by-appending-it",
     "appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample",
     "network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat",
+    "network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin",
+    "network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every",
     "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin",
     "settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config",
     "settings/transmission-vpn-settings/set-the-transmission-vpn-settings-in-the-appliance-config-atomically",
@@ -254,6 +256,10 @@ enum NativeCommand {
     StatsAdminRead,
     #[cfg(leaf_network_bandwidth_measure)]
     BandwidthCapture,
+    #[cfg(leaf_ruyi)]
+    RuyiRoadUpdate,
+    #[cfg(leaf_ruyi)]
+    RuyiRoadBackupDrive,
     #[cfg(leaf_network_tailscale_authkey)]
     TailscaleAuthkey,
     #[cfg(leaf_transmission_vpn_settings)]
@@ -476,6 +482,10 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample" => Some(NativeCommand::StatsAdminRead),
         #[cfg(leaf_network_bandwidth_measure)]
         "network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat" => Some(NativeCommand::BandwidthCapture),
+        #[cfg(leaf_ruyi)]
+        "network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin" => Some(NativeCommand::RuyiRoadUpdate),
+        #[cfg(leaf_ruyi)]
+        "network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every" => Some(NativeCommand::RuyiRoadBackupDrive),
         #[cfg(leaf_network_tailscale_authkey)]
         "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin" => Some(NativeCommand::TailscaleAuthkey),
         #[cfg(leaf_transmission_vpn_settings)]
@@ -975,6 +985,32 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             Ok(axum::Json(value)) => Ok(value),
             Err(error) => Ok(native_api_error(error)),
         },
+        #[cfg(leaf_ruyi)]
+        Some(NativeCommand::RuyiRoadUpdate) => {
+            use axum::response::IntoResponse;
+            let target = envelope.pointer("/payload/target").and_then(serde_json::Value::as_str);
+            let pin = envelope.pointer("/flags/exousia/pin").and_then(serde_json::Value::as_str);
+            let mut request = serde_json::json!({"schema": crate::routes::leaf_schema::row_schema(), "target": target, "thing": "update-now", "flags": {"exousia": {}}});
+            if let Some(pin) = pin { request["flags"]["exousia"]["pin"] = serde_json::json!(pin); }
+            let response = match crate::routes::leaf_ruyi::road::post_value(request).await {
+                Ok(answer) => answer.into_response(),
+                Err(error) => ruyi_error_response(error, name),
+            };
+            let accepted = response.status() == axum::http::StatusCode::ACCEPTED;
+            let mut value = response_to_primitive_value(response).await?;
+            if accepted { value["outcome"] = serde_json::json!("accepted"); }
+            Ok(value)
+        }
+        #[cfg(leaf_ruyi)]
+        Some(NativeCommand::RuyiRoadBackupDrive) => {
+            use axum::response::IntoResponse;
+            let target = envelope.pointer("/payload/target").and_then(serde_json::Value::as_str);
+            let response = match crate::routes::leaf_ruyi::road::road_get(target, Some("backup-drive")).await {
+                Ok(answer) => answer.into_response(),
+                Err(error) => ruyi_error_response(error, name),
+            };
+            response_to_primitive_value(response).await
+        }
         #[cfg(leaf_network_tailscale_authkey)]
         Some(NativeCommand::TailscaleAuthkey) => {
             use axum::response::IntoResponse;
