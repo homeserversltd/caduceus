@@ -53,6 +53,7 @@
       "type": "string",
       "meaning": "Fixed literal outcomes are enumerated; Success may have no signal.",
       "enum": [
+        "caduceus-ruyi-row-invalid",
         "caduceus-ruyi-store-failed",
         "caduceus-blocking-task-join-failed",
         "caduceus-seat-foreign",
