@@ -1,6 +1,7 @@
 //! Enumerable C2 Rust serve primitive registry.
 // Names are concrete leaf operations, never generic router façades.
 pub static RUST_PRIMITIVES: &[&str] = &[
+    "appliance/appliance-docs/read-the-docs-seal-of-the-active-profile",
     "network/ruyi-beam/read-the-beam-identity-of-this-seat-with-its-build-and-stamp-shas",
     "network/ruyi-staff-roster/read-the-identity-of-this-seat-by-its-own-mac-with-optional-stats",
     "network/ruyi-staff-roster/list-the-ruyi-staves-of-the-lan-with-their-trust-by-reading-the-store-and-sweeping-the-peers",
@@ -169,6 +170,8 @@ pub fn contains(name: &str) -> bool {
 }
 
 enum NativeCommand {
+    #[cfg(leaf_docs)]
+    DocsSeal,
     #[cfg(leaf_beam)]
     RuyiBeam,
     #[cfg(leaf_ruyi)]
@@ -347,6 +350,8 @@ enum NativeCommand {
 
 fn command(name: &str) -> Option<NativeCommand> {
     match name {
+        #[cfg(leaf_docs)]
+        "appliance/appliance-docs/read-the-docs-seal-of-the-active-profile" => Some(NativeCommand::DocsSeal),
         #[cfg(leaf_beam)]
         "network/ruyi-beam/read-the-beam-identity-of-this-seat-with-its-build-and-stamp-shas" => Some(NativeCommand::RuyiBeam),
         #[cfg(leaf_ruyi)]
@@ -533,7 +538,7 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
 }
 
-#[cfg(any(leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi))]
+#[cfg(any(leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs))]
 async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
     let status = response.status().as_u16();
     let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await
@@ -616,6 +621,11 @@ fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::
 
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
     match command(name) {
+        #[cfg(leaf_docs)]
+        Some(NativeCommand::DocsSeal) => {
+            let peer = crate::gate::door::current_caller().unwrap_or_default().peer.map(axum::extract::ConnectInfo);
+            response_to_primitive_value(crate::routes::leaf_docs::seal_for_peer(peer).await).await
+        }
         #[cfg(leaf_beam)]
         Some(NativeCommand::RuyiBeam) => {
             use axum::response::IntoResponse;

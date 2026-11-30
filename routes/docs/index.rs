@@ -337,6 +337,12 @@ fn perspective_observations() -> Option<(Option<String>, Option<Value>, Option<S
 async fn seal(
     peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>,
 ) -> Response {
+    seal_for_peer(peer).await
+}
+
+pub(crate) async fn seal_for_peer(
+    peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>,
+) -> Response {
     if !peer_allowed(peer.as_ref()) {
         return not_found("caduceus-docs-peer-not-allowed");
     }
