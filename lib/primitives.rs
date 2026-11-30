@@ -52,6 +52,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/caduceus-schema-registry/list-every-schema-seat-id",
     "appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
     "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server",
+    "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server-for-the-local-engine",
     "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status",
     "appliance/xenia-guest-register/status-one-guest-xenos-runtime-census-by-its-id",
     "appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id",
@@ -269,6 +270,8 @@ enum NativeCommand {
     SchemaRead,
     #[cfg(leaf_network_cert_trust)]
     HouseCaTrustFetch,
+    #[cfg(leaf_network_cert_trust)]
+    HouseCaTrustFetchLocal,
     #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
     XeniaList,
     #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
@@ -473,6 +476,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id" => Some(NativeCommand::SchemaRead),
         #[cfg(leaf_network_cert_trust)]
         "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server" => Some(NativeCommand::HouseCaTrustFetch),
+        #[cfg(leaf_network_cert_trust)]
+        "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server-for-the-local-engine" => Some(NativeCommand::HouseCaTrustFetchLocal),
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
         "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status" => Some(NativeCommand::XeniaList),
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
@@ -678,6 +683,22 @@ fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::
         });
     }
     Ok(value)
+}
+
+#[cfg(leaf_network_cert_trust)]
+async fn execute_house_ca_trust_fetch(envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use axum::response::IntoResponse;
+    let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
+    let Some(server) = payload.get("server").and_then(serde_json::Value::as_str) else {
+        return Ok(native_error("caduceus-cert-trust-fetch-server-invalid", "request-invalid"));
+    };
+    let platform = payload.get("platform").and_then(serde_json::Value::as_str).unwrap_or("linux");
+    let renew = payload.get("renew").and_then(serde_json::Value::as_bool).unwrap_or(false);
+    let response = match crate::routes::leaf_network_cert_trust::trust_fetch_values(server.to_owned(), platform.to_owned(), renew).await {
+        Ok(value) => value.into_response(),
+        Err(error) => error.into_response(),
+    };
+    response_to_primitive_value(response).await
 }
 
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
@@ -995,20 +1016,9 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             Ok(crate::routes::leaf_schema::read_json(id))
         },
         #[cfg(leaf_network_cert_trust)]
-        Some(NativeCommand::HouseCaTrustFetch) => {
-            use axum::response::IntoResponse;
-            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
-            let Some(server) = payload.get("server").and_then(serde_json::Value::as_str) else {
-                return Ok(native_error("caduceus-cert-trust-fetch-server-invalid", "request-invalid"));
-            };
-            let platform = payload.get("platform").and_then(serde_json::Value::as_str).unwrap_or("linux");
-            let renew = payload.get("renew").and_then(serde_json::Value::as_bool).unwrap_or(false);
-            let response = match crate::routes::leaf_network_cert_trust::trust_fetch_values(server.to_owned(), platform.to_owned(), renew).await {
-                Ok(value) => value.into_response(),
-                Err(error) => error.into_response(),
-            };
-            response_to_primitive_value(response).await
-        }
+        Some(NativeCommand::HouseCaTrustFetch) => execute_house_ca_trust_fetch(envelope).await,
+        #[cfg(leaf_network_cert_trust)]
+        Some(NativeCommand::HouseCaTrustFetchLocal) => execute_house_ca_trust_fetch(envelope).await,
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
         Some(action @ (NativeCommand::XeniaList | NativeCommand::XeniaStatus | NativeCommand::XeniaValidate | NativeCommand::XeniaAdmit | NativeCommand::XeniaObserve | NativeCommand::XeniaRemove)) => {
             use crate::routes::xenia_support::doors;

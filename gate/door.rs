@@ -204,6 +204,12 @@ async fn handle_request(
         let failure = DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal);
         return finish_failure(namespace, method, &command, "admittance", failure);
     }
+    if declaration.get("local_only").and_then(Value::as_bool) == Some(true)
+        && !crate::gate::extensions_are_local(&parts.extensions)
+    {
+        let failure = DoorFailure::new(StatusCode::FORBIDDEN, "caduceus-local-only");
+        return finish_failure(namespace, method, &command, "local-only", failure);
+    }
     match crate::shared::policy::allows_command(&command) {
         Ok(true) => {}
         Ok(false) => {

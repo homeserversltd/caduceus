@@ -1342,13 +1342,16 @@ fn request_connection(request: &Request<Body>) -> Option<ConnectionInfo> {
 }
 
 fn is_local_connection(request: &Request<Body>) -> bool {
-    match request_connection(request) {
+    extensions_are_local(request.extensions())
+}
+
+pub(crate) fn extensions_are_local(extensions: &axum::http::Extensions) -> bool {
+    match extensions.get::<ConnectInfo<ConnectionInfo>>().map(|info| info.0) {
         Some(ConnectionInfo::Unix { .. }) => true,
         Some(ConnectionInfo::Tcp(peer)) => {
             let peer = peer.ip().to_canonical();
             peer.is_loopback()
-                || request
-                    .extensions()
+                || extensions
                     .get::<TcpLocalIp>()
                     .and_then(|local| local.0)
                     .is_some_and(|local| local.to_canonical() == peer)
