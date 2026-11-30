@@ -1,0 +1,28 @@
+{
+  "namespace": "settings/gtk-settings-shell/open-the-full-settings-shell-window-with-no-plug-selected",
+  "admittance": "open",
+  "flags": {},
+  "deadline_seconds": 30,
+  "serve": [
+    {
+      "snake": "settings/gtk-settings-shell/open-the-full-settings-shell-window-with-no-plug-selected"
+    }
+  ],
+  "commands": [
+    "settings gtk-settings-shell open-the-full-settings-shell-window-with-no-plug-selected"
+  ],
+  "needs": [
+    "all"
+  ],
+  "profiles": [
+    "homesi",
+    "hometv",
+    "homeconsole",
+    "specula"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/settings/gtk-settings-shell/open-the-full-settings-shell-window-with-no-plug-selected",
+  "body": "optional",
+  "mutation_allowed": false,
+  "receipt": "caduceus.staff.receipt.v1"
+}

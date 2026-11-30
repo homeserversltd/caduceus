@@ -1,0 +1,28 @@
+{
+  "namespace": "settings/gtk-settings-shell/open-one-named-settings-plug-alone-in-its-own-window-after-the-registry-check",
+  "admittance": "open",
+  "flags": {},
+  "deadline_seconds": 30,
+  "serve": [
+    {
+      "snake": "settings/gtk-settings-shell/open-one-named-settings-plug-alone-in-its-own-window-after-the-registry-check"
+    }
+  ],
+  "commands": [
+    "settings gtk-settings-shell open-one-named-settings-plug-alone-in-its-own-window-after-the-registry-check"
+  ],
+  "needs": [
+    "all"
+  ],
+  "profiles": [
+    "homesi",
+    "hometv",
+    "homeconsole",
+    "specula"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/settings/gtk-settings-shell/open-one-named-settings-plug-alone-in-its-own-window-after-the-registry-check",
+  "body": "required",
+  "mutation_allowed": false,
+  "receipt": "caduceus.staff.receipt.v1"
+}
