@@ -629,7 +629,7 @@ fn execute_with_timeout(
     outer_envelope: &Value,
     timeout: Duration,
 ) -> Result<Value, String> {
-    execute_with_timeout_and_bound(band, outer_envelope, timeout, MAX_OUTPUT_BYTES)
+    execute_with_timeout_and_bound(band, outer_envelope, timeout, MAX_CHORD_OUTPUT_BYTES)
 }
 fn execute_with_timeout_and_bound(
     band: &str,
@@ -727,7 +727,7 @@ pub fn run_launcher(argv: &[String], envelope: &Value, timeout: Duration) -> Res
         "xenos-run-timeout",
         "xenos-launcher-absent",
         None,
-        MAX_OUTPUT_BYTES,
+        MAX_CHORD_OUTPUT_BYTES,
     )
 }
 pub fn run(band: &str, envelope: &Value) -> Result<Value, String> {
@@ -1069,7 +1069,7 @@ pub fn schedule_crossing(path: &str, metadata: &Value, timeout: Duration) -> Res
             "actuator":actuator, "metadata":metadata})
     };
     let (command,face_path)=band_invocation(&band)?;
-    execute_command(&band,&envelope,command,timeout,face_path,"caduceus-agathodaimon-timeout","caduceus-agathodaimon-cli-unavailable",Some(Duration::from_secs(1)),MAX_OUTPUT_BYTES)
+    execute_command(&band,&envelope,command,timeout,face_path,"caduceus-agathodaimon-timeout","caduceus-agathodaimon-cli-unavailable",Some(Duration::from_secs(1)),MAX_CHORD_OUTPUT_BYTES)
 }
 
 pub fn crossing_path(path: &str, input: &Value) -> Result<Value, String> {
@@ -1585,12 +1585,10 @@ async fn native_chord_run_steps(
 
         let crossed_snake = snake.clone();
         let result = if let Some(stage_snake) = snake {
-            let output_bound = if raw_step.get("receipt").and_then(Value::as_str)
-                == Some("caduceus.chord.receipt.v1") { MAX_CHORD_OUTPUT_BYTES } else { MAX_OUTPUT_BYTES };
             let context = crate::shared::load_trace::current();
             tokio::task::spawn_blocking(move || {
                 crate::shared::load_trace::with_blocking_context(context, || {
-                    execute_with_timeout_and_bound(&stage_snake, &stage_envelope, stage_timeout, output_bound)
+                    execute_with_timeout_and_bound(&stage_snake, &stage_envelope, stage_timeout, MAX_CHORD_OUTPUT_BYTES)
                 })
             }).await.map_err(|_| "caduceus-blocking-task-join-failed".to_string())
                 .and_then(|result| result)
