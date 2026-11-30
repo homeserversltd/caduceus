@@ -1,14 +1,14 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "storage/backup/pair/accept",
-  "description": "The HomeServer PIN rides flags.exousia.pin and the box PIN rides flags.inlet.pin. Both are checked and neither is echoed.",
+  "description": "The handler always verifies the HomeServer PIN in flags.exousia.pin, even when the household switch is off or attendance exists; gate exousia would admit those cases or strip the PIN. The box PIN rides flags.inlet.pin. Neither PIN is echoed.",
   "payload": {
     "fields": {
       "mac": {"type": "string", "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$", "meaning": "Lower-case address identifying the pending box."}
     },
     "required": ["mac"]
   },
-  "exousia": true,
+  "exousia": false,
   "mutation_allowed": true,
   "returns": {
     "ok": {"type": "boolean", "meaning": "Whether the acceptance succeeded."},
