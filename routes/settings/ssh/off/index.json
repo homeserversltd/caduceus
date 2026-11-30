@@ -1,1 +1,1 @@
-{"namespace":"settings/ssh/off","admittance":"open","flags":{},"serve":[{"snake":"settings/ssh/off","verb":["settings","ssh"]}],"commands":["settings ssh off"],"needs":["all"],"operations":[{"method":"POST","path":"/api/v1/settings/ssh/off","administrative":true,"needs":["all"],"commands":[]}]}
+{"namespace":"settings/ssh/off","admittance":"open","flags":{},"serve":[{"snake":"settings/ssh/off","verb":["settings","ssh"]}],"commands":["settings ssh off"],"needs":["all"]}

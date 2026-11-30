@@ -1,1 +1,1 @@
-{"namespace":"interactables/:id/run","admittance":"open","flags":{},"serve":[],"commands":["interactable run"],"needs":["all"],"operations":[{"method":"POST","path":"/api/v1/interactables/:id/run","administrative":true,"needs":["all"],"commands":[]}]}
+{"namespace":"interactables/:id/run","admittance":"open","flags":{},"serve":[],"commands":["interactable run"],"needs":["all"]}

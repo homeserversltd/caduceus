@@ -724,13 +724,6 @@ fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool,
     {
         return Ok(true);
     }
-    // These shared read/write paths are checked again without a method by their handlers.
-    if path == "/api/v1/access/sudo/mode"
-        || (path == "/api/v1/access/pin/mode"
-            && method.map_or(true, |method| method.eq_ignore_ascii_case("POST")))
-    {
-        return Ok(true);
-    }
     if path == STATS_ADMIN_HTTP_PATH {
         return Ok(true);
     }

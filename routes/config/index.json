@@ -1,1 +1,1 @@
-{"namespace":"config","admittance":"open","flags":{},"serve":[],"commands":["config path","config show","config get","config set","config patch"],"needs":["all"],"operations":[{"method":"POST","path":"/api/v1/config/set","administrative":true,"needs":["all"],"commands":[]},{"method":"POST","path":"/api/v1/config/patch","administrative":true,"needs":["all"],"commands":[]}]}
+{"namespace":"config","admittance":"open","flags":{},"serve":[],"commands":["config path","config show","config get","config set","config patch"],"needs":["all"]}

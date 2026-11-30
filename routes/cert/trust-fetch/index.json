@@ -1,1 +1,1 @@
-{"namespace":"cert/trust-fetch","admittance":"open","flags":{},"serve":[],"commands":["cert trust-fetch"],"needs":["all"],"operations":[{"method":"POST","path":"/api/v1/cert/trust-fetch","administrative":true,"needs":["all"],"commands":[]}]}
+{"namespace":"cert/trust-fetch","admittance":"open","flags":{},"serve":[],"commands":["cert trust-fetch"],"needs":["all"]}
