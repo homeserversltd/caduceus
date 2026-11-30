@@ -52,11 +52,12 @@
     },
     "signal": {
       "type": "string",
-      "meaning": "Literal handler refusal; absent on success. The door stamp does not copy this value into firstMissingSignal.",
+      "meaning": "Literal handler refusal; absent on success. The door stamp does not copy this value into firstMissingSignal. backup-pair-enroll-failed means an ask stood for this box but the box could not be enrolled, so the ask stands and nothing was paired.",
       "enum": [
         "backup-pair-invalid",
         "backup-pair-already-accepted",
-        "backup-pair-unavailable"
+        "backup-pair-unavailable",
+        "backup-pair-enroll-failed"
       ]
     }
   }
