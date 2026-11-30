@@ -82,6 +82,10 @@
       "type": "object",
       "meaning": "Display policy fallback values on a structured Sway failure."
     },
+    "display": {
+      "type": "object",
+      "meaning": "The display object of the household config after a resolution or refresh rate change, read back after the write; absent for every other field."
+    },
     "settingsSource": {
       "type": [
         "string",
@@ -99,7 +103,7 @@
     },
     "firstMissingSignal": {
       "type": "string",
-      "meaning": "Absent when the stop emits no signal. The enum lists literal outcomes. An extra key is reported as unknown-field:<key>. Command setup faults can report command-unavailable:<exception class>. Failed compensation can prefix the original diagnostic with rollback-failed:, live-rollback-failed: or position-rollback-failed:, including the rollback diagnostic. Filesystem and malformed compositor reply errors can pass through as exception text. The envelope reader also reports the missing kernel keys by name.",
+      "meaning": "Absent when the stop emits no signal. The enum lists literal outcomes. The display-config-write-failed, display-config-rollback-failed and display-config-unobserved outcomes belong to the household-config write of a resolution or refresh rate change. An extra key is reported as unknown-field:<key>. Command setup faults can report command-unavailable:<exception class>. Failed compensation can prefix the original diagnostic with rollback-failed:, live-rollback-failed: or position-rollback-failed:, including the rollback diagnostic. Filesystem and malformed compositor reply errors can pass through as exception text. The envelope reader also reports the missing kernel keys by name.",
       "enum": [
         "JSON object required",
         "No closing quotation",
@@ -112,6 +116,9 @@
         "command-failed:scale",
         "command-output-limit",
         "command-timeout",
+        "display-config-rollback-failed",
+        "display-config-unobserved",
+        "display-config-write-failed",
         "display-fractional-scale-unsafe",
         "display-mode-rate-unavailable",
         "display-no-eligible-advertised-mode",
