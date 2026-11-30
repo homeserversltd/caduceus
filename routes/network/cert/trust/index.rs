@@ -33,12 +33,20 @@ pub(super) async fn trust_fetch(
         axum::Json<crate::gate::ApiErrorBody>,
     ),
 > {
+    trust_fetch_values(body.server, body.platform, body.renew).await
+}
+
+pub(crate) async fn trust_fetch_values(
+    server: String,
+    platform: String,
+    renew: bool,
+) -> Result<
+    (axum::http::StatusCode, axum::Json<serde_json::Value>),
+    (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>),
+> {
     if !crate::shared::policy::allows_command("cert trust-install").unwrap_or(false) {
         return Err(crate::gate::api_error("cert trust-install"));
     }
-    let server = body.server;
-    let platform = body.platform;
-    let renew = body.renew;
     let result = crate::gate::blocking_task("cert trust-fetch", move || {
         trust_fetch_json(&server, &platform, renew)
     })

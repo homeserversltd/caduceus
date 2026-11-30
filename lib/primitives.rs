@@ -45,6 +45,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity",
     "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan",
     "appliance/caduceus-schema-registry/list-every-schema-seat-id",
+    "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server",
     "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status",
     "appliance/xenia-guest-register/status-one-guest-xenos-runtime-census-by-its-id",
     "appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id",
@@ -249,6 +250,8 @@ enum NativeCommand {
     #[cfg(leaf_hermes)]
     HermesAlive,
     SchemaList,
+    #[cfg(leaf_network_cert_trust)]
+    HouseCaTrustFetch,
     #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
     XeniaList,
     #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
@@ -440,6 +443,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         #[cfg(leaf_hermes)]
         "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan" => Some(NativeCommand::HermesAlive),
         "appliance/caduceus-schema-registry/list-every-schema-seat-id" => Some(NativeCommand::SchemaList),
+        #[cfg(leaf_network_cert_trust)]
+        "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server" => Some(NativeCommand::HouseCaTrustFetch),
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
         "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status" => Some(NativeCommand::XeniaList),
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
@@ -566,7 +571,7 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
 }
 
-#[cfg(any(leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey))]
+#[cfg(any(leaf_network_cert_trust, leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey))]
 async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
     let status = response.status().as_u16();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await
@@ -888,6 +893,21 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "failed"})),
         },
         Some(NativeCommand::SchemaList) => Ok(crate::routes::leaf_schema::list_json()),
+        #[cfg(leaf_network_cert_trust)]
+        Some(NativeCommand::HouseCaTrustFetch) => {
+            use axum::response::IntoResponse;
+            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
+            let Some(server) = payload.get("server").and_then(serde_json::Value::as_str) else {
+                return Ok(native_error("caduceus-cert-trust-fetch-server-invalid", "request-invalid"));
+            };
+            let platform = payload.get("platform").and_then(serde_json::Value::as_str).unwrap_or("linux");
+            let renew = payload.get("renew").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            let response = match crate::routes::leaf_network_cert_trust::trust_fetch_values(server.to_owned(), platform.to_owned(), renew).await {
+                Ok(value) => value.into_response(),
+                Err(error) => error.into_response(),
+            };
+            response_to_primitive_value(response).await
+        }
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
         Some(action @ (NativeCommand::XeniaList | NativeCommand::XeniaStatus | NativeCommand::XeniaValidate | NativeCommand::XeniaAdmit | NativeCommand::XeniaObserve | NativeCommand::XeniaRemove)) => {
             use crate::routes::xenia_support::doors;
