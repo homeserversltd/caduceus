@@ -266,6 +266,7 @@
     "network/kea-dhcp/set-the-max-reservations-of-the-kea-dhcp4-pool-boundary",
     "network/kea-dhcp/status-the-kea-dhcp4-server-unit-and-its-configuration-validity",
     "network/kea-dhcp/verify-the-health-of-the-kea-dhcp4-service-and-its-configuration",
+    "network/lan-device-identity/add-one-device-identity-with-its-reservation-and-dns-name-by-its-mac-hostname-and-ip-or-auto-ip",
     "network/lan-device-identity/verify-whether-a-device-identity-would-take-by-its-mac-hostname-and-ip-without-writing",
     "network/lan-device-notes/read-the-free-text-notes-of-network-devices-from-the-state-file",
     "network/lan-device-notes/set-the-free-text-note-of-a-network-device-by-its-mac",

@@ -1,0 +1,16 @@
+{
+  "namespace": "network/lan-device-identity/add-one-device-identity-with-its-reservation-and-dns-name-by-its-mac-hostname-and-ip-or-auto-ip",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {"stage_id":"add", "snake":"network/lan-device-identity/add-one-device-identity-with-its-reservation-and-dns-name-by-its-mac-hostname-and-ip-or-auto-ip", "verb":["device", "add"], "receipt":"caduceus.chord.receipt.v1", "required":true, "deadline_seconds":90}
+  ],
+  "commands": ["network identity device add"],
+  "needs": ["kea", "unbound"],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/lan-device-identity/add-one-device-identity-with-its-reservation-and-dns-name-by-its-mac-hostname-and-ip-or-auto-ip",
+  "body": "required",
+  "receipt": "caduceus.chord.receipt.v1",
+  "administrative": true,
+  "deadline_seconds": 90
+}
