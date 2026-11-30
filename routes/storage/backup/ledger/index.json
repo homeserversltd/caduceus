@@ -2,12 +2,12 @@
   "namespace": "storage/backup/ledger",
   "admittance": "open",
   "flags": {},
-  "serve": [],
+  "serve": [{"rust": "storage/backup/ledger"}],
   "commands": ["storage backup ledger"],
   "needs": ["nas"],
   "http_method": "POST",
   "http_path": "/api/v1/storage/backup/ledger",
   "body": "optional",
-  "receipt": "caduceus.staff.receipt.v1",
+  "status_table": {"ok": 200, "request-invalid": 400, "forbidden": 403, "failed": 503},
   "mutation_allowed": false
 }

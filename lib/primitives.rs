@@ -24,6 +24,8 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "storage/backup/pair/revoke",
     "storage/backup/pair/copy-now",
     "storage/keyman-vault/status-the-keyman-vault-key-state",
+    "storage/backup/ledger",
+    "storage/nas/prefire",
     "storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
     "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
     "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
@@ -239,6 +241,10 @@ enum NativeCommand {
     BackupPairCopyNow,
     #[cfg(leaf_keyman_key_status)]
     KeymanStatus,
+    #[cfg(leaf_storage_backup_ledger)]
+    BackupLedger,
+    #[cfg(leaf_storage_nas_prefire)]
+    NasPrefire,
     #[cfg(leaf_keyman_create_key)]
     KeymanCreate,
     #[cfg(leaf_keyman_update_key)]
@@ -467,6 +473,10 @@ fn command(name: &str) -> Option<NativeCommand> {
         "storage/backup/pair/copy-now" => Some(NativeCommand::BackupPairCopyNow),
         #[cfg(leaf_keyman_key_status)]
         "storage/keyman-vault/status-the-keyman-vault-key-state" => Some(NativeCommand::KeymanStatus),
+        #[cfg(leaf_storage_backup_ledger)]
+        "storage/backup/ledger" => Some(NativeCommand::BackupLedger),
+        #[cfg(leaf_storage_nas_prefire)]
+        "storage/nas/prefire" => Some(NativeCommand::NasPrefire),
         #[cfg(leaf_keyman_create_key)]
         "storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy" => Some(NativeCommand::KeymanCreate),
         #[cfg(leaf_keyman_update_key)]
@@ -928,6 +938,36 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         }
         #[cfg(leaf_keyman_key_status)]
         Some(NativeCommand::KeymanStatus) => execute_keyman("keyman key-status", "key-status", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
+        #[cfg(leaf_storage_backup_ledger)]
+        Some(NativeCommand::BackupLedger) => {
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let result = crate::gate::blocking_task("storage backup ledger", move || crate::routes::storage_support::ledger_native(payload)).await;
+            let (status, mut value) = match result {
+                Ok(result) => result,
+                Err((status, axum::Json(error))) => {
+                    let signal = error.first_missing_signal;
+                    (status, serde_json::json!({
+                        "schema": "caduceus.staff.receipt.v1",
+                        "stop": {"noun": "storage/backup", "verb": "ledger"},
+                        "ok": false, "rows": [], "next": null, "firstMissingSignal": signal,
+                        "observed": null, "could_change_to": null, "attempt": {"attempted": true},
+                        "final_receipt": {"ok": false, "firstMissingSignal": signal}
+                    }))
+                },
+            };
+            value["outcome"] = serde_json::json!(match status.as_u16() { 200 => "ok", 400 => "request-invalid", 403 => "forbidden", _ => "failed" });
+            Ok(value)
+        }
+        #[cfg(leaf_storage_nas_prefire)]
+        Some(NativeCommand::NasPrefire) => {
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let device = payload.get("device").and_then(serde_json::Value::as_str).unwrap_or("").to_owned();
+            let role = payload.get("role").and_then(serde_json::Value::as_str).unwrap_or("").to_owned();
+            let mut value = crate::gate::blocking_task("storage nas prefire", move || crate::routes::storage_support::judge(&device, &role)).await
+                .unwrap_or_else(|_| crate::routes::storage_support::answer("nas-prefire-unavailable"));
+            value["outcome"] = serde_json::json!("ok");
+            Ok(value)
+        }
         #[cfg(leaf_keyman_create_key)]
         Some(NativeCommand::KeymanCreate) => execute_keyman("keyman create-key", "create-key", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
         #[cfg(leaf_keyman_update_key)]

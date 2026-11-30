@@ -117,8 +117,8 @@ async fn setup_route(
             let prefire = {
                 let device = projection_request["device"].as_str().unwrap_or("").to_owned();
                 let role = projection_request["role"].as_str().unwrap_or("").to_owned();
-                crate::gate::blocking_task(COMMAND, move || crate::routes::leaf_storage_nas_prefire::judge(&device, &role)).await
-                    .unwrap_or_else(|_| crate::routes::leaf_storage_nas_prefire::answer("nas-prefire-unavailable"))
+                crate::gate::blocking_task(COMMAND, move || crate::routes::storage_support::judge(&device, &role)).await
+                    .unwrap_or_else(|_| crate::routes::storage_support::answer("nas-prefire-unavailable"))
             };
             #[cfg(leaf_storage_nas_prefire)]
             {
@@ -164,7 +164,7 @@ async fn setup_route(
                     let written = crate::gate::blocking_task(COMMAND, move || {
                         use crate::routes::leaf_storage_nas_locked_in_list as table;
                         let started = std::time::Instant::now();
-                        let observation = crate::routes::leaf_storage_nas_prefire::observe(&device, &role)?;
+                        let observation = crate::routes::storage_support::observe(&device, &role)?;
                         let uuid = observation["partUuid"].as_str().filter(|s| !s.is_empty())?;
                         let size = observation["sizeBytes"].as_i64().filter(|n| *n > 0)?;
                         let drive = table::LockedInDrive { part_uuid: uuid.to_owned(), role: role.clone(), holder: "this".into(), size_bytes: size, locked_in_at: chrono::Utc::now().to_rfc3339() };
