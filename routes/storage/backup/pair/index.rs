@@ -250,6 +250,79 @@ fn request(mac: &str, hostname: &str, supplied: &str, ipv4: &str) -> Result<(Val
     })
 }
 
+// Complete an owner's standing ask only from the box's proven IPv4 address.
+async fn request_or_complete(body: Value, peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>) -> Result<(Value, bool), Failure> {
+    let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();
+    let hostname = body.get("hostname").and_then(Value::as_str).unwrap_or("").to_owned();
+    let supplied = body.get("credential_sha256").and_then(Value::as_str).unwrap_or("").to_owned();
+    let ipv4 = match peer { Some(ConnectInfo(crate::gate::ConnectionInfo::Tcp(address))) => match address.ip() { std::net::IpAddr::V4(ip) => ip.to_string(), _ => return Err(INVALID) }, _ => return Err(INVALID) };
+    if !valid_mac(&mac) || !valid_digest(&supplied) || hostname.is_empty() || hostname.len() > 253 { return Err(INVALID); }
+    let part = body.get("part_uuid").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+    let size = body.get("size_bytes").and_then(Value::as_i64).filter(|n| *n > 0);
+    let key = mac.clone();
+    let (accepted, ask) = blocking(move || with_db(|db| {
+        let accepted = db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pairs WHERE mac=?1 AND state='accepted')", [&key], |r| r.get::<_, bool>(0)).map_err(|_| UNAVAILABLE)?;
+        if accepted { return Ok((true, None)); }
+        let ask: Option<(Option<String>, String)> = db.query_row("SELECT ipv4,inlet_name FROM backup_pair_asks WHERE mac=?1", [&key], |r| Ok((r.get(0)?,r.get(1)?))).optional().map_err(|_| UNAVAILABLE)?;
+        let Some((asked_ip, inlet)) = ask else { return Ok((accepted, None)); };
+        let has_ruyi: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='ruyi')", [], |r| r.get(0)).map_err(|_| UNAVAILABLE)?;
+        let roster = if has_ruyi { db.query_row("SELECT json_extract(row,'$.ipv4') FROM ruyi WHERE mac=?1", [&key], |r| r.get::<_, Option<String>>(0)).optional().map_err(|_| UNAVAILABLE)? } else { None };
+        Ok((accepted, Some((roster.unwrap_or(asked_ip), inlet))))
+    })).await?;
+    if accepted || !ask.as_ref().is_some_and(|(address, _)| address.as_deref() == Some(ipv4.as_str())) {
+        return blocking(move || request(&mac, &hostname, &supplied, &ipv4)).await;
+    }
+    let inlet = ask.unwrap().1;
+    const ENROLL_FAILED: Failure = (StatusCode::BAD_GATEWAY, "backup-pair-enroll-failed");
+    // Move the exported string into the sole long-lived secret buffer immediately.
+    struct Secret(String);
+    impl Drop for Secret { fn drop(&mut self) { unsafe { for byte in self.0.as_bytes_mut() { std::ptr::write_volatile(byte, 0); } } std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst); } }
+    let name = inlet.clone(); let owner = mac.clone();
+    let pin = blocking(move || {
+        let mut crossing = crate::gate::snake::crossing_path_with_timeout("storage/backup/pin-inlet/export", &json!({"name":name}), std::time::Duration::from_secs(30)).map_err(|_| ENROLL_FAILED)?;
+        let mut receipt = crossing.as_object_mut().and_then(|o| o.remove("receiptPayload")).ok_or(ENROLL_FAILED)?;
+        let secret = receipt.as_object_mut().and_then(|o| o.remove("password")).and_then(|v| match v { Value::String(s) => Some(Secret(s)), _ => None }).ok_or(ENROLL_FAILED)?;
+        if crossing["ok"] != true || receipt["ok"] != true || receipt["username"].as_str() != Some(owner.as_str()) || secret.0.is_empty() { return Err(ENROLL_FAILED); }
+        Ok(secret)
+    }).await.map_err(|_| ENROLL_FAILED)?;
+    let home = blocking(|| Ok(crate::routes::leaf_ruyi::current_identity().mac)).await.map_err(|_| ENROLL_FAILED)?
+        .filter(|m| valid_mac(m)).ok_or(ENROLL_FAILED)?;
+    let enrolled = act(&mac, &pin.0, "backup-enroll", Some(json!({"home":{"mac":home}}))).await.map_err(|_| ENROLL_FAILED)?;
+    if enrolled.pointer("/answers/0/signal") != Some(&Value::Null) || enrolled.pointer("/answers/0/answer/answers/0/answer/enrolled").and_then(Value::as_bool) != Some(true) { return Err(ENROLL_FAILED); }
+    drop(pin);
+    let key = mac.clone(); let name = inlet.clone();
+    blocking(move || with_db(|db| {
+        let tx = db.transaction().map_err(|_| UNAVAILABLE)?;
+        let timestamp = now();
+        tx.execute("INSERT INTO backup_pairs(mac,hostname,ipv4,credential_sha256,state,inlet_name,requested_at,accepted_at) VALUES(?1,?2,?3,?4,'accepted',?5,?6,?6) ON CONFLICT(mac) DO UPDATE SET hostname=excluded.hostname,ipv4=excluded.ipv4,credential_sha256=excluded.credential_sha256,state='accepted',inlet_name=excluded.inlet_name,requested_at=excluded.requested_at,accepted_at=excluded.accepted_at", params![key,hostname,ipv4,supplied,name,timestamp]).map_err(|_| UNAVAILABLE)?;
+        if tx.execute("DELETE FROM backup_pair_asks WHERE mac=?1", [&key]).map_err(|_| UNAVAILABLE)? != 1 { return Err(UNAVAILABLE); }
+        tx.commit().map_err(|_| UNAVAILABLE)?;
+        Ok(())
+    })).await?;
+    let key = mac.clone();
+    let lock_failed = blocking(move || {
+        #[cfg(leaf_storage_nas_locked_in_list)]
+        if let (Some(part_uuid), Some(size_bytes)) = (part, size) {
+            let drive = crate::routes::leaf_storage_nas_locked_in_list::LockedInDrive { part_uuid, role:"backup".into(), holder:key, size_bytes, locked_in_at:chrono::Utc::now().to_rfc3339() };
+            return Ok(!matches!(crate::routes::leaf_storage_nas_locked_in_list::insert_row(&drive), Ok(true)));
+        }
+        #[cfg(not(leaf_storage_nas_locked_in_list))]
+        { let _ = (part, size, key); }
+        Ok(false)
+    }).await.unwrap_or(true);
+    let alert = mac.clone();
+    let cleared = blocking(move || {
+        #[cfg(leaf_notifications)]
+        { Ok(crate::routes::leaf_notifications::clear_update_check(json!({"clear":true,"notification":{"id":format!("backup-pair-ask:{alert}"),"kind":"backup-pair-ask"}}))) }
+        #[cfg(not(leaf_notifications))]
+        { let _ = alert; Ok(false) }
+    }).await.unwrap_or(false);
+    if !cleared { let _ = blocking(|| { record("request", "backup-pair", true, "backup-pair-alert-clear-failed", Instant::now()); Ok(()) }).await; }
+    let mut answer = json!({"ok":true,"state":"accepted"});
+    if lock_failed { answer["firstMissingSignal"] = json!("nas-lock-in-unavailable"); }
+    Ok((answer, true))
+}
+
 fn list() -> Result<Value, Failure> {
     with_db(|db| {
     let has_ruyi: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='ruyi')", [], |r| r.get(0)).map_err(|_| UNAVAILABLE)?;
@@ -616,6 +689,7 @@ pub(crate) async fn handle_named(
     let started = Instant::now();
     let mutation = matches!(verb.as_str(), "request" | "ask" | "accept" | "revoke" | "report" | "copy-now");
     let is_copy_now = verb == "copy-now";
+    let is_request = verb == "request";
     let work = async move {
         let deed = verb.clone();
         let target = if verb == "copy-now" { body.get("mac").and_then(Value::as_str).filter(|mac| valid_mac(mac)).unwrap_or("backup-pair").to_owned() } else { "backup-pair".to_owned() };
@@ -650,13 +724,16 @@ pub(crate) async fn handle_named(
                     accept(mac, box_pin).await
                 },
             }
-        } else if verb == "request" || verb == "report" {
+        } else if verb == "request" {
+            let _guard = PAIR_LOCK.lock().await;
+            request_or_complete(body, peer).await
+        } else if verb == "report" {
             let _guard = PAIR_LOCK.lock().await;
             blocking(move || basic(&verb, &body, peer)).await
         } else { blocking(move || basic(&verb, &body, peer)).await };
         if mutation {
             let deed_outcome = match &result {
-                Ok((value, true)) => Some((true, if deed == "revoke" && value["firstMissingSignal"] == "nas-lock-in-unavailable" { "nas-lock-in-unavailable" } else { "none" })),
+                Ok((value, true)) => Some((true, if (deed == "revoke" || deed == "request") && value["firstMissingSignal"] == "nas-lock-in-unavailable" { "nas-lock-in-unavailable" } else { "none" })),
                 Err((_, signal)) => Some((false, *signal)),
                 _ => None,
             };
@@ -669,7 +746,7 @@ pub(crate) async fn handle_named(
     // Detached mutation owns its deed even after a client disconnects.
     let result = if mutation { tokio::spawn(work).await.unwrap_or(Err(UNAVAILABLE)) } else { work.await };
     match result {
-        Ok((value, _)) => (StatusCode::OK,Json(value)).into_response(),
+        Ok((mut value, _)) => { if is_request { if let Some(object) = value.as_object_mut() { object.remove("firstMissingSignal"); } } (StatusCode::OK,Json(value)).into_response() },
         Err((status,signal)) if is_copy_now => (status,Json(json!({"ok":false,"signal":signal,"firstMissingSignal":signal}))).into_response(),
         Err((status,signal)) => (status,Json(json!({"ok":false,"signal":signal}))).into_response(),
     }
