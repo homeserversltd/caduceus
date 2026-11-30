@@ -1,1 +1,1 @@
-{"namespace":"update/service/toggle","admittance":"open","flags":{},"commands":["update service toggle"],"serve":[{"snake":"update/service","verb":["update","service"],"payload":{"action":["off","on"]}}],"needs":["all"]}
+{"namespace":"update/service/toggle","admittance":"open","flags":{},"commands":["update service toggle"],"serve":[{"snake":"update/service","verb":["update","service"],"payload":{"action":["off","on"]}}],"needs":["all"],"http_method":"POST","http_path":"/api/v1/update/service/toggle","body":"required","receipt":"caduceus.staff.receipt.v1"}

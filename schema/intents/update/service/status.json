@@ -1,0 +1,18 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "update/service/status",
+  "payload": {"fields": {}, "required": []},
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "timer": {"type": ["string", "null"], "meaning": "Timer name, or null before action validation."},
+    "enabled": {"type": ["string", "null"], "meaning": "Systemd enabled state, or null when unobserved."},
+    "active": {"type": "boolean", "meaning": "Whether the timer is active."},
+    "output": {"type": "string", "meaning": "Systemctl results and diagnostics."},
+    "exceptionType": {"type": "string", "meaning": "Exception class when the stop raises."},
+    "firstMissingSignal": {"type": "string", "meaning": "Stop or crossing outcome signal."},
+    "enabledBool": {"type": ["boolean", "null"], "meaning": "Interpreted enabled state when observed."},
+    "timerState": {"type": ["string", "null"], "meaning": "Interpreted timer state when observed."},
+    "doorSignal": {"type": "string", "meaning": "Door verdict when the receipt cannot establish the timer state."}
+  }
+}
