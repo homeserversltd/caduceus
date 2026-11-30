@@ -649,6 +649,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
     match command(name) {
         #[cfg(leaf_portals_deploy)]
         Some(action @ (NativeCommand::UploadSessionStart | NativeCommand::UploadSessionRemove | NativeCommand::UploadSessionComplete)) => {
+            use axum::response::IntoResponse;
             let mut payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
             let headers = crate::gate::door::current_caller().unwrap_or_default().headers;
             let response = match action {
@@ -659,19 +660,28 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     crate::routes::leaf_portals_deploy::start_session(headers, payload).await
                 }
                 NativeCommand::UploadSessionRemove | NativeCommand::UploadSessionComplete => {
-                    let Some(id) = payload.get("upload_id").and_then(serde_json::Value::as_str).map(str::to_owned) else {
-                        return Ok(native_error("caduceus-file-ingress-request-invalid", "request-invalid"));
-                    };
-                    match action {
-                        NativeCommand::UploadSessionRemove => crate::routes::leaf_portals_deploy::remove_session(headers, id).await,
-                        _ => crate::routes::leaf_portals_deploy::complete_session(headers, id).await,
+                    match payload.get("upload_id").and_then(serde_json::Value::as_str).map(str::to_owned) {
+                        Some(id) => match action {
+                            NativeCommand::UploadSessionRemove => crate::routes::leaf_portals_deploy::remove_session(headers, id).await,
+                            _ => crate::routes::leaf_portals_deploy::complete_session(headers, id).await,
+                        },
+                        None => (axum::http::StatusCode::BAD_REQUEST, axum::Json(native_error("caduceus-file-ingress-request-invalid", "request-invalid"))).into_response(),
                     }
                 }
                 _ => unreachable!(),
             };
+            let success = response.status().is_success();
             let internal = response.status() == axum::http::StatusCode::INTERNAL_SERVER_ERROR;
             let mut value = response_to_primitive_value(response).await?;
             if internal { value["outcome"] = serde_json::json!("internal"); }
+            let object = value.as_object_mut().ok_or("caduceus-native-response-invalid")?;
+            let (noun, verb) = name.rsplit_once('/').unwrap_or((name, ""));
+            object.insert("schema".into(), serde_json::json!("caduceus.staff.receipt.v1"));
+            object.insert("stop".into(), serde_json::json!({"noun": noun, "verb": verb}));
+            object.entry("ok").or_insert(serde_json::json!(success));
+            for field in ["observed", "could_change_to", "attempt", "final_receipt"] {
+                object.entry(field).or_insert(serde_json::Value::Null);
+            }
             Ok(value)
         }
         Some(NativeCommand::CarapaceTree) => {
