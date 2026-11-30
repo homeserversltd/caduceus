@@ -1727,21 +1727,6 @@ fn derive_trust(
                     first_seen = first_seen.min(at);
                     last_seen = last_seen.max(at);
                 }
-                if let Some(lineage) = peer.get("lineage").and_then(Value::as_array) {
-                    for event in lineage {
-                        let Some(at) = event.get("seen_at").and_then(Value::as_u64) else {
-                            continue;
-                        };
-                        last_event = last_event.max(at);
-                        // A historical sighting has no env_sha; it cannot prove a BeamPair.
-                        if target.syzygy_sha.as_deref().is_some_and(|sha| {
-                            event.get("syzygy_sha").and_then(Value::as_str) == Some(sha)
-                        }) {
-                            first_seen = first_seen.min(at);
-                            last_seen = last_seen.max(at);
-                        }
-                    }
-                }
             }
             json!({"mac":target.mac,"syzygy_sha":target.syzygy_sha,
             "beam_pair":{"caduceus_sha":target.caduceus_sha,"env_sha":target.env_sha},
@@ -1796,18 +1781,6 @@ fn derive_stamp_trust(
                     witnesses.insert(witness.mac.clone());
                     first_seen = first_seen.min(at);
                     last_seen = last_seen.max(at);
-                }
-                if let Some(lineage) = peer.get("lineage").and_then(Value::as_array) {
-                    for event in lineage {
-                        let Some(at) = event.get("seen_at").and_then(Value::as_u64) else {
-                            continue;
-                        };
-                        last_event = last_event.max(at);
-                        if stamp_agrees(stamp_sha, event) {
-                            first_seen = first_seen.min(at);
-                            last_seen = last_seen.max(at);
-                        }
-                    }
                 }
             }
             Some(json!({"mac":target.mac,"kind":"stamp","stamp_sha":stamp_sha,
