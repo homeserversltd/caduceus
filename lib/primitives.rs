@@ -17,6 +17,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id",
     "appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id",
     "appliance/household-notification-ledger/set-one-household-notification-hidden-off-by-its-id",
+    "appliance/household-notification-ledger/retire-one-household-notification-from-view-by-its-id",
     "storage/backup-box-pairing/add-a-pending-member-for-a-lan-box-that-requests-pairing",
     "storage/backup-box-pairing/status-one-pair-member-named-by-mac-and-credential-in-the-payload",
     "storage/keyman-vault/status-the-keyman-vault-key-state",
@@ -205,6 +206,8 @@ enum NativeCommand {
     NotificationHide,
     #[cfg(leaf_notifications)]
     NotificationUnhide,
+    #[cfg(leaf_notifications)]
+    NotificationRetire,
     #[cfg(leaf_storage_backup_pair)]
     BackupPairRequest,
     #[cfg(leaf_storage_backup_pair)]
@@ -397,6 +400,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id" => Some(NativeCommand::NotificationHide),
         #[cfg(leaf_notifications)]
         "appliance/household-notification-ledger/set-one-household-notification-hidden-off-by-its-id" => Some(NativeCommand::NotificationUnhide),
+        #[cfg(leaf_notifications)]
+        "appliance/household-notification-ledger/retire-one-household-notification-from-view-by-its-id" => Some(NativeCommand::NotificationRetire),
         #[cfg(leaf_storage_backup_pair)]
         "storage/backup-box-pairing/add-a-pending-member-for-a-lan-box-that-requests-pairing" => Some(NativeCommand::BackupPairRequest),
         #[cfg(leaf_storage_backup_pair)]
@@ -761,7 +766,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             response_to_primitive_value(crate::routes::leaf_notifications::list_all_named(caller.headers).await).await
         }
         #[cfg(leaf_notifications)]
-        Some(cmd @ (NativeCommand::NotificationAdmit | NativeCommand::NotificationHide | NativeCommand::NotificationUnhide)) => {
+        Some(cmd @ (NativeCommand::NotificationAdmit | NativeCommand::NotificationHide | NativeCommand::NotificationUnhide | NativeCommand::NotificationRetire)) => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
             let Some(id) = payload.get("id").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned) else {
                 return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"firstMissingSignal":"notification-row-invalid","outcome":"request-invalid"}));
@@ -772,6 +777,10 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     crate::routes::leaf_notifications::accept_named(id, caller.headers, payload).await
                 }
                 NativeCommand::NotificationHide => crate::routes::leaf_notifications::set_hidden_named(id, true).await,
+                NativeCommand::NotificationRetire => {
+                    let caller = crate::gate::door::current_caller().unwrap_or_default();
+                    crate::routes::leaf_notifications::dismiss_named(id, caller.headers).await
+                }
                 _ => crate::routes::leaf_notifications::set_hidden_named(id, false).await,
             };
             response_to_primitive_value(response).await

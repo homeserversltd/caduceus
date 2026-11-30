@@ -656,6 +656,10 @@ pub(crate) async fn accept_named(id: String, headers: HeaderMap, payload: Value)
     .await
 }
 
+pub(crate) async fn dismiss_named(id: String, headers: HeaderMap) -> Response {
+    action(axum::extract::Path((id, "dismiss".to_owned())), headers, None).await
+}
+
 async fn dismiss(
     axum::extract::Path(id): axum::extract::Path<String>,
     headers: HeaderMap,
