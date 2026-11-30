@@ -3,16 +3,18 @@ use crate::{gate::snake, shared::config, stats};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::{
-    fs,
-    path::Path,
     sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Mutex},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+const PROBE_INTERVAL: Duration = Duration::from_secs(10);
+const FAILURE_BACKOFF: Duration = Duration::from_secs(60);
+
 static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static REV: AtomicU64 = AtomicU64::new(1);
 static LAST_FAILURE: Mutex<Option<Instant>> = Mutex::new(None);
+static LAST_PROBE: Mutex<Option<Instant>> = Mutex::new(None);
 static REFUSAL: Mutex<Option<Value>> = Mutex::new(None);
 static STARTED: AtomicBool = AtomicBool::new(false);
 // Hold row publication, its revision and the in-flight transition together.
@@ -39,34 +41,9 @@ fn declaration() -> Result<Option<Value>, String> {
     }
 }
 
-fn fingerprint(config: &Value) -> Result<String, String> {
-    let shelf = config["shelf"].as_str().ok_or("local-ai-shelf-invalid")?;
-    if !Path::new(shelf).is_absolute() { return Err("local-ai-shelf-invalid".into()); }
-    let mut files = Vec::new();
-    for item in fs::read_dir(shelf).map_err(|_| "local-ai-shelf-unavailable")? {
-        let item = item.map_err(|_| "local-ai-shelf-unavailable")?;
-        let name = item.file_name().into_string().map_err(|_| "local-ai-shelf-name-invalid")?;
-        if !name.ends_with(".gguf") { continue; }
-        let meta = item.metadata().map_err(|_| "local-ai-shelf-stat-failed")?;
-        if !meta.is_file() { continue; }
-        let modified = meta.modified().map_err(|_| "local-ai-shelf-stat-failed")?
-            .duration_since(UNIX_EPOCH).map_err(|_| "local-ai-shelf-stat-failed")?.as_secs();
-        files.push((name, meta.len(), modified));
-    }
-    files.sort_by(|a,b| a.0.cmp(&b.0));
-    serde_json::to_string(&json!([shelf, files, config.get("slots").unwrap_or(&Value::Null)]))
-        .map_err(|e| e.to_string())
-}
-
 fn refresh() -> Result<(), Value> {
-    let config = declaration().map_err(|e| json!({"ok":false,"error":e}))?
-        .ok_or_else(|| json!({"ok":false,"error":"local-ai-config-unavailable"}))?;
-    let fingerprint = fingerprint(&config).map_err(|e| json!({"ok":false,"error":e}))?;
     let stored = row().map_err(|_| json!({"ok":false,"error":"caduceus-stats-store-unavailable"}))?;
-    // A stale request can race a just-finished refresh; check the row again
-    // after winning the gate before spending a staff crossing.
-    if stored.as_ref().is_some_and(|r| r.0 == fingerprint) { return Ok(()); }
-    let known = stored.map(|r| r.1).unwrap_or_else(|| json!({}));
+    let known = stored.as_ref().map(|r| r.1.clone()).unwrap_or_else(|| json!({}));
     let crossing = snake::crossing_path_with_timeout("local-ai/library", &json!({"known":known}), Duration::from_secs(30))
         .map_err(|e| json!({"ok":false,"error":e}))?;
     let mut answer = crossing.get("receiptPayload").cloned().ok_or_else(|| json!({"ok":false,"error":"local-ai-staff-reply-missing"}))?;
@@ -75,6 +52,9 @@ fn refresh() -> Result<(), Value> {
         || answer.get("converged").and_then(Value::as_bool) == Some(false) { return Err(answer); }
     let object = answer.as_object_mut().ok_or_else(|| json!({"ok":false,"error":"local-ai-staff-reply-invalid"}))?;
     let facts = object.remove("facts").filter(Value::is_object).unwrap_or_else(|| json!({}));
+    let fingerprint = serde_json::to_string(&json!([facts, answer.get("saves"), answer.get("unavailable_saves"), answer.get("formula"), answer.get("kv_estimate"), answer.get("shelf")]))
+        .map_err(|e| json!({"ok":false,"error":e.to_string()}))?;
+    if stored.as_ref().is_some_and(|r| r.0 == fingerprint) { return Ok(()); }
     let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
     let store = || -> Result<(), String> {
         let mut db = stats::open_db()?.lock().map_err(|_| "stats-lock".to_owned())?;
@@ -90,8 +70,12 @@ fn refresh() -> Result<(), Value> {
 
 fn trigger() {
     let last = LAST_FAILURE.lock().unwrap_or_else(|e| e.into_inner());
-    if last.is_some_and(|at| at.elapsed() < Duration::from_secs(60)) { return; }
+    if last.is_some_and(|at| at.elapsed() < FAILURE_BACKOFF) { return; }
+    let mut probe = LAST_PROBE.lock().unwrap_or_else(|e| e.into_inner());
+    if probe.is_some_and(|at| at.elapsed() < PROBE_INTERVAL) { return; }
     if IN_FLIGHT.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() { return; }
+    *probe = Some(Instant::now());
+    drop(probe);
     drop(last);
     *REFUSAL.lock().unwrap_or_else(|e| e.into_inner()) = None;
     if thread::Builder::new().name("caduceus-local-ai-library".into()).spawn(|| {
@@ -118,25 +102,16 @@ fn trigger() {
     }
 }
 
-fn maybe_refresh(config: &Value, stored: &Option<Row>) {
-    match fingerprint(config) {
-        Ok(current) if stored.as_ref().map(|r| &r.0) == Some(&current) => (),
-        _ => trigger(),
-    }
-}
-
 pub(crate) fn warm_once() {
     if STARTED.swap(true, Ordering::AcqRel) { return; }
     let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
-    if let Ok(Some(config)) = declaration() {
-        if let Ok(stored) = row() { maybe_refresh(&config, &stored); }
-    }
+    if let Ok(Some(_)) = declaration() { trigger(); }
 }
 
 pub(crate) fn read() -> Result<Value, Value> {
     let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
     let stored = row().map_err(|_| json!({"ok":false,"error":"caduceus-stats-store-unavailable"}))?;
-    if let Ok(Some(config)) = declaration() { maybe_refresh(&config, &stored); }
+    if let Ok(Some(_)) = declaration() { trigger(); }
     let refreshing = IN_FLIGHT.load(Ordering::Acquire);
     if let Some((_, _, mut answer, at)) = stored {
         if let Some(object) = answer.as_object_mut() {
