@@ -6,6 +6,7 @@
     "required": ["state"]
   },
   "exousia": true,
+  "mutation_allowed": null,
   "returns": {
     "timer": {"type": ["string", "null"], "meaning": "Timer name, or null before action validation."},
     "enabled": {"type": ["string", "null"], "meaning": "Systemd enabled state, or null when unobserved."},
