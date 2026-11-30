@@ -14,7 +14,7 @@
     "devices": {"type": "array"},
     "firstMissingSignal": {
       "type": "string",
-      "enum": ["none", "exousia-pin-required", "exousia-pin-wrong", "caduceus-pjlink-catalog-import-required", "caduceus-identity-missing", "caduceus-operation-failed", "caduceus-blocking-task-join-failed"]
+      "enum": ["none", "exousia-pin-required", "exousia-pin-wrong", "exousia-config-unreadable", "exousia-pin-not-yet-provisioned", "caduceus-pjlink-catalog-import-required", "caduceus-identity-missing", "caduceus-operation-failed", "caduceus-blocking-task-join-failed"]
     }
   }
 }

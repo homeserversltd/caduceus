@@ -399,6 +399,7 @@
     "storage/backup/pair/copy-now",
     "storage/backup/pair/list",
     "storage/backup/pair/revoke",
+    "storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage",
     "storage/disk/census",
     "storage/disk/partlabel/assign",
     "storage/disk/test",

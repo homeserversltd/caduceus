@@ -1,0 +1,20 @@
+{
+  "namespace": "storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["disk census"],
+  "serve": [
+    {"rust": "storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage"}
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage",
+  "body": "optional",
+  "mutation_allowed": false,
+  "status_table": {
+    "ok": 200,
+    "forbidden": 403,
+    "failed": 503
+  }
+}

@@ -250,6 +250,7 @@
     "sound/follow",
     "storage/backup/drive/ask",
     "storage/backup/drive/card",
+    "storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage",
     "storage/disk/census",
     "storage/disk/test",
     "storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target",

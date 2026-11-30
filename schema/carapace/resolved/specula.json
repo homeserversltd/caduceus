@@ -449,6 +449,7 @@
     "storage/backup/pair/revoke",
     "storage/categories",
     "storage/categories/scan",
+    "storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage",
     "storage/disk/census",
     "storage/disk/partlabel/assign",
     "storage/disk/test",

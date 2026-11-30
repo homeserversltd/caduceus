@@ -30,6 +30,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
     "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
     "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note",
+    "storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage",
     "network/lan-devices/list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names",
     "appliance/hyalos-appliance-log/list-one-page-of-the-harmonia-receipt-ledger-by-its-page-per-page-and-module",
     "appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it",
@@ -253,6 +254,8 @@ enum NativeCommand {
     KeymanAdminPassword,
     #[cfg(leaf_keyman_secret)]
     KeymanSecretSet,
+    #[cfg(leaf_storage_disk_census)]
+    DiskCensusRead,
     #[cfg(leaf_network_devices)]
     LanDevicesList,
     #[cfg(leaf_log_receipts)]
@@ -485,6 +488,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password" => Some(NativeCommand::KeymanAdminPassword),
         #[cfg(leaf_keyman_secret)]
         "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note" => Some(NativeCommand::KeymanSecretSet),
+        #[cfg(leaf_storage_disk_census)]
+        "storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage" => Some(NativeCommand::DiskCensusRead),
         #[cfg(leaf_network_devices)]
         "network/lan-devices/list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names" => Some(NativeCommand::LanDevicesList),
         #[cfg(leaf_log_receipts)]
@@ -983,6 +988,14 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             }
             Ok(answer)
         },
+        #[cfg(leaf_storage_disk_census)]
+        Some(NativeCommand::DiskCensusRead) => {
+            match crate::gate::blocking_task("disk census", crate::routes::leaf_storage_disk_census::census_json).await {
+                Ok(Ok(value)) => Ok(value),
+                Ok(Err(error)) => Ok(native_error(crate::gate::missing_signal(&error), "failed")),
+                Err(error) => Ok(native_api_error(error)),
+            }
+        }
         #[cfg(leaf_network_devices)]
         Some(NativeCommand::LanDevicesList) => Ok(crate::routes::leaf_network_devices::answer_json().await),
         #[cfg(leaf_log_receipts)]
