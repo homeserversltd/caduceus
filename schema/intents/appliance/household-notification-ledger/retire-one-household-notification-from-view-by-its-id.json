@@ -17,7 +17,7 @@
     "firstMissingSignal": {
       "type": "string",
       "meaning": "The fixed refusal from the dismiss path.",
-      "enum": ["notification-act-on-homeserver", "link-up-admin-required", "link-up-busy", "notification-state-unavailable", "notification-absent", "notification-not-pending"]
+      "enum": ["notification-act-on-homeserver", "link-up-admin-required", "link-up-busy", "notification-state-unavailable", "notification-absent", "notification-not-pending", "notification-row-invalid"]
     }
   }
 }

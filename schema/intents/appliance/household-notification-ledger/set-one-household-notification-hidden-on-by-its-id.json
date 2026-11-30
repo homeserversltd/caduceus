@@ -12,6 +12,6 @@
     "ok": {"type": ["boolean", "string", "number", "null", "array", "object"], "meaning": "True on local gateway update and false on local refusal; a bound forwarded receipt is passed through unchanged."},
     "id": {"type": ["string", "number", "boolean", "null", "array", "object"], "meaning": "The supplied identifier on local gateway success; a bound forwarded receipt can contain its own value or omit it."},
     "hidden": {"type": ["boolean", "string", "number", "null", "array", "object"], "meaning": "The local gateway writes true; a bound forwarded receipt can contain its own value or omit it."},
-    "firstMissingSignal": {"type": ["string", "number", "boolean", "null", "array", "object"], "meaning": "The enum lists locally generated literal refusals. A forwarded, bound gateway reply is passed through and can carry firstMissingSignal of any JSON type.", "enum": ["notification-gateway-unreachable", "notification-state-unavailable", "notification-absent"]}
+    "firstMissingSignal": {"type": ["string", "number", "boolean", "null", "array", "object"], "meaning": "The enum lists locally generated literal refusals. A forwarded, bound gateway reply is passed through and can carry firstMissingSignal of any JSON type.", "enum": ["notification-gateway-unreachable", "notification-state-unavailable", "notification-absent", "notification-row-invalid"]}
   }
 }
