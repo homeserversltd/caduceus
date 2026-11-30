@@ -1,0 +1,23 @@
+{
+  "namespace": "network/unbound-dns-blocklist/converge-the-unbound-blocklist-from-its-declared-sources-now",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "network/unbound-dns-blocklist/converge-the-unbound-blocklist-from-its-declared-sources-now"
+    }
+  ],
+  "commands": [
+    "network dns resolver blocklist-update"
+  ],
+  "needs": [
+    "unbound"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/unbound-dns-blocklist/converge-the-unbound-blocklist-from-its-declared-sources-now",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "administrative": true,
+  "mutation_allowed": true,
+  "deadline_seconds": 300
+}
