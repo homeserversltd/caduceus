@@ -1,0 +1,16 @@
+{
+  "namespace": "appliance/portal-registry/set-one-portal-entry-by-its-slug-from-an-entry-body",
+  "admittance": "open",
+  "administrative": true,
+  "ledger_deed": {"organ": "portals", "verb": "put", "target": "portals"},
+  "flags": {"posture": "public-safe"},
+  "profiles": ["homeserver", "homesi", "specula"],
+  "needs": ["portals"],
+  "commands": ["staff intent"],
+  "serve": [{"rust": "appliance/portal-registry/set-one-portal-entry-by-its-slug-from-an-entry-body"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/portal-registry/set-one-portal-entry-by-its-slug-from-an-entry-body",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {"ok": 200, "unprocessable": 422, "failed": 503}
+}

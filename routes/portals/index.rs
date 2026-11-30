@@ -451,17 +451,16 @@ fn deed(verb: &'static str, started: Instant, result: Result<Value, String>) -> 
     response(result)
 }
 
-async fn get() -> Response {
+pub(crate) async fn read_named() -> Response {
     match crate::gate::blocking_task("portals read", read_door).await {
         Ok(result) => response(result),
         Err(error) => error.into_response(),
     }
 }
 
-async fn put(Path(slug): Path<String>, body: Result<Json<Value>, JsonRejection>) -> Response {
-    let started = Instant::now();
+pub(crate) async fn put_named(slug: String, body: Result<Value, ()>, started: Instant) -> Response {
     let body = match body {
-        Ok(Json(body)) => body,
+        Ok(body) => body,
         Err(_) => return deed("put", started, Err("caduceus-portals-json-invalid".into())),
     };
     match crate::gate::blocking_task("portals put", move || upsert(&slug, body)).await {
@@ -470,12 +469,25 @@ async fn put(Path(slug): Path<String>, body: Result<Json<Value>, JsonRejection>)
     }
 }
 
-async fn delete(Path(slug): Path<String>) -> Response {
+pub(crate) async fn delete_named(slug: String) -> Response {
     let started = Instant::now();
     match crate::gate::blocking_task("portals delete", move || remove(&slug)).await {
         Ok(result) => deed("delete", started, result),
         Err(error) => error.into_response(),
     }
+}
+
+async fn get() -> Response {
+    read_named().await
+}
+
+async fn put(Path(slug): Path<String>, body: Result<Json<Value>, JsonRejection>) -> Response {
+    let started = Instant::now();
+    put_named(slug, body.map(|Json(value)| value).map_err(|_| ()), started).await
+}
+
+async fn delete(Path(slug): Path<String>) -> Response {
+    delete_named(slug).await
 }
 
 pub fn register(router: axum::Router) -> axum::Router {

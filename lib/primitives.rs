@@ -67,6 +67,9 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id",
     "appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file",
     "appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id",
+    "appliance/portal-registry/list-every-portal-entry-from-the-household-config",
+    "appliance/portal-registry/set-one-portal-entry-by-its-slug-from-an-entry-body",
+    "appliance/portal-registry/remove-one-portal-entry-by-its-slug",
     "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying",
     "appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now",
     "hermes/kanban-manager/disable-the-kanban-beat-routine-unless-the-asked-position-is-ours",
@@ -305,6 +308,12 @@ enum NativeCommand {
     CartridgeList,
     #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
     CartridgeRemove,
+    #[cfg(leaf_portals)]
+    PortalRegistryList,
+    #[cfg(leaf_portals)]
+    PortalRegistrySet,
+    #[cfg(leaf_portals)]
+    PortalRegistryRemove,
     #[cfg(leaf_update_module)]
     ModuleVerify,
     #[cfg(leaf_update_module)]
@@ -521,6 +530,12 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file" => Some(NativeCommand::CartridgeList),
         #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
         "appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id" => Some(NativeCommand::CartridgeRemove),
+        #[cfg(leaf_portals)]
+        "appliance/portal-registry/list-every-portal-entry-from-the-household-config" => Some(NativeCommand::PortalRegistryList),
+        #[cfg(leaf_portals)]
+        "appliance/portal-registry/set-one-portal-entry-by-its-slug-from-an-entry-body" => Some(NativeCommand::PortalRegistrySet),
+        #[cfg(leaf_portals)]
+        "appliance/portal-registry/remove-one-portal-entry-by-its-slug" => Some(NativeCommand::PortalRegistryRemove),
         #[cfg(leaf_update_module)]
         "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying" => Some(NativeCommand::ModuleVerify),
         #[cfg(leaf_update_module)]
@@ -629,7 +644,7 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
 }
 
-#[cfg(any(leaf_keyman_secret, leaf_network_cert_trust, leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey, leaf_transmission_keys, leaf_transmission_keys_replace, leaf_transmission_keys_rotate))]
+#[cfg(any(leaf_portals, leaf_keyman_secret, leaf_network_cert_trust, leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey, leaf_transmission_keys, leaf_transmission_keys_replace, leaf_transmission_keys_rotate))]
 async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
     let status = response.status().as_u16();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await
@@ -1144,6 +1159,25 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     Ok(serde_json::json!({"ok": false, "firstMissingSignal": err.signal, "outcome": outcome}))
                 }
             }
+        }
+        #[cfg(leaf_portals)]
+        Some(cmd @ (NativeCommand::PortalRegistryList | NativeCommand::PortalRegistrySet | NativeCommand::PortalRegistryRemove)) => {
+            let response = match cmd {
+                NativeCommand::PortalRegistryList => crate::routes::leaf_portals::read_named().await,
+                NativeCommand::PortalRegistrySet => {
+                    let mut payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+                    let slug = payload.as_object_mut().and_then(|p| p.remove("slug")).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+                    crate::routes::leaf_portals::put_named(slug, Ok(payload), std::time::Instant::now()).await
+                }
+                _ => {
+                    let slug = envelope.get("payload").and_then(|p| p.get("slug")).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+                    crate::routes::leaf_portals::delete_named(slug).await
+                }
+            };
+            let unprocessable = response.status() == axum::http::StatusCode::UNPROCESSABLE_ENTITY;
+            let mut value = response_to_primitive_value(response).await?;
+            if unprocessable { value["outcome"] = serde_json::json!("unprocessable"); }
+            Ok(value)
         }
         #[cfg(leaf_update_module)]
         Some(action @ (NativeCommand::ModuleVerify | NativeCommand::ModuleConverge)) => {
