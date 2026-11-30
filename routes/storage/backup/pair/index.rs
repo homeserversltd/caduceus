@@ -255,8 +255,12 @@ fn list() -> Result<Value, Failure> {
     let has_ruyi: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='ruyi')", [], |r| r.get(0)).map_err(|_| UNAVAILABLE)?;
     let sql = if has_ruyi { "SELECT p.mac,COALESCE(json_extract(r.row,'$.hostname'),p.hostname),p.ipv4,p.state,p.requested_at,p.accepted_at,p.report_outcome,p.report_signal,p.report_at,p.report_duration_ms FROM backup_pairs p LEFT JOIN ruyi r ON r.mac=p.mac ORDER BY CASE p.state WHEN 'accepted' THEN 0 ELSE 1 END, CASE WHEN p.state='accepted' THEN p.accepted_at ELSE p.requested_at END, p.mac" } else { "SELECT mac,hostname,ipv4,state,requested_at,accepted_at,report_outcome,report_signal,report_at,report_duration_ms FROM backup_pairs ORDER BY CASE state WHEN 'accepted' THEN 0 ELSE 1 END, CASE WHEN state='accepted' THEN accepted_at ELSE requested_at END, mac" };
     let mut query = db.prepare(sql).map_err(|_| UNAVAILABLE)?;
-    let rows = query.query_map([], |r| Ok(json!({"mac":r.get::<_,String>(0)?,"hostname":r.get::<_,Option<String>>(1)?,"ipv4":r.get::<_,Option<String>>(2)?,"state":r.get::<_,String>(3)?,"requested_at":r.get::<_,i64>(4)?,"accepted_at":r.get::<_,Option<i64>>(5)?,"report_outcome":r.get::<_,Option<String>>(6)?,"report_signal":r.get::<_,Option<String>>(7)?,"report_at":r.get::<_,Option<String>>(8)?,"report_duration_ms":r.get::<_,Option<i64>>(9)?}))).map_err(|_| UNAVAILABLE)?;
-    let rows = rows.collect::<Result<Vec<_>,_>>().map_err(|_| UNAVAILABLE)?;
+    let rows = query.query_map([], |r| Ok(json!({"mac":r.get::<_,String>(0)?,"hostname":r.get::<_,Option<String>>(1)?,"ipv4":r.get::<_,Option<String>>(2)?,"state":r.get::<_,String>(3)?,"requested_at":r.get::<_,i64>(4)?,"accepted_at":r.get::<_,Option<i64>>(5)?,"report_outcome":r.get::<_,Option<String>>(6)?,"report_signal":r.get::<_,Option<String>>(7)?,"report_at":r.get::<_,Option<String>>(8)?,"report_duration_ms":r.get::<_,Option<i64>>(9)?,"asked_at":null}))).map_err(|_| UNAVAILABLE)?;
+    let mut rows = rows.collect::<Result<Vec<_>,_>>().map_err(|_| UNAVAILABLE)?;
+    let sql = if has_ruyi { "SELECT a.mac,COALESCE(json_extract(r.row,'$.hostname'),a.hostname),a.ipv4,a.asked_at FROM backup_pair_asks a LEFT JOIN ruyi r ON r.mac=a.mac WHERE NOT EXISTS(SELECT 1 FROM backup_pairs p WHERE p.mac=a.mac) ORDER BY a.asked_at,a.mac" } else { "SELECT a.mac,a.hostname,a.ipv4,a.asked_at FROM backup_pair_asks a WHERE NOT EXISTS(SELECT 1 FROM backup_pairs p WHERE p.mac=a.mac) ORDER BY a.asked_at,a.mac" };
+    let mut query = db.prepare(sql).map_err(|_| UNAVAILABLE)?;
+    let asks = query.query_map([], |r| Ok(json!({"mac":r.get::<_,String>(0)?,"hostname":r.get::<_,Option<String>>(1)?,"ipv4":r.get::<_,Option<String>>(2)?,"state":"asked","asked_at":r.get::<_,i64>(3)?,"requested_at":null,"accepted_at":null,"report_outcome":null,"report_signal":null,"report_at":null,"report_duration_ms":null}))).map_err(|_| UNAVAILABLE)?;
+    rows.extend(asks.collect::<Result<Vec<_>,_>>().map_err(|_| UNAVAILABLE)?);
     Ok(json!({"ok":true,"pairs":rows}))
     })
 }
@@ -359,7 +363,7 @@ async fn ask(mac: String, box_pin: String) -> Result<(Value, bool), Failure> {
         .ok_or((StatusCode::BAD_GATEWAY, "backup-pair-box-unreachable"))?;
     let inlet = inlet_name(&hostname)?;
     let key = mac.clone(); let name = inlet.clone();
-    let taken = blocking(move || with_db(|db| db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pairs WHERE mac<>?1 AND inlet_name=?2 UNION ALL SELECT 1 FROM backup_pair_asks WHERE mac<>?1 AND inlet_name=?2)", params![key,name], |r| r.get::<_,bool>(0)).map_err(|_| UNAVAILABLE))).await?;
+    let taken = blocking(move || with_db(|db| db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pairs WHERE mac<>?1 AND inlet_name=?2) OR EXISTS(SELECT 1 FROM backup_pair_asks WHERE mac<>?1 AND inlet_name=?2)", params![key,name], |r| r.get::<_,bool>(0)).map_err(|_| UNAVAILABLE))).await?;
     if taken { return Err((StatusCode::CONFLICT, "backup-pair-inlet-name-taken")); }
     let checked = act(&mac, &box_pin, "pin-check", None).await.map_err(|_| (StatusCode::BAD_GATEWAY, "backup-pair-box-unreachable"))?;
     if checked.pointer("/answers/0/signal").and_then(Value::as_str) == Some("exousia-pin-wrong") { return Err((StatusCode::FORBIDDEN, "backup-pair-box-pin-wrong")); }
@@ -461,6 +465,26 @@ async fn accept(mac: String, pin: String) -> Result<(Value, bool), Failure> {
 }
 
 async fn revoke(mac: String) -> Result<(Value, bool), Failure> {
+    if !valid_mac(&mac) { return Err(INVALID); }
+    let key = mac.clone();
+    let ask_inlet: Option<String> = blocking(move || with_db(|db| {
+        db.query_row("SELECT inlet_name FROM backup_pair_asks WHERE mac=?1", [&key], |r| r.get(0)).optional().map_err(|_| UNAVAILABLE)
+    })).await?;
+    if let Some(inlet) = ask_inlet.as_ref() {
+        let key = mac.clone();
+        #[cfg(leaf_notifications)]
+        let cleared = blocking(move || Ok(crate::routes::leaf_notifications::clear_update_check(json!({"clear":true,"notification":{"id":format!("backup-pair-ask:{key}"),"kind":"backup-pair-ask"}})))).await?;
+        #[cfg(not(leaf_notifications))]
+        let cleared = { let _ = key; false };
+        if !cleared { return Err(UNAVAILABLE); }
+        let key = mac.clone(); let name = inlet.clone();
+        blocking(move || undo_ask(&key, &name)).await?;
+    }
+    let key = mac.clone();
+    let paired = blocking(move || with_db(|db| db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pairs WHERE mac=?1)", [&key], |r| r.get::<_,bool>(0)).map_err(|_| UNAVAILABLE))).await?;
+    if !paired {
+        return if ask_inlet.is_some() { Ok((json!({"ok":true}), true)) } else { Err((StatusCode::NOT_FOUND, "backup-pair-unknown")) };
+    }
     let key = mac.clone();
     let (_, inlet, _) = blocking(move || {
         let row = pair_row(&key)?;
@@ -605,7 +629,11 @@ pub(crate) async fn handle_named(
             drop(body);
             let _guard = PAIR_LOCK.lock().await;
             ask(mac, box_pin).await
-        } else if verb == "accept" || verb == "revoke" {
+        } else if verb == "revoke" {
+            let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();
+            let _guard = PAIR_LOCK.lock().await;
+            revoke(mac).await
+        } else if verb == "accept" {
             let pin = body.pointer("/flags/exousia/pin").and_then(Value::as_str).unwrap_or("").to_owned();
             let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();
             let box_pin = body.pointer("/flags/inlet/pin").and_then(Value::as_str).unwrap_or("").to_owned();
@@ -619,7 +647,7 @@ pub(crate) async fn handle_named(
                 Err(error) => Err(error),
                 Ok(()) => {
                     let _guard = PAIR_LOCK.lock().await;
-                    if verb == "accept" { accept(mac, box_pin).await } else { revoke(mac).await }
+                    accept(mac, box_pin).await
                 },
             }
         } else if verb == "request" || verb == "report" {
