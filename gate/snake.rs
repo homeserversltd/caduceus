@@ -392,7 +392,10 @@ fn staff_socket_exchange(
     let exit = value.get("exit").and_then(Value::as_i64).filter(|v| (-64..=255).contains(v)).ok_or("caduceus-staff-socket-exit-invalid")? as i32;
     let stdout = value.get("stdout").and_then(Value::as_str).ok_or("caduceus-staff-socket-stdout-invalid")?.as_bytes().to_vec();
     let stderr = value.get("stderr").and_then(Value::as_str).ok_or("caduceus-staff-socket-stderr-invalid")?.as_bytes().to_vec();
-    if stdout.len() > MAX_CHORD_OUTPUT_BYTES || stderr.len() > MAX_OUTPUT_BYTES { return Err("caduceus-staff-socket-output-too-large".into()); }
+    if stdout.len() > MAX_CHORD_OUTPUT_BYTES {
+        return Err(format!("caduceus-staff-socket-output-too-large bound={} read={}", MAX_CHORD_OUTPUT_BYTES, stdout.len()));
+    }
+    if stderr.len() > MAX_OUTPUT_BYTES { return Err("caduceus-staff-socket-output-too-large".into()); }
     let wait_status = if exit < 0 { -exit } else { exit << 8 };
     Ok(Some((ExitStatus::from_raw(wait_status), stdout, stderr)))
 }
