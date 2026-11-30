@@ -1,1 +1,1 @@
-{"namespace":"network/cert/trust","admittance":"open","flags":{},"serve":[],"commands":[{"name":"cert trust-install","needs":["desktop"]}],"needs":["all"]}
+{"namespace":"network/cert/trust","admittance":"open","flags":{},"serve":[],"commands":[{"name":"cert trust-install","needs":["desktop"]}],"needs":["all"],"operations":[{"method":"POST","path":"/api/v1/cert/trust-install","administrative":true,"needs":["all"],"commands":[]}]}

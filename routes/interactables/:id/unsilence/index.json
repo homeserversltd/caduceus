@@ -1,1 +1,1 @@
-{"namespace":"interactables/:id/unsilence","admittance":"open","flags":{},"serve":[],"commands":["interactable unsilence"],"needs":["all"]}
+{"namespace":"interactables/:id/unsilence","admittance":"open","flags":{},"serve":[],"commands":["interactable unsilence"],"needs":["all"],"operations":[{"method":"POST","path":"/api/v1/interactables/:id/unsilence","administrative":true,"needs":["all"],"commands":[]}]}
