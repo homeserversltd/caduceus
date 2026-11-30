@@ -577,7 +577,7 @@ fn staff_actuator_receipt(actuator_id: &str, band: &str, metadata: Value) -> Res
     Ok(receipt)
 }
 
-fn ingress_root() -> PathBuf {
+pub fn ingress_root() -> PathBuf {
     std::env::var_os("CADUCEUS_FILE_INGRESS_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/mnt/nas"))

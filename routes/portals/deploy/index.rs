@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
+    os::unix::fs::MetadataExt,
     path::{Path as FsPath, PathBuf},
     sync::OnceLock,
     time::{SystemTime, UNIX_EPOCH},
@@ -259,21 +260,48 @@ pub(crate) async fn start_session(
     );
     let target_path = match crate::gate::blocking_task("file ingress start", move || {
         let target_path = crate::routes::staff::file_ingress_target(&logical_target)
-            .map_err(|signal| signal.to_string())?;
+            .map_err(|signal| (StatusCode::BAD_REQUEST, signal.to_string()))?;
+        let root = crate::routes::staff::ingress_root();
+        let relative_parent = target_path.parent()
+            .and_then(|parent| parent.strip_prefix(&root).ok())
+            .ok_or_else(|| (StatusCode::BAD_REQUEST, "caduceus-file-ingress-destination-invalid".to_string()))?;
+        let mut directory = String::from("/mnt/nas");
+        for component in relative_parent.components() {
+            directory.push('/');
+            directory.push_str(&component.as_os_str().to_string_lossy());
+        }
+        if let Ok(value) = crate::shared::config::get_json("tabs.upload.data.blacklist") {
+            if let Some(entries) = value.get("value").and_then(Value::as_array) {
+                if entries.iter().all(Value::is_string) && entries.iter().any(|entry| {
+                    let entry = entry.as_str().unwrap_or_default();
+                    directory == entry || directory.starts_with(&format!("{}/", entry.trim_end_matches('/')))
+                }) {
+                    return Err((StatusCode::FORBIDDEN, "upload-path-blacklisted".to_string()));
+                }
+            }
+        }
+        if std::env::var_os("CADUCEUS_FILE_INGRESS_ROOT").is_none() {
+            let mounted = root.parent().and_then(|parent| {
+                Some(std::fs::metadata(&root).ok()?.dev() != std::fs::metadata(parent).ok()?.dev())
+            }).unwrap_or(false);
+            if !mounted {
+                return Err((StatusCode::SERVICE_UNAVAILABLE, "caduceus-file-ingress-nas-unavailable".to_string()));
+            }
+        }
         if !target_path.parent().is_some_and(FsPath::is_dir) {
-            return Err("caduceus-file-ingress-destination-missing".to_string());
+            return Err((StatusCode::BAD_REQUEST, "caduceus-file-ingress-destination-missing".to_string()));
         }
         if std::fs::symlink_metadata(&target_path)
             .is_ok_and(|metadata| metadata.file_type().is_symlink())
         {
-            return Err("caduceus-file-ingress-target-symlink".to_string());
+            return Err((StatusCode::BAD_REQUEST, "caduceus-file-ingress-target-symlink".to_string()));
         }
-        Ok::<_, String>(target_path)
+        Ok::<_, (StatusCode, String)>(target_path)
     })
     .await
     {
         Ok(Ok(path)) => path,
-        Ok(Err(signal)) => return upload_error(StatusCode::BAD_REQUEST, &signal),
+        Ok(Err((status, signal))) => return upload_error(status, &signal),
         Err((status, Json(body))) => {
             return (status, Json(json!(body))).into_response();
         }
