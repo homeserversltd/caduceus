@@ -67,6 +67,47 @@ fn road_body(mac: &str, hostname: &str, thing: &str, entry: Value) -> Value {
     json!({"schema": row_schema(), "ok": true, "service": "caduceus", "seat": {"mac": mac, "hostname": hostname}, "thing": thing, "answers": [entry]})
 }
 
+pub(crate) async fn update_self(mac: &str) -> Result<(StatusCode, Json<Value>), Failure> {
+    let hostname = crate::shared::seat_identity::local_hostname();
+    let (status, Json(value)) = crate::routes::update_support::update_now_route(axum::http::HeaderMap::new()).await?;
+    let signal = value.get("firstMissingSignal").and_then(Value::as_str)
+        .filter(|s| !s.is_empty() && *s != "none").map(str::to_owned);
+    let entry = answer(mac, &hostname, true, signal, Some(value));
+    Ok((status, Json(road_body(mac, &hostname, "update-now", entry))))
+}
+
+pub(crate) fn project_update(value: &mut Value, target: &str) {
+    let signal = value.pointer("/answers/0/signal").and_then(Value::as_str)
+        .filter(|s| !s.is_empty() && *s != "none")
+        .or_else(|| value.get("firstMissingSignal").and_then(Value::as_str).filter(|s| !s.is_empty()))
+        .unwrap_or("none").to_owned();
+    let tag = value.pointer("/answers/0/hostname").and_then(Value::as_str)
+        .filter(|name| !name.is_empty() && *name != "unknown")
+        .unwrap_or(target).to_owned();
+    let update = value.pointer("/answers/0/answer/answers/0/answer")
+        .or_else(|| value.pointer("/answers/0/answer").filter(|v| v.get("answers").is_none()))
+        .cloned().unwrap_or(Value::Null);
+    let (success, line) = match signal.as_str() {
+        "exousia-pin-wrong" => (false, format!("That is not {tag}'s PIN")),
+        "exousia-pin-required" => (false, format!("Type {tag}'s PIN")),
+        "exousia-pin-not-yet-provisioned" => (false, format!("{tag} has no PIN set yet")),
+        "target-unknown" | "seat-mac-unknown" | "seat-mac-mismatch" => (false, format!("This house cannot confirm {tag} right now")),
+        "unreachable" | "timeout" => (false, format!("{tag} did not answer")),
+        "act-door-absent" => (false, format!("{tag} runs an older build that cannot take this")),
+        "harmonia-update-start-unconfirmed" => (true, format!("Handed to {tag}, not yet confirmed")),
+        "harmonia-update-busy" => (true, format!("{tag} is already updating")),
+        _ if update["state"] == "started" => (true, format!("Update started on {tag}")),
+        _ if update["state"] == "failed" || (update["state"] == "unknown" && update["ok"] != true) => (false, format!("{tag} could not start the update")),
+        _ => (false, "Update now was refused".to_owned()),
+    };
+    let pin_required = matches!(signal.as_str(), "exousia-pin-wrong" | "exousia-pin-required" | "exousia-pin-not-yet-provisioned");
+    value["update"] = update;
+    value["signal"] = json!(signal);
+    value["success"] = json!(success);
+    value["line"] = json!(line);
+    value["pinRequired"] = json!(pin_required);
+}
+
 pub(crate) async fn post(body: Bytes) -> Result<(StatusCode, Json<Value>), Failure> {
     if body.len() > 4096 {
         return Err(error(StatusCode::BAD_REQUEST, "road-act-body-invalid"));
@@ -104,6 +145,7 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
             None
         };
         drop(request);
+        if thing == "update-now" { return update_self(self_mac).await; }
         let hostname = crate::shared::seat_identity::local_hostname();
         let (status, value) = match thing.as_str() {
             "pin-check" => (StatusCode::OK, json!({"ok":true,"verified":true})),
@@ -122,7 +164,6 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
             },
             #[cfg(not(leaf_pid2))]
             "backup-enroll" | "backup-pull" => return Err(error(StatusCode::SERVICE_UNAVAILABLE, "pid2-unavailable")),
-            "update-now" => { let (status, Json(value)) = crate::routes::update_support::update_now_route(axum::http::HeaderMap::new()).await?; (status, value) },
             _ => return Err(error(StatusCode::BAD_REQUEST, "thing-undeclared")),
         };
         let signal = value.get("firstMissingSignal").and_then(Value::as_str)

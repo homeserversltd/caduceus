@@ -216,19 +216,40 @@ pub(crate) async fn post_stave(stave: Value) -> Result<(), Failure> {
     Ok(())
 }
 
+fn project_update_pin_requirements(value: &mut Value) {
+    let mac = crate::routes::leaf_ruyi::current_identity().mac;
+    let Some(rows) = value.get_mut("notifications").and_then(Value::as_array_mut) else { return; };
+    for row in rows {
+        if row.get("state").and_then(Value::as_str) != Some("pending") { continue; }
+        let Some(act) = row.get_mut("act").and_then(Value::as_object_mut) else { continue; };
+        if act.get("verb").and_then(Value::as_str) != Some("update-now") { continue; }
+        if let Some(mac) = mac.as_deref() {
+            let required = act.get("target").and_then(|target| target.get("mac")).and_then(Value::as_str)
+                .is_none_or(|target| !target.eq_ignore_ascii_case(mac));
+            act.insert("pin_required".into(), json!(required));
+        } else {
+            act.remove("pin_required");
+        }
+    }
+}
+
 async fn list(headers: HeaderMap, uri: axum::http::Uri) -> Response {
     let Ok(_permit) = READS.try_acquire() else { return refusal(unavailable("link-up-busy")); };
     let all = uri.query().is_some_and(|q| q.split('&').any(|part| part == "all=1"));
     if !gateway_profile() {
         if all { return Json(json!({"schema":SCHEMA,"notifications":[],"gateway":"history-on-homeserver"})).into_response(); }
         return match house::gateway_notifications().await {
-            Some(value) => Json(value).into_response(),
+            Some(mut value) => { project_update_pin_requirements(&mut value); Json(value).into_response() },
             None => Json(json!({"schema":SCHEMA,"notifications":[],"gateway":"unreachable"})).into_response(),
         };
     }
     if all { if let Err(error) = admin(&headers) { return refusal(error); } }
     match tokio::task::spawn_blocking(move || ledger::list(all)).await {
-        Ok(Ok(notifications)) => Json(json!({"schema":SCHEMA,"notifications":notifications})).into_response(),
+        Ok(Ok(notifications)) => {
+            let mut value = json!({"schema":SCHEMA,"notifications":notifications});
+            project_update_pin_requirements(&mut value);
+            Json(value).into_response()
+        },
         Ok(Err(error)) => refusal(error),
         Err(_) => refusal(unavailable("notification-state-unavailable")),
     }

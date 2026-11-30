@@ -1089,13 +1089,27 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             let pin = envelope.pointer("/flags/exousia/pin").and_then(serde_json::Value::as_str);
             let mut request = serde_json::json!({"schema": crate::routes::leaf_schema::row_schema(), "target": target, "thing": "update-now", "flags": {"exousia": {}}});
             if let Some(pin) = pin { request["flags"]["exousia"]["pin"] = serde_json::json!(pin); }
-            let response = match crate::routes::leaf_ruyi::road::post_value(request).await {
+            let identity = crate::routes::leaf_ruyi::current_identity();
+            let is_self = target.zip(identity.mac.as_deref())
+                .is_some_and(|(target, mac)| target.eq_ignore_ascii_case(mac));
+            let caller = crate::gate::door::current_caller().unwrap_or_default();
+            let document = caller.headers.get("x-caduceus-document").and_then(|v| v.to_str().ok()).unwrap_or("");
+            let token = caller.headers.get("x-caduceus-attendance").and_then(|v| v.to_str().ok());
+            let attended = is_self && crate::gate::document_attendance_admits(document, token).is_ok();
+            let result = if attended {
+                crate::routes::leaf_ruyi::road::update_self(identity.mac.as_deref().unwrap_or_default()).await
+            } else {
+                crate::routes::leaf_ruyi::road::post_value(request).await
+            };
+            let response = match result {
                 Ok(answer) => answer.into_response(),
                 Err(error) => ruyi_error_response(error, name),
             };
             let accepted = response.status() == axum::http::StatusCode::ACCEPTED;
             let mut value = response_to_primitive_value(response).await?;
             if accepted { value["outcome"] = serde_json::json!("accepted"); }
+            let tag = if is_self { crate::shared::seat_identity::local_hostname() } else { target.unwrap_or("unknown").to_owned() };
+            crate::routes::leaf_ruyi::road::project_update(&mut value, &tag);
             Ok(value)
         }
         #[cfg(leaf_ruyi)]
