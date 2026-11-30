@@ -15,6 +15,8 @@ static REV: AtomicU64 = AtomicU64::new(1);
 static LAST_FAILURE: Mutex<Option<Instant>> = Mutex::new(None);
 static REFUSAL: Mutex<Option<Value>> = Mutex::new(None);
 static STARTED: AtomicBool = AtomicBool::new(false);
+// Hold row publication, its revision and the in-flight transition together.
+static SNAPSHOT: Mutex<()> = Mutex::new(());
 
 type Row = (String, Value, Value, i64);
 
@@ -80,6 +82,7 @@ fn refresh() -> Result<(), Value> {
         tx.execute("INSERT INTO local_ai_library(id,fingerprint,facts,answer,updated_at) VALUES(1,?1,?2,?3,?4) ON CONFLICT(id) DO UPDATE SET fingerprint=excluded.fingerprint,facts=excluded.facts,answer=excluded.answer,updated_at=excluded.updated_at", params![fingerprint, facts.to_string(), answer.to_string(), at]).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())
     };
+    let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
     store().map_err(|_| json!({"ok":false,"error":"caduceus-stats-store-unavailable"}))?;
     REV.fetch_add(1, Ordering::AcqRel);
     Ok(())
@@ -93,7 +96,12 @@ fn trigger() {
     *REFUSAL.lock().unwrap_or_else(|e| e.into_inner()) = None;
     if thread::Builder::new().name("caduceus-local-ai-library".into()).spawn(|| {
         struct Guard;
-        impl Drop for Guard { fn drop(&mut self) { IN_FLIGHT.store(false, Ordering::Release); } }
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+                IN_FLIGHT.store(false, Ordering::Release);
+            }
+        }
         let _guard = Guard;
         if let Err(refusal) = refresh() {
             *LAST_FAILURE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
@@ -119,12 +127,14 @@ fn maybe_refresh(config: &Value, stored: &Option<Row>) {
 
 pub(crate) fn warm_once() {
     if STARTED.swap(true, Ordering::AcqRel) { return; }
+    let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
     if let Ok(Some(config)) = declaration() {
         if let Ok(stored) = row() { maybe_refresh(&config, &stored); }
     }
 }
 
 pub(crate) fn read() -> Result<Value, Value> {
+    let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
     let stored = row().map_err(|_| json!({"ok":false,"error":"caduceus-stats-store-unavailable"}))?;
     if let Ok(Some(config)) = declaration() { maybe_refresh(&config, &stored); }
     let refreshing = IN_FLIGHT.load(Ordering::Acquire);
@@ -144,6 +154,7 @@ pub(crate) fn read() -> Result<Value, Value> {
 }
 
 pub(crate) fn sample() -> Value {
+    let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
     if !matches!(declaration(), Ok(Some(_))) { return Value::Null; }
     let as_of = row().ok().flatten().map(|r| r.3);
     json!({"rev": REV.load(Ordering::Acquire), "as_of":as_of, "refreshing":IN_FLIGHT.load(Ordering::Acquire)})
