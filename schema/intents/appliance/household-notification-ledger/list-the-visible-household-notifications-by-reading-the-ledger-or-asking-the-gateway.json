@@ -1,0 +1,17 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/household-notification-ledger/list-the-visible-household-notifications-by-reading-the-ledger-or-asking-the-gateway",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "schema": {"type": "string", "meaning": "The notification response's schema.", "const": "caduceus.notifications.v1"},
+    "notifications": {"type": "array", "meaning": "Visible household notification rows from the local ledger or gateway."},
+    "gateway": {"type": "string", "meaning": "The gateway did not answer.", "const": "unreachable"},
+    "ok": {"type": "boolean", "meaning": "False on a locally generated refusal; success need not contain ok.", "const": false},
+    "firstMissingSignal": {"type": "string", "meaning": "Locally generated refusal.", "enum": ["link-up-busy", "notification-state-unavailable"]}
+  }
+}
