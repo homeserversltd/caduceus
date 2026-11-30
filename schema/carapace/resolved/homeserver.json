@@ -399,6 +399,7 @@
     "storage/nas-import/run",
     "storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target",
     "storage/nas-ingress-upload-session/remove-an-upload-session-and-its-spool-file-by-its-upload-id",
+    "storage/nas-ingress-upload-session/send-one-indexed-chunk-into-an-upload-session-by-its-upload-id-and-by-its-index",
     "storage/nas-ingress-upload-session/start-a-chunked-upload-session-for-a-named-filename-total-size-and-target-directory",
     "storage/nas/attach",
     "storage/nas/detach",

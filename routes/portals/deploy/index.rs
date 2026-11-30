@@ -347,11 +347,20 @@ async fn file_ingress_chunk(
     Path((upload_id, index)): Path<(String, u64)>,
     request: Request<Body>,
 ) -> axum::response::Response {
+    let (parts, body) = request.into_parts();
+    file_ingress_chunk_named(parts.headers, upload_id, index, body).await
+}
+
+pub(crate) async fn file_ingress_chunk_named(
+    headers: HeaderMap,
+    upload_id: String,
+    index: u64,
+    mut body: Body,
+) -> axum::response::Response {
     if let Err(response) = staff_admitted() {
         return response;
     }
-    let content_type = request
-        .headers()
+    let content_type = headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
@@ -370,7 +379,7 @@ async fn file_ingress_chunk(
             "caduceus-file-ingress-upload-id-unknown",
         );
     };
-    if !session_admitted(request.headers(), session) {
+    if !session_admitted(&headers, session) {
         return ingress_refusal(StatusCode::FORBIDDEN, "chunk", "caduceus-attendance-not-current");
     }
     let Some(offset) = index.checked_mul(session.chunk_size) else {
@@ -399,7 +408,7 @@ async fn file_ingress_chunk(
         );
     }
 
-    let mut body = request.into_body();
+
     let mut received = 0_u64;
     while let Some(frame) = body.frame().await {
         let frame = match frame {

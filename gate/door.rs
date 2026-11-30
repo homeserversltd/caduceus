@@ -11,7 +11,7 @@ use axum::{
 use serde_json::{json, Map, Value};
 use std::{
     collections::HashSet,
-    sync::{Arc, OnceLock, RwLock},
+    sync::{Arc, Mutex, OnceLock, RwLock},
     time::{Duration, Instant},
 };
 
@@ -19,6 +19,8 @@ use std::{
 pub(crate) struct CallerContext {
     pub(crate) headers: HeaderMap,
     pub(crate) peer: Option<crate::gate::ConnectionInfo>,
+    pub(crate) query: Option<String>,
+    pub(crate) raw_body: Option<Arc<Mutex<Option<Body>>>>,
 }
 
 tokio::task_local! {
@@ -138,6 +140,12 @@ pub fn register(router: Router, source: &'static str) -> Router {
         .map(ToOwned::to_owned)
         .unwrap_or_else(|| format!("/api/v1/{namespace}"));
 
+    // Absent body and raw_body_limit retain the existing optional JSON mode.
+    let raw_limit = if declaration.get("body").and_then(Value::as_str) == Some("raw") {
+        Some(declaration.get("raw_body_limit").and_then(Value::as_u64)
+            .and_then(|limit| usize::try_from(limit).ok())
+            .expect("caduceus-generic-raw-body-limit-invalid"))
+    } else { None };
     let declaration = Arc::new(declaration);
     let expected_method = method.clone();
     let handler = move |request: Request<Body>| {
@@ -157,6 +165,10 @@ pub fn register(router: Router, source: &'static str) -> Router {
         "CONNECT" => on(MethodFilter::CONNECT, handler),
         "TRACE" => on(MethodFilter::TRACE, handler),
         _ => any(handler),
+    };
+    let method_router = match raw_limit {
+        Some(limit) => method_router.layer(tower_http::limit::RequestBodyLimitLayer::new(limit)),
+        None => method_router,
     };
     router.route(&path, method_router)
 }
@@ -219,15 +231,31 @@ async fn handle_request(
             caller_headers.append(name, value.clone());
         }
     }
+    let raw = declaration.get("body").and_then(Value::as_str) == Some("raw");
+    if raw {
+        for value in parts.headers.get_all(CONTENT_TYPE) {
+            caller_headers.append(CONTENT_TYPE, value.clone());
+        }
+    }
+    let query = raw.then(|| parts.uri.query().unwrap_or_default().to_owned());
+    let (payload, raw_body) = if raw {
+        let payload = match raw_query_payload(query.as_deref().unwrap_or_default()) {
+            Ok(payload) => payload,
+            Err(failure) => return finish_failure(namespace, method, &command, "payload", failure),
+        };
+        (payload, Some(Arc::new(Mutex::new(Some(body)))))
+    } else {
+        let payload = match read_payload(parts.headers, body, &declaration).await {
+            Ok(payload) => payload,
+            Err(failure) => return finish_failure(namespace, method, &command, "payload", failure),
+        };
+        (payload, None)
+    };
     let caller = CallerContext {
         headers: caller_headers,
         peer: parts.extensions.get::<axum::extract::ConnectInfo<crate::gate::ConnectionInfo>>().map(|c| c.0),
-    };
-    let payload = match read_payload(parts.headers, body, &declaration).await {
-        Ok(payload) => payload,
-        Err(failure) => {
-            return finish_failure(namespace, method, &command, "payload", failure);
-        }
+        query,
+        raw_body,
     };
 
     let serve = declaration.get(ARPEGGIO_SERVE).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
@@ -307,6 +335,24 @@ async fn handle_request(
             )
         }
     }
+}
+
+fn raw_query_payload(query: &str) -> Result<Value, DoorFailure> {
+    let invalid = || DoorFailure::new(StatusCode::BAD_REQUEST, "caduceus-file-ingress-chunk-offset-invalid");
+    let mut payload = Map::new();
+    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        match key.as_ref() {
+            "upload_id" => {
+                if payload.insert("upload_id".into(), json!(value.as_ref())).is_some() { return Err(invalid()); }
+            }
+            "index" => {
+                let index = value.parse::<u64>().map_err(|_| invalid())?;
+                if payload.insert("index".into(), json!(index)).is_some() { return Err(invalid()); }
+            }
+            _ => {}
+        }
+    }
+    Ok(Value::Object(payload))
 }
 
 async fn read_payload(

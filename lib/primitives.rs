@@ -4,6 +4,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "storage/nas-ingress-upload-session/start-a-chunked-upload-session-for-a-named-filename-total-size-and-target-directory",
     "storage/nas-ingress-upload-session/remove-an-upload-session-and-its-spool-file-by-its-upload-id",
     "storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target",
+    "storage/nas-ingress-upload-session/send-one-indexed-chunk-into-an-upload-session-by-its-upload-id-and-by-its-index",
     "appliance/caduceus-carapace/read-the-build-time-carapace-feature-tree-of-one-named-profile-by-its-name",
     "network/ruyi-beam/read-the-beam-identity-of-this-seat-with-its-build-and-stamp-shas",
     "network/ruyi-staff-roster/read-the-identity-of-this-seat-by-its-own-mac-with-optional-stats",
@@ -187,6 +188,8 @@ enum NativeCommand {
     UploadSessionRemove,
     #[cfg(leaf_portals_deploy)]
     UploadSessionComplete,
+    #[cfg(leaf_portals_deploy)]
+    UploadChunk,
     #[cfg(leaf_beam)]
     RuyiBeam,
     #[cfg(leaf_ruyi)]
@@ -388,6 +391,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "storage/nas-ingress-upload-session/remove-an-upload-session-and-its-spool-file-by-its-upload-id" => Some(NativeCommand::UploadSessionRemove),
         #[cfg(leaf_portals_deploy)]
         "storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target" => Some(NativeCommand::UploadSessionComplete),
+        #[cfg(leaf_portals_deploy)]
+        "storage/nas-ingress-upload-session/send-one-indexed-chunk-into-an-upload-session-by-its-upload-id-and-by-its-index" => Some(NativeCommand::UploadChunk),
         #[cfg(leaf_beam)]
         "network/ruyi-beam/read-the-beam-identity-of-this-seat-with-its-build-and-stamp-shas" => Some(NativeCommand::RuyiBeam),
         #[cfg(leaf_ruyi)]
@@ -674,6 +679,38 @@ fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::
 
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
     match command(name) {
+        #[cfg(leaf_portals_deploy)]
+        Some(NativeCommand::UploadChunk) => {
+            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
+            let Some(upload_id) = payload.get("upload_id").and_then(serde_json::Value::as_str) else {
+                return Ok(native_error("caduceus-one-name-required-field-missing", "request-invalid"));
+            };
+            let Some(index) = payload.get("index").and_then(serde_json::Value::as_u64) else {
+                return Ok(native_error("caduceus-file-ingress-chunk-offset-invalid", "request-invalid"));
+            };
+            let caller = crate::gate::door::current_caller().unwrap_or_default();
+            let body = caller.raw_body.as_ref().and_then(|body| body.lock().ok()?.take());
+            let Some(body) = body else {
+                return Ok(native_error("caduceus-file-ingress-chunk-read-failed", "request-invalid"));
+            };
+            let response = crate::routes::leaf_portals_deploy::file_ingress_chunk_named(caller.headers, upload_id.to_owned(), index, body).await;
+            let status = response.status();
+            let mut value = response_to_primitive_value(response).await?;
+            let ok = status.is_success();
+            let object = value.as_object_mut().ok_or("caduceus-native-response-invalid")?;
+            object.remove("stop");
+            object.insert("ok".into(), serde_json::json!(ok));
+            for (key, default) in [("schema", serde_json::json!("caduceus.staff.receipt.v1")),
+                ("observed", serde_json::Value::Null), ("could_change_to", serde_json::Value::Null),
+                ("attempt", serde_json::Value::Null)] {
+                object.entry(key).or_insert(default);
+            }
+            object.entry("final_receipt").or_insert_with(|| serde_json::json!({"ok": ok}));
+            if let Some(outcome) = match status.as_u16() {
+                413 => Some("too-large"), 415 => Some("unsupported-media"), 500 => Some("internal"), _ => None,
+            } { object.insert("outcome".into(), serde_json::json!(outcome)); }
+            Ok(value)
+        }
         #[cfg(leaf_portals_deploy)]
         Some(action @ (NativeCommand::UploadSessionStart | NativeCommand::UploadSessionRemove | NativeCommand::UploadSessionComplete)) => {
             use axum::response::IntoResponse;

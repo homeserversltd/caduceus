@@ -1,0 +1,25 @@
+{
+  "namespace": "storage/nas-ingress-upload-session/send-one-indexed-chunk-into-an-upload-session-by-its-upload-id-and-by-its-index",
+  "admittance": "open",
+  "flags": {},
+  "needs": [],
+  "profiles": ["homeserver", "homeconsole", "hometv", "homesi", "specula"],
+  "commands": ["staff intent"],
+  "serve": [{"rust": "storage/nas-ingress-upload-session/send-one-indexed-chunk-into-an-upload-session-by-its-upload-id-and-by-its-index"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/nas-ingress-upload-session/send-one-indexed-chunk-into-an-upload-session-by-its-upload-id-and-by-its-index",
+  "body": "raw",
+  "raw_body_limit": 8454144,
+  "mutation_allowed": true,
+  "status_table": {
+    "ok": 200,
+    "request-invalid": 400,
+    "forbidden": 403,
+    "not-found": 404,
+    "conflict": 409,
+    "too-large": 413,
+    "unsupported-media": 415,
+    "internal": 500,
+    "failed": 503
+  }
+}
