@@ -3,10 +3,10 @@
   "intent": "storage/backup/backblaze/bucket-remove",
   "payload": {
     "fields": {
-      "actuator": {"type": "string", "meaning": "Legacy selector; the standing stop reads it from the envelope top level, so callers mirror this payload field there.", "enum": ["backblaze-bucket-remove"]},
+      "actuator": {"type": "string", "meaning": "Legacy selector; the standing stop reads it from the payload. An envelope that also mirrors it at the top level is read as before.", "enum": ["backblaze-bucket-remove"]},
       "metadata": {
         "type": "object",
-        "meaning": "Bucket removal request. The standing stop reads this at the envelope top level; the whole request is bounded at 16384 bytes.",
+        "meaning": "Bucket removal request. The standing stop reads this from the payload; the whole request is bounded at 16384 bytes.",
         "fields": {
           "bucket": {"type": "string", "meaning": "Configured bucket to remove, after releasing any finished run unit. Under the Backblaze scratch seam it must also start with scratch-.", "pattern": "^(?![bB]2-)[A-Za-z0-9-]{6,63}$(?![\\s\\S])", "maxLength": 63},
           "expected": {"type": "object", "meaning": "Optional stale-write guard. Compare the normalized full bucket row; ignore encrypted, default absent prefix/items/Forgejo settings, and normalize the skip list before comparison."}
