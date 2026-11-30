@@ -1,0 +1,29 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin",
+  "payload": {
+    "fields": {
+      "target": {
+        "type": "string",
+        "meaning": "Target seat MAC. Its own administrative PIN rides at flags.exousia.pin, never this seat's gate.",
+        "pattern": "^([0-9a-f]{2}:){5}[0-9a-f]{2}$"
+      }
+    },
+    "required": ["target"]
+  },
+  "exousia": false,
+  "mutation_allowed": true,
+  "returns": {
+    "schema": {"type": "string", "meaning": "Road row schema.", "const": "caduceus.ruyi.v1"},
+    "ok": {"type": "boolean", "meaning": "The outer relay completed even if an entry signals failure."},
+    "service": {"type": "string", "meaning": "Service identity.", "const": "caduceus"},
+    "seat": {"type": "object", "meaning": "Local MAC and hostname."},
+    "thing": {"type": "string", "meaning": "Requested act.", "const": "update-now"},
+    "answers": {"type": "array", "meaning": "Entries contain mac, hostname, proven, signal and answer, with peerStatus for a peer."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "Top-level road refusal; nested entry signals include target-unknown, timeout, unreachable, seat-mac-unknown, seat-mac-mismatch and act-door-absent.",
+      "enum": ["road-act-body-invalid", "road-act-pin-carrier-duplicated", "exousia-pin-required", "exousia-pin-wrong", "exousia-pin-not-yet-provisioned", "payload-invalid", "thing-undeclared", "pid2-unavailable", "caduceus-ruyi-store-failed", "caduceus-ruyi-row-invalid", "caduceus-blocking-task-join-failed", "caduceus-seat-foreign", "caduceus-schema-desync"]
+    }
+  }
+}
