@@ -20,6 +20,11 @@
     "seat": {"type": "object", "meaning": "Local MAC and hostname."},
     "thing": {"type": "string", "meaning": "Requested act.", "const": "update-now"},
     "answers": {"type": "array", "meaning": "Entries contain mac, hostname, proven, signal and answer, with peerStatus for a peer."},
+    "update": {"type": "object", "meaning": "The local update answer, or null when unavailable."},
+    "signal": {"type": "string", "meaning": "First road signal, or none."},
+    "success": {"type": "boolean", "meaning": "Whether the human line reports success."},
+    "line": {"type": "string", "meaning": "Human-readable update outcome."},
+    "pinRequired": {"type": "boolean", "meaning": "Whether the target's PIN is wanted."},
     "firstMissingSignal": {
       "type": "string",
       "meaning": "Top-level road refusal; nested entry signals include target-unknown, timeout, unreachable, seat-mac-unknown, seat-mac-mismatch and act-door-absent.",
