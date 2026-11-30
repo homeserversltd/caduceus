@@ -1,0 +1,16 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it",
+  "payload": {
+    "fields": {
+      "password": {"type": "string", "secret": true, "meaning": "Optional vault passphrase, never logged."}
+    },
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": true,
+  "returns": {
+    "success": {"type": "boolean"},
+    "message": {"type": "string"}
+  }
+}
