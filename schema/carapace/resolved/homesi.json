@@ -60,6 +60,7 @@
     "appliance/household-config/read-the-whole-public-household-config",
     "appliance/household-config/set-many-household-config-values-by-merging-a-patch",
     "appliance/household-config/set-one-household-config-value-by-its-path",
+    "appliance/household-notification-ledger/act-on-one-pending-household-notification-by-its-id-and-verb",
     "appliance/household-notification-ledger/add-one-household-notification-to-the-ledger",
     "appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id",
     "appliance/household-notification-ledger/list-every-household-notification-in-the-ledger",

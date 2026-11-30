@@ -17,6 +17,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id",
     "appliance/household-notification-ledger/set-one-household-notification-hidden-off-by-its-id",
     "appliance/household-notification-ledger/retire-one-household-notification-from-view-by-its-id",
+    "appliance/household-notification-ledger/act-on-one-pending-household-notification-by-its-id-and-verb",
     "storage/backup-box-pairing/add-a-pending-member-for-a-lan-box-that-requests-pairing",
     "storage/backup-box-pairing/status-one-pair-member-named-by-mac-and-credential-in-the-payload",
     "storage/backup/pair/list",
@@ -229,6 +230,8 @@ enum NativeCommand {
     NotificationUnhide,
     #[cfg(leaf_notifications)]
     NotificationRetire,
+    #[cfg(leaf_notifications)]
+    NotificationAct,
     #[cfg(leaf_storage_backup_pair)]
     BackupPairRequest,
     #[cfg(leaf_storage_backup_pair)]
@@ -465,6 +468,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/household-notification-ledger/set-one-household-notification-hidden-off-by-its-id" => Some(NativeCommand::NotificationUnhide),
         #[cfg(leaf_notifications)]
         "appliance/household-notification-ledger/retire-one-household-notification-from-view-by-its-id" => Some(NativeCommand::NotificationRetire),
+        #[cfg(leaf_notifications)]
+        "appliance/household-notification-ledger/act-on-one-pending-household-notification-by-its-id-and-verb" => Some(NativeCommand::NotificationAct),
         #[cfg(leaf_storage_backup_pair)]
         "storage/backup-box-pairing/add-a-pending-member-for-a-lan-box-that-requests-pairing" => Some(NativeCommand::BackupPairRequest),
         #[cfg(leaf_storage_backup_pair)]
@@ -922,6 +927,19 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 _ => crate::routes::leaf_notifications::set_hidden_named(id, false).await,
             };
             response_to_primitive_value(response).await
+        }
+        #[cfg(leaf_notifications)]
+        Some(NativeCommand::NotificationAct) => {
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let Some(id) = payload.get("id").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned) else {
+                return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"firstMissingSignal":"notification-row-invalid","outcome":"request-invalid"}));
+            };
+            let Some(verb) = payload.get("verb").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned) else {
+                return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"firstMissingSignal":"notification-row-invalid","outcome":"request-invalid"}));
+            };
+            let fields = payload.get("fields").filter(|v| v.is_object()).cloned().unwrap_or_else(|| serde_json::json!({}));
+            let caller = crate::gate::door::current_caller().unwrap_or_default();
+            response_to_primitive_value(crate::routes::leaf_notifications::act_named(id, verb, caller.headers, fields).await).await
         }
         #[cfg(leaf_storage_backup_pair)]
         Some(cmd @ (NativeCommand::BackupPairRequest | NativeCommand::BackupPairStatus)) => {

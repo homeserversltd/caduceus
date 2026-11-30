@@ -670,6 +670,10 @@ pub(crate) async fn dismiss_named(id: String, headers: HeaderMap) -> Response {
     action(axum::extract::Path((id, "dismiss".to_owned())), headers, None).await
 }
 
+pub(crate) async fn act_named(id: String, verb: String, headers: HeaderMap, fields: Value) -> Response {
+    action(axum::extract::Path((id, verb)), headers, Some(Json(fields))).await
+}
+
 async fn dismiss(
     axum::extract::Path(id): axum::extract::Path<String>,
     headers: HeaderMap,
