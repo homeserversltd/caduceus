@@ -552,7 +552,7 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
 #[cfg(any(leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
 async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
     let status = response.status().as_u16();
-    let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await
         .map_err(|_| "caduceus-native-response-body-unreadable".to_owned())?;
     let mut value: serde_json::Value = serde_json::from_slice(&bytes)
         .map_err(|_| "caduceus-native-response-invalid".to_owned())?;
