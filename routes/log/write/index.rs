@@ -1,6 +1,6 @@
 use crate::shared::hyalos::TailFilters;
 use crate::shared::{hyalos, policy};
-use crate::routes::leaf_log_clear::hand;
+use crate::routes::log_support::hand;
 use serde_json::{json, Value};
 
 pub fn command(args: &[String]) -> i32 {
@@ -22,7 +22,7 @@ pub fn command(args: &[String]) -> i32 {
 
     match args {
         [verb, rest @ ..] if verb == "clear" => {
-            return hand::command(crate::routes::LEAF_LOG_CLEAR_CANONICAL, clear_args(rest).map(Some));
+            return hand::command(crate::routes::log_support::LOG_CLEAR_PATH, clear_args(rest).map(Some));
         }
         [verb, rest @ ..] if verb == "level" => {
             return hand::command(crate::routes::LEAF_LOG_LEVEL_CANONICAL, level_args(rest));

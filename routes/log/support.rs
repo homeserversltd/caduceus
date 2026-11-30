@@ -1,12 +1,53 @@
-use crate::gate::{api_error, api_error_signal, ApiErrorBody};
+use crate::gate::{api_error, api_error_signal, mutation_status, ApiErrorBody};
 use crate::routes::logs;
-use crate::shared::{hyalos::LogFilters, policy};
+use crate::shared::{hyalos::{self, LogFilters}, policy};
 use axum::{
     extract::{Json, Query},
     http::StatusCode,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::HashMap;
+
+#[path = "hand.rs"]
+pub(crate) mod hand;
+
+pub(crate) const LOG_CLEAR_PATH: &str = "/api/v1/log/clear";
+
+pub(crate) fn stamp_refusal(verb: &str, mut body: Value, attempted: Option<bool>) -> Value {
+    if let Some(fields) = body
+        .as_object_mut()
+        .filter(|fields| fields.get("ok") == Some(&Value::Bool(false)))
+    {
+        let command = format!("log {verb}");
+        let (noun, verb) = crate::shared::load_trace::refusal_stop(&command);
+        let stamp = json!({
+            "schema": "caduceus.staff.receipt.v1",
+            "stop": {"noun": noun, "verb": verb},
+            "observed": {"command": command},
+            "could_change_to": null,
+            "attempt": attempted.map(|attempted| json!({"attempted": attempted})),
+            "final_receipt": {"ok": false, "firstMissingSignal": fields.get("firstMissingSignal")},
+            "command": command,
+        });
+        // Keep the native outcome, including the count from an interrupted clear.
+        if let Value::Object(stamp) = stamp {
+            for (key, value) in stamp {
+                fields.entry(key).or_insert(value);
+            }
+        }
+    }
+    body
+}
+
+pub(crate) fn clear_native(body: Value) -> (StatusCode, Value) {
+    match hyalos::clear_json(&body) {
+        Ok(body) => (mutation_status(&body), stamp_refusal("clear", body, None)),
+        Err(signal) => (
+            StatusCode::BAD_REQUEST,
+            stamp_refusal("clear", hyalos::door_error(signal), Some(false)),
+        ),
+    }
+}
 
 pub(crate) async fn appliance_logs_read_route(
     Query(query): Query<HashMap<String, String>>,

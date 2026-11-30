@@ -2,12 +2,13 @@
   "namespace": "log/clear",
   "admittance": "open",
   "flags": {},
-  "serve": [],
+  "serve": [{"rust": "log/clear"}],
   "commands": ["hyalos clear"],
   "needs": ["all"],
   "http_method": "POST",
   "http_path": "/api/v1/log/clear",
   "body": "optional",
   "administrative": true,
-  "mutation_allowed": true
+  "mutation_allowed": true,
+  "status_table": {"request-invalid": 400, "failed": 503}
 }

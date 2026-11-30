@@ -118,6 +118,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/exousia-attendance/read-the-pin-required-flag",
     "appliance/hyalos-appliance-log/read-the-latest-appliance-receipt-body",
     "appliance/hyalos-appliance-log/set-the-appliance-log-level",
+    "log/clear",
     "appliance/hyalos-appliance-log/read-the-appliance-log-level",
     "appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit",
     "appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok",
@@ -382,6 +383,8 @@ enum NativeCommand {
     #[cfg(leaf_log_receipts)]
     LatestReceipt,
     SetLogLevel,
+    #[cfg(leaf_log_clear)]
+    LogClear,
     ReadLogLevel,
     ReadLogPage,
     ReadLogTail,
@@ -616,6 +619,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         #[cfg(leaf_log_receipts)]
         "appliance/hyalos-appliance-log/read-the-latest-appliance-receipt-body" => Some(NativeCommand::LatestReceipt),
         "appliance/hyalos-appliance-log/set-the-appliance-log-level" => Some(NativeCommand::SetLogLevel),
+        #[cfg(leaf_log_clear)]
+        "log/clear" => Some(NativeCommand::LogClear),
         "appliance/hyalos-appliance-log/read-the-appliance-log-level" => Some(NativeCommand::ReadLogLevel),
         "appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit" => Some(NativeCommand::ReadLogPage),
         "appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok" => Some(NativeCommand::ReadLogTail),
@@ -674,7 +679,7 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
 }
 
-#[cfg(any(leaf_portals, leaf_keyman_secret, leaf_network_cert_trust, leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey, leaf_transmission_keys, leaf_transmission_keys_replace, leaf_transmission_keys_rotate))]
+#[cfg(any(leaf_portals, leaf_log_clear, leaf_keyman_secret, leaf_network_cert_trust, leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey, leaf_transmission_keys, leaf_transmission_keys_replace, leaf_transmission_keys_rotate))]
 async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
     let status = response.status().as_u16();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await
@@ -1706,6 +1711,17 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     Ok(value)
                 }
             }
+        }
+        #[cfg(leaf_log_clear)]
+        Some(NativeCommand::LogClear) => {
+            use axum::response::IntoResponse;
+            let mut body = envelope.get("payload").cloned().unwrap_or_else(|| serde_json::json!({}));
+            if let (Some(flags), Some(object)) = (envelope.get("flags"), body.as_object_mut()) {
+                object.insert("flags".into(), flags.clone());
+            }
+            let (status, value) = crate::gate::blocking_task("hyalos clear", move || crate::routes::log_support::clear_native(body))
+                .await.map_err(|_| "caduceus-native-task-failed".to_owned())?;
+            response_to_primitive_value((status, axum::Json(value)).into_response()).await
         }
         Some(NativeCommand::ReadLogLevel) => {
             let mut value = crate::shared::hyalos::level_json();
