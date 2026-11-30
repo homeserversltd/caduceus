@@ -1,0 +1,14 @@
+{
+  "namespace": "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it",
+  "admittance": "open",
+  "flags": {},
+  "needs": [],
+  "commands": ["disk unlock", "vault unlock"],
+  "serve": [{"rust": "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it",
+  "body": "optional",
+  "mutation_allowed": true,
+  "deadline_seconds": 300,
+  "status_table": {"ok": 200}
+}

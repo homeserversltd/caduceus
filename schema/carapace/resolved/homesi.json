@@ -305,6 +305,7 @@
     "storage/nas-ingress-upload-session/start-a-chunked-upload-session-for-a-named-filename-total-size-and-target-directory",
     "storage/upload/force-permissions",
     "storage/upload/ingress",
+    "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it",
     "storage/vault/auto-decrypt",
     "storage/vault/open/unlock",
     "storage/vault/policy/read",

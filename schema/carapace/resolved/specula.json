@@ -467,6 +467,7 @@
     "storage/shares/converge",
     "storage/upload/force-permissions",
     "storage/upload/ingress",
+    "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it",
     "storage/vault/auto-decrypt",
     "storage/vault/open/unlock",
     "storage/vault/policy/read",

@@ -53,6 +53,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
     "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server",
     "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server-for-the-local-engine",
+    "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it",
     "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status",
     "appliance/xenia-guest-register/status-one-guest-xenos-runtime-census-by-its-id",
     "appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id",
@@ -272,6 +273,8 @@ enum NativeCommand {
     HouseCaTrustFetch,
     #[cfg(leaf_network_cert_trust)]
     HouseCaTrustFetchLocal,
+    #[cfg(leaf_storage_vault_unlock)]
+    VaultUnlockOpen,
     #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
     XeniaList,
     #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
@@ -478,6 +481,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server" => Some(NativeCommand::HouseCaTrustFetch),
         #[cfg(leaf_network_cert_trust)]
         "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server-for-the-local-engine" => Some(NativeCommand::HouseCaTrustFetchLocal),
+        #[cfg(leaf_storage_vault_unlock)]
+        "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it" => Some(NativeCommand::VaultUnlockOpen),
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
         "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status" => Some(NativeCommand::XeniaList),
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
@@ -1019,6 +1024,27 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         Some(NativeCommand::HouseCaTrustFetch) => execute_house_ca_trust_fetch(envelope).await,
         #[cfg(leaf_network_cert_trust)]
         Some(NativeCommand::HouseCaTrustFetchLocal) => execute_house_ca_trust_fetch(envelope).await,
+        #[cfg(leaf_storage_vault_unlock)]
+        Some(NativeCommand::VaultUnlockOpen) => {
+            let password = envelope.pointer("/payload/password")
+                .and_then(serde_json::Value::as_str)
+                .filter(|password| !password.is_empty())
+                .map(str::to_owned);
+            let context = crate::shared::load_trace::current();
+            let task = tokio::spawn(async move {
+                crate::gate::blocking_task("vault unlock", move || {
+                    crate::shared::load_trace::with_blocking_context(context, || {
+                        crate::routes::open_vault::unlock_json(password.as_deref())
+                    })
+                }).await
+            });
+            let mut answer = match task.await {
+                Ok(Ok(value)) => value,
+                _ => serde_json::json!({"success": false, "message": "Unable to unlock the vault."}),
+            };
+            answer["outcome"] = serde_json::json!("ok");
+            Ok(answer)
+        },
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
         Some(action @ (NativeCommand::XeniaList | NativeCommand::XeniaStatus | NativeCommand::XeniaValidate | NativeCommand::XeniaAdmit | NativeCommand::XeniaObserve | NativeCommand::XeniaRemove)) => {
             use crate::routes::xenia_support::doors;
