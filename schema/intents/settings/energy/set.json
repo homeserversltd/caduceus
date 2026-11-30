@@ -37,7 +37,30 @@
         "meaning": "Recognized but always refused on write: this field is owned by the system."
       },
       "lid_action": {
-        "meaning": "Recognized but always refused on write: this field is owned by the system."
+        "type": "string",
+        "meaning": "The owner's pick is written alike to logind's HandleLidSwitch, HandleLidSwitchExternalPower and HandleLidSwitchDocked, so it applies on battery, external power and with a second display. A body without a battery or a lid switch refuses this field.",
+        "enum": [
+          "ignore",
+          "suspend",
+          "poweroff"
+        ],
+        "options": [
+          {
+            "value": "ignore",
+            "label": "Do nothing",
+            "meaning": "Keeps running with the lid shut"
+          },
+          {
+            "value": "suspend",
+            "label": "Sleep",
+            "meaning": "Sleeps when the lid shuts and wakes when it opens"
+          },
+          {
+            "value": "poweroff",
+            "label": "Shut down",
+            "meaning": "Powers off when the lid shuts"
+          }
+        ]
       }
     },
     "required": [],
@@ -127,8 +150,10 @@
         "unsupported:system-owned",
         "energy-idle-consumer-absent",
         "unsupported:sway-session-unavailable",
+        "unsupported:lid-switch-absent",
         "invalid:screen_off_seconds",
         "invalid:power_button_action",
+        "invalid:lid_action",
         "invalid:power_profile",
         "invalid:charge_limit:boolean-required",
         "unsupported:power-profiles-daemon-unavailable",
@@ -149,8 +174,11 @@
         "logind-reload-failed",
         "logind-power-key-observation-failed",
         "logind-power-key-shadowed",
+        "logind-lid-action-observation-failed",
+        "logind-lid-action-shadowed",
         "energy-file-readback-mismatch:screen_off_seconds",
         "energy-file-readback-mismatch:power_button_action",
+        "energy-file-readback-mismatch:lid_action",
         "owner-runuser-unavailable"
       ],
       "patterns": [

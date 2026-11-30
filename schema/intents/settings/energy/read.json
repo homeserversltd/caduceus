@@ -57,7 +57,7 @@
             "string",
             "null"
           ],
-          "meaning": "Observed logind lid action when a battery is present."
+          "meaning": "Observed logind HandleLidSwitch, which the owner's pick sets together with HandleLidSwitchExternalPower and HandleLidSwitchDocked; present only on a body with a battery and a lid switch."
         },
         "charge_limit": {
           "type": [
@@ -74,11 +74,15 @@
     },
     "options": {
       "type": "object",
-      "meaning": "Choices reported for power_profile when the daemon identifies the active choice.",
+      "meaning": "Choices reported for the available energy settings.",
       "fields": {
         "power_profile": {
           "type": "array",
           "meaning": "Rows with value, label, and cpu_only=true when platform profiles are absent."
+        },
+        "lid_action": {
+          "type": "array",
+          "meaning": "Rows of value, label and meaning from settings/energy/set's lid_action options, present only where values.lid_action is present."
         }
       }
     },
@@ -97,11 +101,6 @@
           "const": "system-owned"
         },
         "battery_state": {
-          "type": "string",
-          "meaning": "Reason the observed row is not writable.",
-          "const": "system-owned"
-        },
-        "lid_action": {
           "type": "string",
           "meaning": "Reason the observed row is not writable.",
           "const": "system-owned"
