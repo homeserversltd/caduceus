@@ -841,7 +841,13 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
         Some(NativeCommand::CartridgeList) => {
             match crate::routes::cartridges_route_support::cartridges_route().await {
-                Ok(response) => response_to_primitive_value(response).await,
+                Ok(response) => {
+                    let mut value = response_to_primitive_value(response).await?;
+                    if let Some(object) = value.as_object_mut() {
+                        object.entry("ok").or_insert(serde_json::Value::Bool(true));
+                    }
+                    Ok(value)
+                }
                 Err(error) => Ok(native_api_error(error)),
             }
         }
