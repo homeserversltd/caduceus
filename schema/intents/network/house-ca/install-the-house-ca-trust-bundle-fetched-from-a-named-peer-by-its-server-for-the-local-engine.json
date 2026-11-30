@@ -1,0 +1,29 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server-for-the-local-engine",
+  "payload": {
+    "fields": {
+      "server": {"type": "string", "meaning": "Peer address, with or without a port."},
+      "platform": {"type": "string", "meaning": "Platform selecting the bundle, defaulting to linux.", "default": "linux"},
+      "renew": {"type": "boolean", "meaning": "Permit replacement of a different ledger pin.", "default": false}
+    },
+    "required": ["server"]
+  },
+  "exousia": false,
+  "mutation_allowed": true,
+  "returns": {
+    "schema": {"type": "string", "meaning": "The trust-fetch receipt schema on an install result."},
+    "ok": {"type": "boolean", "meaning": "Whether the bundle was installed."},
+    "server": {"type": "string", "meaning": "The peer address on an install result."},
+    "fingerprint": {"type": "string", "meaning": "The fingerprint supplied by the peer."},
+    "state": {"type": "string", "enum": ["installed", "bundle_refused"]},
+    "convergence": {"type": "string", "enum": ["installed", "already_current"]},
+    "changed": {"type": "boolean", "meaning": "Whether installation changed the trust store."},
+    "proof": {"meaning": "The trust-store readback proof returned by the install."},
+    "reason": {"type": ["string", "null"], "meaning": "The install disposition, when provided."},
+    "firstMissingSignal": {
+      "type": "string",
+      "enum": ["bundle_refused", "caduceus-cert-platform-invalid", "caduceus-cert-trust-fetch-server-invalid", "caduceus-cert-trust-fetch-server-unreachable", "caduceus-cert-trust-fetch-server-refused", "caduceus-cert-trust-fetch-response-invalid", "caduceus-cert-trust-fetch-fingerprint-missing", "caduceus-cert-trust-fetch-bundle-invalid", "caduceus-cert-trust-fetch-tempfile-failed", "caduceus-public-action-not-allowed", "caduceus-blocking-task-join-failed"]
+    }
+  }
+}
