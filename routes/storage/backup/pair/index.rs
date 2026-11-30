@@ -250,6 +250,18 @@ fn request(mac: &str, hostname: &str, supplied: &str, ipv4: &str) -> Result<(Val
     })
 }
 
+fn request_drive(body: &Value) -> Result<(Option<String>, Option<i64>), Failure> {
+    match (body.get("part_uuid"), body.get("size_bytes")) {
+        (None, None) => Ok((None, None)),
+        (Some(part), Some(size)) => {
+            let part = part.as_str().filter(|s| !s.is_empty()).ok_or(INVALID)?.to_owned();
+            let size = size.as_i64().filter(|n| *n >= 1).ok_or(INVALID)?;
+            Ok((Some(part), Some(size)))
+        }
+        _ => Err(INVALID),
+    }
+}
+
 // Complete an owner's standing ask only from the box's proven IPv4 address.
 async fn request_or_complete(body: Value, peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>) -> Result<(Value, bool), Failure> {
     let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();
@@ -257,8 +269,7 @@ async fn request_or_complete(body: Value, peer: Option<ConnectInfo<crate::gate::
     let supplied = body.get("credential_sha256").and_then(Value::as_str).unwrap_or("").to_owned();
     let ipv4 = match peer { Some(ConnectInfo(crate::gate::ConnectionInfo::Tcp(address))) => match address.ip() { std::net::IpAddr::V4(ip) => ip.to_string(), _ => return Err(INVALID) }, _ => return Err(INVALID) };
     if !valid_mac(&mac) || !valid_digest(&supplied) || hostname.is_empty() || hostname.len() > 253 { return Err(INVALID); }
-    let part = body.get("part_uuid").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
-    let size = body.get("size_bytes").and_then(Value::as_i64).filter(|n| *n > 0);
+    let (part, size) = request_drive(&body)?;
     let key = mac.clone();
     let (accepted, ask) = blocking(move || with_db(|db| {
         let accepted = db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pairs WHERE mac=?1 AND state='accepted')", [&key], |r| r.get::<_, bool>(0)).map_err(|_| UNAVAILABLE)?;
@@ -685,6 +696,9 @@ pub(crate) async fn handle_named(
     peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>,
     body: Value,
 ) -> Response {
+    if verb == "request" && request_drive(&body).is_err() {
+        return (StatusCode::BAD_REQUEST, Json(json!({"ok":false,"signal":"backup-pair-invalid"}))).into_response();
+    }
     let verb = verb.to_owned();
     let started = Instant::now();
     let mutation = matches!(verb.as_str(), "request" | "ask" | "accept" | "revoke" | "report" | "copy-now");
