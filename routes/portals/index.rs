@@ -181,18 +181,23 @@ fn slugs(block: Option<&Value>) -> Result<BTreeSet<String>, String> {
         .collect())
 }
 
+fn read_factory() -> Result<Option<Value>, &'static str> {
+    let bytes = match std::fs::read(config::path("/etc/appliance/config.factory")) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(FACTORY_UNREADABLE),
+    };
+    serde_json::from_slice(&bytes).map(Some).map_err(|_| FACTORY_INVALID)
+}
+
 fn native_slugs() -> Result<BTreeSet<String>, String> {
-    let birth = std::fs::read(crate::shared::config::path("/etc/appliance/config.factory"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let birth = read_factory().ok().flatten();
     slugs(birth.as_ref().and_then(|value| value.get("portals")))
         .or_else(|_| slugs(None))
 }
 
 fn homeserver_native_slugs() -> Result<BTreeSet<String>, String> {
-    let bytes = std::fs::read(config::path("/etc/appliance/config.factory"))
-        .map_err(|_| FACTORY_UNREADABLE)?;
-    let birth: Value = serde_json::from_slice(&bytes).map_err(|_| FACTORY_INVALID)?;
+    let birth = read_factory()?.ok_or(FACTORY_UNREADABLE)?;
     let entries = HOMESERVER_PORTALS
         .split('.')
         .try_fold(&birth, |value, key| value.get(key))
@@ -449,6 +454,54 @@ fn deed(verb: &'static str, started: Instant, result: Result<Value, String>) -> 
         }
     }));
     response(result)
+}
+
+// Match the crown's PortalEntry deserialization, including optional field types.
+#[derive(serde::Deserialize)]
+#[allow(dead_code)]
+struct FactoryPortal {
+    name: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    services: Vec<String>,
+    #[serde(default, rename = "type")]
+    kind: String,
+    #[serde(default)]
+    port: Option<u16>,
+    #[serde(default, rename = "localURL")]
+    local_url: String,
+    #[serde(default, rename = "remoteURL")]
+    remote_url: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    visible: bool,
+}
+
+fn factory_names() -> Value {
+    match read_factory() {
+        Ok(Some(birth)) => {
+            let names: Vec<String> = HOMESERVER_PORTALS.split('.')
+                .try_fold(&birth, |value, key| value.get(key))
+                .and_then(Value::as_array)
+                .into_iter().flatten()
+                .filter_map(|value| serde_json::from_value::<FactoryPortal>(value.clone()).ok())
+                .filter(|portal| !portal.name.trim().is_empty() && !portal.local_url.trim().is_empty())
+                .map(|portal| portal.name)
+                .collect();
+            json!({"ok": true, "names": names, "source": "/etc/appliance/config.factory", "firstMissingSignal": "none"})
+        }
+        Ok(None) => json!({"ok": true, "names": [], "source": null, "firstMissingSignal": "none"}),
+        Err(signal) => json!({"ok": false, "names": [], "source": null, "firstMissingSignal": signal}),
+    }
+}
+
+pub(crate) async fn factory_names_named() -> Response {
+    match crate::gate::blocking_task("factory portal names", factory_names).await {
+        Ok(value) => Json(value).into_response(),
+        Err(error) => error.into_response(),
+    }
 }
 
 pub(crate) async fn read_named() -> Response {

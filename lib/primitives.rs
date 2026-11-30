@@ -76,6 +76,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file",
     "appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id",
     "appliance/portal-registry/list-every-portal-entry-from-the-household-config",
+    "appliance/portal-registry/list-the-factory-portal-names-from-the-birth-config",
     "appliance/portal-registry/set-one-portal-entry-by-its-slug-from-an-entry-body",
     "appliance/portal-registry/remove-one-portal-entry-by-its-slug",
     "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying",
@@ -336,6 +337,8 @@ enum NativeCommand {
     #[cfg(leaf_portals)]
     PortalRegistryList,
     #[cfg(leaf_portals)]
+    PortalRegistryFactoryNames,
+    #[cfg(leaf_portals)]
     PortalRegistrySet,
     #[cfg(leaf_portals)]
     PortalRegistryRemove,
@@ -575,6 +578,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id" => Some(NativeCommand::CartridgeRemove),
         #[cfg(leaf_portals)]
         "appliance/portal-registry/list-every-portal-entry-from-the-household-config" => Some(NativeCommand::PortalRegistryList),
+        #[cfg(leaf_portals)]
+        "appliance/portal-registry/list-the-factory-portal-names-from-the-birth-config" => Some(NativeCommand::PortalRegistryFactoryNames),
         #[cfg(leaf_portals)]
         "appliance/portal-registry/set-one-portal-entry-by-its-slug-from-an-entry-body" => Some(NativeCommand::PortalRegistrySet),
         #[cfg(leaf_portals)]
@@ -1289,9 +1294,10 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             }
         }
         #[cfg(leaf_portals)]
-        Some(cmd @ (NativeCommand::PortalRegistryList | NativeCommand::PortalRegistrySet | NativeCommand::PortalRegistryRemove)) => {
+        Some(cmd @ (NativeCommand::PortalRegistryList | NativeCommand::PortalRegistryFactoryNames | NativeCommand::PortalRegistrySet | NativeCommand::PortalRegistryRemove)) => {
             let response = match cmd {
                 NativeCommand::PortalRegistryList => crate::routes::leaf_portals::read_named().await,
+                NativeCommand::PortalRegistryFactoryNames => crate::routes::leaf_portals::factory_names_named().await,
                 NativeCommand::PortalRegistrySet => {
                     let mut payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
                     let slug = payload.as_object_mut().and_then(|p| p.remove("slug")).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
