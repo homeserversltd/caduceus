@@ -75,6 +75,7 @@
         "agathodaimon-nas-scratch-root-invalid",
         "agathodaimon-nas-scratch-root-unreadable",
         "agathodaimon-nas-scratch-stat-fixture-invalid",
+        "upload-path-blacklisted",
         "none"
       ]
     }
