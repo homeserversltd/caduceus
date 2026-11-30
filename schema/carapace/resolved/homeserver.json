@@ -44,6 +44,7 @@
     "appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required",
     "appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
     "appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id",
+    "appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file",
     "appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id",
     "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata",
     "appliance/harmonia-module-profile/set-one-module-enabled-state-by-its-id",

@@ -1,0 +1,21 @@
+{
+  "namespace": "appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file",
+  "admittance": "open",
+  "flags": {},
+  "needs": [],
+  "commands": ["staff intent"],
+  "serve": [
+    {
+      "rust": "appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file",
+  "body": "optional",
+  "mutation_allowed": false,
+  "status_table": {
+    "request-invalid": 400,
+    "not-found": 404,
+    "failed": 503
+  }
+}

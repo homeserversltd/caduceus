@@ -48,6 +48,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/xenia-guest-register/set-one-guest-xenos-installed-or-discovered-snapshot-by-its-id",
     "appliance/xenia-guest-register/uninstall-one-guest-xenos-and-drop-its-register-and-tab-rows-by-its-id",
     "appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id",
+    "appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file",
     "appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id",
     "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying",
     "appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now",
@@ -251,6 +252,8 @@ enum NativeCommand {
     #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
     CartridgeAdd,
     #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
+    CartridgeList,
+    #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
     CartridgeRemove,
     #[cfg(leaf_update_module)]
     ModuleVerify,
@@ -431,6 +434,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
         "appliance/guest-cartridge-registry/add-one-guest-cartridge-by-its-id" => Some(NativeCommand::CartridgeAdd),
         #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
+        "appliance/guest-cartridge-registry/list-all-guest-cartridges-from-the-registry-file" => Some(NativeCommand::CartridgeList),
+        #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
         "appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id" => Some(NativeCommand::CartridgeRemove),
         #[cfg(leaf_update_module)]
         "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying" => Some(NativeCommand::ModuleVerify),
@@ -538,7 +543,7 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
 }
 
-#[cfg(any(leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs))]
+#[cfg(any(leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
 async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
     let status = response.status().as_u16();
     let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await
@@ -832,6 +837,13 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 _ => unreachable!(),
             };
             xenia_answer(answer)
+        }
+        #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
+        Some(NativeCommand::CartridgeList) => {
+            match crate::routes::cartridges_route_support::cartridges_route().await {
+                Ok(response) => response_to_primitive_value(response).await,
+                Err(error) => Ok(native_api_error(error)),
+            }
         }
         #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
         Some(NativeCommand::CartridgeAdd) => {
