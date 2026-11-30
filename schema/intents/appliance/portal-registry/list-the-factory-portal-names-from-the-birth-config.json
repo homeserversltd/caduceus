@@ -1,0 +1,13 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/portal-registry/list-the-factory-portal-names-from-the-birth-config",
+  "payload": {"fields": {}, "required": []},
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the factory portal names were read."},
+    "names": {"type": "array", "items": {"type": "string"}, "meaning": "Factory portal names in file order."},
+    "source": {"type": ["string", "null"], "meaning": "Logical factory path when read, or null when absent."},
+    "firstMissingSignal": {"type": "string", "meaning": "The factory read or parse failure, or none.", "enum": ["caduceus-portals-factory-unreadable", "caduceus-portals-factory-invalid"]}
+  }
+}
