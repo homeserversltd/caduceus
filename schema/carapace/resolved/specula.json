@@ -811,6 +811,7 @@
     "storage nas key probe",
     "storage nas key rekey",
     "storage nas list",
+    "storage nas list-the-public-nas-folders-under-one-path-with-whether-each-holds-more-and-without-the-blacklisted",
     "storage nas role observe",
     "storage nas role swap",
     "storage nas seat",

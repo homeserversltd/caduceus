@@ -725,6 +725,7 @@
     "storage nas key probe",
     "storage nas key rekey",
     "storage nas list",
+    "storage nas list-the-public-nas-folders-under-one-path-with-whether-each-holds-more-and-without-the-blacklisted",
     "storage nas locked-in list",
     "storage nas prefire",
     "storage nas role observe",

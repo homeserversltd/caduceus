@@ -7,7 +7,7 @@
       "snake": "storage/nas/list-the-public-nas-folders-under-one-path-with-whether-each-holds-more-and-without-the-blacklisted"
     }
   ],
-  "commands": [],
+  "commands": ["storage nas list-the-public-nas-folders-under-one-path-with-whether-each-holds-more-and-without-the-blacklisted"],
   "needs": ["nas"],
   "profiles": ["homeserver", "specula"],
   "http_method": "POST",
