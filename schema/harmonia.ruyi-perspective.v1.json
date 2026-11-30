@@ -124,12 +124,6 @@
           ],
           "pattern": "^[0-9a-f]{64}$"
         },
-        "lineage": {
-          "type": "array",
-          "items": {
-            "type_ref": "Sighting"
-          }
-        },
         "last_checked_in_at": {
           "type": "integer"
         },
@@ -139,60 +133,6 @@
             "gateway-roster",
             "direct"
           ]
-        }
-      }
-    },
-    "Sighting": {
-      "fields": {
-        "syzygy_sha": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "pattern": "^[0-9a-f]{64}$"
-        },
-        "stamp_sha": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "pattern": "^[0-9a-f]{64}$"
-        },
-        "release_flags": {
-          "type": "object",
-          "fields": {
-            "caduceus": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "pattern": "^[0-9a-f]{40}$"
-            },
-            "sbin": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "pattern": "^[0-9a-f]{40}$"
-            },
-            "keyman": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "pattern": "^[0-9a-f]{40}$"
-            },
-            "gui": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "pattern": "^[0-9a-f]{40}$"
-            }
-          }
-        },
-        "seen_at": {
-          "type": "integer"
         }
       }
     },
