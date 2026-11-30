@@ -1,0 +1,13 @@
+{
+  "namespace": "appliance/caduceus-carapace/read-the-build-time-carapace-feature-tree-of-one-named-profile-by-its-name",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["staff intent"],
+  "serve": [{"rust": "appliance/caduceus-carapace/read-the-build-time-carapace-feature-tree-of-one-named-profile-by-its-name"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/caduceus-carapace/read-the-build-time-carapace-feature-tree-of-one-named-profile-by-its-name",
+  "body": "required",
+  "mutation_allowed": false,
+  "status_table": {"ok": 200, "request-invalid": 400, "not-found": 404, "failed": 503}
+}

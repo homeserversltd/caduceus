@@ -1,6 +1,8 @@
 //! Enumerable C2 Rust serve primitive registry.
 // Names are concrete leaf operations, never generic router façades.
 pub static RUST_PRIMITIVES: &[&str] = &[
+    "appliance/caduceus-carapace/read-the-build-time-carapace-feature-tree-of-one-named-profile-by-its-name",
+    "appliance/agathodaimon-crossings/verify-every-declared-staff-crossing-by-resolving-and-probing",
     "appliance/appliance-docs/read-the-docs-seal-of-the-active-profile",
     "network/ruyi-beam/read-the-beam-identity-of-this-seat-with-its-build-and-stamp-shas",
     "network/ruyi-staff-roster/read-the-identity-of-this-seat-by-its-own-mac-with-optional-stats",
@@ -234,6 +236,8 @@ enum NativeCommand {
     PjPowerRead,
     PjPowerSet,
     CarapaceRead,
+    CarapaceTree,
+    CrossingsVerify,
     #[cfg(leaf_hermes)]
     HermesAlive,
     SchemaList,
@@ -416,6 +420,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "network/pjlink-projector-power/read-the-power-state-of-a-pjlink-projector-by-its-device-id" => Some(NativeCommand::PjPowerRead),
         "network/pjlink-projector-power/set-the-power-state-of-a-pjlink-projector-to-on-or-off-by-its-device-id" => Some(NativeCommand::PjPowerSet),
         "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity" => Some(NativeCommand::CarapaceRead),
+        "appliance/caduceus-carapace/read-the-build-time-carapace-feature-tree-of-one-named-profile-by-its-name" => Some(NativeCommand::CarapaceTree),
+        "appliance/agathodaimon-crossings/verify-every-declared-staff-crossing-by-resolving-and-probing" => Some(NativeCommand::CrossingsVerify),
         #[cfg(leaf_hermes)]
         "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan" => Some(NativeCommand::HermesAlive),
         "appliance/caduceus-schema-registry/list-every-schema-seat-id" => Some(NativeCommand::SchemaList),
@@ -626,6 +632,25 @@ fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::
 
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
     match command(name) {
+        Some(NativeCommand::CarapaceTree) => {
+            let Some(profile) = envelope.get("payload").and_then(|v| v.get("profile")).and_then(serde_json::Value::as_str) else {
+                return Ok(native_error("caduceus-one-name-required-field-missing", "request-invalid"));
+            };
+            match crate::routes::profile_routes::tree_for(profile) {
+                Some(tree) => Ok(serde_json::json!({"ok":true,"profile":profile,"tree":tree,"outcome":"ok"})),
+                None => Ok(serde_json::json!({"ok":false,"profile":profile,"firstMissingSignal":"caduceus-profile-unknown","outcome":"not-found"})),
+            }
+        }
+        Some(NativeCommand::CrossingsVerify) => {
+            match crate::gate::blocking_task("staff crossings", crate::routes::gate_receipts::crossings_json).await {
+                Ok(Ok(mut value)) => {
+                    value["outcome"] = serde_json::json!("ok");
+                    Ok(value)
+                }
+                Ok(Err(signal)) => Ok(native_error(&signal, "failed")),
+                Err(error) => Ok(native_api_error(error)),
+            }
+        }
         #[cfg(leaf_docs)]
         Some(NativeCommand::DocsSeal) => {
             let peer = crate::gate::door::current_caller().unwrap_or_default().peer.map(axum::extract::ConnectInfo);

@@ -1,0 +1,13 @@
+{
+  "namespace": "appliance/agathodaimon-crossings/verify-every-declared-staff-crossing-by-resolving-and-probing",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["staff intent"],
+  "serve": [{"rust": "appliance/agathodaimon-crossings/verify-every-declared-staff-crossing-by-resolving-and-probing"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/agathodaimon-crossings/verify-every-declared-staff-crossing-by-resolving-and-probing",
+  "body": "optional",
+  "mutation_allowed": false,
+  "status_table": {"ok": 200, "failed": 503}
+}

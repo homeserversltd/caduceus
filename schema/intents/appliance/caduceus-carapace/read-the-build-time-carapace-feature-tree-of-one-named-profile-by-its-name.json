@@ -5,6 +5,8 @@
   "exousia": false,
   "mutation_allowed": false,
   "returns": {
-    "firstMissingSignal": {"type": "string", "meaning": "The enum lists fixed literal outcomes of this CLI act; none are emitted as this field. On success the CLI prints the tree as plain stdout and exits 0, not as a named JSON field. An unknown profile exits 2 and prints the open form caduceus-profile-unknown:<profile> to stderr.", "enum": []}
+    "profile": {"type": "string", "meaning": "The requested profile name, including when it is unknown."},
+    "tree": {"type": "string", "meaning": "The build-time feature tree for the requested profile, as printed by the CLI."},
+    "firstMissingSignal": {"type": "string", "meaning": "An unknown profile is refused with caduceus-profile-unknown; the CLI prints the open form caduceus-profile-unknown:<profile> to stderr.", "enum": ["caduceus-profile-unknown"]}
   }
 }

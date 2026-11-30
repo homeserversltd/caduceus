@@ -38,16 +38,18 @@
     },
     "firstMissingSignal": {
       "type": "string",
-      "meaning": "The enum lists the fixed literal outcomes of a completed probe. Before a result exists the CLI can instead print caduceus-staff-crossings-failed: caduceus-crossings-manifest-missing, caduceus-staff-crossings-failed: caduceus-crossings-manifest-empty, or the open forms caduceus-staff-crossings-failed: caduceus-crossings-manifest-entry-invalid:<index> and caduceus-staff-crossings-failed: caduceus-crossings-manifest-entry-invalid:<index>:<noun-or-verb> to stderr; those are not firstMissingSignal fields.",
+      "meaning": "A completed probe answers none or caduceus-crossings-probe-failed. A check that cannot begin answers the manifest signal, including the open forms caduceus-crossings-manifest-entry-invalid:<index> and caduceus-crossings-manifest-entry-invalid:<index>:<noun-or-verb>. A blocking task join failure is also reported.",
       "enum": [
         "none",
-        "caduceus-crossings-probe-failed"
+        "caduceus-crossings-probe-failed",
+        "caduceus-crossings-manifest-missing",
+        "caduceus-crossings-manifest-empty",
+        "caduceus-blocking-task-join-failed"
       ]
     },
     "schema": {
       "type": "string",
-      "meaning": "The existing CLI crossings result schema.",
-      "const": "caduceus.staff.crossings.v1"
+      "meaning": "The CLI uses caduceus.staff.crossings.v1; the named door answers caduceus.staff.receipt.v1."
     }
   }
 }
