@@ -315,6 +315,18 @@ async fn act(mac: &str, pin: &str, thing: &str, payload: Option<Value>) -> Resul
     Ok(answer)
 }
 
+fn undo_ask(mac: &str, inlet: &str) -> Result<(), Failure> {
+    let row = with_db(|db| {
+        db.execute("DELETE FROM backup_pair_asks WHERE mac=?1", [mac]).map_err(|_| UNAVAILABLE)?;
+        Ok(())
+    });
+    let deleted = crate::gate::snake::crossing_path("storage/backup/pin-inlet/delete", &json!({"name":inlet,"username":mac}));
+    if row.is_err() || !deleted.is_ok_and(|value| value.get("ok").and_then(Value::as_bool) == Some(true)) {
+        return Err(UNAVAILABLE);
+    }
+    Ok(())
+}
+
 async fn ask(mac: String, box_pin: String) -> Result<(Value, bool), Failure> {
     if !valid_mac(&mac) { return Err(INVALID); }
     let home = blocking(|| Ok(crate::routes::leaf_ruyi::current_identity().mac)).await?;
@@ -368,7 +380,7 @@ async fn ask(mac: String, box_pin: String) -> Result<(Value, bool), Failure> {
     })).await;
     if let Err(error) = inserted {
         let key = mac.clone(); let name = inlet.clone();
-        let _ = blocking(move || { let _ = crate::gate::snake::crossing_path("storage/backup/pin-inlet/delete", &json!({"name":name,"username":key})); Ok(()) }).await;
+        blocking(move || undo_ask(&key, &name)).await?;
         return Err(error);
     }
     // Limit escaped bytes as well as characters: JSON can expand quotes and Unicode.
@@ -388,18 +400,14 @@ async fn ask(mac: String, box_pin: String) -> Result<(Value, bool), Failure> {
     let envelope = json!({"repost":true,"notification":{"id":format!("backup-pair-ask:{mac}"),"kind":"backup-pair-ask","color":"blue",
         "title":format!("{name} is asked to hold a backup drive"),
         "body":format!("{sender} asks {name} to hold a backup drive for the house. Press Yes on {name} to say yes."),
-        "actions":[{"label":"Yes","verb":"pair-yes"}],"act":{"verb":"pair-yes","label":"Yes","fields":{"homeserver_mac":home,"main_size_bytes":size},"target":{"mac":mac,"hostname":name}}}});
+        "actions":[],"act":{"verb":"pair-yes","label":"Yes","fields":{"homeserver_mac":home,"main_size_bytes":size},"target":{"mac":mac,"hostname":name}}}});
     #[cfg(leaf_notifications)]
     let posted = blocking(move || Ok(crate::routes::leaf_notifications::post_update_check(envelope))).await.unwrap_or(false);
     #[cfg(not(leaf_notifications))]
     let posted = { let _ = envelope; false };
     if !posted {
         let key = mac.clone(); let name = inlet.clone();
-        let _ = blocking(move || {
-            let _ = with_db(|db| { db.execute("DELETE FROM backup_pair_asks WHERE mac=?1", [&key]).map_err(|_| UNAVAILABLE)?; Ok(()) });
-            let _ = crate::gate::snake::crossing_path("storage/backup/pin-inlet/delete", &json!({"name":name,"username":key}));
-            Ok(())
-        }).await;
+        blocking(move || undo_ask(&key, &name)).await?;
         return Err((StatusCode::BAD_GATEWAY, "backup-pair-alert-failed"));
     }
     Ok((json!({"ok":true,"state":"asked","mac":mac}), true))
