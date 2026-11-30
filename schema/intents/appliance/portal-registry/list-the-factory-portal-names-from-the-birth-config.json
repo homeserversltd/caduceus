@@ -8,6 +8,6 @@
     "ok": {"type": "boolean", "meaning": "Whether the factory portal names were read."},
     "names": {"type": "array", "items": {"type": "string"}, "meaning": "Factory portal names in file order."},
     "source": {"type": ["string", "null"], "meaning": "Logical factory path when read, or null when absent."},
-    "firstMissingSignal": {"type": "string", "meaning": "The factory read or parse failure, or none.", "enum": ["caduceus-portals-factory-unreadable", "caduceus-portals-factory-invalid"]}
+    "firstMissingSignal": {"type": "string", "meaning": "The factory read or parse failure, or none.", "enum": ["none", "caduceus-portals-factory-unreadable", "caduceus-portals-factory-invalid"]}
   }
 }
