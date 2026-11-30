@@ -1,0 +1,14 @@
+{
+  "namespace": "network/transmission-vpn-tunnel/verify-the-transmission-vpn-tunnel-now-through-its-status-look",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["transmission"],
+  "profiles": ["homeserver"],
+  "commands": ["transmission status"],
+  "serve": [{"rust": "network/transmission-vpn-tunnel/verify-the-transmission-vpn-tunnel-now-through-its-status-look"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/transmission-vpn-tunnel/verify-the-transmission-vpn-tunnel-now-through-its-status-look",
+  "body": "optional",
+  "mutation_allowed": false,
+  "status_table": {"ok": 200, "forbidden": 403, "failed": 503}
+}

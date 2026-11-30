@@ -22,6 +22,10 @@ fn refusal(status: StatusCode, signal: &str) -> (StatusCode, Json<Value>) {
 }
 
 async fn look_route() -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    look().await
+}
+
+pub(crate) async fn look() -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let forbidden = StatusCode::FORBIDDEN;
     if profile_routes::ACTIVE_PROFILE != "homeserver" {
         return Err(refusal(forbidden, "caduceus-public-action-not-allowed"));

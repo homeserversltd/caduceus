@@ -68,6 +68,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "network/networkmanager-wifi/list-the-visible-wifi-networks-from-a-radio-scan",
     "network/networkmanager-wifi/status-the-wifi-link-of-this-seat",
     "network/transmission-vpn-tunnel/status-the-openvpn-and-transmission-processes-and-the-vpn-unit-enabled-flag",
+    "network/transmission-vpn-tunnel/verify-the-transmission-vpn-tunnel-now-through-its-status-look",
     "network/lan-device-notes/read-the-free-text-notes-of-network-devices-from-the-state-file",
     "network/lan-device-notes/set-the-free-text-note-of-a-network-device-by-its-mac",
     "network/kea-dhcp/list-the-dhcp-doorways-from-the-kea-configuration",
@@ -285,6 +286,8 @@ enum NativeCommand {
     #[cfg(leaf_network_device_wifi_status)]
     WifiStatus,
     TransmissionVpnStatus,
+    #[cfg(leaf_transmission_status_look)]
+    TransmissionVpnLook,
     NetworkNotesRead,
     NetworkNotesWrite,
     KeaDoorways,
@@ -474,6 +477,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         #[cfg(leaf_network_device_wifi_status)]
         "network/networkmanager-wifi/status-the-wifi-link-of-this-seat" => Some(NativeCommand::WifiStatus),
         "network/transmission-vpn-tunnel/status-the-openvpn-and-transmission-processes-and-the-vpn-unit-enabled-flag" => Some(NativeCommand::TransmissionVpnStatus),
+        #[cfg(leaf_transmission_status_look)]
+        "network/transmission-vpn-tunnel/verify-the-transmission-vpn-tunnel-now-through-its-status-look" => Some(NativeCommand::TransmissionVpnLook),
         "network/lan-device-notes/read-the-free-text-notes-of-network-devices-from-the-state-file" => Some(NativeCommand::NetworkNotesRead),
         "network/lan-device-notes/set-the-free-text-note-of-a-network-device-by-its-mac" => Some(NativeCommand::NetworkNotesWrite),
         "network/kea-dhcp/list-the-dhcp-doorways-from-the-kea-configuration" => Some(NativeCommand::KeaDoorways),
@@ -561,7 +566,7 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
 }
 
-#[cfg(any(leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey))]
+#[cfg(any(leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey))]
 async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
     let status = response.status().as_u16();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await
@@ -1105,6 +1110,15 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             };
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)
+        }
+        #[cfg(leaf_transmission_status_look)]
+        Some(NativeCommand::TransmissionVpnLook) => {
+            use axum::response::IntoResponse;
+            let response = match crate::routes::leaf_transmission_status_look::look().await {
+                Ok(value) => value.into_response(),
+                Err(error) => error.into_response(),
+            };
+            response_to_primitive_value(response).await
         }
         Some(NativeCommand::NetworkNotesRead) => {
             let mut value = match crate::routes::leaf_network_device_annotate::read_json() {

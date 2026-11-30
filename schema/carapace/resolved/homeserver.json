@@ -289,6 +289,7 @@
     "network/transmission-vpn-tunnel/off-the-transmission-daemon-and-verify-its-vpn-namespace-and-host-veth-are-gone",
     "network/transmission-vpn-tunnel/status-the-five-onness-conditions-of-the-transmission-vpn-tunnel",
     "network/transmission-vpn-tunnel/status-the-openvpn-and-transmission-processes-and-the-vpn-unit-enabled-flag",
+    "network/transmission-vpn-tunnel/verify-the-transmission-vpn-tunnel-now-through-its-status-look",
     "network/unbound-dns-alias/add-one-alias-by-its-label-and-hostname",
     "network/unbound-dns-alias/remove-one-alias-by-its-label-and-hostname",
     "network/unbound-dns-blocklist/add-one-blocklist-source-by-its-url",
