@@ -1,0 +1,26 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/household-notification-ledger/act-on-one-pending-household-notification-by-its-id-and-verb",
+  "payload": {
+    "fields": {
+      "id": {"type": "string", "meaning": "Identifier of the pending notification."},
+      "verb": {"type": "string", "meaning": "Action listed by the row, or dismiss."},
+      "fields": {"type": "object", "meaning": "Optional fields carried to the notification action."}
+    },
+    "required": ["id", "verb"]
+  },
+  "exousia": false,
+  "mutation_allowed": true,
+  "returns": {
+    "schema": {"type": "string", "meaning": "The notification response schema."},
+    "ok": {"type": "boolean", "meaning": "Success or refusal of the action."},
+    "id": {"type": "string", "meaning": "Notification identifier."},
+    "state": {"type": "string", "meaning": "The resulting or prior notification state."},
+    "staff": {"meaning": "The staff receipt, carried whole when the action crosses the staff."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "A fixed refusal from the notification action or the named door.",
+      "enum": ["notification-act-on-homeserver", "link-up-admin-required", "link-up-busy", "notification-absent", "notification-not-pending", "notification-verb-unknown", "notification-staff-forbidden", "notification-staff-unavailable", "notification-state-unavailable", "notification-row-invalid", "caduceus-config-target-symlink", "notify-act-unknown", "notify-act-accept-is-caduceus-own"]
+    }
+  }
+}
