@@ -1,0 +1,23 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/household-notification-ledger/retire-one-household-notification-from-view-by-its-id",
+  "payload": {
+    "fields": {
+      "id": {"type": "string", "meaning": "Notification identifier from the old route path."}
+    },
+    "required": ["id"]
+  },
+  "exousia": false,
+  "mutation_allowed": true,
+  "returns": {
+    "schema": {"type": "string", "meaning": "The notification response schema."},
+    "ok": {"type": "boolean", "meaning": "Success or refusal of the dismissal."},
+    "id": {"type": "string", "meaning": "Dismissed notification identifier on success."},
+    "state": {"type": "string", "meaning": "Dismissed state on success."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "The fixed refusal from the dismiss path.",
+      "enum": ["notification-act-on-homeserver", "link-up-admin-required", "link-up-busy", "notification-state-unavailable", "notification-absent", "notification-not-pending"]
+    }
+  }
+}
