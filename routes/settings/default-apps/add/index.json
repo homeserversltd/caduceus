@@ -1,0 +1,27 @@
+{
+  "namespace": "settings/default-apps/add",
+  "admittance": "open",
+  "flags": {},
+  "deadline_seconds": 180,
+  "serve": [
+    {
+      "snake": "settings/default-apps/add"
+    }
+  ],
+  "commands": [
+    "settings default-apps add"
+  ],
+  "needs": [
+    "all"
+  ],
+  "profiles": [
+    "homesi",
+    "hometv",
+    "homeconsole",
+    "specula"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/settings/default-apps/add",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1"
+}

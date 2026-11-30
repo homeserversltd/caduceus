@@ -150,6 +150,7 @@
     "settings/default-apps/desktop-cache",
     "settings/default-apps/read",
     "settings/default-apps/set",
+    "settings/default-apps/add",
     "settings/display/read",
     "settings/display/apply",
     "settings/display/set",

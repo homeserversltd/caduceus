@@ -7,20 +7,25 @@
   "returns": {
     "values": {
       "type": "object",
-      "meaning": "The first configured value among the MIME keys for each category in mimeapps.list's Default Applications section, or null if absent.",
+      "meaning": "By row, the id of the program that really opens its primary kind now, as the platform's own reader answers it, or null if none.",
       "fields": {
-        "browser": {"type": ["string", "null"], "meaning": "The HTTP or HTTPS handler, in that order."},
-        "mail": {"type": ["string", "null"], "meaning": "The mailto handler."},
-        "calendar": {"type": ["string", "null"], "meaning": "The text/calendar handler."},
-        "music": {"type": ["string", "null"], "meaning": "The selected audio handler."},
-        "video": {"type": ["string", "null"], "meaning": "The selected video handler."},
-        "photos": {"type": ["string", "null"], "meaning": "The selected image handler."},
-        "text_editor": {"type": ["string", "null"], "meaning": "The text/plain handler."},
-        "terminal": {"type": ["string", "null"], "meaning": "The application/x-terminal handler."},
-        "file_manager": {"type": ["string", "null"], "meaning": "The inode/directory handler."}
+        "browser": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
+        "mail": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
+        "calendar": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
+        "music": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
+        "video": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
+        "photos": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
+        "text_editor": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
+        "terminal": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
+        "file_manager": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
+        "archive_manager": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
+        "pdf_viewer": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."}
       }
     },
-    "options": {"type": "object", "meaning": "Nonempty arrays of {value, label} desktop-entry choices by category. A known current default can appear even when it is not a regular choice."},
+    "options": {"type": "object", "meaning": "Nonempty arrays of {value, label} desktop-entry choices by category. Each entry has value (desktop-entry id), label (localized name), icon (theme icon name, absolute file path, or null), comment (one line or null), and fit (boolean). Fit programs come first, then the rest, each group sorted by label; the current program is always present. Only rows with at least one entry are present."},
+    "details": {"type": "object", "meaning": "By row, {name, icon, agrees, differs, own, fell_back_from}: name and icon identify the current program, or are null; agrees is true when every other kind answers the same program as the primary; differs counts the other kinds answering another program; own is {value, label, icon} for the unit's own choice when a pick stands in front of it, otherwise null; fell_back_from is {value, label} for a program named by a pick that is no longer installed, otherwise null."},
+    "applications": {"type": "array", "meaning": "Every program shown in menus, sorted by label, as {value, label, icon, comment}: desktop-entry id, localized name, theme icon name or absolute file path or null, and one-line comment or null."},
+    "native_tool": {"type": "boolean", "meaning": "Whether KDE's Default Applications tool is installed on this unit."},
     "mutationPerformed": {"type": "boolean", "const": false, "meaning": "This stop only observes."},
     "firstMissingSignal": {
       "type": "string",

@@ -3,15 +3,17 @@
   "intent": "settings/default-apps/set",
   "payload": {
     "fields": {
-      "browser": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "Application for HTTP and HTTPS. Non-objects are stringified; xdg-settings must accept both handlers before mimeapps.list is edited."},
-      "mail": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "Application for mailto, stringified before writing."},
-      "calendar": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "Application for text/calendar, stringified before writing."},
-      "music": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "Application for audio/mpeg, audio/ogg and audio/*, stringified before writing."},
-      "video": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "Application for video/mp4 and video/*, stringified before writing."},
-      "photos": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "Application for image/jpeg, image/png and image/*, stringified before writing."},
-      "text_editor": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "Application for text/plain, stringified before writing."},
-      "terminal": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "Application for application/x-terminal, stringified before writing."},
-      "file_manager": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "Application for inode/directory, stringified before writing."}
+      "browser": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "A string is the id of an installed program and sets every kind of the row that program opens, always including the primary kind; null means use the unit's own choice."},
+      "mail": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "A string is the id of an installed program and sets every kind of the row that program opens, always including the primary kind; null means use the unit's own choice."},
+      "calendar": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "A string is the id of an installed program and sets every kind of the row that program opens, always including the primary kind; null means use the unit's own choice."},
+      "music": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "A string is the id of an installed program and sets every kind of the row that program opens, always including the primary kind; null means use the unit's own choice."},
+      "video": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "A string is the id of an installed program and sets every kind of the row that program opens, always including the primary kind; null means use the unit's own choice."},
+      "photos": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "A string is the id of an installed program and sets every kind of the row that program opens, always including the primary kind; null means use the unit's own choice."},
+      "text_editor": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "A string is the id of an installed program and sets every kind of the row that program opens, always including the primary kind; null means use the unit's own choice."},
+      "terminal": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "A string is the id of an installed program and sets every kind of the row that program opens, always including the primary kind; null means use the unit's own choice."},
+      "file_manager": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "A string is the id of an installed program and sets every kind of the row that program opens, always including the primary kind; null means use the unit's own choice."},
+      "archive_manager": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "A string is the id of an installed program and sets every kind of the row that program opens, always including the primary kind; null means use the unit's own choice."},
+      "pdf_viewer": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "A string is the id of an installed program and sets every kind of the row that program opens, always including the primary kind; null means use the unit's own choice."}
     },
     "required": []
   },
@@ -24,10 +26,10 @@
     "mutationPerformed": {"type": "boolean", "const": false, "meaning": "Explicitly false on early intake or field refusal; not emitted by the finished settings receipt."},
     "firstMissingSignal": {
       "type": "string",
-      "meaning": "Present on refusal. A request needs at least one of the listed categories, but no individual category is required. Unknown keys yield unknown-field:<key>. Validation can also return missing envelope kernel keys: <comma-separated keys> or raw OS or decoding diagnostics.",
+      "meaning": "Present on refusal. A request needs at least one of the listed categories, but no individual category is required. Unknown keys yield unknown-field:<key>; a missing program yields program-not-installed:<row>, and a failed verification yields verify-failed:<row>. Validation can also return missing envelope kernel keys: <comma-separated keys> or raw OS or decoding diagnostics.",
       "enum": [
         "invalid JSON", "JSON object required", "foreign envelope schema", "no-fields-supplied", "unsupported:browser", "command-failed:browser", "failure",
-        "invalid:browser:type", "invalid:mail:type", "invalid:calendar:type", "invalid:music:type", "invalid:video:type", "invalid:photos:type", "invalid:text_editor:type", "invalid:terminal:type", "invalid:file_manager:type"
+        "invalid:browser:type", "invalid:mail:type", "invalid:calendar:type", "invalid:music:type", "invalid:video:type", "invalid:photos:type", "invalid:text_editor:type", "invalid:terminal:type", "invalid:file_manager:type", "invalid:archive_manager:type", "invalid:pdf_viewer:type"
       ]
     }
   }

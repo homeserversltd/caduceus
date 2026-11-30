@@ -1,0 +1,22 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "settings/default-apps/add",
+  "payload": {
+    "fields": {
+      "row": {"type": "string", "enum": ["browser", "mail", "calendar", "music", "video", "photos", "text_editor", "terminal", "file_manager", "archive_manager", "pdf_viewer"], "meaning": "The row for which to make and select a program."},
+      "name": {"type": "string", "minLength": 1, "maxLength": 80, "meaning": "The program name, 1 to 80 characters."},
+      "command": {"type": "string", "minLength": 1, "maxLength": 1024, "meaning": "The command for the program, 1 to 1024 characters."},
+      "terminal": {"type": "boolean", "meaning": "Whether the program runs in a terminal."}
+    },
+    "required": ["row", "name", "command"]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "changed": {"type": "boolean", "meaning": "Whether the request changed the setting."},
+    "program": {"type": "object", "meaning": "The program as {value, label, icon}: desktop-entry id, name, and theme icon name or absolute file path or null."},
+    "receipt": {"type": "object", "meaning": "The settings receipt for the request."},
+    "mutationPerformed": {"type": "boolean", "meaning": "Whether a mutation was performed."},
+    "firstMissingSignal": {"type": "string", "meaning": "Present on refusal: unknown-row, invalid:name, invalid:command, program-not-found, launcher-not-ours:<file>, program-not-installed:<row>, verify-failed:<row>, or unknown-field:<key>."}
+  }
+}
