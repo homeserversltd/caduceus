@@ -262,6 +262,10 @@ async fn put(body: Result<Json<Value>, JsonRejection>) -> Response {
         Ok(Json(body)) => body,
         Err(_) => return refusal(StatusCode::BAD_REQUEST, REQUEST_INVALID),
     };
+    put_value(body).await
+}
+
+pub(crate) async fn put_value(body: Value) -> Response {
     let (value, input) = match request(body) {
         Ok(request) => request,
         Err(signal) => return refusal(StatusCode::BAD_REQUEST, signal),

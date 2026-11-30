@@ -1,0 +1,24 @@
+{
+  "namespace": "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {},
+  "profiles": ["homesi"],
+  "needs": ["all"],
+  "commands": ["staff intent"],
+  "serve": [
+    {
+      "rust": "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note",
+  "body": "required",
+  "mutation_allowed": true,
+  "deadline_seconds": 70,
+  "status_table": {
+    "ok": 200,
+    "request-invalid": 400,
+    "failed": 503
+  }
+}

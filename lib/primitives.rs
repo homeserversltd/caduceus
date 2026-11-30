@@ -21,6 +21,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
     "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
     "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
+    "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note",
     "network/lan-devices/list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names",
     "appliance/hyalos-appliance-log/list-one-page-of-the-harmonia-receipt-ledger-by-its-page-per-page-and-module",
     "appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it",
@@ -218,6 +219,8 @@ enum NativeCommand {
     KeymanUpdate,
     #[cfg(leaf_keyman_admin_password)]
     KeymanAdminPassword,
+    #[cfg(leaf_keyman_secret)]
+    KeymanSecretSet,
     #[cfg(leaf_network_devices)]
     LanDevicesList,
     #[cfg(leaf_log_receipts)]
@@ -417,6 +420,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password" => Some(NativeCommand::KeymanUpdate),
         #[cfg(leaf_keyman_admin_password)]
         "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password" => Some(NativeCommand::KeymanAdminPassword),
+        #[cfg(leaf_keyman_secret)]
+        "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note" => Some(NativeCommand::KeymanSecretSet),
         #[cfg(leaf_network_devices)]
         "network/lan-devices/list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names" => Some(NativeCommand::LanDevicesList),
         #[cfg(leaf_log_receipts)]
@@ -586,7 +591,7 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
 }
 
-#[cfg(any(leaf_network_cert_trust, leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey, leaf_transmission_keys, leaf_transmission_keys_replace, leaf_transmission_keys_rotate))]
+#[cfg(any(leaf_keyman_secret, leaf_network_cert_trust, leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey, leaf_transmission_keys, leaf_transmission_keys_replace, leaf_transmission_keys_rotate))]
 async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
     let status = response.status().as_u16();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await
@@ -794,6 +799,11 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         Some(NativeCommand::KeymanUpdate) => execute_keyman("keyman update-key", "update-key", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
         #[cfg(leaf_keyman_admin_password)]
         Some(NativeCommand::KeymanAdminPassword) => execute_keyman("keyman admin-password", "admin-password", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
+        #[cfg(leaf_keyman_secret)]
+        Some(NativeCommand::KeymanSecretSet) => {
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            response_to_primitive_value(crate::routes::leaf_keyman_secret::put_value(payload).await).await
+        },
         #[cfg(leaf_network_devices)]
         Some(NativeCommand::LanDevicesList) => Ok(crate::routes::leaf_network_devices::answer_json().await),
         #[cfg(leaf_log_receipts)]
