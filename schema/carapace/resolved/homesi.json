@@ -63,6 +63,7 @@
     "appliance/household-notification-ledger/add-one-household-notification-to-the-ledger",
     "appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id",
     "appliance/household-notification-ledger/list-every-household-notification-in-the-ledger",
+    "appliance/household-notification-ledger/list-the-visible-household-notifications-by-reading-the-ledger-or-asking-the-gateway",
     "appliance/household-notification-ledger/retire-one-household-notification-from-view-by-its-id",
     "appliance/household-notification-ledger/set-one-household-notification-hidden-off-by-its-id",
     "appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id",

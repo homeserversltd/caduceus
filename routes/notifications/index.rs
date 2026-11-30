@@ -244,6 +244,16 @@ pub(crate) async fn list_all_named(headers: HeaderMap) -> Response {
     .await
 }
 
+pub(crate) async fn list_visible_named(headers: HeaderMap) -> Response {
+    list(
+        headers,
+        "/api/v1/notifications"
+            .parse()
+            .expect("static notifications URI is valid"),
+    )
+    .await
+}
+
 // Admin Mode is the existing document-attendance admission, not a new key or
 // an owner claim in the request. Check it in every mutation handler, even with
 // the PIN switch off, and never trust the middleware's internal marker header.
