@@ -139,6 +139,12 @@ fn safe_receipt(crossing: &Value) -> Option<Value> {
 async fn replace_route(
     body: Result<Json<Value>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
+    replace_named(body.map(|Json(value)| value).unwrap_or(Value::Null)).await
+}
+
+pub(crate) async fn replace_named(
+    body: Value,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
     if crate::routes::profile_routes::ACTIVE_PROFILE != "homeserver" {
         return Err(crate::gate::api_error(COMMAND));
     }
@@ -153,9 +159,6 @@ async fn replace_route(
         }
     }
 
-    let body = body
-        .map(|Json(value)| value)
-        .map_err(|_| bad_request("caduceus-transmission-keys-request-invalid"))?;
     let payload = replacement_payload(body).map_err(bad_request)?;
     let crossed = crate::gate::blocking_task(COMMAND, move || {
         crate::gate::snake::crossing_path_with_timeout("transmission/keys", &payload, TIMEOUT)

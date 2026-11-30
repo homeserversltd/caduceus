@@ -97,6 +97,11 @@ fn safe_receipt(crossing: &Value) -> Option<Value> {
 
 async fn status_route(
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
+    status_named().await
+}
+
+pub(crate) async fn status_named(
+) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
     if crate::routes::profile_routes::ACTIVE_PROFILE != "homeserver" {
         return Err(crate::gate::api_error(COMMAND));
     }

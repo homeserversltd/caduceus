@@ -30,6 +30,9 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin",
     "settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config",
     "settings/transmission-vpn-settings/set-the-transmission-vpn-settings-in-the-appliance-config-atomically",
+    "network/transmission-service-keys/read-which-transmission-service-keys-are-present-without-their-values",
+    "network/transmission-service-keys/set-the-username-and-password-of-a-transmission-service-other-than-the-daemon",
+    "network/transmission-service-keys/rotate-the-transmission-daemon-login-password-to-a-newly-generated-one",
     "appliance/legacy-sbin-discovery/list-the-legacy-sbin-discovery-projection-entries",
     "appliance/legacy-sbin-discovery/read-the-legacy-sbin-discovery-projection-entry-for-one-id-by-its-id",
     "appliance/homeserver-sbin-discovery/list-the-homeserver-sbin-discovery-projection-entries",
@@ -233,6 +236,12 @@ enum NativeCommand {
     TransmissionVpnSettingsRead,
     #[cfg(leaf_transmission_vpn_settings)]
     TransmissionVpnSettingsSet,
+    #[cfg(leaf_transmission_keys)]
+    TransmissionKeysStatus,
+    #[cfg(leaf_transmission_keys_replace)]
+    TransmissionKeysReplace,
+    #[cfg(leaf_transmission_keys_rotate)]
+    TransmissionKeysRotate,
     LegacyList,
     LegacyRead,
     HomeserverList,
@@ -426,6 +435,12 @@ fn command(name: &str) -> Option<NativeCommand> {
         "settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config" => Some(NativeCommand::TransmissionVpnSettingsRead),
         #[cfg(leaf_transmission_vpn_settings)]
         "settings/transmission-vpn-settings/set-the-transmission-vpn-settings-in-the-appliance-config-atomically" => Some(NativeCommand::TransmissionVpnSettingsSet),
+        #[cfg(leaf_transmission_keys)]
+        "network/transmission-service-keys/read-which-transmission-service-keys-are-present-without-their-values" => Some(NativeCommand::TransmissionKeysStatus),
+        #[cfg(leaf_transmission_keys_replace)]
+        "network/transmission-service-keys/set-the-username-and-password-of-a-transmission-service-other-than-the-daemon" => Some(NativeCommand::TransmissionKeysReplace),
+        #[cfg(leaf_transmission_keys_rotate)]
+        "network/transmission-service-keys/rotate-the-transmission-daemon-login-password-to-a-newly-generated-one" => Some(NativeCommand::TransmissionKeysRotate),
         "appliance/legacy-sbin-discovery/list-the-legacy-sbin-discovery-projection-entries" => Some(NativeCommand::LegacyList),
         "appliance/legacy-sbin-discovery/read-the-legacy-sbin-discovery-projection-entry-for-one-id-by-its-id" => Some(NativeCommand::LegacyRead),
         "appliance/homeserver-sbin-discovery/list-the-homeserver-sbin-discovery-projection-entries" => Some(NativeCommand::HomeserverList),
@@ -571,7 +586,7 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
 }
 
-#[cfg(any(leaf_network_cert_trust, leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey))]
+#[cfg(any(leaf_network_cert_trust, leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey, leaf_transmission_keys, leaf_transmission_keys_replace, leaf_transmission_keys_rotate))]
 async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
     let status = response.status().as_u16();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await
@@ -587,6 +602,17 @@ async fn response_to_primitive_value(response: axum::response::Response) -> Resu
     let object = value.as_object_mut().ok_or("caduceus-native-response-invalid")?;
     object.insert("outcome".into(), serde_json::json!(outcome));
     Ok(value)
+}
+
+#[cfg(leaf_transmission_keys_replace)]
+fn transmission_answer_contains(value: &serde_json::Value, secret: &str) -> bool {
+    if secret.is_empty() { return false; }
+    match value {
+        serde_json::Value::String(text) => text.contains(secret),
+        serde_json::Value::Array(values) => values.iter().any(|v| transmission_answer_contains(v, secret)),
+        serde_json::Value::Object(values) => values.iter().any(|(k, v)| k.contains(secret) || transmission_answer_contains(v, secret)),
+        _ => false,
+    }
 }
 
 #[cfg(any(leaf_beam, leaf_ruyi))]
@@ -852,6 +878,37 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 Ok((_, axum::Json(value))) => Ok(value),
                 Err(error) => Ok(native_api_error(error)),
             }
+        }
+        #[cfg(leaf_transmission_keys)]
+        Some(NativeCommand::TransmissionKeysStatus) => {
+            use axum::response::IntoResponse;
+            let response = match crate::routes::leaf_transmission_keys::status_named().await {
+                Ok(answer) => answer.into_response(), Err(error) => error.into_response(),
+            };
+            response_to_primitive_value(response).await
+        }
+        #[cfg(leaf_transmission_keys_replace)]
+        Some(NativeCommand::TransmissionKeysReplace) => {
+            use axum::response::IntoResponse;
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let response = match crate::routes::leaf_transmission_keys_replace::replace_named(payload).await {
+                Ok(answer) => answer.into_response(), Err(error) => error.into_response(),
+            };
+            let answer = response_to_primitive_value(response).await?;
+            let held = envelope.get("payload");
+            if ["username", "password"].iter().filter_map(|field| held.and_then(|v| v.get(*field)).and_then(serde_json::Value::as_str)).any(|secret| transmission_answer_contains(&answer, secret)) {
+                return Ok(native_error("caduceus-transmission-keys-receipt-invalid", "failed"));
+            }
+            Ok(answer)
+        }
+        #[cfg(leaf_transmission_keys_rotate)]
+        Some(NativeCommand::TransmissionKeysRotate) => {
+            use axum::response::IntoResponse;
+            let payload = envelope.get("payload").cloned().unwrap_or_else(|| serde_json::json!({}));
+            let response = match crate::routes::leaf_transmission_keys_rotate::rotate_named(payload).await {
+                Ok(answer) => answer.into_response(), Err(error) => error.into_response(),
+            };
+            response_to_primitive_value(response).await
         }
         Some(action @ (NativeCommand::LegacyList | NativeCommand::LegacyRead | NativeCommand::HomeserverList | NativeCommand::HomeserverRead | NativeCommand::PjDevices | NativeCommand::PjScan | NativeCommand::PjProducts | NativeCommand::PjAdd | NativeCommand::PjRemove | NativeCommand::PjImport | NativeCommand::PjPowerRead | NativeCommand::PjPowerSet)) => {
             let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);

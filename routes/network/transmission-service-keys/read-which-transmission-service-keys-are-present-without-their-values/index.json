@@ -1,0 +1,15 @@
+{
+  "namespace": "network/transmission-service-keys/read-which-transmission-service-keys-are-present-without-their-values",
+  "admittance": "open",
+  "administrative": false,
+  "flags": {},
+  "needs": ["transmission"],
+  "commands": ["transmission keys status"],
+  "serve": [{"rust": "network/transmission-service-keys/read-which-transmission-service-keys-are-present-without-their-values"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/transmission-service-keys/read-which-transmission-service-keys-are-present-without-their-values",
+  "body": "optional",
+  "mutation_allowed": false,
+  "deadline_seconds": 185,
+  "status_table": {"ok": 200, "request-invalid": 400, "forbidden": 403, "failed": 503}
+}

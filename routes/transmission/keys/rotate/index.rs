@@ -133,6 +133,17 @@ fn safe_receipt(crossing: &Value) -> Option<Value> {
 async fn rotate_route(
     body: Result<Bytes, BytesRejection>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
+    let body = match body {
+        Ok(bytes) if bytes.is_empty() => json!({}),
+        Ok(bytes) => serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Bool(false)),
+        Err(_) => Value::Bool(false),
+    };
+    rotate_named(body).await
+}
+
+pub(crate) async fn rotate_named(
+    body: Value,
+) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
     if crate::routes::profile_routes::ACTIVE_PROFILE != "homeserver" {
         return Err(crate::gate::api_error(COMMAND));
     }
@@ -147,13 +158,6 @@ async fn rotate_route(
         }
     }
 
-    let body = body.map_err(|_| bad_request("caduceus-transmission-keys-request-invalid"))?;
-    let body = if body.is_empty() {
-        json!({})
-    } else {
-        serde_json::from_slice::<Value>(&body)
-            .map_err(|_| bad_request("caduceus-transmission-keys-request-invalid"))?
-    };
     let body = if body.is_null() { json!({}) } else { body };
     let payload = rotation_payload(body).map_err(bad_request)?;
     let crossed = crate::gate::blocking_task(COMMAND, move || {
