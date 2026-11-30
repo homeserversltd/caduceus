@@ -3,6 +3,7 @@
   "intent": "local-ai/library",
   "payload": {
     "fields": {
+      "known": {"type": "object", "meaning": "Optional. The facts the caller already holds: shelf file name to an object {bytes, mtime, role, kv_bytes_per_ctx, architecture, header_bytes}. A shelf file whose current byte size and mtime in whole seconds equal its entry is not parsed. An absent field, or an entry that is malformed, is skipped and the file is parsed; it is never a refusal."},
       "args": {
         "type": "array",
         "meaning": "Optional empty argument vector consumed by the front door. The read stop refuses any forwarded argument.",
@@ -65,6 +66,9 @@
       }
     },
     "unavailable_saves": {"type": "integer", "meaning": "Number of saves that are not selectable."},
+    "facts": {"type": "object", "meaning": "Shelf file name to {bytes, mtime, role, kv_bytes_per_ctx, architecture, header_bytes} for every shelf file the stop parsed or reused; the caller may hold it and send it back as known."},
+    "as_of": {"type": ["integer", "null"], "meaning": "Set by Caduceus when it answers from its stored row: the row's update time in Unix seconds, or null before any row. The staff stop never sets it."},
+    "refreshing": {"type": "boolean", "meaning": "Set by Caduceus: true while a background refresh of the stored shelf is in flight. The staff stop never sets it."},
     "formula": {"type": "string", "meaning": "Block accounting formula."},
     "kv_estimate": {"type": "string", "meaning": "KV storage estimate and model-dimension assumptions."},
     "mutationPerformed": {"type": "boolean", "meaning": "This stop only reads. Where present, no mutation was performed.", "const": false},

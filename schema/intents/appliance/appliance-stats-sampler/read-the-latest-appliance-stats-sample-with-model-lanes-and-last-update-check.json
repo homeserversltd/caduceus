@@ -39,6 +39,7 @@
     "vpn": {"type": "object", "meaning": "VPN indicator block."},
     "model_lanes": {"type": "array", "meaning": "Cached model lanes spliced into the latest sample."},
     "update": {"type": ["object", "null"], "meaning": "Last update check with checked_at and answer, or null."},
+    "local_ai_library": {"type": ["object", "null"], "meaning": "The stored model shelf's revision: rev (counter), as_of (Unix seconds of the stored row, or null) and refreshing (a background refresh is in flight), or null."},
     "firstMissingSignal": {"type": "string", "meaning": "The enum lists fixed operation refusals. Runtime collector errors are mapped to a fixed signal, not passed through; a successful sample does not supply this top-level field. Common gate refusals are not listed.", "enum": ["caduceus-identity-missing", "caduceus-operation-failed"]}
   }
 }
