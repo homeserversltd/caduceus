@@ -1,0 +1,22 @@
+{
+  "namespace": "face/settings-relaunch",
+  "admittance": "open",
+  "flags": {},
+  "deadline_seconds": 60,
+  "serve": [
+    {
+      "snake": "face/settings-relaunch"
+    }
+  ],
+  "commands": [
+    "face settings-relaunch"
+  ],
+  "needs": [
+    "gtk4"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/face/settings-relaunch",
+  "body": "optional",
+  "mutation_allowed": true,
+  "receipt": "caduceus.staff.receipt.v1"
+}
