@@ -244,7 +244,7 @@ pub(crate) async fn list_all_named(headers: HeaderMap) -> Response {
     .await
 }
 
-pub(crate) async fn list_visible_named(headers: HeaderMap) -> Response {
+pub(crate) async fn list_pending_named(headers: HeaderMap) -> Response {
     list(
         headers,
         "/api/v1/notifications"

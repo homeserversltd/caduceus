@@ -12,7 +12,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "network/ruyi-staff-roster/set-the-stored-row-of-a-ruyi-seat-by-its-mac",
     "network/ruyi-staff-roster/remove-the-stored-row-of-a-ruyi-seat-by-its-mac",
     "appliance/household-notification-ledger/list-every-household-notification-in-the-ledger",
-    "appliance/household-notification-ledger/list-the-visible-household-notifications-by-reading-the-ledger-or-asking-the-gateway",
+    "appliance/household-notification-ledger/list-the-pending-household-notifications-by-reading-the-ledger-or-asking-the-gateway",
     "appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id",
     "appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id",
     "appliance/household-notification-ledger/set-one-household-notification-hidden-off-by-its-id",
@@ -216,7 +216,7 @@ enum NativeCommand {
     #[cfg(leaf_notifications)]
     NotificationList,
     #[cfg(leaf_notifications)]
-    NotificationListVisible,
+    NotificationListPending,
     #[cfg(leaf_notifications)]
     NotificationAdmit,
     #[cfg(leaf_notifications)]
@@ -444,7 +444,7 @@ fn command(name: &str) -> Option<NativeCommand> {
         #[cfg(leaf_notifications)]
         "appliance/household-notification-ledger/list-every-household-notification-in-the-ledger" => Some(NativeCommand::NotificationList),
         #[cfg(leaf_notifications)]
-        "appliance/household-notification-ledger/list-the-visible-household-notifications-by-reading-the-ledger-or-asking-the-gateway" => Some(NativeCommand::NotificationListVisible),
+        "appliance/household-notification-ledger/list-the-pending-household-notifications-by-reading-the-ledger-or-asking-the-gateway" => Some(NativeCommand::NotificationListPending),
         #[cfg(leaf_notifications)]
         "appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id" => Some(NativeCommand::NotificationAdmit),
         #[cfg(leaf_notifications)]
@@ -879,9 +879,9 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             response_to_primitive_value(crate::routes::leaf_notifications::list_all_named(caller.headers).await).await
         }
         #[cfg(leaf_notifications)]
-        Some(NativeCommand::NotificationListVisible) => {
+        Some(NativeCommand::NotificationListPending) => {
             let caller = crate::gate::door::current_caller().unwrap_or_default();
-            response_to_primitive_value(crate::routes::leaf_notifications::list_visible_named(caller.headers).await).await
+            response_to_primitive_value(crate::routes::leaf_notifications::list_pending_named(caller.headers).await).await
         }
         #[cfg(leaf_notifications)]
         Some(cmd @ (NativeCommand::NotificationAdmit | NativeCommand::NotificationHide | NativeCommand::NotificationUnhide | NativeCommand::NotificationRetire)) => {

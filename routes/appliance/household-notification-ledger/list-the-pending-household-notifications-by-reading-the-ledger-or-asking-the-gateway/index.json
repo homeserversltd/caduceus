@@ -1,5 +1,5 @@
 {
-  "namespace": "appliance/household-notification-ledger/list-the-visible-household-notifications-by-reading-the-ledger-or-asking-the-gateway",
+  "namespace": "appliance/household-notification-ledger/list-the-pending-household-notifications-by-reading-the-ledger-or-asking-the-gateway",
   "admittance": "open",
   "flags": {},
   "needs": [
@@ -16,11 +16,11 @@
   ],
   "serve": [
     {
-      "rust": "appliance/household-notification-ledger/list-the-visible-household-notifications-by-reading-the-ledger-or-asking-the-gateway"
+      "rust": "appliance/household-notification-ledger/list-the-pending-household-notifications-by-reading-the-ledger-or-asking-the-gateway"
     }
   ],
   "http_method": "POST",
-  "http_path": "/api/v1/appliance/household-notification-ledger/list-the-visible-household-notifications-by-reading-the-ledger-or-asking-the-gateway",
+  "http_path": "/api/v1/appliance/household-notification-ledger/list-the-pending-household-notifications-by-reading-the-ledger-or-asking-the-gateway",
   "body": "optional",
   "mutation_allowed": false,
   "status_table": {
