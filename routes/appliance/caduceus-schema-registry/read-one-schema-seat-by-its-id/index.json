@@ -1,0 +1,13 @@
+{
+  "namespace": "appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["schema read"],
+  "serve": [{"rust": "appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
+  "body": "required",
+  "mutation_allowed": false,
+  "status_table": {"ok": 200, "request-invalid": 400, "not-found": 404}
+}

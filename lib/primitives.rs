@@ -50,6 +50,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity",
     "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan",
     "appliance/caduceus-schema-registry/list-every-schema-seat-id",
+    "appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
     "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server",
     "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status",
     "appliance/xenia-guest-register/status-one-guest-xenos-runtime-census-by-its-id",
@@ -265,6 +266,7 @@ enum NativeCommand {
     #[cfg(leaf_hermes)]
     HermesAlive,
     SchemaList,
+    SchemaRead,
     #[cfg(leaf_network_cert_trust)]
     HouseCaTrustFetch,
     #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
@@ -468,6 +470,7 @@ fn command(name: &str) -> Option<NativeCommand> {
         #[cfg(leaf_hermes)]
         "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan" => Some(NativeCommand::HermesAlive),
         "appliance/caduceus-schema-registry/list-every-schema-seat-id" => Some(NativeCommand::SchemaList),
+        "appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id" => Some(NativeCommand::SchemaRead),
         #[cfg(leaf_network_cert_trust)]
         "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server" => Some(NativeCommand::HouseCaTrustFetch),
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
@@ -985,6 +988,12 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "failed"})),
         },
         Some(NativeCommand::SchemaList) => Ok(crate::routes::leaf_schema::list_json()),
+        Some(NativeCommand::SchemaRead) => {
+            let Some(id) = envelope.get("payload").and_then(|payload| payload.get("id")).and_then(serde_json::Value::as_str) else {
+                return Ok(native_error("caduceus-schema-id-invalid", "request-invalid"));
+            };
+            Ok(crate::routes::leaf_schema::read_json(id))
+        },
         #[cfg(leaf_network_cert_trust)]
         Some(NativeCommand::HouseCaTrustFetch) => {
             use axum::response::IntoResponse;

@@ -271,6 +271,13 @@ pub(crate) fn list_json() -> Value {
     json!({"ok": true, "schemas": seats().keys().collect::<Vec<_>>()})
 }
 
+pub(crate) fn read_json(id: &str) -> Value {
+    match seats().get(id) {
+        Some(seat) => json!({"ok": true, "id": id, "seat": seat.declaration}),
+        None => json!({"ok": false, "firstMissingSignal": "caduceus-schema-absent", "outcome": "not-found"}),
+    }
+}
+
 async fn list() -> Json<Value> {
     Json(list_json())
 }
