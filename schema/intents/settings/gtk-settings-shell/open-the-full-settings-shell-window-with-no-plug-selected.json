@@ -8,10 +8,11 @@
   "exousia": false,
   "mutation_allowed": false,
   "returns": {
-    "stdout": {"type": "string", "meaning": "Self-check emits raw plug receipt lines (id, title, parent, depth, contract, widget), or a raw hierarchy error or no-plugs diagnostic. Running the window has no JSON success receipt."},
-    "stderr": {"type": "string", "meaning": "Usage, toolkit, or agathodaimon-gui-settings diagnostics; not an Alkahest refusal field."},
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "An argument refused before the UI launched."},
-    "exceptionType": {"type": "string", "meaning": "Type of an uncaught exception projected by the front door."},
-    "firstMissingSignal": {"type": "string", "meaning": "Named argument or unknown-plug refusal, or the front door's signal on an uncaught exception; not emitted by self-check.", "enum": ["agathodaimon-gui-shell-arguments-invalid", "agathodaimon-stop-raised"]}
+    "ok": {"type": "boolean", "meaning": "Whether the launch succeeded."},
+    "launched": {"type": "boolean", "meaning": "Whether the owner launcher was dispatched."},
+    "detached": {"type": "boolean", "meaning": "Whether the launcher was started detached."},
+    "pid": {"type": "integer", "meaning": "PID returned by the launcher spawn; it may be a supervisor."},
+    "early_exit": {"type": ["integer", "null"], "meaning": "Exit code if the launcher ended during the initial look, otherwise null."},
+    "firstMissingSignal": {"type": "string", "meaning": "Launch or owner session signal; none denotes success.", "enum": ["none", "owner-account-missing", "owner-session-identity-refused", "owner-session-socket-ambiguous", "owner-sway-socket-unavailable", "owner-wayland-socket-unavailable", "owner-runuser-unavailable", "owner-launch-exec-failed"]}
   }
 }
