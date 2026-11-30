@@ -3,7 +3,7 @@
   "intent": "storage/nas-ingress-upload-session/remove-an-upload-session-and-its-spool-file-by-its-upload-id",
   "payload": {
     "fields": {
-      "upload_id": {"type": "string", "meaning": "Upload session identifier from the HTTP path; an unknown identifier succeeds without a removal."},
+      "upload_id": {"type": "string", "meaning": "Upload session identifier carried in the JSON body at this name, instead of the HTTP path; an unknown identifier succeeds without a removal."},
       "x-caduceus-document": {"type": "string", "meaning": "HTTP header matching the session document when the session exists."},
       "x-caduceus-attendance": {"type": "string", "meaning": "HTTP attendance header, required for an existing session started on attendance basis."}
     },

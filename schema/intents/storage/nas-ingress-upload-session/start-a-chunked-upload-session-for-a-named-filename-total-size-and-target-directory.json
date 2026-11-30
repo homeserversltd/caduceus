@@ -10,7 +10,7 @@
       "x-caduceus-document": {"type": "string", "meaning": "Required nonblank document identity carried in the HTTP header, not the JSON body."},
       "x-caduceus-attendance": {"type": "string", "meaning": "Optional attendance HTTP header for the document; otherwise the upload policy admits an open or PIN-authorized start."}
     },
-    "required": ["filename", "total_size", "target_dir", "x-caduceus-document"]
+    "required": ["filename", "total_size", "target_dir"]
   },
   "exousia": false,
   "mutation_allowed": true,

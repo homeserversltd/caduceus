@@ -3,14 +3,14 @@
   "intent": "storage/nas-ingress-upload-session/send-one-indexed-chunk-into-an-upload-session-by-its-upload-id-and-by-its-index",
   "payload": {
     "fields": {
-      "upload_id": {"type": "string", "meaning": "Upload session identifier from the HTTP path."},
-      "index": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "meaning": "Chunk index from the HTTP path; its product with chunk size must equal bytes already received."},
-      "body": {"type": "bytes", "meaning": "Raw chunk bytes, not JSON; bounded by the smaller of remaining bytes and session chunk size. A nonfinal chunk must fill that bound."},
+      "upload_id": {"type": "string", "meaning": "Upload session identifier carried in the query string of the one path (?upload_id=<id>&index=<n>), not the HTTP path."},
+      "index": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "meaning": "Chunk index carried in the query string of the one path (?upload_id=<id>&index=<n>); its product with chunk size must equal bytes already received."},
+      "body": {"type": "bytes", "meaning": "The whole raw request body contains the chunk bytes, not JSON; bounded by the smaller of remaining bytes and session chunk size. A nonfinal chunk must fill that bound."},
       "content-type": {"type": "string", "meaning": "HTTP header whose trimmed media type before any semicolon must be application/octet-stream."},
       "x-caduceus-document": {"type": "string", "meaning": "HTTP header matching the document bound to the session."},
       "x-caduceus-attendance": {"type": "string", "meaning": "HTTP attendance header, required for a session started on attendance basis."}
     },
-    "required": ["upload_id", "index", "body", "content-type", "x-caduceus-document"]
+    "required": ["upload_id", "index"]
   },
   "exousia": false,
   "mutation_allowed": true,

@@ -1,0 +1,42 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target",
+  "payload": {
+    "fields": {
+      "upload_id": {"type": "string", "meaning": "Upload session identifier carried in the JSON body at this name, instead of the old HTTP path."},
+      "x-caduceus-document": {"type": "string", "meaning": "HTTP header matching the document bound to the session."},
+      "x-caduceus-attendance": {"type": "string", "meaning": "HTTP attendance header, required for a session started on attendance basis."}
+    },
+    "required": ["upload_id"]
+  },
+  "exousia": false,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the handler or ingress stop accepted the operation."},
+    "stop": {"type": "object", "meaning": "Noun and verb identifying the answering stop."},
+    "observed": {"type": ["object", "null"], "meaning": "The state observed by the ingress receipt."},
+    "could_change_to": {"type": ["object", "null"], "meaning": "The state the ingress operation could change to."},
+    "attempt": {"type": ["object", "null"], "meaning": "The ingress operation's attempt, when reported."},
+    "final_receipt": {"type": "object", "meaning": "The final ingress receipt, when reported."},
+    "action": {"type": "string", "const": "file-ingress", "meaning": "The operation the ingress stop handled."},
+    "planned": {"type": "boolean", "meaning": "Whether only a plan was returned."},
+    "mutationPerformed": {"type": "boolean", "meaning": "Whether the stop reports an installation, including a final readback mismatch."},
+    "commands": {"type": "array", "meaning": "Copy, chmod and chown operation descriptions as argument vectors."},
+    "target": {"type": "string", "meaning": "Resolved destination file."},
+    "spoolPath": {"type": "string", "meaning": "Resolved source spool file in a plan."},
+    "mode": {"type": "string", "meaning": "Planned or observed file mode as an octal string."},
+    "uid": {"type": "integer", "meaning": "Planned or observed owner ID."},
+    "gid": {"type": "integer", "meaning": "Planned or observed group ID."},
+    "size": {"type": "integer", "meaning": "Observed byte length of the installed file on verified application."},
+    "error": {"type": "string", "meaning": "Input or filesystem error detail on validation failure."},
+    "classification": {"type": "string", "meaning": "Ingress classification added by the wrapper."},
+    "accepted": {"type": "boolean", "meaning": "Whether the ingress receipt was accepted by the wrapper."},
+    "execution": {"type": "string", "meaning": "The ingress execution or refusal path."},
+    "path": {"type": "string", "meaning": "Target path added by the ingress wrapper."},
+    "bytes": {"type": "integer", "meaning": "Session byte count added by the ingress wrapper."},
+    "hyalos": {"type": "null", "meaning": "Standing field added without reporting the deed's disposition."},
+    "bandPath": {"type": "string", "meaning": "The ingress stop's band path."},
+    "doorSignal": {"type": "string", "meaning": "An independent door or spool cleanup signal, when present."},
+    "firstMissingSignal": {"type": "string", "meaning": "The enum lists literal handler and ingress-stop outcomes. The crossing can also pass through a staff error or signal, including open forms caduceus-index-child-missing:<detail>, caduceus-index-child-invalid:<detail>, protocol-kernel-definition-missing:<field>, protocol-kernel-field-missing:<field>, and caduceus-agathodaimon-output-too-large bound=<n> read=<n>.", "enum": ["caduceus-public-action-not-allowed", "caduceus-carapace-desync", "caduceus-file-ingress-upload-id-unknown", "caduceus-attendance-not-current", "caduceus-file-ingress-size-incomplete", "caduceus-file-ingress-spool-fsync-failed", "caduceus-file-ingress-complete-task-failed", "caduceus-file-ingress-spool-cleanup-failed", "caduceus-file-ingress-request-invalid", "file_ingress.validation", "file_ingress.readback_mismatch", "none"]}
+  }
+}
