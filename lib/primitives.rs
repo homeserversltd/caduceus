@@ -5,14 +5,11 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "storage/nas-ingress-upload-session/remove-an-upload-session-and-its-spool-file-by-its-upload-id",
     "storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target",
     "appliance/caduceus-carapace/read-the-build-time-carapace-feature-tree-of-one-named-profile-by-its-name",
-    "appliance/agathodaimon-crossings/verify-every-declared-staff-crossing-by-resolving-and-probing",
-    "appliance/appliance-docs/read-the-docs-seal-of-the-active-profile",
     "network/ruyi-beam/read-the-beam-identity-of-this-seat-with-its-build-and-stamp-shas",
     "network/ruyi-staff-roster/read-the-identity-of-this-seat-by-its-own-mac-with-optional-stats",
     "network/ruyi-staff-roster/list-the-ruyi-staves-of-the-lan-with-their-trust-by-reading-the-store-and-sweeping-the-peers",
     "network/ruyi-staff-roster/set-the-stored-row-of-a-ruyi-seat-by-its-mac",
     "network/ruyi-staff-roster/remove-the-stored-row-of-a-ruyi-seat-by-its-mac",
-    "network/ruyi-road-relay/read-the-stats-of-a-ruyi-seat-by-its-mac",
     "appliance/household-notification-ledger/list-every-household-notification-in-the-ledger",
     "appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id",
     "appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id",
@@ -184,8 +181,6 @@ enum NativeCommand {
     UploadSessionRemove,
     #[cfg(leaf_portals_deploy)]
     UploadSessionComplete,
-    #[cfg(leaf_docs)]
-    DocsSeal,
     #[cfg(leaf_beam)]
     RuyiBeam,
     #[cfg(leaf_ruyi)]
@@ -196,8 +191,6 @@ enum NativeCommand {
     RuyiPut,
     #[cfg(leaf_ruyi)]
     RuyiRemove,
-    #[cfg(leaf_ruyi)]
-    RuyiStats,
     #[cfg(leaf_notifications)]
     NotificationList,
     #[cfg(leaf_notifications)]
@@ -252,7 +245,6 @@ enum NativeCommand {
     PjPowerSet,
     CarapaceRead,
     CarapaceTree,
-    CrossingsVerify,
     #[cfg(leaf_hermes)]
     HermesAlive,
     SchemaList,
@@ -378,8 +370,6 @@ fn command(name: &str) -> Option<NativeCommand> {
         "storage/nas-ingress-upload-session/remove-an-upload-session-and-its-spool-file-by-its-upload-id" => Some(NativeCommand::UploadSessionRemove),
         #[cfg(leaf_portals_deploy)]
         "storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target" => Some(NativeCommand::UploadSessionComplete),
-        #[cfg(leaf_docs)]
-        "appliance/appliance-docs/read-the-docs-seal-of-the-active-profile" => Some(NativeCommand::DocsSeal),
         #[cfg(leaf_beam)]
         "network/ruyi-beam/read-the-beam-identity-of-this-seat-with-its-build-and-stamp-shas" => Some(NativeCommand::RuyiBeam),
         #[cfg(leaf_ruyi)]
@@ -390,8 +380,6 @@ fn command(name: &str) -> Option<NativeCommand> {
         "network/ruyi-staff-roster/set-the-stored-row-of-a-ruyi-seat-by-its-mac" => Some(NativeCommand::RuyiPut),
         #[cfg(leaf_ruyi)]
         "network/ruyi-staff-roster/remove-the-stored-row-of-a-ruyi-seat-by-its-mac" => Some(NativeCommand::RuyiRemove),
-        #[cfg(leaf_ruyi)]
-        "network/ruyi-road-relay/read-the-stats-of-a-ruyi-seat-by-its-mac" => Some(NativeCommand::RuyiStats),
         #[cfg(leaf_notifications)]
         "appliance/household-notification-ledger/list-every-household-notification-in-the-ledger" => Some(NativeCommand::NotificationList),
         #[cfg(leaf_notifications)]
@@ -446,7 +434,6 @@ fn command(name: &str) -> Option<NativeCommand> {
         "network/pjlink-projector-power/set-the-power-state-of-a-pjlink-projector-to-on-or-off-by-its-device-id" => Some(NativeCommand::PjPowerSet),
         "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity" => Some(NativeCommand::CarapaceRead),
         "appliance/caduceus-carapace/read-the-build-time-carapace-feature-tree-of-one-named-profile-by-its-name" => Some(NativeCommand::CarapaceTree),
-        "appliance/agathodaimon-crossings/verify-every-declared-staff-crossing-by-resolving-and-probing" => Some(NativeCommand::CrossingsVerify),
         #[cfg(leaf_hermes)]
         "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan" => Some(NativeCommand::HermesAlive),
         "appliance/caduceus-schema-registry/list-every-schema-seat-id" => Some(NativeCommand::SchemaList),
@@ -703,21 +690,6 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 None => Ok(serde_json::json!({"ok":false,"profile":profile,"firstMissingSignal":"caduceus-profile-unknown","outcome":"not-found"})),
             }
         }
-        Some(NativeCommand::CrossingsVerify) => {
-            match crate::gate::blocking_task("staff crossings", crate::routes::gate_receipts::crossings_json).await {
-                Ok(Ok(mut value)) => {
-                    value["outcome"] = serde_json::json!("ok");
-                    Ok(value)
-                }
-                Ok(Err(signal)) => Ok(native_error(&signal, "failed")),
-                Err(error) => Ok(native_api_error(error)),
-            }
-        }
-        #[cfg(leaf_docs)]
-        Some(NativeCommand::DocsSeal) => {
-            let peer = crate::gate::door::current_caller().unwrap_or_default().peer.map(axum::extract::ConnectInfo);
-            response_to_primitive_value(crate::routes::leaf_docs::seal_for_peer(peer).await).await
-        }
         #[cfg(leaf_beam)]
         Some(NativeCommand::RuyiBeam) => {
             use axum::response::IntoResponse;
@@ -728,7 +700,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             response_to_primitive_value(response).await
         }
         #[cfg(leaf_ruyi)]
-        Some(cmd @ (NativeCommand::RuyiSeat | NativeCommand::RuyiList | NativeCommand::RuyiPut | NativeCommand::RuyiRemove | NativeCommand::RuyiStats)) => {
+        Some(cmd @ (NativeCommand::RuyiSeat | NativeCommand::RuyiList | NativeCommand::RuyiPut | NativeCommand::RuyiRemove)) => {
             use axum::response::IntoResponse;
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
             let invalid = || native_error("caduceus-ruyi-row-invalid", "request-invalid");
@@ -744,14 +716,9 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     let Some(mac) = payload.get("mac").and_then(serde_json::Value::as_str).map(str::to_owned) else { return Ok(invalid()); };
                     match crate::routes::leaf_ruyi::put_row(mac, payload).await { Ok(value) => value.into_response(), Err(error) => ruyi_error_response(error, name) }
                 }
-                NativeCommand::RuyiRemove => {
+                _ => {
                     let Some(mac) = payload.get("mac").and_then(serde_json::Value::as_str).map(str::to_owned) else { return Ok(invalid()); };
                     match crate::routes::leaf_ruyi::remove_row(mac).await { Ok(value) => value.into_response(), Err(error) => ruyi_error_response(error, name) }
-                }
-                _ => {
-                    if payload.get("thing").and_then(serde_json::Value::as_str) != Some("stats") { return Ok(invalid()); }
-                    let Some(target) = payload.get("target").and_then(serde_json::Value::as_str) else { return Ok(invalid()); };
-                    match crate::routes::leaf_ruyi::road::road_get(Some(target), Some("stats")).await { Ok(value) => value.into_response(), Err(error) => ruyi_error_response(error, name) }
                 }
             };
             response_to_primitive_value(response).await
