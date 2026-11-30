@@ -1,0 +1,39 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "network/transmission-vpn-tunnel/verify-the-transmission-vpn-tunnel-now-through-its-status-look",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "schema": {"type": "string", "meaning": "The shared staff receipt schema."},
+    "ok": {"type": "boolean", "meaning": "Whether the look was queued or coalesced."},
+    "observed": {
+      "type": ["object", "null"],
+      "meaning": "The last recorded look, or null on refusal.",
+      "fields": {"recorded_at": {"type": ["integer", "null"], "meaning": "Unix time of the last recorded observation, if present."}}
+    },
+    "attempt": {
+      "type": "object",
+      "meaning": "The look outcome, or the refusal signal.",
+      "fields": {"outcome": {"type": "string", "meaning": "On success, queued or coalesced; on refusal, the signal.", "enum": ["queued", "coalesced", "caduceus-public-action-not-allowed", "caduceus-carapace-desync", "pid2-vpn-look-task-failed", "pid2-vpn-look-seat-unavailable", "pid2-vpn-routine-not-registered", "pid2-vpn-routine-disabled", "pid2-vpn-routine-held", "pid2-vpn-look-deadline-unavailable", "pid2-vpn-look-wake-failed"]}}
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "The fixed refusal signal when the look cannot be queued.",
+      "enum": [
+        "caduceus-public-action-not-allowed",
+        "caduceus-carapace-desync",
+        "pid2-vpn-look-task-failed",
+        "pid2-vpn-look-seat-unavailable",
+        "pid2-vpn-routine-not-registered",
+        "pid2-vpn-routine-disabled",
+        "pid2-vpn-routine-held",
+        "pid2-vpn-look-deadline-unavailable",
+        "pid2-vpn-look-wake-failed"
+      ]
+    }
+  }
+}
