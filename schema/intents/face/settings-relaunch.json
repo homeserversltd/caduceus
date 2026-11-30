@@ -5,6 +5,7 @@
   "exousia": false,
   "mutation_allowed": true,
   "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the relaunch walk completed without a failure; false when firstMissingSignal is not none."},
     "kept": {"type": "integer", "meaning": "Settings processes new enough to leave running."},
     "relaunched": {"type": "integer", "meaning": "Stale settings processes stopped and relaunched with a new window observed."},
     "firstMissingSignal": {
