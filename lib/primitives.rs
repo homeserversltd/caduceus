@@ -802,7 +802,11 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         #[cfg(leaf_keyman_secret)]
         Some(NativeCommand::KeymanSecretSet) => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
-            response_to_primitive_value(crate::routes::leaf_keyman_secret::put_value(payload).await).await
+            let mut answer = response_to_primitive_value(crate::routes::leaf_keyman_secret::put_value(payload).await).await?;
+            if let Some(object) = answer.as_object_mut() {
+                object.remove("stop");
+            }
+            Ok(answer)
         },
         #[cfg(leaf_network_devices)]
         Some(NativeCommand::LanDevicesList) => Ok(crate::routes::leaf_network_devices::answer_json().await),
