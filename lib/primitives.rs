@@ -604,17 +604,6 @@ async fn response_to_primitive_value(response: axum::response::Response) -> Resu
     Ok(value)
 }
 
-#[cfg(leaf_transmission_keys_replace)]
-fn transmission_answer_contains(value: &serde_json::Value, secret: &str) -> bool {
-    if secret.is_empty() { return false; }
-    match value {
-        serde_json::Value::String(text) => text.contains(secret),
-        serde_json::Value::Array(values) => values.iter().any(|v| transmission_answer_contains(v, secret)),
-        serde_json::Value::Object(values) => values.iter().any(|(k, v)| k.contains(secret) || transmission_answer_contains(v, secret)),
-        _ => false,
-    }
-}
-
 #[cfg(any(leaf_beam, leaf_ruyi))]
 fn ruyi_error_response(
     (status, axum::Json(error)): (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>),
@@ -894,12 +883,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             let response = match crate::routes::leaf_transmission_keys_replace::replace_named(payload).await {
                 Ok(answer) => answer.into_response(), Err(error) => error.into_response(),
             };
-            let answer = response_to_primitive_value(response).await?;
-            let held = envelope.get("payload");
-            if ["username", "password"].iter().filter_map(|field| held.and_then(|v| v.get(*field)).and_then(serde_json::Value::as_str)).any(|secret| transmission_answer_contains(&answer, secret)) {
-                return Ok(native_error("caduceus-transmission-keys-receipt-invalid", "failed"));
-            }
-            Ok(answer)
+            response_to_primitive_value(response).await
         }
         #[cfg(leaf_transmission_keys_rotate)]
         Some(NativeCommand::TransmissionKeysRotate) => {
