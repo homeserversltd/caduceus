@@ -272,8 +272,7 @@ pub(crate) async fn start_session(
         }
         if let Ok(value) = crate::shared::config::get_json("tabs.upload.data.blacklist") {
             if let Some(entries) = value.get("value").and_then(Value::as_array) {
-                if entries.iter().all(Value::is_string) && entries.iter().any(|entry| {
-                    let entry = entry.as_str().unwrap_or_default();
+                if entries.iter().filter_map(Value::as_str).any(|entry| {
                     directory == entry || directory.starts_with(&format!("{}/", entry.trim_end_matches('/')))
                 }) {
                     return Err((StatusCode::FORBIDDEN, "upload-path-blacklisted".to_string()));
