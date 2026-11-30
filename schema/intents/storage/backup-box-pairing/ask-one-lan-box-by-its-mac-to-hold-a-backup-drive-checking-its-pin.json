@@ -1,0 +1,40 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/backup-box-pairing/ask-one-lan-box-by-its-mac-to-hold-a-backup-drive-checking-its-pin",
+  "description": "The HomeServer asks one LAN box to hold a backup drive for the house. It checks the box's PIN on the box through the road, seals it in its own Keyman as the box's inlet, records the ask and raises the pair alert on the household ledger. The household's attendance admits the act, so no HomeServer PIN is carried. The box PIN rides flags.inlet.pin, as Accept's does, and is never echoed.",
+  "payload": {
+    "fields": {
+      "mac": {
+        "type": "string",
+        "meaning": "Lower-case address of the box being asked.",
+        "pattern": "^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$"
+      }
+    },
+    "required": ["mac"]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the ask succeeded."},
+    "state": {"type": "string", "enum": ["asked"], "meaning": "The box has been asked."},
+    "mac": {"type": "string", "pattern": "^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$", "meaning": "Lower-case address of the box asked."},
+    "signal": {
+      "type": "string",
+      "meaning": "Literal handler refusal; absent on success. The door stamp does not copy this value into firstMissingSignal.",
+      "enum": ["backup-pair-invalid", "backup-pair-already-accepted", "backup-pair-unavailable", "backup-pair-box-pin-required", "backup-pair-box-pin-wrong", "backup-pair-box-unreachable", "backup-pair-inlet-name-invalid", "backup-pair-inlet-name-taken", "backup-pair-inlet-store-failed", "nas-main-size-unknown", "backup-pair-alert-failed"],
+      "signals": {
+        "backup-pair-invalid": {"meaning": "The pairing request is invalid."},
+        "backup-pair-already-accepted": {"meaning": "The box is already paired."},
+        "backup-pair-unavailable": {"meaning": "The pair store is unavailable."},
+        "backup-pair-box-pin-required": {"meaning": "The box's PIN is required."},
+        "backup-pair-box-pin-wrong": {"meaning": "The box's PIN is wrong."},
+        "backup-pair-box-unreachable": {"meaning": "The box could not be reached."},
+        "backup-pair-inlet-name-invalid": {"meaning": "The box's inlet name is invalid."},
+        "backup-pair-inlet-name-taken": {"meaning": "The box's inlet name is already taken."},
+        "backup-pair-inlet-store-failed": {"meaning": "The box's inlet could not be stored."},
+        "nas-main-size-unknown": {"meaning": "No primary size is available."},
+        "backup-pair-alert-failed": {"meaning": "The alert could not be posted, so the ask was not kept."}
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/backup-box-pairing/admit-the-homeserver-ask-to-hold-a-backup-drive-on-this-box-checking-the-drive-first",
+  "description": "The box says yes to the HomeServer that asked it to hold a backup drive. It checks its drive against the size the ask carries, erases and stamps it only when flash is true, makes its pairing credential and asks the HomeServer's request door. The owner's attendance on the box admits the act. The face confirms a flash through the PIN check and sends flash true only once that verifies.",
+  "payload": {
+    "fields": {
+      "homeserver_mac": {"type": "string", "pattern": "^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$", "meaning": "The HomeServer that asked, from the alert row's from.mac."},
+      "main_size_bytes": {"type": "integer", "minimum": 1, "meaning": "The HomeServer's main NAS size in bytes, from the alert row's act fields."},
+      "device": {"type": "string", "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])", "maxLength": 133, "meaning": "The whole disk to use; absent means the one removable disk that is not the system disk."},
+      "flash": {"type": "boolean", "meaning": "True only after the face has verified the PIN for the erase; absent or false refuses a drive that holds anything."}
+    },
+    "required": ["homeserver_mac", "main_size_bytes"]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "state": {"type": "string", "enum": ["pending", "accepted"], "meaning": "The HomeServer's answer; accepted means its ask stood and the pair is made."},
+    "homeserver": {
+      "type": "object",
+      "meaning": "Gateway contacted for the pairing request.",
+      "fields": {
+        "ipv4": {"type": "string", "meaning": "IPv4 address selected for the HomeServer."},
+        "port": {"type": "integer", "meaning": "TCP port selected for the HomeServer."}
+      }
+    },
+    "flashed": {"type": "boolean", "meaning": "Whether this yes erased and stamped the drive."},
+    "failedStage": {"type": "string", "meaning": "Absent unless a stage of the setup chord refused; the stage as storage/nas/setup names it."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "Absent on success. The setup chord's own signals pass through unchanged. The yes answers backup-pair-drive-absent, backup-pair-drive-choice-required, backup-pair-ask-not-standing and backup-pair-already-accepted, and relays nas-backup-too-small, nas-drive-not-blank, nas-prefire-unavailable, mirror-home-unproven and backup-drive-ask-failed.",
+      "signals": {
+        "backup-pair-drive-absent": {"meaning": "There is no removable disk to use."},
+        "backup-pair-drive-choice-required": {"meaning": "More than one removable disk is available and a choice is required."},
+        "backup-pair-ask-not-standing": {"meaning": "The HomeServer answered pending: no ask stands for this box."},
+        "backup-pair-already-accepted": {"meaning": "The box is already paired."},
+        "nas-backup-too-small": {"meaning": "The backup drive fails the size rule against the main drive."},
+        "nas-drive-not-blank": {"meaning": "The drive is not blank and flash was not authorized."},
+        "nas-prefire-unavailable": {"meaning": "The drive observation is unavailable."},
+        "mirror-home-unproven": {"meaning": "The HomeServer is not proven by its known MAC."},
+        "backup-drive-ask-failed": {"meaning": "The pairing request failed."}
+      }
+    }
+  }
+}
