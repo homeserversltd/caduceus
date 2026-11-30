@@ -203,7 +203,14 @@ async fn file_ingress(
 
 async fn file_ingress_start(
     headers: HeaderMap,
-    Json(mut body): Json<Value>,
+    Json(body): Json<Value>,
+) -> axum::response::Response {
+    start_session(headers, body).await
+}
+
+pub(crate) async fn start_session(
+    headers: HeaderMap,
+    mut body: Value,
 ) -> axum::response::Response {
     let pin = body.pointer_mut("/flags/exousia/pin").map(Value::take);
     crate::gate::strip_administrative_flags(&mut body);
@@ -452,6 +459,13 @@ async fn file_ingress_complete(
     headers: HeaderMap,
     Path(upload_id): Path<String>,
 ) -> axum::response::Response {
+    complete_session(headers, upload_id).await
+}
+
+pub(crate) async fn complete_session(
+    headers: HeaderMap,
+    upload_id: String,
+) -> axum::response::Response {
     if let Err(response) = staff_admitted() {
         return response;
     }
@@ -513,6 +527,13 @@ async fn file_ingress_complete(
 async fn file_ingress_abort(
     headers: HeaderMap,
     Path(upload_id): Path<String>,
+) -> axum::response::Response {
+    remove_session(headers, upload_id).await
+}
+
+pub(crate) async fn remove_session(
+    headers: HeaderMap,
+    upload_id: String,
 ) -> axum::response::Response {
     if let Err(response) = staff_admitted() {
         return response;

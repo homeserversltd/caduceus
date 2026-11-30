@@ -1,0 +1,27 @@
+{
+  "namespace": "storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target",
+  "admittance": "open",
+  "flags": {},
+  "needs": [],
+  "commands": [
+    "staff intent"
+  ],
+  "serve": [
+    {
+      "rust": "storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {
+    "ok": 200,
+    "request-invalid": 400,
+    "forbidden": 403,
+    "not-found": 404,
+    "conflict": 409,
+    "internal": 500,
+    "failed": 503
+  }
+}

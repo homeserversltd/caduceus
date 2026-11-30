@@ -1,6 +1,9 @@
 //! Enumerable C2 Rust serve primitive registry.
 // Names are concrete leaf operations, never generic router façades.
 pub static RUST_PRIMITIVES: &[&str] = &[
+    "storage/nas-ingress-upload-session/start-a-chunked-upload-session-for-a-named-filename-total-size-and-target-directory",
+    "storage/nas-ingress-upload-session/remove-an-upload-session-and-its-spool-file-by-its-upload-id",
+    "storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target",
     "appliance/caduceus-carapace/read-the-build-time-carapace-feature-tree-of-one-named-profile-by-its-name",
     "appliance/agathodaimon-crossings/verify-every-declared-staff-crossing-by-resolving-and-probing",
     "appliance/appliance-docs/read-the-docs-seal-of-the-active-profile",
@@ -173,6 +176,12 @@ pub fn contains(name: &str) -> bool {
 }
 
 enum NativeCommand {
+    #[cfg(leaf_portals_deploy)]
+    UploadSessionStart,
+    #[cfg(leaf_portals_deploy)]
+    UploadSessionRemove,
+    #[cfg(leaf_portals_deploy)]
+    UploadSessionComplete,
     #[cfg(leaf_docs)]
     DocsSeal,
     #[cfg(leaf_beam)]
@@ -357,6 +366,12 @@ enum NativeCommand {
 
 fn command(name: &str) -> Option<NativeCommand> {
     match name {
+        #[cfg(leaf_portals_deploy)]
+        "storage/nas-ingress-upload-session/start-a-chunked-upload-session-for-a-named-filename-total-size-and-target-directory" => Some(NativeCommand::UploadSessionStart),
+        #[cfg(leaf_portals_deploy)]
+        "storage/nas-ingress-upload-session/remove-an-upload-session-and-its-spool-file-by-its-upload-id" => Some(NativeCommand::UploadSessionRemove),
+        #[cfg(leaf_portals_deploy)]
+        "storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target" => Some(NativeCommand::UploadSessionComplete),
         #[cfg(leaf_docs)]
         "appliance/appliance-docs/read-the-docs-seal-of-the-active-profile" => Some(NativeCommand::DocsSeal),
         #[cfg(leaf_beam)]
@@ -549,7 +564,7 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
 }
 
-#[cfg(any(leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
+#[cfg(any(leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
 async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
     let status = response.status().as_u16();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await
@@ -632,6 +647,33 @@ fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::
 
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
     match command(name) {
+        #[cfg(leaf_portals_deploy)]
+        Some(action @ (NativeCommand::UploadSessionStart | NativeCommand::UploadSessionRemove | NativeCommand::UploadSessionComplete)) => {
+            let mut payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let headers = crate::gate::door::current_caller().unwrap_or_default().headers;
+            let response = match action {
+                NativeCommand::UploadSessionStart => {
+                    if let (Some(object), Some(flags)) = (payload.as_object_mut(), envelope.get("flags")) {
+                        object.insert("flags".into(), flags.clone());
+                    }
+                    crate::routes::leaf_portals_deploy::start_session(headers, payload).await
+                }
+                NativeCommand::UploadSessionRemove | NativeCommand::UploadSessionComplete => {
+                    let Some(id) = payload.get("upload_id").and_then(serde_json::Value::as_str).map(str::to_owned) else {
+                        return Ok(native_error("caduceus-file-ingress-request-invalid", "request-invalid"));
+                    };
+                    match action {
+                        NativeCommand::UploadSessionRemove => crate::routes::leaf_portals_deploy::remove_session(headers, id).await,
+                        _ => crate::routes::leaf_portals_deploy::complete_session(headers, id).await,
+                    }
+                }
+                _ => unreachable!(),
+            };
+            let internal = response.status() == axum::http::StatusCode::INTERNAL_SERVER_ERROR;
+            let mut value = response_to_primitive_value(response).await?;
+            if internal { value["outcome"] = serde_json::json!("internal"); }
+            Ok(value)
+        }
         Some(NativeCommand::CarapaceTree) => {
             let Some(profile) = envelope.get("payload").and_then(|v| v.get("profile")).and_then(serde_json::Value::as_str) else {
                 return Ok(native_error("caduceus-one-name-required-field-missing", "request-invalid"));

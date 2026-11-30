@@ -1,0 +1,27 @@
+{
+  "namespace": "storage/nas-ingress-upload-session/remove-an-upload-session-and-its-spool-file-by-its-upload-id",
+  "admittance": "open",
+  "flags": {},
+  "needs": [],
+  "commands": [
+    "staff intent"
+  ],
+  "serve": [
+    {
+      "rust": "storage/nas-ingress-upload-session/remove-an-upload-session-and-its-spool-file-by-its-upload-id"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/nas-ingress-upload-session/remove-an-upload-session-and-its-spool-file-by-its-upload-id",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {
+    "ok": 200,
+    "request-invalid": 400,
+    "forbidden": 403,
+    "not-found": 404,
+    "conflict": 409,
+    "internal": 500,
+    "failed": 503
+  }
+}
