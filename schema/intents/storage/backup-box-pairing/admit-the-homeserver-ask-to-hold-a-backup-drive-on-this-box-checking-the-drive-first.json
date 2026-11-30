@@ -4,7 +4,7 @@
   "description": "The box says yes to the HomeServer that asked it to hold a backup drive. It checks its drive against the size the ask carries, erases and stamps it only when flash is true, makes its pairing credential and asks the HomeServer's request door. The owner's attendance on the box admits the act. The face confirms a flash through the PIN check and sends flash true only once that verifies.",
   "payload": {
     "fields": {
-      "homeserver_mac": {"type": "string", "pattern": "^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$", "meaning": "The HomeServer that asked, from the alert row's from.mac."},
+      "homeserver_mac": {"type": "string", "pattern": "^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$", "meaning": "The HomeServer that asked, from the alert row's act fields."},
       "main_size_bytes": {"type": "integer", "minimum": 1, "meaning": "The HomeServer's main NAS size in bytes, from the alert row's act fields."},
       "device": {"type": "string", "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])", "maxLength": 133, "meaning": "The whole disk to use; absent means the one removable disk that is not the system disk."},
       "flash": {"type": "boolean", "meaning": "True only after the face has verified the PIN for the erase; absent or false refuses a drive that holds anything."}

@@ -22,6 +22,11 @@
         "type": "string",
         "minLength": 1,
         "meaning": "GPT PARTUUID of the box's backup drive; a box that predates the ask omits it, and a request without it behaves as it did"
+      },
+      "size_bytes": {
+        "type": "integer",
+        "minimum": 1,
+        "meaning": "Raw size in bytes of the box's backup drive, sent with part_uuid; a request without it behaves as it did"
       }
     },
     "required": [
