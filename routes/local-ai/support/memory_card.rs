@@ -42,7 +42,7 @@ fn role(slot: &str) -> Option<&'static str> {
 }
 
 // Shared executor bounds output and deadline. Parsed staff refusal bytes ride home;
-// reads and crossings keep no inventory cache, file receipt or body log.
+// The library read holds one row in stats.sqlite3; other reads keep no inventory cache.
 fn staff(verb: &str, args: Value) -> Result<Value, Failure> {
     let crossing = crate::gate::snake::crossing_path_with_timeout(
         &format!("local-ai/{verb}"),
@@ -67,6 +67,13 @@ pub async fn read_http(verb: &'static str) -> Response {
     let namespace = format!("local-ai/{verb}");
     if !crate::gate::roster_allows("GET", &namespace).unwrap_or(false) {
         return crate::gate::api_error(&namespace).into_response();
+    }
+    if verb == "library" {
+        return match crate::gate::blocking_task(&namespace, crate::shared::local_ai_library::read).await {
+            Ok(Ok(value)) => Json(value).into_response(),
+            Ok(Err(value)) => (StatusCode::SERVICE_UNAVAILABLE, Json(value)).into_response(),
+            Err(error) => error.into_response(),
+        };
     }
     match crate::gate::blocking_task(&namespace, move || staff(verb, json!([]))).await {
         Ok(Ok(value)) => Json(value).into_response(),

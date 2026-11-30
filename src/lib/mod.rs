@@ -6,6 +6,7 @@ pub mod config;
 pub mod harmonia;
 pub mod hyalos;
 pub mod load_trace;
+pub mod local_ai_library;
 pub mod pjlink;
 pub mod policy;
 pub mod receipts;

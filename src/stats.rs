@@ -183,6 +183,8 @@ fn open_db_once() -> Result<Connection, String> {
         .map_err(|e| e.to_string())?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS harmonia_check (id INTEGER PRIMARY KEY CHECK(id=1), checked_at INTEGER NOT NULL, answer TEXT NOT NULL);")
         .map_err(|e| e.to_string())?;
+    c.execute_batch("CREATE TABLE IF NOT EXISTS local_ai_library (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, facts TEXT NOT NULL, answer TEXT NOT NULL, updated_at INTEGER NOT NULL);")
+        .map_err(|e| e.to_string())?;
     if let Err(error) = retire_raw_tier(&mut c) {
         // Do not cache a retirement failure as a failed store open. An intact
         // legacy table will be seen again on the next process start.
@@ -2930,6 +2932,7 @@ fn collect_loop(
         }
         let indicator_pokes = INDICATOR_POKE_MASK.swap(0, Ordering::AcqRel) as u32;
         pulse_update_check();
+        crate::shared::local_ai_library::warm_once();
         if indicator_pokes != 0 {
             indicators.wake(indicator_pokes);
         }
@@ -3212,7 +3215,7 @@ pub fn current() -> Result<String, String> {
         row.as_ref().map(|(checked_at, answer)| json!({"checked_at": checked_at, "answer": answer}))))
         .unwrap_or(Value::Null);
     if let Some(end) = sample.rfind('}') {
-        sample.insert_str(end, &format!(",\"update\":{update}"));
+        sample.insert_str(end, &format!(",\"update\":{update},\"local_ai_library\":{}", crate::shared::local_ai_library::sample()));
     }
     Ok(sample)
 }
