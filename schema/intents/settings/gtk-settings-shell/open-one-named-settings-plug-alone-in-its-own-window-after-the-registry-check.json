@@ -15,6 +15,6 @@
     "detached": {"type": "boolean", "meaning": "Whether the launcher was started detached."},
     "pid": {"type": "integer", "meaning": "PID returned by the launcher spawn; it may be a supervisor."},
     "early_exit": {"type": ["integer", "null"], "meaning": "Exit code if the launcher ended during the initial look, otherwise null."},
-    "firstMissingSignal": {"type": "string", "meaning": "Launch, owner session or unknown plug signal; none denotes success.", "enum": ["none", "owner-account-missing", "owner-session-identity-refused", "owner-session-socket-ambiguous", "owner-sway-socket-unavailable", "owner-wayland-socket-unavailable", "owner-runuser-unavailable", "owner-launch-exec-failed", "settings-shell-plug-unknown"]}
+    "firstMissingSignal": {"type": "string", "meaning": "Launch, owner session or unknown plug signal; none denotes success.", "enum": ["none", "owner-account-missing", "owner-session-identity-refused", "owner-session-socket-ambiguous", "owner-sway-socket-unavailable", "owner-wayland-socket-unavailable", "owner-runuser-unavailable", "owner-launch-exec-failed", "settings-shell-plug-registry-unavailable", "settings-shell-plug-unknown"]}
   }
 }
