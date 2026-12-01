@@ -1,7 +1,7 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "storage/backup-box-pairing/admit-the-homeserver-ask-to-hold-a-backup-drive-on-this-box-checking-the-drive-first",
-  "description": "The box says yes to the HomeServer that asked it to hold a backup drive. It checks its drive against the size the ask carries, erases and stamps it only when flash is true, makes its pairing credential and asks the HomeServer's request door. The owner's attendance on the box admits the act. The face confirms a flash through the PIN check and sends flash true only once that verifies.",
+  "description": "The box says yes to the HomeServer that asked it to hold a backup drive. It checks its drive against the size the ask carries, erases and stamps it only when flash is true, makes its pairing credential and asks the HomeServer's request door. A drive is already ours only when its homeserver-backup-nas partition is mounted at /mnt/nas_backup or unlocks cleanly with this box's own Keyman backup_pair key; any other non-blank drive, including one stamped under another body's vault, refuses nas-drive-not-blank unless flash is true. The owner's attendance on the box admits the act. The face confirms a flash through the PIN check and sends flash true only once that verifies.",
   "payload": {
     "fields": {
       "homeserver_mac": {"type": "string", "pattern": "^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$", "meaning": "The HomeServer that asked, from the alert row's act fields."},
@@ -14,6 +14,22 @@
   "exousia": true,
   "mutation_allowed": true,
   "returns": {
+    "candidates": {
+      "type": "array",
+      "meaning": "Returned when firstMissingSignal is backup-pair-drive-choice-required so the box's face can let the owner pick which removable disk to use; absent otherwise.",
+      "items": {
+        "type": "object",
+        "fields": {
+          "device": {"type": "string", "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])", "maxLength": 133, "meaning": "Whole-disk device path under /dev/."},
+          "model": {"type": ["string", "null"], "maxLength": 64, "pattern": "^[\\x20-\\x2e\\x30-\\x7e]*$", "meaning": "Drive model, or null when unobserved."},
+          "sizeBytes": {"type": "integer", "minimum": 1, "meaning": "Whole-disk size in bytes."},
+          "transport": {"type": ["string", "null"], "enum": ["usb", "sata", "ata", "nvme", "sas", "scsi", "mmc", "virtio", "iscsi", "fc", "spi", "ieee1394", null], "meaning": "How the drive is connected, or null when unobserved."},
+          "blank": {"type": "boolean", "meaning": "True when the disk has no partition table or filesystem signature."},
+          "hasRoleLabel": {"type": "boolean", "meaning": "True when a partition on this disk carries the homeserver-backup-nas PARTLABEL (even if not mounted or keyed to this box's vault)."}
+        },
+        "required": ["device", "sizeBytes", "blank", "hasRoleLabel"]
+      }
+    },
     "state": {"type": "string", "enum": ["pending", "accepted"], "meaning": "The HomeServer's answer; accepted means its ask stood and the pair is made."},
     "homeserver": {
       "type": "object",
@@ -35,7 +51,7 @@
         "backup-pair-ask-not-standing": {"meaning": "The HomeServer answered pending: no ask stands for this box."},
         "backup-pair-already-accepted": {"meaning": "The box is already paired."},
         "nas-backup-too-small": {"meaning": "The backup drive fails the size rule against the main drive."},
-        "nas-drive-not-blank": {"meaning": "The drive is not blank and flash was not authorized."},
+        "nas-drive-not-blank": {"meaning": "A non-blank drive is already ours only when its homeserver-backup-nas partition is mounted at /mnt/nas_backup or unlocks cleanly with this box's own Keyman backup_pair key; any other non-blank drive, including one stamped under another body's vault, refuses unless flash is true."},
         "nas-prefire-unavailable": {"meaning": "The drive observation is unavailable."},
         "mirror-home-unproven": {"meaning": "The HomeServer is not proven by its known MAC."},
         "backup-drive-ask-failed": {"meaning": "The pairing request failed."}

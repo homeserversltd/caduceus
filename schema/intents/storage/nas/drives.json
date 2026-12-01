@@ -8,6 +8,8 @@
   "exousia": false,
   "mutation_allowed": false,
   "returns": {
+    "observedAt": {"type": ["string", "null"], "format": "date-time", "pattern": "(Z|\\+00:00)$", "meaning": "UTC date-time when the cached NAS drive observation was collected, or null when unobserved."},
+    "stale": {"type": "boolean", "meaning": "True when served from a cached stats.sqlite3 snapshot while a background refresh is pending or has not yet updated; false when freshly collected."},
     "drives": {
       "type": "array",
       "meaning": "Main and backup drive observations, in that order; may be partial on refusal.",

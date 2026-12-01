@@ -8,6 +8,22 @@
   "exousia": false,
   "mutation_allowed": false,
   "returns": {
+    "candidates": {
+      "type": "array",
+      "meaning": "Unmounted non-system removable or USB whole disks attached to this box that could be formatted or paired as a backup drive; empty when none are attached. Carries no credentials, filesystem contents, or paths outside /dev/<name>.",
+      "items": {
+        "type": "object",
+        "fields": {
+          "device": {"type": "string", "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])", "maxLength": 133, "meaning": "Whole-disk device path under /dev/."},
+          "model": {"type": ["string", "null"], "maxLength": 64, "pattern": "^[\\x20-\\x2e\\x30-\\x7e]*$", "meaning": "Drive model, or null when unobserved."},
+          "sizeBytes": {"type": "integer", "minimum": 1, "meaning": "Whole-disk size in bytes."},
+          "transport": {"type": ["string", "null"], "enum": ["usb", "sata", "ata", "nvme", "sas", "scsi", "mmc", "virtio", "iscsi", "fc", "spi", "ieee1394", null], "meaning": "How the drive is connected, or null when unobserved."},
+          "blank": {"type": "boolean", "meaning": "True when the disk has no partition table or filesystem signature."},
+          "hasRoleLabel": {"type": "boolean", "meaning": "True when a partition on this disk carries the homeserver-backup-nas PARTLABEL (even if not mounted or keyed to this box's vault)."}
+        },
+        "required": ["device", "sizeBytes", "blank", "hasRoleLabel"]
+      }
+    },
     "ok": {
       "type": "boolean",
       "meaning": "Whether the drive facts were read. This stop carries no file name, path or credential; the last copy is joined by the Caduceus door, not this stop."
