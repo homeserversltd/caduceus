@@ -129,7 +129,6 @@
     "cartridges/list",
     "cartridges/remove",
     "cert/status",
-    "cert/trust-fetch",
     "config",
     "console/restart",
     "display/projector/power",

@@ -2,16 +2,6 @@ pub use crate::routes::issue_certificate::{trust_fetch_json, trust_install_json}
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct TrustFetchBody {
-    server: String,
-    #[serde(default = "default_platform")]
-    platform: String,
-    #[serde(default)]
-    renew: bool,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct TrustInstallBody {
     bundle: String,
     #[serde(default = "default_platform")]
@@ -22,18 +12,6 @@ struct TrustInstallBody {
 
 fn default_platform() -> String {
     "linux".to_string()
-}
-
-pub(super) async fn trust_fetch(
-    axum::Json(body): axum::Json<TrustFetchBody>,
-) -> Result<
-    (axum::http::StatusCode, axum::Json<serde_json::Value>),
-    (
-        axum::http::StatusCode,
-        axum::Json<crate::gate::ApiErrorBody>,
-    ),
-> {
-    trust_fetch_values(body.server, body.platform, body.renew).await
 }
 
 pub(crate) async fn trust_fetch_values(

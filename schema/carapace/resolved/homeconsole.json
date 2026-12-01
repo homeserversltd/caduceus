@@ -89,7 +89,6 @@
     "carapace",
     "cartridges/list",
     "cert/status",
-    "cert/trust-fetch",
     "config",
     "console/restart",
     "display/projector/power",

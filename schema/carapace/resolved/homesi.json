@@ -113,7 +113,6 @@
     "carapace",
     "cartridges/list",
     "cert/status",
-    "cert/trust-fetch",
     "config",
     "display/projector/power",
     "display/projector/products",
