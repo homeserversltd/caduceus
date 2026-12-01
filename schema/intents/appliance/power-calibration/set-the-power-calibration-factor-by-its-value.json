@@ -1,0 +1,12 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/power-calibration/set-the-power-calibration-factor-by-its-value",
+  "payload": {"fields": {"factor": {"type": "number", "meaning": "Finite calibration factor from 0.1 to 10.0 inclusive."}}, "required": ["factor"]},
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the factor was written."},
+    "factor": {"type": "number", "meaning": "The JSON number written on success."},
+    "firstMissingSignal": {"type": "string", "meaning": "none on success, otherwise the payload, range, or household config write signal."}
+  }
+}

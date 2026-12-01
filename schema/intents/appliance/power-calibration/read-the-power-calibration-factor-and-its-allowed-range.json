@@ -1,0 +1,14 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/power-calibration/read-the-power-calibration-factor-and-its-allowed-range",
+  "payload": {"fields": {}, "required": []},
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the household configuration was read or the key was absent."},
+    "factor": {"type": "number", "meaning": "Stored finite in-range factor, or 1.0 when missing or invalid."},
+    "minimum": {"type": "number", "meaning": "Inclusive minimum factor."},
+    "maximum": {"type": "number", "meaning": "Inclusive maximum factor."},
+    "firstMissingSignal": {"type": "string", "meaning": "none on success, otherwise the household config read signal."}
+  }
+}

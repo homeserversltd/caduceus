@@ -1,0 +1,13 @@
+{
+  "namespace": "appliance/power-calibration/set-the-power-calibration-factor-by-its-value",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["power calibration set"],
+  "serve": [{"rust": "appliance/power-calibration/set-the-power-calibration-factor-by-its-value"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/power-calibration/set-the-power-calibration-factor-by-its-value",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {"request-invalid": 400, "forbidden": 403, "failed": 503}
+}

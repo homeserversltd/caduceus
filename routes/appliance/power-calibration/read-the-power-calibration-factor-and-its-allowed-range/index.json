@@ -1,0 +1,13 @@
+{
+  "namespace": "appliance/power-calibration/read-the-power-calibration-factor-and-its-allowed-range",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["power calibration read"],
+  "serve": [{"rust": "appliance/power-calibration/read-the-power-calibration-factor-and-its-allowed-range"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/power-calibration/read-the-power-calibration-factor-and-its-allowed-range",
+  "body": "optional",
+  "mutation_allowed": false,
+  "status_table": {"failed": 503}
+}
