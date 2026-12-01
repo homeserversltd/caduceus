@@ -98,7 +98,7 @@ pub(crate) async fn receipts_ledger_route(
 }
 
 pub(crate) async fn update_service_status_route() -> (StatusCode, Json<Value>) {
-    match policy::allows_command("update service status") {
+    let (status, mut value) = match policy::allows_command("update service status") {
         Ok(true) => {
             let value = match tokio::task::spawn_blocking(update::service_status_json).await {
                 Ok(Ok(value)) => value,
@@ -106,11 +106,13 @@ pub(crate) async fn update_service_status_route() -> (StatusCode, Json<Value>) {
                 Err(_) => update::service_native("status", "caduceus-blocking-task-failed", false, "join"),
             };
             let status = if value["ok"].as_bool() == Some(true) && update::service_bound(&value) && value.get("doorSignal").is_none() { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
-            (status, Json(value))
+            (status, value)
         }
-        Ok(false) => (StatusCode::FORBIDDEN, Json(update::service_native("status", "caduceus-public-action-not-allowed", false, "policy"))),
-        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, Json(update::service_native("status", "caduceus-carapace-desync", false, "policy"))),
-    }
+        Ok(false) => (StatusCode::FORBIDDEN, update::service_native("status", "caduceus-public-action-not-allowed", false, "policy")),
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, update::service_native("status", "caduceus-carapace-desync", false, "policy")),
+    };
+    value["stop"] = serde_json::json!({"noun": "update/service", "verb": "status"});
+    (status, Json(value))
 }
 
 pub(crate) async fn update_service_toggle_route(
