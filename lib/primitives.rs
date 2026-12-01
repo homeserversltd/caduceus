@@ -1,4 +1,67 @@
 //! Enumerable C2 Rust serve primitive registry.
+
+fn update_headline() -> serde_json::Value {
+    use serde_json::{json, Value};
+
+    let status = crate::routes::update_appliance::read_json().unwrap_or(Value::Null);
+    let history = crate::routes::leaf_update_history::history_json();
+    let (code, body) = crate::shared::harmonia::invoke("interactable_list", &[], false);
+    let list = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
+    let list_ok = match list.as_object() {
+        Some(object) => object.get("ok").map_or(true, |value| value.as_bool() == Some(true)),
+        None => false,
+    };
+    let waiting = if code == 0 && list_ok {
+        list.get("interactables").and_then(Value::as_array).map(|rows| {
+            rows.iter().filter(|row| {
+                row.is_object()
+                    && row.get("target_path").and_then(Value::as_str).is_some_and(|s| !s.is_empty())
+                    && row.get("id").and_then(Value::as_str).is_some_and(|s| !s.is_empty())
+                    && row.get("silenced").and_then(Value::as_bool) != Some(true)
+            }).count()
+        })
+    } else {
+        None
+    };
+    let runs = if history.get("ok").and_then(Value::as_bool) == Some(true) {
+        history.get("runs").and_then(Value::as_array)
+    } else {
+        None
+    };
+    let ready = ["ok", "profilePresent", "statePresent", "routePresent"]
+        .iter().all(|key| status.get(key).and_then(Value::as_bool) == Some(true));
+    let mut newest = None;
+    let mut invalid_time = false;
+    if let Some(runs) = runs {
+        for run in runs {
+            let time = run.get("finished_at").and_then(Value::as_str)
+                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
+            match time {
+                Some(time) => {
+                    if newest.as_ref().is_none_or(|(latest, _)| time > *latest) {
+                        newest = Some((time, run));
+                    }
+                }
+                None => invalid_time = true,
+            }
+        }
+    }
+    let outcome = newest.and_then(|(_, run)| run.get("outcome"));
+    let (state, headline) = if runs.is_some_and(|r| r.is_empty()) {
+        ("no-runs", "No update runs recorded yet".to_string())
+    } else if !ready || waiting.is_none() || runs.is_none() || invalid_time
+        || outcome.is_none_or(Value::is_null)
+    {
+        ("unavailable", "Update status unavailable".to_string())
+    } else if outcome.and_then(Value::as_str) == Some("failed") {
+        ("failed", "Last update failed".to_string())
+    } else if let Some(count) = waiting.filter(|count| *count > 0) {
+        ("waiting", format!("{count} updates waiting"))
+    } else {
+        ("current", "Up to date".to_string())
+    };
+    json!({"ok": true, "state": state, "headline": headline, "waiting": waiting, "firstMissingSignal": "none"})
+}
 // Names are concrete leaf operations, never generic router façades.
 pub static RUST_PRIMITIVES: &[&str] = &[
     "storage/nas-ingress-upload-session/start-a-chunked-upload-session-for-a-named-filename-total-size-and-target-directory",
@@ -106,6 +169,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-on-by-its-id",
     "appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-off-by-its-id",
     "appliance/harmonia-update-engine/list-every-harmonia-update-history-entry",
+    "appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run",
     "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata",
     "appliance/household-config/set-one-household-config-value-by-its-path",
     "appliance/household-config/set-many-household-config-values-by-merging-a-patch",
@@ -375,6 +439,7 @@ enum NativeCommand {
     InteractableSilence,
     InteractableUnsilence,
     UpdateHistory,
+    UpdateHeadline,
     ModulesList,
     ConfigSet,
     ConfigPatch,
@@ -617,6 +682,7 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-on-by-its-id" => Some(NativeCommand::InteractableSilence),
         "appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-off-by-its-id" => Some(NativeCommand::InteractableUnsilence),
         "appliance/harmonia-update-engine/list-every-harmonia-update-history-entry" => Some(NativeCommand::UpdateHistory),
+        "appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run" => Some(NativeCommand::UpdateHeadline),
         "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata" => Some(NativeCommand::ModulesList),
         "appliance/household-config/set-one-household-config-value-by-its-path" => Some(NativeCommand::ConfigSet),
         "appliance/household-config/set-many-household-config-values-by-merging-a-patch" => Some(NativeCommand::ConfigPatch),
@@ -1633,6 +1699,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             }
             Ok(value)
         }
+        Some(NativeCommand::UpdateHeadline) => Ok(update_headline()),
         Some(NativeCommand::ModulesList) => match crate::routes::leaf_update_modules::modules_json() {
             Ok(value) => Ok(value),
             Err(signal) => {
