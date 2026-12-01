@@ -33,6 +33,7 @@
           "kv_bytes_per_ctx": {"type": "integer", "meaning": "Estimated KV bytes per context token."},
           "kv_bytes": {"type": "integer", "meaning": "Estimated KV bytes for the context size."},
           "blocks": {"type": ["integer", "null"], "meaning": "Estimated whole GiB blocks rounded up, or null on a failed save."},
+          "fits": {"type": "boolean", "meaning": "Whether this save fits on the current GPU card in its role slot (blocks <= free_blocks + current_slot_blocks, with the role slot declared on the card), or false when no GPU is available or blocks is null."},
           "architecture": {"meaning": "Selected GGUF architecture metadata as read, or null if not provided."},
           "header_bytes": {"type": "integer", "meaning": "Number of header bytes consumed without reading tensor data."},
           "selectable": {"type": "boolean", "meaning": "Whether the save is usable for selection."},

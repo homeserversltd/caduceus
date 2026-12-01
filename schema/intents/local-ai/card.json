@@ -34,6 +34,7 @@
           "role": {"type": "string", "meaning": "Model role.", "enum": ["text-to-text", "embedding", "speech-to-text", "reranking"]},
           "model": {"type": ["string", "null"], "meaning": "Configured GGUF name or null for an empty slot."},
           "blocks": {"type": "integer", "meaning": "Model footprint in blocks, or zero when empty."},
+          "held_gib": {"type": ["number", "null"], "meaning": "Estimated memory held by the slot's model plus KV cache in GiB ((file_bytes + kv_bytes) / 1073741824), or null when the slot is empty."},
           "ctx": {"type": "integer", "meaning": "Effective context size for the slot."},
           "kv_bytes_per_ctx": {"type": "integer", "meaning": "Estimated KV bytes per context token, or zero when empty."}
         }
