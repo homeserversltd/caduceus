@@ -824,6 +824,24 @@ pub(crate) fn clear_update_check(envelope: Value) -> bool {
 }
 
 fn update_check_envelope(envelope: Value, verb: &str) -> bool {
+    if tokio::runtime::Handle::try_current().is_ok() {
+        let thread_verb = verb.to_owned();
+        match std::thread::Builder::new()
+            .name("caduceus-update-check-notify".into())
+            .spawn(move || update_check_envelope_off_runtime(envelope, &thread_verb))
+        {
+            Ok(thread) => thread.join().unwrap_or(false),
+            Err(_) => {
+                record("update-available", verb, &json!({"ok":false,"firstMissingSignal":"notification-runtime-unavailable"}), Instant::now());
+                false
+            }
+        }
+    } else {
+        update_check_envelope_off_runtime(envelope, verb)
+    }
+}
+
+fn update_check_envelope_off_runtime(envelope: Value, verb: &str) -> bool {
     match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(runtime) => {
             let bytes = axum::body::Bytes::from(envelope.to_string());
