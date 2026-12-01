@@ -88,6 +88,7 @@ pub fn poke(block: IndicatorBlock) -> Result<(), String> {
 #[derive(Clone)]
 struct RawSample {
     collected_at: Instant,
+    power_watts: Option<f64>,
     json_len: usize,
     deflated: Arc<[u8]>,
 }
@@ -98,13 +99,14 @@ impl RawSample {
     }
 }
 
-fn record_raw(ts: i64, data: &str, collected_at: Instant) -> std::io::Result<()> {
+fn record_raw(ts: i64, data: &str, collected_at: Instant, power_watts: Option<f64>) -> std::io::Result<()> {
     // Compress each point outside the lock. A limited read can decode just the
     // points it returns, and the compact allocation retains no encoder slack.
     let mut encoder = DeflateEncoder::new(Vec::new(), Compression::fast());
     encoder.write_all(data.as_bytes())?;
     let sample = RawSample {
         collected_at,
+        power_watts,
         json_len: data.len(),
         deflated: Arc::from(encoder.finish()?),
     };
@@ -127,6 +129,28 @@ fn record_raw(ts: i64, data: &str, collected_at: Instant) -> std::io::Result<()>
         }
     }
     Ok(())
+}
+
+fn power_averages(ts: i64, current: Option<f64>, at: Instant) -> [Option<f64>; 3] {
+    let history = RAW_HISTORY.lock().unwrap_or_else(|p| p.into_inner());
+    [5_i64, 30, 60].map(|window| {
+        let mut sum = 0.0;
+        let mut count = 0_u64;
+        // Equal timestamps are replaced by the current sample, including null.
+        for (_, sample) in history.range(ts.saturating_sub(window)..ts) {
+            if sample.is_recent(at) {
+                if let Some(watts) = sample.power_watts {
+                    sum += watts;
+                    count += 1;
+                }
+            }
+        }
+        if let Some(watts) = current {
+            sum += watts;
+            count += 1;
+        }
+        (count != 0).then(|| sum / count as f64)
+    })
 }
 
 fn raw_rows_in_memory() -> usize {
@@ -3050,8 +3074,22 @@ fn collect_loop(
         bucket_rss_end = self_rss;
         bucket_rss_max = bucket_rss_max.max(self_rss);
 
-        let data: Arc<str> = Arc::from(value.to_string());
         let ts = value["ts"].as_i64().unwrap_or_else(now);
+        let watts = value.pointer("/power/watts").and_then(Value::as_f64);
+        let power_watts = watts.filter(|w| w.is_finite() && *w >= 0.0);
+        let averages = power_averages(ts, power_watts, sample_started);
+        let (factor, minimum, maximum) = crate::shared::primitives::power_calibration_snapshot();
+        if let Some(power) = value.get_mut("power").and_then(Value::as_object_mut) {
+            power.insert("calibration".into(), json!({"factor": factor, "minimum": minimum, "maximum": maximum}));
+            power.insert("calibratedWatts".into(), json!(watts.map(|w| w * factor)));
+            power.insert("averages".into(), json!({"5s": averages[0], "30s": averages[1], "60s": averages[2]}));
+            power.insert("calibratedAverages".into(), json!({
+                "5s": averages[0].map(|w| w * factor),
+                "30s": averages[1].map(|w| w * factor),
+                "60s": averages[2].map(|w| w * factor)
+            }));
+        }
+        let data: Arc<str> = Arc::from(value.to_string());
         let persist_started = Instant::now();
         let sample_bucket = ts / 60;
         if sample_bucket >= bucket {
@@ -3062,7 +3100,7 @@ fn collect_loop(
                 minutes.pop_first();
             }
         }
-        let raw_result = record_raw(ts, &data, sample_started);
+        let raw_result = record_raw(ts, &data, sample_started, power_watts);
         let persist_millis = persist_started.elapsed().as_millis().min(u64::MAX as u128) as u64;
         let persist_bin = histogram_index(Duration::from_millis(persist_millis));
         persist_histogram[persist_bin] = persist_histogram[persist_bin].saturating_add(1);

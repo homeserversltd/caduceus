@@ -540,6 +540,15 @@ fn power_calibration_read() -> serde_json::Value {
     answer
 }
 
+// This file is included in two module paths; the stats collector uses one.
+#[allow(dead_code)]
+pub(crate) fn power_calibration_snapshot() -> (f64, f64, f64) {
+    let answer = power_calibration_read();
+    let factor = answer.get("factor").and_then(serde_json::Value::as_f64)
+        .unwrap_or(POWER_CALIBRATION_DEFAULT);
+    (factor, POWER_CALIBRATION_MIN, POWER_CALIBRATION_MAX)
+}
+
 fn power_calibration_set(envelope: &serde_json::Value) -> serde_json::Value {
     let value = envelope.get("payload").and_then(|p| p.get("factor"));
     let Some(number) = value.and_then(serde_json::Value::as_f64).filter(|n| n.is_finite()) else {
