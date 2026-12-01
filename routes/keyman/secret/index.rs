@@ -1,5 +1,4 @@
 use axum::{
-    extract::rejection::JsonRejection,
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
@@ -257,14 +256,6 @@ fn refusal(status: StatusCode, signal: &'static str) -> Response {
     (status, Json(reply)).into_response()
 }
 
-async fn put(body: Result<Json<Value>, JsonRejection>) -> Response {
-    let body = match body {
-        Ok(Json(body)) => body,
-        Err(_) => return refusal(StatusCode::BAD_REQUEST, REQUEST_INVALID),
-    };
-    put_value(body).await
-}
-
 pub(crate) async fn put_value(body: Value) -> Response {
     let (value, input) = match request(body) {
         Ok(request) => request,
@@ -287,5 +278,5 @@ pub(crate) async fn put_value(body: Value) -> Response {
 }
 
 pub fn register(router: axum::Router) -> axum::Router {
-    router.route("/api/v1/keyman/secret", axum::routing::post(put))
+    router
 }

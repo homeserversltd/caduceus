@@ -1,4 +1,4 @@
-use axum::{routing::get, Json, Router};
+use axum::Router;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use crate::routes::native_kea_read::{self, LeaseRow, ReservationRow};
@@ -122,10 +122,6 @@ pub(crate) async fn answer_json() -> Value {
     }
 }
 
-async fn devices_route() -> Json<Value> {
-    Json(answer_json().await)
-}
-
 pub fn register(router: Router) -> Router {
-    router.route("/api/v1/network/devices", get(devices_route))
+    router
 }

@@ -1,6 +1,3 @@
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use axum::Json;
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::json;
 use std::fs::{self, File};
@@ -171,31 +168,6 @@ pub(crate) fn observation() -> Result<serde_json::Value, &'static str> {
     Ok(value)
 }
 
-async fn alive() -> Response {
-    match crate::gate::blocking_task("hermes alive", observation).await {
-        Ok(Ok(value)) => Json(value).into_response(),
-        Ok(Err(signal)) => {
-            let (noun, verb) = crate::shared::load_trace::refusal_stop("hermes alive");
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({
-                    "schema": "caduceus.staff.receipt.v1",
-                    "ok": false,
-                    "stop": {"noun": noun, "verb": verb},
-                    "observed": {"command": "hermes alive"},
-                    "could_change_to": null,
-                    "attempt": null,
-                    "final_receipt": {"ok": false, "firstMissingSignal": signal},
-                    "firstMissingSignal": signal,
-                    "command": "hermes alive",
-                })),
-            )
-                .into_response()
-        }
-        Err(error) => error.into_response(),
-    }
-}
-
 pub fn register(router: axum::Router) -> axum::Router {
-    router.route("/api/v1/hermes/alive", axum::routing::get(alive))
+    router
 }
