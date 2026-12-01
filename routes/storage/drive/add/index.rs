@@ -63,6 +63,7 @@ async fn route(Json(payload): Json<Value>) -> Result<(StatusCode, Json<Value>), 
     }
     if receipt.get("ok").and_then(Value::as_bool) == Some(true) {
         crate::stats::disk_census::request_refresh();
+        crate::stats::nas_drives::request_refresh();
     }
     Ok((crate::gate::mutation_status(&receipt), Json(receipt)))
 }

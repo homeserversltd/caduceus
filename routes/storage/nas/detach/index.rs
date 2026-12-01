@@ -83,6 +83,7 @@ async fn detach_route(
             })?;
             if receipt.get("ok").and_then(Value::as_bool) == Some(true) {
                 crate::stats::disk_census::request_refresh();
+                crate::stats::nas_drives::request_refresh();
             }
             if !crate::routes::leaf_schema::bound(&receipt, "storage/nas/detach") {
                 return desync(receipt);

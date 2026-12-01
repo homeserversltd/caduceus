@@ -2,7 +2,7 @@
   "namespace": "storage/nas/drives",
   "admittance": "open",
   "flags": {},
-  "serve": [{"snake": "storage/nas/drives", "verb": ["nas", "drives"]}],
+  "serve": [{"rust": "storage/nas/drives"}],
   "commands": ["storage nas drives"],
   "needs": ["nas"],
   "http_method": "POST",

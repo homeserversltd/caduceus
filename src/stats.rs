@@ -24,6 +24,8 @@ use std::{
 #[cfg(leaf_storage_disk_census)]
 #[path = "disk_census.rs"]
 pub(crate) mod disk_census;
+#[path = "nas_drives.rs"]
+pub(crate) mod nas_drives;
 
 const RAW_RETENTION_SECONDS: i64 = 3600;
 const MINUTE_RETENTION_SECONDS: i64 = 604_800;
@@ -3168,6 +3170,7 @@ pub fn start() {
     }
     #[cfg(leaf_storage_disk_census)]
     disk_census::start();
+    nas_drives::start();
 }
 
 pub fn stop() -> Result<(), String> {

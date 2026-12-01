@@ -151,6 +151,7 @@ async fn setup_route(
                 .ok_or_else(|| crate::gate::service_unavailable(COMMAND, "caduceus-nas-setup-receipt-missing"))?;
             if receipt.get("ok").and_then(Value::as_bool) == Some(true) {
                 crate::stats::disk_census::request_refresh();
+                crate::stats::nas_drives::request_refresh();
             }
             if crate::routes::leaf_schema::accepts("caduceus.chord.receipt.v1", &receipt)
                 && receipt.get("routine_id").and_then(Value::as_str) == Some("storage/nas/setup")
