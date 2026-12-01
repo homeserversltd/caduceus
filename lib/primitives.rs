@@ -1990,7 +1990,17 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             match crate::routes::leaf_appliance_stats::history_read(query).await {
                 Ok(Ok(body)) => {
                     let mut value: serde_json::Value = serde_json::from_str(&body).map_err(|_| "caduceus-stats-history-invalid-json".to_owned())?;
-                    if let Some(object) = value.as_object_mut() { object.entry("ok").or_insert(serde_json::Value::Bool(true)); }
+                    if let Some(object) = value.as_object_mut() {
+                        object.entry("ok").or_insert(serde_json::Value::Bool(true));
+                        crate::shared::load_trace::stamp_receipt_fields(
+                            object,
+                            true,
+                            (
+                                "appliance/appliance-stats-sampler",
+                                "list-the-appliance-stats-history-samples-by-tier-and-time-window",
+                            ),
+                        );
+                    }
                     Ok(value)
                 }
                 Ok(Err(error)) => {
