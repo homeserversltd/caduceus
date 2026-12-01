@@ -3,7 +3,7 @@
   "admittance": "open",
   "flags": {},
   "needs": [
-    "all"
+    "nas"
   ],
   "commands": [
     "xenia status"
