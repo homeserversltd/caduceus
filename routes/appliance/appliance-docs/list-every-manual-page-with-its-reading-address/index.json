@@ -1,0 +1,22 @@
+{
+  "namespace": "appliance/appliance-docs/list-every-manual-page-with-its-reading-address",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "appliance/appliance-docs/list-every-manual-page-with-its-reading-address"
+    }
+  ],
+  "commands": [
+    "staff intent"
+  ],
+  "needs": [
+    "all"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/appliance-docs/list-every-manual-page-with-its-reading-address",
+  "body": "optional",
+  "mutation_allowed": false,
+  "deadline_seconds": 60,
+  "receipt": "caduceus.staff.receipt.v1"
+}

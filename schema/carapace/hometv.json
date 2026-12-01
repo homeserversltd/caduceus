@@ -2,6 +2,7 @@
   "schema": "caduceus.carapace.v1",
   "profile": "hometv",
   "gui_face": "Sway",
+  "manual_front": "http://127.0.0.1:8005/",
   "mode": "hometv",
   "planned_capabilities": [
     "pjlink"

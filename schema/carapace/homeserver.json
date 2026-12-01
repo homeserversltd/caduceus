@@ -2,6 +2,7 @@
   "schema": "caduceus.carapace.v1",
   "profile": "homeserver",
   "gui_face": "Coronatio",
+  "manual_front": "https://docs.home.arpa/",
   "mode": "homeserver",
   "services": {
     "update": {

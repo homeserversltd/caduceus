@@ -2,6 +2,7 @@
   "schema": "caduceus.carapace.v1",
   "profile": "homesi",
   "gui_face": "Noesis",
+  "manual_front": "/manual/",
   "mode": "homesi",
   "services": {
     "update": {

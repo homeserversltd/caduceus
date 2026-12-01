@@ -1,0 +1,26 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/appliance-docs/list-every-manual-page-with-its-reading-address",
+  "meaning": "A face that turns a page key into a link, and the GTK pane, ask for the manual's pages and reading addresses, never a page's bytes.",
+  "payload": {"fields": {}, "required": []},
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "False for manual-front-undeclared, manual-profile-unknown or manual-root-unavailable; each answers with pages []."},
+    "front": {"type": ["string", "null"], "meaning": "Where a person reads this body's manual, ending in a slash; null when this profile declares none."},
+    "pages": {
+      "type": "array",
+      "meaning": "Every manual page this body holds; [] for manual-front-undeclared, manual-profile-unknown or manual-root-unavailable.",
+      "items": {
+        "type": "object",
+        "fields": {
+          "page": {"type": "string", "meaning": "The manual page key, for example services/your-own-tab.md."},
+          "address": {"type": "string", "meaning": "The key without .md and with a trailing slash, except index.md is empty and <dir>/index.md is <dir>/."},
+          "url": {"type": ["string", "null"], "meaning": "Front followed by address; null when front is null."}
+        }
+      }
+    },
+    "firstMissingSignal": {"type": "string", "meaning": "None on success; manual-front-undeclared when this profile has no manual_front or its seat is unreadable; manual-profile-unknown when the profile file is unreadable or its name matches no carapace file; manual-root-unavailable when the docs root is unavailable. Each of the last three answers ok false with pages [].", "enum": ["none", "manual-front-undeclared", "manual-profile-unknown", "manual-root-unavailable"]},
+    "mutationPerformed": {"type": "boolean", "meaning": "This read never mutates.", "const": false}
+  }
+}
