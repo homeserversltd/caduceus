@@ -170,6 +170,8 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-off-by-its-id",
     "appliance/harmonia-update-engine/list-every-harmonia-update-history-entry",
     "appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run",
+    "appliance/power-calibration/read-the-power-calibration-factor-and-its-allowed-range",
+    "appliance/power-calibration/set-the-power-calibration-factor-by-its-value",
     "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata",
     "appliance/household-config/set-one-household-config-value-by-its-path",
     "appliance/household-config/set-many-household-config-values-by-merging-a-patch",
@@ -440,6 +442,8 @@ enum NativeCommand {
     InteractableUnsilence,
     UpdateHistory,
     UpdateHeadline,
+    PowerCalibrationRead,
+    PowerCalibrationSet,
     ModulesList,
     ConfigSet,
     ConfigPatch,
@@ -505,6 +509,47 @@ enum NativeCommand {
     RoutineStatus,
     #[cfg(leaf_pid2)]
     RoutineHold,
+}
+
+const POWER_CALIBRATION_KEY: &str = "global.power.calibration";
+const POWER_CALIBRATION_MIN: f64 = 0.1;
+const POWER_CALIBRATION_MAX: f64 = 10.0;
+const POWER_CALIBRATION_DEFAULT: f64 = 1.0;
+
+fn power_calibration_read() -> serde_json::Value {
+    let result = crate::shared::config::get_json(POWER_CALIBRATION_KEY);
+    let (factor, signal) = match result {
+        Ok(value) => {
+            let factor = value.get("value").and_then(serde_json::Value::as_f64)
+                .filter(|n| n.is_finite() && (POWER_CALIBRATION_MIN..=POWER_CALIBRATION_MAX).contains(n))
+                .unwrap_or(POWER_CALIBRATION_DEFAULT);
+            (factor, None)
+        }
+        Err(signal) if signal == "caduceus-household-config-key-missing" => (POWER_CALIBRATION_DEFAULT, None),
+        Err(signal) => (POWER_CALIBRATION_DEFAULT, Some(signal)),
+    };
+    let mut answer = serde_json::json!({"ok": signal.is_none(), "factor": factor,
+        "minimum": POWER_CALIBRATION_MIN, "maximum": POWER_CALIBRATION_MAX,
+        "firstMissingSignal": signal.as_deref().unwrap_or("none")});
+    if signal.is_some() { answer["outcome"] = serde_json::json!("failed"); }
+    answer
+}
+
+fn power_calibration_set(envelope: &serde_json::Value) -> serde_json::Value {
+    let value = envelope.get("payload").and_then(|p| p.get("factor"));
+    let Some(number) = value.and_then(serde_json::Value::as_f64).filter(|n| n.is_finite()) else {
+        return serde_json::json!({"ok": false, "firstMissingSignal": "power-calibration-payload-invalid", "outcome": "request-invalid"});
+    };
+    if !(POWER_CALIBRATION_MIN..=POWER_CALIBRATION_MAX).contains(&number) {
+        return serde_json::json!({"ok": false, "firstMissingSignal": "power-calibration-factor-out-of-range", "outcome": "request-invalid"});
+    }
+    let factor = value.expect("validated factor").clone();
+    match crate::shared::config::set_json(POWER_CALIBRATION_KEY, factor.clone()) {
+        Ok(result) if result.get("ok").and_then(serde_json::Value::as_bool) == Some(true) =>
+            serde_json::json!({"ok": true, "factor": factor, "firstMissingSignal": "none"}),
+        Ok(result) => serde_json::json!({"ok": false, "firstMissingSignal": result.get("firstMissingSignal").cloned().unwrap_or(serde_json::json!("caduceus-household-config-write-failed")), "outcome": "failed"}),
+        Err(signal) => serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "failed"}),
+    }
 }
 
 fn command(name: &str) -> Option<NativeCommand> {
@@ -683,6 +728,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-off-by-its-id" => Some(NativeCommand::InteractableUnsilence),
         "appliance/harmonia-update-engine/list-every-harmonia-update-history-entry" => Some(NativeCommand::UpdateHistory),
         "appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run" => Some(NativeCommand::UpdateHeadline),
+        "appliance/power-calibration/read-the-power-calibration-factor-and-its-allowed-range" => Some(NativeCommand::PowerCalibrationRead),
+        "appliance/power-calibration/set-the-power-calibration-factor-by-its-value" => Some(NativeCommand::PowerCalibrationSet),
         "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata" => Some(NativeCommand::ModulesList),
         "appliance/household-config/set-one-household-config-value-by-its-path" => Some(NativeCommand::ConfigSet),
         "appliance/household-config/set-many-household-config-values-by-merging-a-patch" => Some(NativeCommand::ConfigPatch),
@@ -1700,6 +1747,8 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             Ok(value)
         }
         Some(NativeCommand::UpdateHeadline) => Ok(update_headline()),
+        Some(NativeCommand::PowerCalibrationRead) => Ok(power_calibration_read()),
+        Some(NativeCommand::PowerCalibrationSet) => Ok(power_calibration_set(envelope)),
         Some(NativeCommand::ModulesList) => match crate::routes::leaf_update_modules::modules_json() {
             Ok(value) => Ok(value),
             Err(signal) => {
