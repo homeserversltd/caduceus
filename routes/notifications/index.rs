@@ -239,7 +239,11 @@ async fn list(headers: HeaderMap, uri: axum::http::Uri) -> Response {
     if !gateway_profile() {
         if all { return Json(json!({"schema":SCHEMA,"notifications":[],"gateway":"history-on-homeserver"})).into_response(); }
         return match house::gateway_notifications().await {
-            Some(mut value) => { project_update_pin_requirements(&mut value); Json(value).into_response() },
+            Some(mut value) => {
+                project_update_pin_requirements(&mut value);
+                if let Some(object) = value.as_object_mut() { object.remove("stop"); }
+                Json(value).into_response()
+            },
             None => Json(json!({"schema":SCHEMA,"notifications":[],"gateway":"unreachable"})).into_response(),
         };
     }
