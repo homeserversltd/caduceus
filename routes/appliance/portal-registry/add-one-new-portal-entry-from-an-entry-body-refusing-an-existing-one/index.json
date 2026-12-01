@@ -1,0 +1,16 @@
+{
+  "namespace": "appliance/portal-registry/add-one-new-portal-entry-from-an-entry-body-refusing-an-existing-one",
+  "admittance": "open",
+  "administrative": true,
+  "ledger_deed": {"organ": "portals", "verb": "add", "target": "portals"},
+  "flags": {"posture": "public-safe"},
+  "profiles": ["homeserver", "homesi", "specula"],
+  "needs": ["portals"],
+  "commands": ["portal add"],
+  "serve": [{"rust": "appliance/portal-registry/add-one-new-portal-entry-from-an-entry-body-refusing-an-existing-one"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/portal-registry/add-one-new-portal-entry-from-an-entry-body-refusing-an-existing-one",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {"ok": 200, "unprocessable": 422, "conflict": 409, "failed": 503}
+}

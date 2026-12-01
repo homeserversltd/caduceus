@@ -1,0 +1,26 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/portal-registry/add-one-new-portal-entry-from-an-entry-body-refusing-an-existing-one",
+  "payload": {
+    "fields": {
+      "name": {"type": "string", "meaning": "Portal entry name."},
+      "description": {"type": "string", "meaning": "Optional description."},
+      "services": {"type": "array", "meaning": "Optional service names."},
+      "type": {"type": "string", "meaning": "Optional entry type."},
+      "port": {"type": ["integer", "null"], "meaning": "Optional port."},
+      "localURL": {"type": "string", "meaning": "Optional local URL."},
+      "remoteURL": {"type": ["string", "null"], "meaning": "Optional remote URL."},
+      "health": {"type": "string", "meaning": "Optional health URL."}
+    },
+    "required": ["name"]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "schema": {"type": "string", "meaning": "Portal registry schema or the shared refusal receipt."},
+    "ok": {"type": "boolean", "meaning": "Whether the add succeeded."},
+    "entries": {"type": "array", "meaning": "Portal entries after the add, each with its derived slug."},
+    "changed": {"type": "boolean", "meaning": "Whether the registry changed."},
+    "firstMissingSignal": {"type": "string", "meaning": "The handler's refusal signal.", "enum": ["caduceus-portals-slug-exists", "caduceus-portals-json-invalid", "caduceus-portals-schema-desync", "caduceus-portals-registry-invalid", "caduceus-portals-entry-invalid", "caduceus-portals-entry-kernel-missing", "caduceus-portals-name-invalid", "caduceus-portals-services-invalid", "caduceus-portals-url-invalid", "caduceus-portals-port-invalid", "caduceus-portals-slug-mismatch", "caduceus-portals-slug-duplicate", "caduceus-portals-native-entry", "caduceus-portals-factory-unreadable", "caduceus-portals-factory-invalid", "caduceus-household-config-profile-unknown: /etc/appliance/profile.json", "caduceus-household-config-missing", "caduceus-household-config-invalid", "caduceus-household-config-path-invalid", "caduceus-household-config-lock-unavailable", "caduceus-household-config-installed-path-missing", "caduceus-household-config-array-parent-invalid", "caduceus-household-config-array-invalid", "caduceus-household-config-array-index-invalid", "caduceus-household-config-render-failed", "caduceus-household-config-write-failed", "caduceus-blocking-task-join-failed"]}
+  }
+}
