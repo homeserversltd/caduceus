@@ -489,13 +489,14 @@ async fn dispatch(
     };
 
     let crossed_stop = crossed_stop.as_deref();
+    let bound_stop = crossed_stop.or((!is_chord).then_some(namespace));
     if validation_schema.is_some_and(|schema| {
-        !(schema != "caduceus.chord.receipt.v1" && crossed_stop.is_some_and(|stop| crate::routes::leaf_schema::bound(&receipt, stop)))
+        !(schema != "caduceus.chord.receipt.v1" && bound_stop.is_some_and(|stop| crate::routes::leaf_schema::bound(&receipt, stop)))
             && !(is_chord && schema == "caduceus.chord.receipt.v1" && crate::routes::leaf_schema::aggregate_bound(&receipt, namespace))
     }) {
         return Err(DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync").with_witness(receipt, None).after_attempt());
     }
-    let changed = declared_receipt_change(validation_schema, crossed_stop, is_chord.then_some(namespace), &receipt);
+    let changed = declared_receipt_change(validation_schema, bound_stop, is_chord.then_some(namespace), &receipt);
     let body = project_response(declaration, &receipt)
         .map_err(|signal| {
             let failure = DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal).with_witness(receipt.clone(), changed);
