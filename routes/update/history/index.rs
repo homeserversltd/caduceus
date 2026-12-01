@@ -33,9 +33,10 @@ struct PressReceipt {
     final_receipt: Option<PressFinal>,
 }
 
-// The newest press as the one current receipt records it. A refused press, an
-// absent or unreadable receipt, and one without a run id, an ok flag and an
-// RFC 3339 finish time add nothing; a time is never invented.
+// The newest press as the one current receipt records it. Only an apply run is an
+// update press: a press refused before it ran and a run that only reported are
+// not. An absent or unreadable receipt, and one without a run id, an ok flag and
+// an RFC 3339 finish time, add nothing; a time is never invented.
 fn newest_press() -> Option<Value> {
     use std::io::Read;
     let file = std::fs::File::open(config::path(PRESS_RECEIPT)).ok()?;
@@ -45,7 +46,7 @@ fn newest_press() -> Option<Value> {
     let mut bytes = Vec::new();
     file.take(PRESS_RECEIPT_LIMIT).read_to_end(&mut bytes).ok()?;
     let receipt: PressReceipt = serde_json::from_slice(&bytes).ok()?;
-    if receipt.mode.as_deref() == Some("refused") {
+    if receipt.mode.as_deref() != Some("apply") {
         return None;
     }
     let run_id = receipt.run_id.filter(|id| !id.is_empty())?;
