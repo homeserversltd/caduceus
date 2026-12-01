@@ -6,7 +6,6 @@
 
 use crate::shared::config;
 use crate::shared::config as paths;
-use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::fs;
@@ -129,91 +128,9 @@ pub fn write_json(mac: &str, note: &str) -> Result<Value, String> {
     Ok(receipt)
 }
 
+use axum::Router;
 
-use axum::{extract::Json, http::StatusCode, Router};
-use crate::gate::{administrative_admits, gated_json, ApiErrorBody};
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct NetworkNotesBody {
-    mac: String,
-    note: String,
-    #[serde(default)]
-    flags: Option<Value>,
-}
-
-async fn network_notes_read_route() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    gated_json("network notes", network_notes::read_json).await
-}
-
-fn network_notes_write_error(signal: String) -> (StatusCode, Json<ApiErrorBody>) {
-    let status = if signal == "caduceus-network-notes-mac-invalid"
-        || signal == "caduceus-network-notes-note-invalid"
-    {
-        StatusCode::BAD_REQUEST
-    } else {
-        StatusCode::SERVICE_UNAVAILABLE
-    };
-    (
-        status,
-        Json(ApiErrorBody {
-            ok: false,
-            command: "network notes write".to_string(),
-            first_missing_signal: signal,
-        }),
-    )
-}
-
-async fn network_notes_write_route(
-    headers: HeaderMap,
-    Json(body): Json<NetworkNotesBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<ApiErrorBody>)> {
-    let command = "network notes write";
-    match policy::allows_command(command) {
-        Ok(false) => Err(api_error(command)),
-        Err(_) => Err(api_error_signal(command, "caduceus-carapace-desync")),
-        Ok(true) => {
-            let admission_body = json!({"flags": body.flags.as_ref()});
-            administrative_admits(
-                &headers,
-                &admission_body,
-                "/api/v1/network/notes",
-            )
-            .map_err(|signal| crate::gate::api_error_signal(command, &signal))?;
-            let context = crate::shared::load_trace::current();
-            let invocation = context
-                .as_ref()
-                .map(crate::shared::load_trace::begin_invocation);
-            let mac = body.mac;
-            let note = body.note;
-            let result = crate::gate::blocking_task(command, move || {
-                network_notes::write_json(&mac, &note)
-            })
-            .await?;
-            if let (Some(context), Some(invocation)) = (context, invocation) {
-                crate::shared::load_trace::finish_invocation(
-                    &context,
-                    invocation,
-                    "caduceus.network.device.annotate.write",
-                    "native",
-                    "local-state-file",
-                    "not-applicable",
-                    if result.is_ok() { "ok" } else { "failed" },
-                    None,
-                    false,
-                );
-            }
-            result
-                .map(|mut value| {
-                    crate::shared::load_trace::enrich_json(&mut value);
-                    (StatusCode::OK, Json(value))
-                })
-                .map_err(network_notes_write_error)
-        }
-    }
-}
-
-/// Canonical registration seam; legacy aliases remain hoisted to the same body.
+/// Canonical registration seam for this leaf.
 pub fn register(router: Router) -> Router {
-    router.route("/api/v1/network/notes", axum::routing::get(network_notes_read_route).put(network_notes_write_route))
+    router
 }

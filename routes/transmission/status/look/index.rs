@@ -1,5 +1,5 @@
 use crate::shared::policy;
-use axum::{http::StatusCode, routing::post, Json, Router};
+use axum::{http::StatusCode, Json, Router};
 use serde_json::{json, Value};
 
 const COMMAND: &str = "transmission status";
@@ -19,10 +19,6 @@ fn refusal(status: StatusCode, signal: &str) -> (StatusCode, Json<Value>) {
             "final_receipt": {"ok": false, "firstMissingSignal": signal}
         })),
     )
-}
-
-async fn look_route() -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    look().await
 }
 
 pub(crate) async fn look() -> Result<Json<Value>, (StatusCode, Json<Value>)> {
@@ -53,5 +49,5 @@ pub(crate) async fn look() -> Result<Json<Value>, (StatusCode, Json<Value>)> {
 }
 
 pub fn register(router: Router) -> Router {
-    router.route("/api/v1/transmission/status/look", post(look_route))
+    router
 }

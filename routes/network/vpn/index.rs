@@ -54,14 +54,9 @@ fn process_running(needle: &str) -> bool {
 }
 
 
-use axum::{response::Json, Router};
-use crate::gate::{gated_json, ApiErrorBody};
+use axum::Router;
 
-async fn vpn_status_route() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    gated_json("vpn status", crate::routes::manage_vpn::status_json).await
-}
-
-/// Canonical registration seam; legacy aliases remain hoisted to the same body.
+/// Canonical registration seam for this leaf.
 pub fn register(router: Router) -> Router {
-    router.route("/api/v1/vpn/status", axum::routing::get(vpn_status_route))
+    router
 }
