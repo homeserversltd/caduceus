@@ -11,7 +11,7 @@
         }
       }
     },
-    "required": []
+    "required": ["args"]
   },
   "exousia": false,
   "mutation_allowed": null,
