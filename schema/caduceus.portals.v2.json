@@ -39,7 +39,7 @@
   "storage": {
     "path": "/etc/appliance/config.json",
     "block": "portals",
-    "shape": "Object with entries array; unknown block and entry fields survive mutations except the derived status, visible and native fields, which are never stored",
+    "shape": "Object with entries array; unknown block and entry fields survive mutations except the derived status, visible, native and slug fields, which are never stored",
     "factory_entry": {"name": "Manual", "description": "This box's own manual", "services": [], "type": "link", "localURL": "/manual/"},
     "legacy_read": "A tiles array projects title as name, url as localURL, type link and the original port; the next effective write replaces tiles with entries"
   },
