@@ -824,6 +824,14 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
 }
 
+#[cfg(any(leaf_keyman_key_status, leaf_network_devices, leaf_transmission_status_look))]
+fn stamp_own_stop(mut value: serde_json::Value, noun: &str, verb: &str) -> serde_json::Value {
+    if let Some(object) = value.as_object_mut() {
+        object.insert("stop".into(), serde_json::json!({"noun": noun, "verb": verb}));
+    }
+    value
+}
+
 #[cfg(any(leaf_portals, leaf_log_clear, leaf_keyman_secret, leaf_network_cert_trust, leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey, leaf_transmission_keys, leaf_transmission_keys_replace, leaf_transmission_keys_rotate))]
 async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
     let status = response.status().as_u16();
@@ -1106,7 +1114,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             response_to_primitive_value(crate::routes::leaf_storage_backup_pair::handle_named(verb, None, body).await).await
         }
         #[cfg(leaf_keyman_key_status)]
-        Some(NativeCommand::KeymanStatus) => execute_keyman("keyman key-status", "key-status", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
+        Some(NativeCommand::KeymanStatus) => execute_keyman("keyman key-status", "key-status", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await.map(|value| stamp_own_stop(value, "storage/keyman-vault", "status-the-keyman-vault-key-state")),
         #[cfg(leaf_storage_backup_ledger)]
         Some(NativeCommand::BackupLedger) => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
@@ -1161,7 +1169,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             }
         }
         #[cfg(leaf_network_devices)]
-        Some(NativeCommand::LanDevicesList) => Ok(crate::routes::leaf_network_devices::answer_json().await),
+        Some(NativeCommand::LanDevicesList) => Ok(stamp_own_stop(crate::routes::leaf_network_devices::answer_json().await, "network/lan-devices", "list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names")),
         #[cfg(leaf_log_receipts)]
         Some(NativeCommand::HyalosReceiptLedgerPage) => {
             let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
@@ -1627,7 +1635,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 Ok(value) => value.into_response(),
                 Err(error) => error.into_response(),
             };
-            response_to_primitive_value(response).await
+            response_to_primitive_value(response).await.map(|value| stamp_own_stop(value, "network/transmission-vpn-tunnel", "verify-the-transmission-vpn-tunnel-now-through-its-status-look"))
         }
         Some(NativeCommand::NetworkNotesRead) => {
             let mut value = match crate::routes::leaf_network_device_annotate::read_json() {
