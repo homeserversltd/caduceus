@@ -24,7 +24,7 @@
     "ok": {"type": "boolean", "description": "True when the history read succeeds, including when no runs are recorded."},
     "runs": {
       "type": "array",
-      "description": "Up to ten newest Harmonia run deeds, one per run ID; empty when no runs are recorded or the history read fails.",
+      "description": "Up to ten newest Harmonia run deeds, one per run ID, a press refused before it ran excluded; empty when no runs are recorded or the history read fails.",
       "items": {
         "type": "object",
         "required": [
@@ -41,7 +41,7 @@
           "run_id": {"type": "string", "description": "Run identity from the deed's routine field."},
           "profile": {"type": ["string", "null"], "description": "Profile name recorded for the run, or null when unavailable."},
           "finished_at": {"type": ["string", "null"], "description": "Harmonia finish timestamp, falling back to the deed timestamp; null if neither is a string."},
-          "outcome": {"type": ["string", "null"], "description": "ok for ok or success; failed for failed, failure or refused; null for an unrecognized or absent outcome."},
+          "outcome": {"type": ["string", "null"], "description": "ok for ok or success; failed for failed or failure; null for an unrecognized or absent outcome. A press refused before it ran (outcome refused) ran nothing and is never listed."},
           "duration_ms": {"type": ["integer", "null"], "minimum": 0, "description": "Run duration in milliseconds, or null when unavailable."},
           "module_count": {"type": ["integer", "null"], "minimum": 0, "description": "Recorded module count, or null when unavailable."},
           "updated_count": {"type": ["integer", "null"], "minimum": 0, "description": "Recorded count of updated modules, or null when unavailable."},

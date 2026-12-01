@@ -1165,10 +1165,16 @@ pub(crate) fn read_harmonia_runs() -> StoreResult<Vec<Value>> {
     let selection = Selection {
         // Filter on the sender's verb even for versioned rows from before the
         // kinds-seat change. Only the newest profile deed per run uses a slot.
-        terms: vec![PROFILE_DEEDS.into(), format!(
-            "NOT EXISTS (SELECT 1 FROM deeds AS newer WHERE {PROFILE_DEEDS}
-             AND newer.routine = deeds.routine AND newer.id > deeds.id LIMIT 1)"
-        )],
+        // A press refused before it ran (another press held the engine's run
+        // lock) ran nothing: it is no update run and holds no slot.
+        terms: vec![
+            PROFILE_DEEDS.into(),
+            "lower(outcome) IS NOT 'refused'".into(),
+            format!(
+                "NOT EXISTS (SELECT 1 FROM deeds AS newer WHERE {PROFILE_DEEDS}
+                 AND newer.routine = deeds.routine AND newer.id > deeds.id LIMIT 1)"
+            ),
+        ],
         args: Vec::new(),
     };
     read(|connection| selection.rows(connection, 0, 10)).map(|(rows, _)| rows)
