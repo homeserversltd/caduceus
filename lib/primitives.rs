@@ -172,6 +172,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run",
     "appliance/power-calibration/read-the-power-calibration-factor-and-its-allowed-range",
     "appliance/power-calibration/set-the-power-calibration-factor-by-its-value",
+    "appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds",
     "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata",
     "appliance/household-config/set-one-household-config-value-by-its-path",
     "appliance/household-config/set-many-household-config-values-by-merging-a-patch",
@@ -444,6 +445,7 @@ enum NativeCommand {
     UpdateHeadline,
     PowerCalibrationRead,
     PowerCalibrationSet,
+    AttendanceLimitRead,
     ModulesList,
     ConfigSet,
     ConfigPatch,
@@ -730,6 +732,7 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run" => Some(NativeCommand::UpdateHeadline),
         "appliance/power-calibration/read-the-power-calibration-factor-and-its-allowed-range" => Some(NativeCommand::PowerCalibrationRead),
         "appliance/power-calibration/set-the-power-calibration-factor-by-its-value" => Some(NativeCommand::PowerCalibrationSet),
+        "appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds" => Some(NativeCommand::AttendanceLimitRead),
         "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata" => Some(NativeCommand::ModulesList),
         "appliance/household-config/set-one-household-config-value-by-its-path" => Some(NativeCommand::ConfigSet),
         "appliance/household-config/set-many-household-config-values-by-merging-a-patch" => Some(NativeCommand::ConfigPatch),
@@ -1749,6 +1752,11 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         Some(NativeCommand::UpdateHeadline) => Ok(update_headline()),
         Some(NativeCommand::PowerCalibrationRead) => Ok(power_calibration_read()),
         Some(NativeCommand::PowerCalibrationSet) => Ok(power_calibration_set(envelope)),
+        Some(NativeCommand::AttendanceLimitRead) => Ok(serde_json::json!({
+            "ok": true,
+            "seconds": crate::shared::attendance::inactivity_limit_seconds(),
+            "firstMissingSignal": "none"
+        })),
         Some(NativeCommand::ModulesList) => match crate::routes::leaf_update_modules::modules_json() {
             Ok(value) => Ok(value),
             Err(signal) => {

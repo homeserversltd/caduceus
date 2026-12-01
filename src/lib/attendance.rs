@@ -6,6 +6,11 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const ATTENDANCE_INACTIVITY_LIMIT: Duration = Duration::from_secs(15 * 60);
+
+pub fn inactivity_limit_seconds() -> u64 {
+    ATTENDANCE_INACTIVITY_LIMIT.as_secs()
+}
+
 const AGENT_SERVICE_DOCUMENT_TARGETS: &[(&str, &str)] = &[
     ("status", "/api/v1/appliance/service/{service}/status"),
     ("start", "/api/v1/appliance/service/{service}/start"),
