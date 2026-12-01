@@ -25,6 +25,8 @@ pub(crate) struct NasDriveStat {
     free_bytes: Option<u64>,
     health: String,
     read_errors: Option<u64>,
+    #[serde(skip)]
+    observed_at: String,
 }
 
 #[derive(Clone)]
@@ -120,7 +122,7 @@ fn hydrate(db: &Mutex<Connection>) -> Result<Option<Snapshot>, String> {
     let rows = query.query_map([], |r| Ok((NasDriveStat {
         role: r.get(0)?, partlabel: r.get(1)?, present: r.get(2)?, mounted: r.get(3)?,
         mountpoint: r.get(4)?, model: r.get(5)?, size_bytes: r.get(6)?, transport: r.get(7)?,
-        used_bytes: r.get(8)?, free_bytes: r.get(9)?, health: r.get(10)?, read_errors: r.get(11)?,
+        used_bytes: r.get(8)?, free_bytes: r.get(9)?, health: r.get(10)?, read_errors: r.get(11)?, observed_at: r.get(12)?,
     }, r.get::<_, String>(12)?))).map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
     if rows.len() != 2 || rows[0].0.role != "main" || rows[1].0.role != "backup" || rows[0].1 != rows[1].1 {
@@ -135,6 +137,7 @@ fn collect() -> Result<Vec<NasDriveStat>, String> {
     let receipt = answer.get("receiptPayload").ok_or(UNAVAILABLE)?;
     if answer.get("ok").and_then(Value::as_bool) != Some(true)
         || receipt.get("ok").and_then(Value::as_bool) != Some(true)
+        || receipt.get("stale").and_then(Value::as_bool) == Some(true)
         || !crate::routes::leaf_schema::bound(receipt, "storage/nas/drives") {
         return Err(UNAVAILABLE.into());
     }
@@ -146,12 +149,12 @@ fn collect() -> Result<Vec<NasDriveStat>, String> {
     Ok(drives)
 }
 
-fn persist(db: &Mutex<Connection>, drives: &[NasDriveStat], observed_at: &str) -> Result<(), String> {
+fn persist(db: &Mutex<Connection>, drives: &[NasDriveStat]) -> Result<(), String> {
     let mut connection = db.lock().map_err(|e| e.to_string())?;
     let tx = connection.transaction().map_err(|e| e.to_string())?;
     for d in drives {
         tx.execute("INSERT INTO nas_drive_stats(role,partlabel,present,mounted,mountpoint,model,size_bytes,transport,used_bytes,free_bytes,health,read_errors,observed_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) ON CONFLICT(role) DO UPDATE SET partlabel=excluded.partlabel,present=excluded.present,mounted=excluded.mounted,mountpoint=excluded.mountpoint,model=excluded.model,size_bytes=excluded.size_bytes,transport=excluded.transport,used_bytes=excluded.used_bytes,free_bytes=excluded.free_bytes,health=excluded.health,read_errors=excluded.read_errors,observed_at=excluded.observed_at",
-            params![d.role,d.partlabel,d.present,d.mounted,d.mountpoint,d.model,d.size_bytes,d.transport,d.used_bytes,d.free_bytes,d.health,d.read_errors,observed_at]).map_err(|e| e.to_string())?;
+            params![d.role,d.partlabel,d.present,d.mounted,d.mountpoint,d.model,d.size_bytes,d.transport,d.used_bytes,d.free_bytes,d.health,d.read_errors,d.observed_at]).map_err(|e| e.to_string())?;
     }
     tx.commit().map_err(|e| e.to_string())
 }
@@ -175,9 +178,10 @@ fn collect_loop() {
                     if state.generation == generation && state.snapshot.is_none() { state.snapshot = Some(snapshot); WAKE.notify_all(); }
                 }
             }
-            let drives = collect()?;
+            let mut drives = collect()?;
             let observed_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-            persist(db, &drives, &observed_at)?;
+            for drive in &mut drives { drive.observed_at.clone_from(&observed_at); }
+            persist(db, &drives)?;
             Ok::<_, String>(Snapshot { drives, observed_at, live_at: Some(Instant::now()) })
         })();
         let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
