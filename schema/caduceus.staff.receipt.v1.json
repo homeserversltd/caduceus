@@ -15,7 +15,7 @@
     "attempt": {"type": ["object", "null"], "description": "Whether it acted and each step's outcome, or the step that stopped a misplaced call."},
     "final_receipt": {"type": ["object", "null"], "description": "The final ok and named first missing signal."},
     "changed": {"type": ["boolean", "null"]},
-    "firstMissingSignal": {"type": "string"},
+    "firstMissingSignal": {"type": "string", "description": "The first missing signal, including common one-door refusals: caduceus-one-name-required-field-missing, caduceus-local-only, exousia-pin-required, exousia-pin-wrong, and exousia-pin-not-yet-provisioned."},
     "mutationPerformed": {"type": ["boolean", "null"]},
     "values": {"type": "object"},
     "readback": {"type": "object"},
