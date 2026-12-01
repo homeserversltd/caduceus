@@ -32,7 +32,16 @@
     "gaps": {"type": "array", "meaning": "Missing sample sources, when present."},
     "quality": {"type": "string", "meaning": "Sample quality, when present."},
     "fansUnavailable": {"type": "array", "meaning": "Unavailable fan sources, when present."},
-    "power": {"type": "object", "meaning": "Power indicator block."},
+    "power": {
+      "type": "object",
+      "meaning": "Power indicator block. Existing watts, sources, ts and firstMissingSignal remain unchanged.",
+      "fields": {
+        "calibration": {"type": "object", "meaning": "Saved calibration factor and its inclusive minimum and maximum.", "fields": {"factor": {"type": "number"}, "minimum": {"type": "number"}, "maximum": {"type": "number"}}},
+        "calibratedWatts": {"type": ["number", "null"], "meaning": "watts multiplied by calibration.factor, or null when watts is null."},
+        "averages": {"type": "object", "meaning": "For each window 5s, 30s and 60s, the mean of finite non-negative raw watts whose sample timestamps are in [ts - window, ts], inclusive; null when none exist.", "fields": {"5s": {"type": ["number", "null"]}, "30s": {"type": ["number", "null"]}, "60s": {"type": ["number", "null"]}}},
+        "calibratedAverages": {"type": "object", "meaning": "Each average multiplied by calibration.factor, or null when that average is null.", "fields": {"5s": {"type": ["number", "null"]}, "30s": {"type": ["number", "null"]}, "60s": {"type": ["number", "null"]}}}
+      }
+    },
     "tailscale": {"type": "object", "meaning": "Tailscale indicator block."},
     "internet": {"type": "object", "meaning": "Internet indicator block."},
     "services": {"type": "object", "meaning": "Service indicator block."},
