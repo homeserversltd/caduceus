@@ -1,0 +1,12 @@
+{
+  "namespace": "appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["update headline"],
+  "serve": [{"rust": "appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run",
+  "body": "optional",
+  "mutation_allowed": false
+}

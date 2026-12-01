@@ -1,0 +1,15 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run",
+  "meaning": "Compose the update headline from the update profile state, Harmonia history and pending interactable files.",
+  "payload": {"fields": {}, "required": []},
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the headline was composed."},
+    "state": {"type": "string", "meaning": "The headline state in precedence order.", "enum": ["no-runs", "unavailable", "failed", "waiting", "current"]},
+    "headline": {"type": "string", "meaning": "The update headline to display."},
+    "waiting": {"type": ["integer", "null"], "meaning": "The number of unsilenced interactable files with an id and target path, or null when the list could not be read."},
+    "firstMissingSignal": {"type": "string", "meaning": "The composition signal; none when the headline was composed.", "enum": ["none"]}
+  }
+}
