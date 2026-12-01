@@ -114,6 +114,7 @@ fn entry(value: &Value) -> Result<Value, String> {
     object.remove("status");
     object.remove("visible");
     object.remove("native");
+    object.remove("slug");
     Ok(Value::Object(object))
 }
 
@@ -252,6 +253,7 @@ fn projection(block: Option<&Value>, changed: Option<bool>) -> Result<Value, Str
     for entry in value["entries"].as_array_mut().unwrap() {
         let slug = name_slug(entry["name"].as_str().unwrap());
         entry["native"] = json!(native.contains(&slug));
+        entry["slug"] = json!(slug);
     }
     value["schema"] = json!(SCHEMA);
     value["ok"] = json!(true);
@@ -275,7 +277,13 @@ pub(crate) fn read() -> Result<Value, String> {
     }
 }
 
-fn homeserver_projection(entries: Vec<Value>, changed: Option<bool>) -> Result<Value, String> {
+fn homeserver_projection(mut entries: Vec<Value>, changed: Option<bool>) -> Result<Value, String> {
+    for entry in &mut entries {
+        if let Some(name) = entry.get("name").and_then(Value::as_str) {
+            let slug = name_slug(name);
+            entry["slug"] = json!(slug);
+        }
+    }
     let mut reply = json!({"schema": SCHEMA, "ok": true, "entries": entries});
     if let Some(changed) = changed {
         reply["changed"] = Value::Bool(changed);
@@ -301,7 +309,7 @@ fn read_door() -> Result<Value, String> {
     homeserver_projection(entries, None)
 }
 
-fn upsert_homeserver(slug: &str, body: &Value, offered: Value) -> Result<Value, String> {
+fn upsert_homeserver(slug: &str, body: &Value, offered: Value, refuse_existing: bool) -> Result<Value, String> {
     // Check the response seat before touching the configuration.
     let mut reply = homeserver_projection(Vec::new(), Some(false))?;
     let (entries, changed) = config::update_array_entry_json(HOMESERVER_PORTALS, |entries| {
@@ -311,10 +319,14 @@ fn upsert_homeserver(slug: &str, body: &Value, offered: Value) -> Result<Value, 
         let Some((index, existing)) = matches.next() else {
             return Ok((entries.len(), offered));
         };
+        if refuse_existing {
+            return Err("caduceus-portals-slug-exists".into());
+        }
         if matches.next().is_some() {
             return Err("caduceus-portals-slug-duplicate".into());
         }
         let mut merged = existing.as_object().unwrap().clone();
+        merged.remove("slug");
         // Defaults apply on append, not to omitted fields of a stored entry.
         merged.extend(
             offered
@@ -326,19 +338,18 @@ fn upsert_homeserver(slug: &str, body: &Value, offered: Value) -> Result<Value, 
         );
         Ok((index, Value::Object(merged)))
     })?;
-    reply["entries"] = Value::Array(entries);
-    reply["changed"] = Value::Bool(changed);
+    reply = homeserver_projection(entries, Some(changed))?;
     Ok(reply)
 }
 
-fn upsert(slug: &str, body: Value) -> Result<Value, String> {
+fn upsert(slug: &str, body: Value, refuse_existing: bool) -> Result<Value, String> {
     // The central administrative gate removes its PIN, not additive entry fields.
     let offered = entry(&body)?;
     if name_slug(offered["name"].as_str().unwrap()) != slug {
         return Err("caduceus-portals-slug-mismatch".into());
     }
     if homeserver_profile() {
-        return upsert_homeserver(slug, &body, offered);
+        return upsert_homeserver(slug, &body, offered, refuse_existing);
     }
     let (block, changed) = config::update_block_json("portals", |current| {
         let mut block = registry(current)?;
@@ -347,6 +358,9 @@ fn upsert(slug: &str, body: Value) -> Result<Value, String> {
             .iter_mut()
             .find(|value| name_slug(value["name"].as_str().unwrap()) == slug)
         {
+            if refuse_existing {
+                return Err("caduceus-portals-slug-exists".into());
+            }
             let mut merged = existing.as_object().unwrap().clone();
             // A missing optional PortalEntry value is absent, not the old value.
             for field in ["port", "remoteURL"] {
@@ -380,8 +394,7 @@ fn remove_homeserver(slug: &str) -> Result<Value, String> {
         }
         Ok(index)
     })?;
-    reply["entries"] = Value::Array(entries);
-    reply["changed"] = Value::Bool(changed);
+    reply = homeserver_projection(entries, Some(changed))?;
     Ok(reply)
 }
 
@@ -412,7 +425,9 @@ fn response(result: Result<Value, String>) -> Response {
     match result {
         Ok(value) => Json(value).into_response(),
         Err(signal) => {
-            let status = if signal.contains("schema-desync")
+            let status = if signal == "caduceus-portals-slug-exists" {
+                StatusCode::CONFLICT
+            } else if signal.contains("schema-desync")
                 || signal.contains("household-config")
                 || matches!(signal.as_str(), FACTORY_UNREADABLE | FACTORY_INVALID)
             {
@@ -516,8 +531,22 @@ pub(crate) async fn put_named(slug: String, body: Result<Value, ()>, started: In
         Ok(body) => body,
         Err(_) => return deed("put", started, Err("caduceus-portals-json-invalid".into())),
     };
-    match crate::gate::blocking_task("portals put", move || upsert(&slug, body)).await {
+    match crate::gate::blocking_task("portals put", move || upsert(&slug, body, false)).await {
         Ok(result) => deed("put", started, result),
+        Err(error) => error.into_response(),
+    }
+}
+
+pub(crate) async fn add_named(body: Result<Value, ()>, started: Instant) -> Response {
+    let body = match body {
+        Ok(body) => body,
+        Err(_) => return deed("add", started, Err("caduceus-portals-json-invalid".into())),
+    };
+    match crate::gate::blocking_task("portals add", move || {
+        let slug = body.get("name").and_then(Value::as_str).map(name_slug).unwrap_or_default();
+        upsert(&slug, body, true)
+    }).await {
+        Ok(result) => deed("add", started, result),
         Err(error) => error.into_response(),
     }
 }

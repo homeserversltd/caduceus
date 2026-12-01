@@ -141,6 +141,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/portal-registry/list-every-portal-entry-from-the-household-config",
     "appliance/portal-registry/list-the-factory-portal-names-from-the-birth-config",
     "appliance/portal-registry/set-one-portal-entry-by-its-slug-from-an-entry-body",
+    "appliance/portal-registry/add-one-new-portal-entry-from-an-entry-body-refusing-an-existing-one",
     "appliance/portal-registry/remove-one-portal-entry-by-its-slug",
     "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying",
     "appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now",
@@ -407,6 +408,8 @@ enum NativeCommand {
     PortalRegistryFactoryNames,
     #[cfg(leaf_portals)]
     PortalRegistrySet,
+    #[cfg(leaf_portals)]
+    PortalRegistryAdd,
     #[cfg(leaf_portals)]
     PortalRegistryRemove,
     #[cfg(leaf_update_module)]
@@ -694,6 +697,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/portal-registry/list-the-factory-portal-names-from-the-birth-config" => Some(NativeCommand::PortalRegistryFactoryNames),
         #[cfg(leaf_portals)]
         "appliance/portal-registry/set-one-portal-entry-by-its-slug-from-an-entry-body" => Some(NativeCommand::PortalRegistrySet),
+        #[cfg(leaf_portals)]
+        "appliance/portal-registry/add-one-new-portal-entry-from-an-entry-body-refusing-an-existing-one" => Some(NativeCommand::PortalRegistryAdd),
         #[cfg(leaf_portals)]
         "appliance/portal-registry/remove-one-portal-entry-by-its-slug" => Some(NativeCommand::PortalRegistryRemove),
         #[cfg(leaf_update_module)]
@@ -1424,7 +1429,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             }
         }
         #[cfg(leaf_portals)]
-        Some(cmd @ (NativeCommand::PortalRegistryList | NativeCommand::PortalRegistryFactoryNames | NativeCommand::PortalRegistrySet | NativeCommand::PortalRegistryRemove)) => {
+        Some(cmd @ (NativeCommand::PortalRegistryList | NativeCommand::PortalRegistryFactoryNames | NativeCommand::PortalRegistrySet | NativeCommand::PortalRegistryAdd | NativeCommand::PortalRegistryRemove)) => {
             let response = match cmd {
                 NativeCommand::PortalRegistryList => crate::routes::leaf_portals::read_named().await,
                 NativeCommand::PortalRegistryFactoryNames => crate::routes::leaf_portals::factory_names_named().await,
@@ -1433,14 +1438,20 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     let slug = payload.as_object_mut().and_then(|p| p.remove("slug")).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
                     crate::routes::leaf_portals::put_named(slug, Ok(payload), std::time::Instant::now()).await
                 }
+                NativeCommand::PortalRegistryAdd => {
+                    let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+                    crate::routes::leaf_portals::add_named(Ok(payload), std::time::Instant::now()).await
+                }
                 _ => {
                     let slug = envelope.get("payload").and_then(|p| p.get("slug")).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
                     crate::routes::leaf_portals::delete_named(slug).await
                 }
             };
             let unprocessable = response.status() == axum::http::StatusCode::UNPROCESSABLE_ENTITY;
+            let conflict = response.status() == axum::http::StatusCode::CONFLICT;
             let mut value = response_to_primitive_value(response).await?;
             if unprocessable { value["outcome"] = serde_json::json!("unprocessable"); }
+            if conflict { value["outcome"] = serde_json::json!("conflict"); }
             Ok(value)
         }
         #[cfg(leaf_update_module)]
