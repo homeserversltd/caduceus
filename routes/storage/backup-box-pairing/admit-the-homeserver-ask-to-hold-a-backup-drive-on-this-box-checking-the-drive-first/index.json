@@ -19,6 +19,7 @@
     "homeconsole"
   ],
   "http_method": "POST",
+  "deadline_seconds": 170,
   "http_path": "/api/v1/storage/backup-box-pairing/admit-the-homeserver-ask-to-hold-a-backup-drive-on-this-box-checking-the-drive-first",
   "body": "required",
   "receipt": "caduceus.staff.receipt.v1"
