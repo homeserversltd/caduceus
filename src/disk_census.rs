@@ -9,28 +9,28 @@ const UNAVAILABLE: &str = "caduceus-disk-census-unavailable";
 struct State {
     latest: Option<Value>,
     generation: u64,
+    // A hydrated snapshot or a failed pass has no fresh generation.
+    fresh_generation: Option<u64>,
 }
 static STATE: Mutex<State> = Mutex::new(State {
     latest: None,
     generation: 0,
+    fresh_generation: None,
 });
 static WAKE: Condvar = Condvar::new();
 static START: Once = Once::new();
 
 pub(crate) fn current() -> Result<Value, String> {
-    STATE
-        .lock()
-        .map_err(|_| UNAVAILABLE.to_owned())?
-        .latest
-        .clone()
-        .ok_or_else(|| UNAVAILABLE.to_owned())
+    let state = STATE.lock().map_err(|_| UNAVAILABLE.to_owned())?;
+    let mut value = state.latest.clone().ok_or(UNAVAILABLE)?;
+    value["stale"] = Value::Bool(state.fresh_generation != Some(state.generation));
+    Ok(value)
 }
 
 /// Called only after a dispatched disk action succeeds. No I/O or lazy startup.
 pub(crate) fn request_refresh() {
     let mut state = STATE.lock().unwrap_or_else(|error| error.into_inner());
     state.generation = state.generation.wrapping_add(1);
-    state.latest = None;
     WAKE.notify_one();
 }
 
@@ -97,7 +97,10 @@ fn hydrate(database: &Mutex<Connection>) -> Result<Option<Value>, String> {
         })
         .collect::<Result<Vec<_>, String>>()?
     };
-    value["devices"] = Value::Array(devices);
+    let fields = value.as_object_mut().ok_or(UNAVAILABLE)?;
+    // Existing rows without a recorded observation time still carry their devices.
+    fields.entry("observedAt").or_insert(Value::Null);
+    fields.insert("devices".into(), Value::Array(devices));
     tx.commit().map_err(|error| error.to_string())?;
     Ok(Some(value))
 }
@@ -165,17 +168,19 @@ fn collect_loop() {
             if !hydrated {
                 hydrated = true;
                 match hydrate(database) {
-                    Ok(snapshot) => {
+                    Ok(Some(snapshot)) => {
                         let mut state = STATE.lock().unwrap_or_else(|error| error.into_inner());
-                        // A mutation before/during startup forbids the previous snapshot.
-                        if generation == 0 && state.generation == generation {
-                            state.latest = snapshot;
-                        }
+                        // Hydration never satisfies a refresh, even one requested during startup.
+                        state.latest = Some(snapshot);
                     }
+                    Ok(None) => {}
                     Err(error) => eprintln!("{UNAVAILABLE}: hydration: {error}"),
                 }
             }
-            let value = crate::routes::disk::collect_json()?;
+            let mut value = crate::routes::disk::collect_json()?;
+            value["observedAt"] = Value::String(
+                chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            );
             persist(database, &value)?;
             Ok::<_, String>(value)
         })();
@@ -185,9 +190,12 @@ fn collect_loop() {
             continue;
         }
         match result {
-            Ok(value) => state.latest = Some(value),
+            Ok(value) => {
+                state.latest = Some(value);
+                state.fresh_generation = Some(generation);
+            }
             Err(error) => {
-                state.latest = None;
+                state.fresh_generation = None;
                 eprintln!("{UNAVAILABLE}: {error}");
             }
         }
