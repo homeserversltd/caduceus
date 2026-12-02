@@ -403,7 +403,7 @@
     },
     "thing": {
       "type": "string",
-      "declared_names": ["stats", "update-now", "backup-drive", "backup-pull", "pin-check", "backup-enroll"],
+      "declared_names": ["stats", "update-now", "backup-drive", "backup-pull", "box-sync-push", "pin-check", "backup-enroll"],
       "description": "The list of things grows by addition in this seat; road.rs keeps the map. An undeclared name answers thing-undeclared."
     },
     "payload": {
@@ -423,9 +423,18 @@
             }
           },
           "required": ["home"]
+        },
+        {
+          "thing": "box-sync-push",
+          "type": "object",
+          "fields": {
+            "timeout_ms": {"type": "integer", "minimum": 1, "maximum": 240000}
+          },
+          "required": ["timeout_ms"],
+          "description": "Remaining duration for this ACT, not a clock shared across boxes. The road reduces it before forwarding; it never becomes staff payload. Without a payload the duration limit is 240000 ms."
         }
       ],
-      "description": "Optional act payload, at most 1024 bytes as canonical JSON. The backup-enroll alternative carries the paired HomeServer's lower-case MAC. It never carries a PIN, a path or a credential."
+      "description": "Optional act payload, at most 1024 bytes as canonical JSON. backup-enroll carries the paired HomeServer's lower-case MAC; box-sync-push may carry a shorter road budget. Neither carries a PIN, a path or a credential."
     },
     "answers": {
       "type": "array",
@@ -485,6 +494,20 @@
                     "fields": {
                       "noun": {"type": "string", "const": "storage/backup/drive"},
                       "verb": {"type": "string", "const": "card"}
+                    }
+                  }
+                },
+                "required": ["stop"]
+              },
+              {
+                "schema_ref": "caduceus.staff.receipt.v1",
+                "fields": {
+                  "stop": {
+                    "type": "object",
+                    "required": ["noun", "verb"],
+                    "fields": {
+                      "noun": {"type": "string", "const": "storage/backup/box-sync"},
+                      "verb": {"type": "string", "const": "push"}
                     }
                   }
                 },
@@ -564,7 +587,8 @@
     "road-act": {
       "required": ["schema", "target", "thing"],
       "optional": ["flags", "payload"],
-      "signals": ["road-act-body-invalid", "road-act-pin-carrier-duplicated", "exousia-pin-required", "exousia-pin-wrong", "exousia-pin-not-yet-provisioned", "thing-undeclared", "target-unknown", "act-door-absent", "seat-mac-unknown", "seat-mac-mismatch", "unreachable", "timeout", "harmonia-update-busy", "harmonia-update-start-unconfirmed", "caduceus-update-launch-handoff-unconfirmed", "caduceus-harmonia-update-argv-invalid", "caduceus-harmonia-route-missing:update_now", "harmonia-update-lock-unreadable", "harmonia-update-lock-invalid", "harmonia-update-lock-pid-unavailable", "caduceus-update-handoff-lock-unavailable", "caduceus-update-handoff-lock-invalid", "caduceus-update-cgroup-unavailable"]
+      "description": "backup-pull queues the paired drive pull; box-sync-push verifies the target's PIN, crosses the seated storage/backup/box-sync/push stop on profiles with backups, and carries that stop's bound receipt as the local answer.",
+      "signals": ["road-act-body-invalid", "road-act-pin-carrier-duplicated", "exousia-pin-required", "exousia-pin-wrong", "exousia-pin-not-yet-provisioned", "thing-undeclared", "target-unknown", "act-door-absent", "seat-mac-unknown", "seat-mac-mismatch", "unreachable", "timeout", "harmonia-update-busy", "harmonia-update-start-unconfirmed", "caduceus-update-launch-handoff-unconfirmed", "caduceus-harmonia-update-argv-invalid", "caduceus-harmonia-route-missing:update_now", "harmonia-update-lock-unreadable", "harmonia-update-lock-invalid", "harmonia-update-lock-pid-unavailable", "caduceus-update-handoff-lock-unavailable", "caduceus-update-handoff-lock-invalid", "caduceus-update-cgroup-unavailable", "payload-invalid", "box-sync-unavailable", "box-sync-receipt-invalid"]
     },
     "road": {
       "required": ["schema", "ok", "service", "seat", "thing", "answers"],

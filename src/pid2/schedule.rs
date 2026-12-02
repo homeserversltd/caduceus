@@ -353,7 +353,6 @@ pub fn execute(id:&str) -> Result<bool,String> {
         }
     } else {None};
     let started=std::time::Instant::now();
-    let deadline=started + Duration::from_secs(max as u64);
     let mut db=crate::stats::open_db()?.lock().map_err(|_|"pid2-database-lock-poisoned")?;
     let tx=db.transaction().map_err(|e|e.to_string())?;
     let signal=unmet(&tx,&raw)?;let now=super::now();
@@ -376,12 +375,19 @@ pub fn execute(id:&str) -> Result<bool,String> {
         let target=input.as_object_mut().ok_or("pid2-schedule-input-unusable")?;
         for (key,value) in payload { if !matches!(key.as_str(),"action"|"baseline"|"acceptShrink"|"dryRun") && !(nas_sync && key=="accept-shrink") {target.insert(key.clone(),value.clone());} }
     }}
-    if conduct {conductor::collect(deadline);}
+    let budget=Duration::from_secs(max as u64);
+    if conduct {
+        // Leave headroom in the existing --wait cushion; collection is a
+        // best-effort pre-stage, not part of the legacy stages' budget.
+        let pre_stage_deadline=std::time::Instant::now() + budget.min(conductor::COLLECT_LIMIT);
+        conductor::collect(pre_stage_deadline);
+    }
+    let deadline=std::time::Instant::now() + budget;
     let export_signal=if conduct {conductor::export(deadline)} else {None};
     let crossing_band=if nas_sync {"storage/backup/nas-sync/sync"} else if forgejo {"storage/backup/forgejo/backup-b2/run"} else {&band};
     let (mut state,mut signal,exit,counts)=if forgejo && bucket.is_none() {
         ("Refused",Some("pid2-schedule-forgejo-bucket-invalid".to_owned()),None,None)
-    } else {match crate::gate::snake::schedule_crossing(crossing_band,&input,if conduct {deadline.saturating_duration_since(std::time::Instant::now())} else {Duration::from_secs(max as u64)}) {
+    } else {match crate::gate::snake::schedule_crossing(crossing_band,&input,if conduct {deadline.saturating_duration_since(std::time::Instant::now())} else {budget}) {
         Err(signal)=>("Failed",Some(signal),None,None),
         Ok(result)=>{
             let r=result.get("receiptPayload").unwrap_or(&Value::Null);

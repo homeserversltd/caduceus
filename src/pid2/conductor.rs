@@ -4,6 +4,11 @@ use std::time::{Duration, Instant};
 
 fn remaining(deadline: Instant) -> Duration { deadline.saturating_duration_since(Instant::now()) }
 
+#[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
+pub(super) use crate::routes::leaf_ruyi::road::BOX_SYNC_PUSH_LIMIT as COLLECT_LIMIT;
+#[cfg(not(all(leaf_storage_backup_pair, leaf_ruyi)))]
+pub(super) const COLLECT_LIMIT: Duration = Duration::ZERO;
+
 // External diagnostics are projected to a bounded signal, never an error body.
 fn signal(value: Option<&str>, fallback: &'static str, secret: Option<&str>) -> String {
     value.filter(|s| (1..=64).contains(&s.len())
@@ -32,11 +37,10 @@ mod collection {
     use std::{future::Future, sync::mpsc};
     use tokio::runtime::Handle;
 
-    const PUSH: &str = "storage/backup/box-sync/push";
     type Outcome = (&'static str, &'static str);
 
     // execute runs on the schedule's blocking worker. Wait once for the
-    // result, using the remaining fire budget, not a new sequencer clock.
+    // result against the supplied pre-stage deadline, not a sequencer clock.
     fn wait<T: Send + 'static>(
         runtime: &Handle,
         deadline: Instant,
@@ -92,6 +96,7 @@ mod collection {
             "box-sync-credential-unavailable" => ("failed", "box-sync-credential-unavailable"),
             "box-sync-rsync-failed" => ("failed", "box-sync-rsync-failed"),
             "box-sync-unavailable" => ("failed", "box-sync-unavailable"),
+            "box-sync-receipt-invalid" => ("failed", "box-sync-receipt-invalid"),
             _ => FAILED,
         }
     }
@@ -101,10 +106,11 @@ mod collection {
         let Ok(Some(pin)) = tokio::task::spawn_blocking(move || inlet_pin(&identity, &inlet, deadline)).await else {
             return ("skipped", "pin-inlet-missing");
         };
-        if remaining(deadline).is_zero() { return ("skipped", "timeout"); }
+        let timeout_ms = remaining(deadline).as_millis() as u64;
+        if timeout_ms == 0 { return ("skipped", "timeout"); }
         let Ok(text) = std::str::from_utf8(&pin.0) else { return FAILED; };
-        let request = json!({"schema":leaf_schema::row_schema(),"target":mac,"thing":PUSH,
-            "flags":{"exousia":{"pin":text}}});
+        let request = json!({"schema":leaf_schema::row_schema(),"target":mac,"thing":road::BOX_SYNC_PUSH_ACT,
+            "flags":{"exousia":{"pin":text}},"payload":{"timeout_ms":timeout_ms}});
         let response = road::post_value(request).await;
         drop(pin);
         let (status, axum::Json(reply)) = match response {
@@ -112,11 +118,12 @@ mod collection {
             Err((_, axum::Json(error))) => return outcome(&error.first_missing_signal),
         };
         let entry = &reply["answers"][0];
-        if !status.is_success() || reply["thing"] != PUSH || entry["mac"] != mac { return FAILED; }
+        if !status.is_success() || reply["thing"] != road::BOX_SYNC_PUSH_ACT || entry["mac"] != mac { return FAILED; }
         if let Some(signal) = entry["signal"].as_str().filter(|s| *s != "none") {
             return outcome(signal);
         }
-        let Some(receipt) = entry.pointer("/answer/answers/0/answer").filter(|value| leaf_schema::bound(value, PUSH)) else {
+        let Some(receipt) = entry.pointer("/answer/answers/0/answer")
+            .filter(|value| leaf_schema::bound(value, road::BOX_SYNC_PUSH_STOP)) else {
             return FAILED;
         };
         if let Some(signal) = receipt["firstMissingSignal"].as_str().filter(|s| *s != "none") {
@@ -128,21 +135,16 @@ mod collection {
         { ("ok", "none") } else { FAILED }
     }
 
-    pub(super) fn run(deadline: Instant) {
+    pub(super) fn run(until: Instant) {
         let Ok(runtime) = Handle::try_current() else { return; };
-        // Collect is best effort: reserve at least half of the remaining fire
-        // budget for the pre-existing export, local copy, and box stages.
-        let now = Instant::now();
-        let until = now + deadline.saturating_duration_since(now) / 2;
         let Some(Ok(Ok(pairs))) = wait(&runtime, until, async {
             tokio::task::spawn_blocking(pair::conductor_pairs).await
         }) else { return; };
-        // Until Ruyi declares the push ACT, do not export an inlet or send a
-        // PIN for an unknown thing. The push intent seat alone is not an ACT.
+        // Do not export an inlet if a mixed-version seat lacks this ACT.
         let declared = leaf_schema::declaration(leaf_schema::row_schema())
             .and_then(|seat| seat.pointer("/fields/thing/declared_names"))
             .and_then(Value::as_array)
-            .is_some_and(|names| names.iter().any(|name| name == PUSH));
+            .is_some_and(|names| names.iter().any(|name| name == road::BOX_SYNC_PUSH_ACT));
         for pair in pairs {
             if remaining(until).is_zero() { break; }
             let started = Instant::now();

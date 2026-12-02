@@ -1,6 +1,10 @@
 use super::*;
 use axum::extract::Query;
 
+pub(crate) const BOX_SYNC_PUSH_ACT: &str = "box-sync-push";
+pub(crate) const BOX_SYNC_PUSH_STOP: &str = "storage/backup/box-sync/push";
+pub(crate) const BOX_SYNC_PUSH_LIMIT: Duration = Duration::from_secs(240);
+
 // Only this map selects a peer door; query parameters never supply a path.
 const GET_THINGS: &[(&str, Option<&str>, Duration)] = &[
     ("stats", None, Duration::from_millis(500)),
@@ -50,6 +54,49 @@ fn answer(mac: &str, hostname: &str, proven: bool, signal: Option<String>, value
 }
 
 type Failure = (StatusCode, Json<crate::gate::ApiErrorBody>);
+
+fn box_sync_budget(payload: Option<&Value>) -> Result<Duration, Failure> {
+    let Some(payload) = payload else { return Ok(BOX_SYNC_PUSH_LIMIT); };
+    if !serde_json::to_vec(payload).is_ok_and(|bytes| bytes.len() <= 1024) {
+        return Err(error(StatusCode::BAD_REQUEST, "payload-invalid"));
+    }
+    payload.get("timeout_ms").and_then(Value::as_u64).map(Duration::from_millis)
+        .filter(|budget| !budget.is_zero() && *budget <= BOX_SYNC_PUSH_LIMIT)
+        .ok_or_else(|| error(StatusCode::BAD_REQUEST, "payload-invalid"))
+}
+
+#[cfg(all(carapace_feature_backups, leaf_pid2))]
+async fn box_sync_push(deadline: Instant) -> Result<(StatusCode, Value), Failure> {
+    let mut crossing = crate::gate::blocking_task("ruyi", move || {
+        // The schedule crossing reserves up to one second to reap its group.
+        let timeout = deadline.saturating_duration_since(Instant::now())
+            .saturating_sub(Duration::from_secs(1));
+        if timeout.is_zero() { return Err("caduceus-agathodaimon-timeout".into()); }
+        crate::gate::snake::schedule_crossing(BOX_SYNC_PUSH_STOP, &json!({}), timeout)
+    }).await?.map_err(|signal| {
+        if signal == "caduceus-agathodaimon-timeout" {
+            error(StatusCode::GATEWAY_TIMEOUT, "timeout")
+        } else {
+            error(StatusCode::SERVICE_UNAVAILABLE, "box-sync-unavailable")
+        }
+    })?;
+    let value = crossing.as_object_mut().and_then(|result| result.remove("receiptPayload"))
+        .filter(|value| leaf_schema::bound(value, BOX_SYNC_PUSH_STOP))
+        .ok_or_else(|| error(StatusCode::BAD_GATEWAY, "box-sync-receipt-invalid"))?;
+    let status = if crossing["ok"] == true {
+        StatusCode::OK
+    } else if value["ok"] == false {
+        StatusCode::BAD_GATEWAY
+    } else {
+        return Err(error(StatusCode::BAD_GATEWAY, "box-sync-receipt-invalid"));
+    };
+    Ok((status, value))
+}
+
+#[cfg(not(all(carapace_feature_backups, leaf_pid2)))]
+async fn box_sync_push(_deadline: Instant) -> Result<(StatusCode, Value), Failure> {
+    Err(error(StatusCode::SERVICE_UNAVAILABLE, "box-sync-unavailable"))
+}
 
 fn enroll_mac(payload: Option<&Value>) -> Option<&str> {
     let payload = payload?;
@@ -129,6 +176,9 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
         .ok_or_else(|| error(StatusCode::BAD_REQUEST, "road-act-body-invalid"))?;
     let thing = request.get("thing").and_then(Value::as_str)
         .ok_or_else(|| error(StatusCode::BAD_REQUEST, "road-act-body-invalid"))?.to_owned();
+    let box_sync_deadline = if thing == BOX_SYNC_PUSH_ACT {
+        Some(started + box_sync_budget(request.get("payload"))?)
+    } else { None };
     let identity = current_identity();
     let self_mac = identity.mac.as_deref().unwrap_or("unknown");
 
@@ -141,7 +191,9 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
         let home = if thing == "backup-enroll" {
             Some(enroll_mac(request.get("payload")).ok_or_else(|| error(StatusCode::BAD_REQUEST, "payload-invalid"))?.to_owned())
         } else {
-            if request.get("payload").is_some() { return Err(error(StatusCode::BAD_REQUEST, "payload-invalid")); }
+            if box_sync_deadline.is_none() && request.get("payload").is_some() {
+                return Err(error(StatusCode::BAD_REQUEST, "payload-invalid"));
+            }
             None
         };
         drop(request);
@@ -164,6 +216,8 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
             },
             #[cfg(not(leaf_pid2))]
             "backup-enroll" | "backup-pull" => return Err(error(StatusCode::SERVICE_UNAVAILABLE, "pid2-unavailable")),
+            BOX_SYNC_PUSH_ACT => box_sync_push(box_sync_deadline
+                .ok_or_else(|| error(StatusCode::BAD_REQUEST, "payload-invalid"))?).await?,
             _ => return Err(error(StatusCode::BAD_REQUEST, "thing-undeclared")),
         };
         let signal = value.get("firstMissingSignal").and_then(Value::as_str)
@@ -198,9 +252,11 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
     } else {
         None
     };
+    let proof_deadline = Instant::now() + RUYI_PEER_TIMEOUT;
+    let proof_deadline = box_sync_deadline.map_or(proof_deadline, |deadline| deadline.min(proof_deadline));
     let (entry, signal) = match candidate {
         None => (answer(&target, "unknown", false, Some("target-unknown".into()), None), Some("target-unknown".to_owned())),
-        Some((address, port, name, discovered, gateway_guess)) => match prove_address(&address, port, &target, Instant::now() + RUYI_PEER_TIMEOUT).await {
+        Some((address, port, name, discovered, gateway_guess)) => match prove_address(&address, port, &target, proof_deadline).await {
             Err(signal) => {
                 let signal = if gateway_guess { "target-unknown" } else { signal };
                 (answer(&target, &name, false, Some(signal.into()), None), Some(signal.to_owned()))
@@ -211,9 +267,19 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
                 } else { name };
                 let pin = request.pointer("/flags/exousia/pin").cloned().unwrap_or(Value::Null);
                 let mut outgoing = json!({"schema": row_schema(), "target": target, "thing": thing, "flags": {"exousia": {"pin": pin}}});
-                if let Some(payload) = request.get("payload") { outgoing["payload"] = payload.clone(); }
+                let act_deadline = if let Some(deadline) = box_sync_deadline {
+                    // Hand off a duration, not this body's clock. Leave reply transit room.
+                    let millis = deadline.saturating_duration_since(Instant::now())
+                        .saturating_sub(Duration::from_millis(100)).as_millis() as u64;
+                    if millis == 0 { return Err(error(StatusCode::GATEWAY_TIMEOUT, "timeout")); }
+                    outgoing["payload"] = json!({"timeout_ms": millis});
+                    deadline
+                } else {
+                    if let Some(payload) = request.get("payload") { outgoing["payload"] = payload.clone(); }
+                    Instant::now() + Duration::from_secs(5)
+                };
                 let bytes = serde_json::to_vec(&outgoing).map_err(|_| error(StatusCode::BAD_REQUEST, "road-act-body-invalid"))?;
-                let response = timeout(Duration::from_secs(5), post_peer(&host, port, &bytes)).await;
+                let response = timeout_at(act_deadline, post_peer(&host, port, &bytes)).await;
                 let (signal, value, peer_status) = match response {
                     Err(_) => (Some("timeout".to_owned()), None, None),
                     Ok(Err(_)) => (Some("unreachable".to_owned()), None, None),
@@ -247,15 +313,20 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
         if valid && (pin.is_empty() || !s.contains(pin)) { s } else { "peer-signal-withheld" }
     }).unwrap_or("none");
     let deed_thing = match thing.as_str() {
-        "stats" | "update-now" | "backup-drive" | "backup-pull" | "pin-check" | "backup-enroll" => thing.as_str(),
+        "stats" | "update-now" | "backup-drive" | "backup-pull" | "pin-check" | "backup-enroll" | BOX_SYNC_PUSH_ACT => thing.as_str(),
         _ => "undeclared",
     };
-    let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
+    let deed = json!({
         "organ": "ruyi", "kind": "deed", "ok": signal.is_none(), "message": "ruyi act",
         "attributes_redacted": {"who": "caduceus", "verb": "ruyi-act", "target": target,
             "thing": deed_thing, "outcome": if signal.is_none() {"success"} else {"refused"},
             "signal": deed_signal, "duration_ms": duration_ms}
-    }));
+    });
+    if box_sync_deadline.is_some() {
+        let _ = crate::gate::blocking_task("ruyi", move || crate::shared::hyalos::reflect_json_with_stderr_fallback(deed)).await;
+    } else {
+        let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(deed);
+    }
     Ok((StatusCode::OK, Json(road_body(self_mac, &hostname, &thing, entry))))
 }
 
