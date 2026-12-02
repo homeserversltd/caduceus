@@ -11,6 +11,8 @@
     "schema": {"type": "string", "const": "caduceus.disk.census.v1"},
     "ok": {"type": "boolean"},
     "readOnly": {"type": "boolean"},
+    "observedAt": {"type": ["string", "null"], "format": "date-time", "pattern": "(Z|\\+00:00)$", "meaning": "UTC date-time when the cached disk census was collected, or null when unobserved."},
+    "stale": {"type": "boolean", "meaning": "True when served from a cached stats.sqlite3 snapshot while a background refresh is pending or has not yet updated; false when freshly collected."},
     "devices": {"type": "array"},
     "firstMissingSignal": {
       "type": "string",
