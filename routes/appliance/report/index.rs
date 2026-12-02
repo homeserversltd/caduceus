@@ -1,7 +1,6 @@
 use crate::gate::{gated_json, ApiErrorBody};
 use crate::shared::config;
-use axum::{extract::Query, http::StatusCode, Json};
-use std::collections::HashMap;
+use axum::{http::StatusCode, Json};
 use serde_json::{json, Value};
 
 pub fn read_json() -> Result<Value, String> {
@@ -38,92 +37,7 @@ async fn report_http() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> 
     gated_json("health", read_json).await
 }
 
-async fn legacy_show_http(
-    Query(query): Query<HashMap<String, String>>,
-) -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    let id = query.get("id").ok_or_else(|| {
-        crate::gate::api_error_signal("legacy-sbin show", "caduceus-legacy-sbin-script-id-missing")
-    })?;
-    match crate::shared::policy::allows_command("legacy-sbin show") {
-        Ok(true) => crate::routes::discovery::legacy_sbin_show_json(id)
-            .map(Json)
-            .map_err(|_| {
-                crate::gate::api_error_signal(
-                    "legacy-sbin show",
-                    "caduceus-legacy-sbin-script-missing",
-                )
-            }),
-        Ok(false) => Err(crate::gate::api_error("legacy-sbin show")),
-        Err(_) => Err(crate::gate::api_error_signal(
-            "legacy-sbin show",
-            "caduceus-carapace-desync",
-        )),
-    }
-}
-
-async fn homeserver_list_http() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    gated_json(
-        "homeserver-sbin list",
-        crate::routes::discovery::homeserver_sbin_list_json,
-    )
-    .await
-}
-
-async fn homeserver_show_http(
-    Query(query): Query<HashMap<String, String>>,
-) -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    let id = query.get("id").ok_or_else(|| {
-        crate::gate::api_error_signal(
-            "homeserver-sbin show",
-            "caduceus-homeserver-sbin-script-id-missing",
-        )
-    })?;
-    match crate::shared::policy::allows_command("homeserver-sbin show") {
-        Ok(true) => crate::routes::discovery::homeserver_sbin_show_json(id)
-            .map(Json)
-            .map_err(|_| {
-                crate::gate::api_error_signal(
-                    "homeserver-sbin show",
-                    "caduceus-homeserver-sbin-script-missing",
-                )
-            }),
-        Ok(false) => Err(crate::gate::api_error("homeserver-sbin show")),
-        Err(_) => Err(crate::gate::api_error_signal(
-            "homeserver-sbin show",
-            "caduceus-carapace-desync",
-        )),
-    }
-}
-
-async fn crossings_http() -> axum::response::Response {
-    use axum::response::IntoResponse;
-    match crate::crossings::raw() {
-        Ok(raw) => (
-            [(axum::http::header::CONTENT_TYPE, "application/json")],
-            raw,
-        )
-            .into_response(),
-        Err(signal) => crate::gate::api_error_signal("crossings", &signal).into_response(),
-    }
-}
-
 pub fn register(router: axum::Router) -> axum::Router {
     router
         .route("/api/v1/appliance/report", axum::routing::get(report_http))
-        .route(
-            "/api/v1/legacy-sbin/show",
-            axum::routing::get(legacy_show_http),
-        )
-        .route(
-            "/api/v1/homeserver-sbin",
-            axum::routing::get(homeserver_list_http),
-        )
-        .route(
-            "/api/v1/homeserver-sbin/show",
-            axum::routing::get(homeserver_show_http),
-        )
-        .route(
-            "/api/v1/staff/actuators",
-            axum::routing::get(crossings_http),
-        )
 }

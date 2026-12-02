@@ -2,7 +2,7 @@ use crate::gate::{
     api_error, api_error_signal, blocking_task, gated_json, gated_mutation, missing_signal,
     service_unavailable, ApiErrorBody,
 };
-use crate::routes::{receipts, sync_sources as sync, update_appliance as update};
+use crate::routes::{receipts, update_appliance as update};
 use crate::shared::policy;
 use axum::{
     extract::{rejection::JsonRejection, Json, Query},
@@ -35,12 +35,6 @@ pub(crate) async fn update_now_route(
         Ok(false) => Err(api_error("update now")),
         Err(_) => Err(api_error_signal("update now", "caduceus-carapace-desync")),
     }
-}
-
-pub(crate) async fn sync_now_route(
-    headers: HeaderMap,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<ApiErrorBody>)> {
-    gated_mutation("sync now", || sync::invoke_now_json(&[])).await
 }
 
 pub(crate) async fn update_check_route(

@@ -83,10 +83,6 @@ pub fn register(router: axum::Router) -> axum::Router {
         .route(
             "/api/v1/update/now",
             axum::routing::post(crate::routes::update_support::update_now_route),
-        )
-        .route(
-            "/api/v1/sync/now",
-            axum::routing::post(crate::routes::update_support::sync_now_route),
         );
     router
 }

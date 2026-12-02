@@ -42,8 +42,4 @@ pub fn register(router: axum::Router) -> axum::Router {
             "/api/v1/display/projector/scan",
             axum::routing::post(scan_http),
         )
-        .route(
-            "/api/v1/pjlink/product/scan",
-            axum::routing::post(scan_http),
-        )
 }
