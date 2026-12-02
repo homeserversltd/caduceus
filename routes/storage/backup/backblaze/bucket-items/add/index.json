@@ -11,11 +11,7 @@
     "storage backup backblaze bucket-items add"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "specula"
+    "backups"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/storage/backup/backblaze/bucket-items/add",

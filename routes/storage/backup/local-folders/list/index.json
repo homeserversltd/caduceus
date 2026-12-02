@@ -1,0 +1,13 @@
+{
+  "namespace": "storage/backup/local-folders/list",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["backups"],
+  "commands": ["storage backup local-folders list"],
+  "serve": [{"snake": "storage/backup/local-folders/list"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/backup/local-folders/list",
+  "body": "optional",
+  "mutation_allowed": false,
+  "receipt": "caduceus.staff.receipt.v1"
+}

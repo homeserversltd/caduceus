@@ -85,6 +85,7 @@
     "sway",
     "pactl",
     "desktop",
-    "gtk4"
+    "gtk4",
+    "backups"
   ]
 }

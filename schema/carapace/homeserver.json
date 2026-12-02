@@ -71,6 +71,7 @@
     "linker",
     "transmission",
     "tailscale",
-    "portals"
+    "portals",
+    "backups"
   ]
 }

@@ -1,0 +1,33 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/backup/local-folders/list",
+  "payload": {
+    "fields": {
+      "path": {"type": "string", "default": "", "meaning": "Relative directory path beneath /home/owner; no leading slash, dot or dot-dot segments, NUL, or dot-prefixed segments. Empty selects the root."}
+    },
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the listing succeeded."},
+    "root": {"type": "string", "const": "/home/owner", "meaning": "Root of the curated local folder listing."},
+    "path": {"type": ["string", "null"], "meaning": "Relative path listed, or null when unavailable."},
+    "folders": {"type": "array", "meaning": "Non-hidden directories in the requested directory.", "items": {"type": "object", "fields": {
+      "name": {"type": "string", "meaning": "Directory name."},
+      "path": {"type": "string", "meaning": "Directory path relative to the root."},
+      "hasChildren": {"type": "boolean", "meaning": "Whether the directory holds further eligible folders."}
+    }}},
+    "truncated": {"type": "boolean", "meaning": "Whether the folder list was truncated."},
+    "firstMissingSignal": {"type": "string", "enum": [
+      "none",
+      "agathodaimon-backup-local-folders-request-invalid",
+      "agathodaimon-backup-local-folders-path-invalid",
+      "agathodaimon-backup-local-folders-root-absent",
+      "agathodaimon-backup-local-folders-symlink",
+      "agathodaimon-backup-local-folders-cross-device",
+      "agathodaimon-backup-local-folders-path-unavailable",
+      "agathodaimon-backup-local-folders-unavailable"
+    ], "meaning": "Outcome signal; none indicates success."}
+  }
+}

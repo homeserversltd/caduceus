@@ -447,6 +447,7 @@
     "storage/backup/forgejo/nas-restore",
     "storage/backup/forgejo/skip-check",
     "storage/backup/ledger",
+    "storage/backup/local-folders/list",
     "storage/backup/mirror/stream",
     "storage/backup/nas-sync/hold",
     "storage/backup/nas-sync/plan",
@@ -810,6 +811,7 @@
     "storage backup forgejo nas-restore",
     "storage backup forgejo skip-check",
     "storage backup ledger",
+    "storage backup local-folders list",
     "storage backup nas-sync hold",
     "storage backup nas-sync plan",
     "storage backup nas-sync release",
@@ -880,6 +882,7 @@
   ],
   "sclerites": [
     "all",
+    "backups",
     "benchmark",
     "console-management",
     "desktop",

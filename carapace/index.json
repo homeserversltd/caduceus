@@ -18,9 +18,13 @@
     "local-ai-nap",
     "hermes",
     "woodpecker",
-    "portals"
+    "portals",
+    "backups"
   ],
   "features": {
+    "backups": {
+      "description": "Off-site Backblaze B2 backup, local folder listing, and backup ledger capability."
+    },
     "all": {
       "mandatory": true,
       "description": "Kernel, presence observers, Samba, PJLink and benchmark capability.",

@@ -16,7 +16,9 @@
       "running": {"type": "boolean", "meaning": "The unit is running or in an in-flight activation, deactivation, or reload state."},
       "last_run_at": {"type": ["integer", "null"], "meaning": "Integer seconds of the last observable finished run, or null."},
       "last_run_ok": {"type": ["boolean", "null"], "meaning": "Whether systemd reported success for that run, or null when no result can be read."},
-      "connected": {"type": "null", "meaning": "Status does not check connection; this field is always null."}
+      "connected": {"type": "null", "meaning": "Status does not check connection; this field is always null."},
+      "prefix": {"type": "string", "default": "", "meaning": "Configured bucket prefix."},
+      "items": {"type": "array", "meaning": "Configured local backup paths; non-secret.", "items": {"type": "object", "fields": {"path": {"type": "string", "meaning": "Configured local backup path."}}}}
     }}},
     "step": {"type": "string", "meaning": "Failing phase, present on the stop's refusal.", "enum": ["shape", "config", "scratch", "status", "request"]},
     "reason": {"type": "string", "meaning": "Legacy refusal token, not firstMissingSignal.", "enum": ["actuator-envelope-invalid", "metadata-invalid", "request-too-large", "request-invalid", "request-unavailable", "request-deadline-exceeded", "config-unavailable", "config-invalid", "scratch-root-invalid", "bucket-invalid", "buckets-invalid", "systemd-unavailable"]}

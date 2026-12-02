@@ -80,6 +80,7 @@
     "local-ai-nap",
     "hermes",
     "woodpecker",
-    "portals"
+    "portals",
+    "backups"
   ]
 }

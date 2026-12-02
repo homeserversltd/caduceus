@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [{"rust": "storage/backup/ledger"}],
   "commands": ["storage backup ledger"],
-  "needs": ["nas"],
+  "needs": ["backups"],
   "http_method": "POST",
   "http_path": "/api/v1/storage/backup/ledger",
   "body": "optional",
