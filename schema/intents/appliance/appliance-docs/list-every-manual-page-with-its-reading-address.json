@@ -10,13 +10,14 @@
     "front": {"type": ["string", "null"], "meaning": "Where a person reads this body's manual, ending in a slash; null when this profile declares none."},
     "pages": {
       "type": "array",
-      "meaning": "Every manual page this body holds; [] for manual-front-undeclared, manual-profile-unknown or manual-root-unavailable.",
+      "meaning": "Every manual page lit on this body. A page is lit when it states no need, or its need is a sclerite of this profile's resolved carapace, or a module id of this body's update profile; a page whose need names neither is not listed. A need is written as needs: <name> before the closing --- of the page's opening block, whose first line is ---; the name uses lower-case letters, digits and hyphens. Returns [] for manual-front-undeclared, manual-profile-unknown or manual-root-unavailable.",
       "items": {
         "type": "object",
         "fields": {
           "page": {"type": "string", "meaning": "The manual page key, for example services/your-own-tab.md."},
           "address": {"type": "string", "meaning": "The key without .md and with a trailing slash, except index.md is empty and <dir>/index.md is <dir>/."},
-          "url": {"type": ["string", "null"], "meaning": "Front followed by address; null when front is null."}
+          "url": {"type": ["string", "null"], "meaning": "Front followed by address; null when front is null."},
+          "needs": {"type": ["string", "null"], "meaning": "The page's own need, the name on its needs: line; null when the page states none."}
         }
       }
     },

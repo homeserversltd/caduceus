@@ -36,7 +36,7 @@
     },
     "firstMissingSignal": {
       "type": "string",
-      "meaning": "The enum lists fixed literal outcomes; The document response is raw bytes on success; peer denial and document failures carry these signals.",
+      "meaning": "The enum lists fixed literal outcomes; The document response is raw bytes on success; peer denial and document failures carry these signals; caduceus-docs-page-absent also answers a page not lit on this body by the rule in the manual page list seat.",
       "enum": [
         "caduceus-docs-peer-not-allowed",
         "caduceus-docs-path-invalid",
