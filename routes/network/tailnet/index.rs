@@ -96,18 +96,8 @@ fn status(state: &str, interface: bool, ok: bool, first_missing_signal: &str) ->
 }
 
 
-use axum::{response::Json, Router};
-use crate::gate::{gated_json, ApiErrorBody};
+use axum::Router;
 
-async fn tailscale_status_route() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    gated_json(
-        "tailscale status",
-        crate::routes::manage_tailnet::status_json,
-    )
-    .await
-}
-
-/// Canonical registration seam; legacy aliases remain hoisted to the same body.
 pub fn register(router: Router) -> Router {
-    router.route("/api/v1/tailscale/status", axum::routing::get(tailscale_status_route))
+    router
 }
