@@ -68,6 +68,40 @@ fn valid_page_path(path: &str) -> bool {
             .all(|segment| !segment.is_empty() && segment != "." && segment != "..")
 }
 
+// Only the first complete path segment selects a profile folder.
+fn hidden_for_profile(path: &str, profile: &str) -> bool {
+    let first = path.split('/').next().unwrap_or_default();
+    matches!(first, "homeserver" | "homesi" | "hometv") && first != profile
+}
+
+fn index_line_hidden(line: &[u8], profile: &str) -> bool {
+    // llms.txt uses Markdown inline links. Examine every destination, not the
+    // line ending: titles, descriptions and additional links can follow one.
+    let mut rest = line;
+    while let Some(start) = rest.windows(2).position(|pair| pair == b"](") {
+        rest = &rest[start + 2..];
+        let destination = if rest.first() == Some(&b'<') {
+            rest = &rest[1..];
+            let end = rest.iter().position(|&byte| byte == b'>').unwrap_or(rest.len());
+            let destination = &rest[..end];
+            rest = &rest[end..];
+            destination
+        } else {
+            let end = rest.iter().position(|byte| byte.is_ascii_whitespace() || *byte == b')').unwrap_or(rest.len());
+            let destination = &rest[..end];
+            rest = &rest[end..];
+            destination
+        };
+        if let Ok(path) = std::str::from_utf8(destination) {
+            let path = path.strip_prefix("./").unwrap_or(path);
+            if hidden_for_profile(path, profile) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn content_type(path: &str) -> Option<&'static str> {
     let filename = path.rsplit('/').next()?;
     let extension = filename.rsplit_once('.')?.1;
@@ -132,6 +166,10 @@ fn read_document(page: &str) -> Result<(Vec<u8>, &'static str), &'static str> {
     if !valid_page_path(page) {
         return Err("caduceus-docs-path-invalid");
     }
+    let profile = crate::shared::config::resolved_profile().unwrap_or_default();
+    if hidden_for_profile(page, &profile) {
+        return Err("caduceus-docs-page-absent");
+    }
     let mime = content_type(page).ok_or("caduceus-docs-extension-unsupported")?;
     let file = open_document(page)?;
     let metadata = file
@@ -149,6 +187,14 @@ fn read_document(page: &str) -> Result<(Vec<u8>, &'static str), &'static str> {
         .map_err(|_| "caduceus-docs-page-unavailable")?;
     if bytes.len() > MAX_DOCUMENT_BYTES {
         return Err("caduceus-docs-page-too-large");
+    }
+    if page == "llms.txt" {
+        bytes = bytes
+            .split_inclusive(|&byte| byte == b'\n')
+            .filter(|line| !index_line_hidden(line, &profile))
+            .flatten()
+            .copied()
+            .collect();
     }
     Ok((bytes, mime))
 }
