@@ -16,7 +16,7 @@
     "storage backup backblaze status"
   ],
   "needs": [
-    "backups"
+    "nas"
   ],
   "mutation_allowed": false,
   "http_method": "GET",

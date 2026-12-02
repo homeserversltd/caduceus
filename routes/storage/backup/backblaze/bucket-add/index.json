@@ -11,7 +11,7 @@
     "storage backup backblaze bucket-add"
   ],
   "needs": [
-    "backups"
+    "nas"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/storage/backup/backblaze/bucket-add",

@@ -1,0 +1,28 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/backup/box-sync/folders",
+  "payload": {
+    "fields": {
+      "action": {"type": "string", "enum": ["get", "set"], "default": "get", "meaning": "Read or replace this box's folder selection for HomeServer NAS collection."},
+      "folders": {"type": "array", "items": {"type": "string"}, "meaning": "Directory paths relative to /home/owner; required when action is set."}
+    },
+    "required": [],
+    "anyOf": [
+      {"properties": {"action": {"const": "get"}}},
+      {"properties": {"action": {"const": "set"}}, "required": ["action", "folders"]}
+    ]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the folder selection was read or set successfully."},
+    "root": {"type": "string", "const": "/home/owner", "meaning": "Root of the local folder selection."},
+    "folders": {"type": "array", "items": {"type": "string"}, "meaning": "Selected directory paths relative to the root."},
+    "firstMissingSignal": {"type": "string", "enum": [
+      "none",
+      "box-sync-folders-request-invalid",
+      "box-sync-folders-path-invalid",
+      "box-sync-folders-unavailable"
+    ], "meaning": "Outcome signal; none indicates success."}
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/backup/box-sync/receive",
+  "payload": {
+    "fields": {},
+    "required": [],
+    "meaning": "No JSON payload. The household peer credential authenticates the rsync HTTP upgrade. The receiver confines the additive stream strictly to /mnt/nas/boxes/<box>/ and refuses --delete."
+  },
+  "exousia": false,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the additive receive completed successfully."},
+    "box": {"type": ["string", "null"], "meaning": "Authenticated box identity, or null when unavailable."},
+    "destination": {"type": ["string", "null"], "meaning": "Confined NAS destination, or null when unavailable."},
+    "firstMissingSignal": {"type": "string", "enum": [
+      "none",
+      "box-sync-peer-unknown",
+      "box-sync-delete-refused",
+      "box-sync-nas-unavailable",
+      "box-sync-receive-failed"
+    ], "meaning": "The first missing signal, without credentials or raw errors."}
+  }
+}

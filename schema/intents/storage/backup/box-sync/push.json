@@ -1,0 +1,27 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/backup/box-sync/push",
+  "payload": {
+    "fields": {
+      "dryRun": {"type": "boolean", "default": false, "meaning": "Plan the additive rsync of this box's selected /home/owner folders to the HomeServer NAS without changing the destination."}
+    },
+    "required": []
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the request completed without a refusal or failure."},
+    "outcome": {"type": "string", "enum": ["ok", "skipped", "planned", "refused", "failed"], "meaning": "Disposition of the sync request."},
+    "foldersSynced": {"type": "array", "items": {"type": "string"}, "meaning": "Directory paths relative to /home/owner that were synced."},
+    "fileCount": {"type": ["integer", "null"], "meaning": "File count when measured; otherwise null."},
+    "totalBytes": {"type": ["integer", "null"], "meaning": "Byte count when measured; otherwise null."},
+    "firstMissingSignal": {"type": "string", "enum": [
+      "none",
+      "box-sync-no-folders",
+      "box-sync-home-unproven",
+      "box-sync-credential-unavailable",
+      "box-sync-rsync-failed",
+      "box-sync-unavailable"
+    ], "meaning": "The first missing signal, without credentials or raw errors."}
+  }
+}
