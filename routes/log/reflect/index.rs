@@ -23,6 +23,5 @@ pub fn register(router: axum::Router) -> axum::Router {
     let reflect = axum::routing::post(http)
         .route_layer(axum::middleware::from_fn(crate::gate::hyalos_local_write_gate));
     router
-        .route("/api/v1/log/reflect", reflect.clone())
         .route("/api/v1/hyalos/reflect", reflect)
 }

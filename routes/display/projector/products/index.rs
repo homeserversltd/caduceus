@@ -76,7 +76,6 @@ pub fn register(router: axum::Router) -> axum::Router {
             "/api/v1/display/projector/products",
             axum::routing::get(devices_http),
         )
-        .route("/api/v1/pjlink/devices", axum::routing::get(devices_http))
         .route(
             "/api/v1/pjlink/known-products",
             axum::routing::get(known_http).post(known_add),

@@ -47,5 +47,4 @@ pub fn register(router: axum::Router) -> axum::Router {
             "/api/v1/display/projector/power",
             axum::routing::post(power_http),
         )
-        .route("/api/v1/pjlink/power", axum::routing::post(power_http))
 }

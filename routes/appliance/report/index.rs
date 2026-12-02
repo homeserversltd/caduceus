@@ -38,14 +38,6 @@ async fn report_http() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> 
     gated_json("health", read_json).await
 }
 
-async fn identity_http() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    gated_json("identity show", crate::routes::report_identity::read_json).await
-}
-
-async fn legacy_list_http() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    gated_json("legacy-sbin list", crate::routes::discovery::legacy_sbin_list_json).await
-}
-
 async fn legacy_show_http(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
@@ -118,9 +110,6 @@ async fn crossings_http() -> axum::response::Response {
 pub fn register(router: axum::Router) -> axum::Router {
     router
         .route("/api/v1/appliance/report", axum::routing::get(report_http))
-
-        .route("/api/v1/identity", axum::routing::get(identity_http))
-        .route("/api/v1/legacy-sbin", axum::routing::get(legacy_list_http))
         .route(
             "/api/v1/legacy-sbin/show",
             axum::routing::get(legacy_show_http),
@@ -137,5 +126,4 @@ pub fn register(router: axum::Router) -> axum::Router {
             "/api/v1/staff/actuators",
             axum::routing::get(crossings_http),
         )
-        .route("/api/v1/crossings", axum::routing::get(crossings_http))
 }
