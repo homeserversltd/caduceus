@@ -874,8 +874,19 @@ fn native_api_error((status, axum::Json(error)): (axum::http::StatusCode, axum::
 }
 
 #[cfg(any(leaf_keyman_key_status, leaf_keyman_create_key, leaf_keyman_update_key, leaf_keyman_admin_password))]
-async fn execute_keyman(command: &'static str, verb: &'static str, payload: serde_json::Value) -> Result<serde_json::Value, String> {
-    match crate::gate::blocking_task(command, move || crate::gate::keyman::execute(verb, &payload, std::time::Duration::from_secs(30))).await {
+async fn execute_keyman(
+    namespace: &str,
+    command: &'static str,
+    verb: &'static str,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let deadline = crate::routes::selected_declaration(namespace)
+        .and_then(|source| serde_json::from_str::<serde_json::Value>(source).ok())
+        .and_then(|leaf| leaf.get("deadline_seconds").and_then(serde_json::Value::as_u64))
+        .filter(|seconds| *seconds > 0)
+        .map(std::time::Duration::from_secs)
+        .ok_or_else(|| "caduceus-generic-deadline-invalid".to_owned())?;
+    match crate::gate::blocking_task(command, move || crate::gate::keyman::execute(verb, &payload, deadline)).await {
         Ok(Ok(mut receipt)) => {
             if receipt.get("ok").and_then(serde_json::Value::as_bool) != Some(true)
                 || receipt.get("converged").and_then(serde_json::Value::as_bool) == Some(false) {
@@ -1117,7 +1128,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             response_to_primitive_value(crate::routes::leaf_storage_backup_pair::handle_named(verb, None, body).await).await
         }
         #[cfg(leaf_keyman_key_status)]
-        Some(NativeCommand::KeymanStatus) => execute_keyman("keyman key-status", "key-status", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await.map(|value| stamp_own_stop(value, "storage/keyman-vault", "status-the-keyman-vault-key-state")),
+        Some(NativeCommand::KeymanStatus) => execute_keyman(name, "keyman key-status", "key-status", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await.map(|value| stamp_own_stop(value, "storage/keyman-vault", "status-the-keyman-vault-key-state")),
         #[cfg(leaf_storage_backup_ledger)]
         Some(NativeCommand::BackupLedger) => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
@@ -1149,11 +1160,11 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             Ok(value)
         }
         #[cfg(leaf_keyman_create_key)]
-        Some(NativeCommand::KeymanCreate) => execute_keyman("keyman create-key", "create-key", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
+        Some(NativeCommand::KeymanCreate) => execute_keyman(name, "keyman create-key", "create-key", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
         #[cfg(leaf_keyman_update_key)]
-        Some(NativeCommand::KeymanUpdate) => execute_keyman("keyman update-key", "update-key", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
+        Some(NativeCommand::KeymanUpdate) => execute_keyman(name, "keyman update-key", "update-key", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
         #[cfg(leaf_keyman_admin_password)]
-        Some(NativeCommand::KeymanAdminPassword) => execute_keyman("keyman admin-password", "admin-password", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
+        Some(NativeCommand::KeymanAdminPassword) => execute_keyman(name, "keyman admin-password", "admin-password", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
         #[cfg(leaf_keyman_secret)]
         Some(NativeCommand::KeymanSecretSet) => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);

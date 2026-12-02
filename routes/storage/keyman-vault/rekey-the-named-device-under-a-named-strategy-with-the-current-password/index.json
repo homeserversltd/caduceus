@@ -18,7 +18,7 @@
   "http_path": "/api/v1/storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
   "body": "required",
   "mutation_allowed": true,
-  "deadline_seconds": 60,
+  "deadline_seconds": 300,
   "status_table": {
     "failed": 503
   }

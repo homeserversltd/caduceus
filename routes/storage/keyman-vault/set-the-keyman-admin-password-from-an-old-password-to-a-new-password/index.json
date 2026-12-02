@@ -18,7 +18,7 @@
   "http_path": "/api/v1/storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
   "body": "required",
   "mutation_allowed": true,
-  "deadline_seconds": 60,
+  "deadline_seconds": 300,
   "status_table": {
     "failed": 503
   }

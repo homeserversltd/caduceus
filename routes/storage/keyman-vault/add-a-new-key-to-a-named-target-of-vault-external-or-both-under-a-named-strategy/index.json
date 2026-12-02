@@ -18,7 +18,7 @@
   "http_path": "/api/v1/storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
   "body": "required",
   "mutation_allowed": true,
-  "deadline_seconds": 60,
+  "deadline_seconds": 300,
   "status_table": {
     "failed": 503
   }
