@@ -376,6 +376,7 @@ pub fn execute(id:&str) -> Result<bool,String> {
         let target=input.as_object_mut().ok_or("pid2-schedule-input-unusable")?;
         for (key,value) in payload { if !matches!(key.as_str(),"action"|"baseline"|"acceptShrink"|"dryRun") && !(nas_sync && key=="accept-shrink") {target.insert(key.clone(),value.clone());} }
     }}
+    if conduct {conductor::collect(deadline);}
     let export_signal=if conduct {conductor::export(deadline)} else {None};
     let crossing_band=if nas_sync {"storage/backup/nas-sync/sync"} else if forgejo {"storage/backup/forgejo/backup-b2/run"} else {&band};
     let (mut state,mut signal,exit,counts)=if forgejo && bucket.is_none() {
