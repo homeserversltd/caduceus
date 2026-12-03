@@ -3,7 +3,7 @@
   "intent": "local-ai/library",
   "payload": {
     "fields": {
-      "known": {"type": "object", "meaning": "Optional. The facts the caller already holds: shelf file name to an object {bytes, mtime, role, kv_bytes_per_ctx, architecture, header_bytes}. A shelf file whose current byte size and mtime in whole seconds equal its entry is not parsed. An absent field, or an entry that is malformed, is skipped and the file is parsed; it is never a refusal."},
+      "known": {"type": "object", "meaning": "Optional. The facts the caller already holds: shelf file name to an object {bytes, mtime, role, kv_bytes_per_ctx, architecture, header_bytes, sheet}. A shelf file whose current byte size and mtime in whole seconds equal its entry is not parsed if the entry contains sheet. A file whose entry lacks sheet is parsed again. An absent field, or an entry that is malformed, is skipped and the file is parsed; it is never a refusal."},
       "args": {
         "type": "array",
         "meaning": "Optional empty argument vector consumed by the front door. The read stop refuses any forwarded argument.",
@@ -36,6 +36,17 @@
           "fits": {"type": "boolean", "meaning": "Whether this save fits on the current GPU card in its role slot (blocks <= free_blocks + current_slot_blocks, with the role slot declared on the card), or false when no GPU is available or blocks is null."},
           "architecture": {"meaning": "Selected GGUF architecture metadata as read, or null if not provided."},
           "header_bytes": {"type": "integer", "meaning": "Number of header bytes consumed without reading tensor data."},
+          "sheet": {
+            "type": "object",
+            "meaning": "Optional. Facts from the model file's own header, for the sheet a face opens on a save. Absent on a failed save. Each field is optional and omitted when its header key is absent; values are never null or guessed. Nothing here is fetched from outside the body.",
+            "fields": {
+              "name": {"type": "string", "meaning": "Model name as read from general.name."},
+              "size_label": {"type": "string", "meaning": "Parameter count label as stated by general.size_label, such as 9B."},
+              "file_type": {"type": "integer", "meaning": "Quantisation code as read from general.file_type."},
+              "context_length": {"type": "integer", "meaning": "Context the model was trained for, as read from <architecture>.context_length."},
+              "licence": {"type": "string", "meaning": "Licence as read from general.license."}
+            }
+          },
           "selectable": {"type": "boolean", "meaning": "Whether the save is usable for selection."},
           "firstMissingSignal": {
             "type": "string",
@@ -67,7 +78,7 @@
       }
     },
     "unavailable_saves": {"type": "integer", "meaning": "Number of saves that are not selectable."},
-    "facts": {"type": "object", "meaning": "Shelf file name to {bytes, mtime, role, kv_bytes_per_ctx, architecture, header_bytes} for every shelf file the stop parsed or reused; the caller may hold it and send it back as known."},
+    "facts": {"type": "object", "meaning": "Shelf file name to {bytes, mtime, role, kv_bytes_per_ctx, architecture, header_bytes, sheet} for every shelf file the stop parsed or reused; the caller may hold it and send it back as known. The sheet is optional."},
     "as_of": {"type": ["integer", "null"], "meaning": "Set by Caduceus when it answers from its stored row: the row's update time in Unix seconds, or null before any row. The staff stop never sets it."},
     "refreshing": {"type": "boolean", "meaning": "Set by Caduceus: true while a background refresh of the stored shelf is in flight. The staff stop never sets it."},
     "formula": {"type": "string", "meaning": "Block accounting formula."},
