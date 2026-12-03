@@ -3,7 +3,7 @@
   "admittance": "open",
   "administrative": true,
   "flags": {},
-  "needs": [],
+  "needs": ["pid2-unit"],
   "commands": [
     "start"
   ],
@@ -16,12 +16,6 @@
   "http_path": "/api/v1/appliance/caduceus-pid2-unit-programs/start-one-unit-by-queuing-its-run-intent-by-its-unit-name",
   "body": "optional",
   "deadline_seconds": 600,
-  "profiles": [
-    "homeserver",
-    "homesi",
-    "hometv",
-    "specula"
-  ],
   "ledger_deed": {
     "organ": "pid2",
     "verb": "command",

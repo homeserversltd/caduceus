@@ -19,11 +19,15 @@
     "hermes",
     "woodpecker",
     "portals",
-    "backups"
+    "backups",
+    "pid2-unit"
   ],
   "features": {
     "backups": {
       "description": "Off-site Backblaze B2 backup, local folder listing, and backup ledger capability."
+    },
+    "pid2-unit": {
+      "description": "PID 2's unit programs: start, stop and restart a declared unit."
     },
     "all": {
       "mandatory": true,

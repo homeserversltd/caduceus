@@ -905,6 +905,7 @@
     "openvpn",
     "pactl",
     "pia",
+    "pid2-unit",
     "portals",
     "settings",
     "sway",

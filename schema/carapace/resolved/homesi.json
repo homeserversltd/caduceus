@@ -574,6 +574,7 @@
     "local-ai-nap",
     "nmcli",
     "pactl",
+    "pid2-unit",
     "portals",
     "settings",
     "sway",

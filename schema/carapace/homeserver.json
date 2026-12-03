@@ -72,6 +72,7 @@
     "transmission",
     "tailscale",
     "portals",
-    "backups"
+    "backups",
+    "pid2-unit"
   ]
 }
