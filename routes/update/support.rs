@@ -119,7 +119,15 @@ pub(crate) async fn update_service_toggle_route(
             .map(str::to_owned)
     });
     let Some(state) = state else {
-        return (StatusCode::FORBIDDEN, Json(update::service_native("toggle", "caduceus-public-action-not-allowed", false, "input")));
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(update::service_native(
+                "toggle",
+                "caduceus-one-name-required-field-missing",
+                false,
+                "input",
+            )),
+        );
     };
     match policy::allows_command("update service toggle") {
         Ok(true) => {

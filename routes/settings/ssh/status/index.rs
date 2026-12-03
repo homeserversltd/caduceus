@@ -7,9 +7,6 @@ const TIMEOUT: Duration = Duration::from_secs(180);
 
 async fn status_route(
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
-    if crate::routes::profile_routes::ACTIVE_PROFILE != "homeserver" {
-        return Err(crate::gate::api_error(COMMAND));
-    }
     match crate::shared::policy::allows_command(COMMAND) {
         Ok(true) => {}
         Ok(false) => return Err(crate::gate::api_error(COMMAND)),

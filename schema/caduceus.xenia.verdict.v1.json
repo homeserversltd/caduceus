@@ -50,6 +50,9 @@
     "message": {
       "type": "string"
     },
+    "firstMissingSignal": {
+      "type": "string"
+    },
     "suggestion": {
       "type": "string"
     },

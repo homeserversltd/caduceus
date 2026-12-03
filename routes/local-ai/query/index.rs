@@ -25,7 +25,8 @@ fn binary_present(path: &str) -> bool {
 }
 
 pub fn runtime_status_json() -> Result<Value, String> {
-    let route_ok = harmonia::route("local_ai_update_now").is_ok();
+    let route_ok = harmonia::route("update_module").is_ok()
+        || harmonia::route("local_ai_update_now").is_ok();
     let server_present = binary_present(LLAMA_SERVER_BIN);
     let cli_present = binary_present(LLAMA_CLI_BIN);
     let receipt_path = runtime_receipt_path();
@@ -36,14 +37,11 @@ pub fn runtime_status_json() -> Result<Value, String> {
         .and_then(|value| value.get("ok").and_then(Value::as_bool))
         .unwrap_or(false);
     let installed = server_present && cli_present;
-    let first_missing_signal = if !route_ok {
-        "caduceus-harmonia-route-missing:local_ai_update_now".to_string()
-    } else if installed {
-        "none".to_string()
-    } else if receipt.is_some() && !receipt_ok {
-        "local-ai-runtime-incomplete".to_string()
-    } else {
-        "local-ai-runtime-missing".to_string()
+    let first_missing_signal = match (installed, route_ok) {
+        (true, true) => "none",
+        (true, false) => "caduceus-harmonia-route-missing:local_ai_update_now",
+        (false, true) if receipt.is_some() && !receipt_ok => "local-ai-runtime-incomplete",
+        (false, _) => "local-ai-runtime-missing",
     };
     Ok(json!({
         "schema": "caduceus.local_ai.runtime.status.v1",
@@ -66,11 +64,20 @@ pub fn invoke_runtime_update_json(rest: &[String]) -> Value {
         .filter(|arg| *arg != "--dry-run")
         .cloned()
         .collect();
-    let (code, body) = harmonia::invoke("local_ai_update_now", &flags, dry_run);
+    let route = if harmonia::route("local_ai_update_now").is_ok() {
+        "local_ai_update_now"
+    } else {
+        "update_module"
+    };
+    let (code, body) = if route == "update_module" && !dry_run {
+        harmonia::invoke_update_module("local-ai-runtime", true)
+    } else {
+        harmonia::invoke(route, &flags, dry_run)
+    };
     if !dry_run {
         let _ = receipts::write_latest(&body);
     }
-    harmonia::invoke_body_to_json("local_ai_update_now", code, &body)
+    harmonia::invoke_body_to_json(route, code, &body)
 }
 
 pub fn runtime_status() -> i32 {
