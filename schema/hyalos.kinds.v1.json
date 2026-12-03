@@ -131,7 +131,29 @@
   {
    "organ": "backup-conduct",
    "verb": [
-    "conduct-box"
+    "conduct-box",
+    "collect-box"
+   ],
+   "row": {
+    "kind": "run",
+    "level": 1
+   }
+  },
+  {
+   "organ": "box-sync",
+   "verb": [
+    "folders-set"
+   ],
+   "row": {
+    "kind": "change",
+    "level": 1
+   }
+  },
+  {
+   "organ": "box-sync",
+   "verb": [
+    "push",
+    "receive"
    ],
    "row": {
     "kind": "run",
