@@ -118,29 +118,52 @@ pub(crate) async fn update_service_toggle_route(
             .and_then(Value::as_str).filter(|state| matches!(*state, "on" | "off"))
             .map(str::to_owned)
     });
-    let Some(state) = state else {
-        return (
+    let (status, mut value) = match state {
+        None => (
             StatusCode::BAD_REQUEST,
-            Json(update::service_native(
+            update::service_native(
                 "toggle",
                 "caduceus-one-name-required-field-missing",
                 false,
                 "input",
-            )),
-        );
+            ),
+        ),
+        Some(state) => match policy::allows_command("update service toggle") {
+            Ok(true) => {
+                let request = state.clone();
+                let value = match tokio::task::spawn_blocking(move || {
+                    update::service_toggle_json(&request, &[])
+                })
+                .await
+                {
+                    Ok(Ok(value)) => value,
+                    Ok(Err(signal)) => update::service_native(&state, &signal, false, "toggle"),
+                    Err(_) => {
+                        update::service_native(&state, "caduceus-blocking-task-failed", false, "join")
+                    }
+                };
+                let status = if value["ok"].as_bool() == Some(true)
+                    && update::service_bound(&value)
+                    && value.get("doorSignal").is_none()
+                {
+                    StatusCode::OK
+                } else {
+                    StatusCode::SERVICE_UNAVAILABLE
+                };
+                (status, value)
+            }
+            Ok(false) => (
+                StatusCode::FORBIDDEN,
+                update::service_native(&state, "caduceus-public-action-not-allowed", false, "policy"),
+            ),
+            Err(_) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                update::service_native(&state, "caduceus-carapace-desync", false, "policy"),
+            ),
+        },
     };
-    match policy::allows_command("update service toggle") {
-        Ok(true) => {
-            let request = state.clone();
-            let value = match tokio::task::spawn_blocking(move || update::service_toggle_json(&request, &[])).await {
-                Ok(Ok(value)) => value,
-                Ok(Err(signal)) => update::service_native(&state, &signal, false, "toggle"),
-                Err(_) => update::service_native(&state, "caduceus-blocking-task-failed", false, "join"),
-            };
-            let status = if value["ok"].as_bool() == Some(true) && update::service_bound(&value) && value.get("doorSignal").is_none() { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
-            (status, Json(value))
-        }
-        Ok(false) => (StatusCode::FORBIDDEN, Json(update::service_native(&state, "caduceus-public-action-not-allowed", false, "policy"))),
-        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, Json(update::service_native(&state, "caduceus-carapace-desync", false, "policy"))),
+    if value.get("schema").and_then(Value::as_str) == Some("caduceus.staff.receipt.v1") {
+        value["stop"] = serde_json::json!({"noun": "update/service", "verb": "toggle"});
     }
+    (status, Json(value))
 }
