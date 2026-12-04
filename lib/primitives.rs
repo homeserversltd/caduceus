@@ -1589,10 +1589,14 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     return Ok((state, false));
                 }
 
+                // The route envelope has no version or timestamp; the PID 2
+                // registration kernels need both on the envelopes we create.
+                let version = env!("CARGO_PKG_VERSION");
+                let timestamp = chrono::Utc::now().to_rfc3339();
                 let routine = json!({
                     "schema": "caduceus.pid2.routine.v1",
                     "intent_id": envelope["intent_id"], "transition": "enable",
-                    "version": envelope["version"], "timestamp": envelope["timestamp"],
+                    "version": version, "timestamp": timestamp,
                     "routine": {"routine_id": ROUTINE, "stages": [{
                         "line": "still", "needs": [{"kind": "await-hermes-stillness"}]
                     }]}
@@ -1600,7 +1604,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 let schedule = json!({
                     "schema": "caduceus.pid2.schedule.v1",
                     "intent_id": envelope["intent_id"], "transition": "register",
-                    "version": envelope["version"], "timestamp": envelope["timestamp"],
+                    "version": version, "timestamp": timestamp,
                     "schedule": {"schedule_id": SCHEDULE, "enabled": false,
                         "on_unmet_need": "wait", "needs": [{"routine_id": ROUTINE, "line": "still"}],
                         "job": {"band": "appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now",
