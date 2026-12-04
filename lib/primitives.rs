@@ -1599,9 +1599,19 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                             return Err("hermes-update-hermes-absent");
                         }
 
-                        let status = crate::pid2::schedule::status(SCHEDULE).map_err(|_| WRITE_FAILED)?;
-                        if let Some(state) = active_state(&status["last_fire"]["state"]) {
-                            return Ok((state, false));
+                        loop {
+                            let status = crate::pid2::schedule::status(SCHEDULE).map_err(|_| WRITE_FAILED)?;
+                            let Some(state) = active_state(&status["last_fire"]["state"]) else {
+                                break;
+                            };
+                            if state != "Running" || crate::pid2::schedule::mark_running_reheld(SCHEDULE)
+                                .map_err(|_| WRITE_FAILED)?
+                            {
+                                return Ok((state, false));
+                            }
+                            // The Running snapshot lost the race to its worker.
+                            // Honor an existing Waiting/Queued fire, or file anew
+                            // if the worker committed a terminal state.
                         }
 
                         let timestamp = chrono::Utc::now().to_rfc3339();

@@ -2,7 +2,7 @@ use crate::shared::config;
 use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -359,6 +359,7 @@ const UPDATE_NOW_START_WAIT: Duration = Duration::from_millis(1_800);
 const UPDATE_NOW_SYSTEMCTL_WAIT: Duration = Duration::from_millis(150);
 const UPDATE_NOW_HANDOFF_POLL: Duration = Duration::from_millis(25);
 const HARMONIA_EXIT_MARKER: &str = "__CADUCEUS_HARMONIA_EXIT_V1_";
+pub(crate) const UPDATE_WAIT_TIMED_OUT: &str = "harmonia-update-wait-timed-out";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EngineLockObservation {
@@ -407,6 +408,70 @@ fn live_harmonia_engine_pid() -> Result<EngineLockObservation, &'static str> {
         Some(libc::ESRCH) => Ok(EngineLockObservation::Idle),
         Some(libc::EPERM) => Ok(EngineLockObservation::Live(pid)),
         _ => Err("harmonia-update-lock-pid-unavailable"),
+    }
+}
+
+fn fire_engine_pid() -> Result<EngineLockObservation, &'static str> {
+    let engine = live_harmonia_engine_pid()?;
+    if let EngineLockObservation::Live(pid) = engine {
+        // kill(0) also sees zombies. A stale lock naming an exited but
+        // unreaped process must not keep a busy retry spinning on a ready fd.
+        if fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+            stat.rsplit_once(") ").is_some_and(|(_, fields)| {
+                matches!(fields.as_bytes().first(), Some(b'Z' | b'X'))
+            })
+        }) {
+            return Ok(EngineLockObservation::Idle);
+        }
+    }
+    Ok(engine)
+}
+
+/// Wait for the external engine itself, not the staff launcher that started it.
+/// `false` means the fire's deadline expired.
+pub(crate) fn wait_for_update_pid(pid: u32, deadline: Instant) -> Result<bool, &'static str> {
+    if Instant::now() >= deadline {
+        return Ok(false);
+    }
+    let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0) };
+    if raw < 0 {
+        return match io::Error::last_os_error().raw_os_error() {
+            Some(libc::ESRCH) => Ok(true),
+            _ => Err("harmonia-update-pidfd-unavailable"),
+        };
+    }
+    let fd = unsafe { OwnedFd::from_raw_fd(raw as libc::c_int) };
+    let mut interest = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(false);
+        }
+        // Schedule budgets are at most 86,400 seconds, within poll's i32 ms.
+        let millis = remaining.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32;
+        match unsafe { libc::poll(&mut interest, 1, millis) } {
+            0 => return Ok(false),
+            n if n > 0 && interest.revents & (libc::POLLIN | libc::POLLHUP) != 0 => return Ok(true),
+            n if n < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => continue,
+            _ => return Err("harmonia-update-wait-unavailable"),
+        }
+    }
+}
+
+pub(crate) enum UpdateWait {
+    Idle,
+    Exited,
+    TimedOut,
+}
+
+pub(crate) fn wait_for_live_update(deadline: Instant) -> Result<UpdateWait, &'static str> {
+    if Instant::now() >= deadline {
+        return Ok(UpdateWait::TimedOut);
+    }
+    match fire_engine_pid()? {
+        EngineLockObservation::Idle => Ok(UpdateWait::Idle),
+        EngineLockObservation::Live(pid) if wait_for_update_pid(pid, deadline)? => Ok(UpdateWait::Exited),
+        EngineLockObservation::Live(_) => Ok(UpdateWait::TimedOut),
     }
 }
 
@@ -499,7 +564,11 @@ fn transient_owner(
     unit: &str,
     expected_cgroup: &str,
     invocation_id: &str,
+    deadline: Option<Instant>,
 ) -> TransientOwner {
+    if deadline.is_some_and(|end| Instant::now() >= end) {
+        return TransientOwner::Unproven;
+    }
     let mut child = match Command::new("/usr/bin/systemctl")
         .arg("show")
         .arg("--no-pager")
@@ -513,8 +582,8 @@ fn transient_owner(
         Ok(child) => child,
         Err(_) => return TransientOwner::Unproven,
     };
-    let started = Instant::now();
-    let status = match crate::shared::child_wait::until(&mut child, started + UPDATE_NOW_SYSTEMCTL_WAIT) {
+    let end = Instant::now() + UPDATE_NOW_SYSTEMCTL_WAIT;
+    let status = match crate::shared::child_wait::until(&mut child, deadline.map_or(end, |limit| end.min(limit))) {
         Ok(Some(status)) => status,
         _ => {
             let _ = child.kill();
@@ -553,6 +622,7 @@ fn update_engine_owner(
     pid: u32,
     caduceus_cgroup: &str,
     invocation_id: &str,
+    deadline: Option<Instant>,
 ) -> TransientOwner {
     let Ok(engine_cgroup) = cgroup_for_process(Some(pid)) else {
         return TransientOwner::Unproven;
@@ -565,7 +635,7 @@ fn update_engine_owner(
     let Some(unit) = transient_unit(&engine_cgroup) else {
         return TransientOwner::Unproven;
     };
-    let owner = transient_owner(unit, &engine_cgroup, invocation_id);
+    let owner = transient_owner(unit, &engine_cgroup, invocation_id, deadline);
     match (owner, live_harmonia_engine_pid()) {
         (TransientOwner::ThisInvocation, Ok(EngineLockObservation::Live(current)))
             if current == pid => TransientOwner::ThisInvocation,
@@ -621,6 +691,29 @@ fn reap_harmonia_waiter(child: Child) {
 }
 
 pub fn start_update_now_json() -> Value {
+    start_update_now(None, &mut None)
+}
+
+pub(crate) fn start_update_now_for_fire(deadline: Instant) -> Result<(Value, Option<u32>), &'static str> {
+    let mut pid = None;
+    let receipt = start_update_now(Some(deadline), &mut pid);
+    if receipt["ok"].as_bool() == Some(true) && receipt["state"].as_str() == Some("unknown") {
+        if let EngineLockObservation::Live(live) = fire_engine_pid()? {
+            pid = Some(live);
+        }
+    }
+    Ok((receipt, pid))
+}
+
+fn start_update_now(deadline: Option<Instant>, engine_pid: &mut Option<u32>) -> Value {
+    let observe = if deadline.is_some() { fire_engine_pid } else { live_harmonia_engine_pid };
+    let within_budget = |limit: Instant| deadline.map_or(limit, |end| end.min(limit));
+    // Preserve the ordinary launch's existing bounded handoff and ownership
+    // probes. The fire's separate process-exit wait never uses these probes.
+    let pause = || {
+        let now = Instant::now();
+        std::thread::sleep(within_budget(now + UPDATE_NOW_HANDOFF_POLL).saturating_duration_since(now));
+    };
     let route_value = match route("update_now") {
         Ok(value) => value,
         Err(error) => {
@@ -654,11 +747,11 @@ pub fn start_update_now_json() -> Value {
         Err(signal) => return update_now_response(1, false, "failed", signal, None, None),
     };
 
-    let handoff_deadline = Instant::now() + UPDATE_NOW_HANDOFF_WAIT;
+    let handoff_deadline = within_budget(Instant::now() + UPDATE_NOW_HANDOFF_WAIT);
     let handoff_guard = loop {
         match try_update_now_handoff_lock() {
             Ok(Some(guard)) => break guard,
-            Ok(None) => match live_harmonia_engine_pid() {
+            Ok(None) => match observe() {
                 Ok(EngineLockObservation::Live(_)) => {
                     return update_now_response(
                         1,
@@ -683,14 +776,14 @@ pub fn start_update_now_json() -> Value {
                             None,
                         );
                     }
-                    std::thread::sleep(UPDATE_NOW_HANDOFF_POLL);
+                    pause();
                 }
             },
             Err(signal) => return update_now_response(1, false, "failed", signal, None, None),
         }
     };
 
-    match live_harmonia_engine_pid() {
+    match observe() {
         Ok(EngineLockObservation::Live(_)) => {
             return update_now_response(
                 1,
@@ -705,6 +798,9 @@ pub fn start_update_now_json() -> Value {
         Ok(EngineLockObservation::Idle) => {}
     }
 
+    if deadline.is_some_and(|end| Instant::now() >= end) {
+        return update_now_response(1, false, "failed", UPDATE_WAIT_TIMED_OUT, None, None);
+    }
     let invocation_id = uuid::Uuid::new_v4().to_string();
     let band = harmonia_band(&argv);
     let payload = json!({"argv": argv, "invocation_id": invocation_id});
@@ -724,12 +820,13 @@ pub fn start_update_now_json() -> Value {
     };
     reap_harmonia_waiter(child);
 
-    let start_deadline = Instant::now() + UPDATE_NOW_START_WAIT;
+    let start_deadline = within_budget(Instant::now() + UPDATE_NOW_START_WAIT);
     loop {
-        match live_harmonia_engine_pid() {
+        match observe() {
             Ok(EngineLockObservation::Live(pid)) => {
-                match update_engine_owner(pid, &caduceus_cgroup, &invocation_id) {
+                match update_engine_owner(pid, &caduceus_cgroup, &invocation_id, deadline) {
                     TransientOwner::ThisInvocation => {
+                        *engine_pid = Some(pid);
                         drop(handoff_guard);
                         return update_now_response(
                             0,
@@ -767,7 +864,7 @@ pub fn start_update_now_json() -> Value {
                 Some(&invocation_id),
             );
         }
-        std::thread::sleep(UPDATE_NOW_HANDOFF_POLL);
+        pause();
     }
 }
 
