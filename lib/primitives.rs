@@ -148,6 +148,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now",
     "hermes/kanban-manager/disable-the-kanban-beat-routine-unless-the-asked-position-is-ours",
     "hermes/kanban-manager/enable-the-kanban-beat-routine-when-the-asked-position-is-ours",
+    "hermes/update/await-stillness",
     "appliance/appliance-stats-sampler/ask-the-stats-sampler-to-verify-model-lanes-on-its-next-tick",
     "appliance/appliance-identity/read-the-appliance-identity-from-its-profile-file",
     "appliance/appliance-health-report/read-the-appliance-health-report-of-profile-presence",
@@ -420,6 +421,8 @@ enum NativeCommand {
     ModuleConverge,
     KanbanBeatOff,
     KanbanBeatOn,
+    #[cfg(leaf_pid2)]
+    HermesUpdateAwaitStillness,
     ModelLanePulse,
     ApplianceIdentity,
     ApplianceHealth,
@@ -719,6 +722,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now" => Some(NativeCommand::ModuleConverge),
         "hermes/kanban-manager/disable-the-kanban-beat-routine-unless-the-asked-position-is-ours" => Some(NativeCommand::KanbanBeatOff),
         "hermes/kanban-manager/enable-the-kanban-beat-routine-when-the-asked-position-is-ours" => Some(NativeCommand::KanbanBeatOn),
+        #[cfg(leaf_pid2)]
+        "hermes/update/await-stillness" => Some(NativeCommand::HermesUpdateAwaitStillness),
         "appliance/appliance-stats-sampler/ask-the-stats-sampler-to-verify-model-lanes-on-its-next-tick" => Some(NativeCommand::ModelLanePulse),
         "appliance/appliance-identity/read-the-appliance-identity-from-its-profile-file" => Some(NativeCommand::ApplianceIdentity),
         "appliance/appliance-health-report/read-the-appliance-health-report-of-profile-presence" => Some(NativeCommand::ApplianceHealth),
@@ -1552,6 +1557,77 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 let _ = (action, envelope);
                 Ok(serde_json::json!({"ok": false, "firstMissingSignal": "hermes-kanban-routine-move-failed"}))
             }
+        }
+        #[cfg(leaf_pid2)]
+        Some(NativeCommand::HermesUpdateAwaitStillness) => {
+            use serde_json::{json, Value};
+
+            const ROUTINE: &str = "hermes-stillness";
+            const SCHEDULE: &str = "hermes-update-at-stillness";
+            const WRITE_FAILED: &str = "hermes-update-queue-write-failed";
+            // HTTP and CLI share this serve. Serialize their check-and-file;
+            // the fire row, not the guard, is the record of an entry.
+            static FILE_ENTRY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            let active_state = |state: &Value| {
+                state.as_str().filter(|s| matches!(*s, "Waiting" | "Queued" | "Running")).map(str::to_owned)
+            };
+            let mut attempted = false;
+            let result = (|| {
+                let mut account = std::mem::MaybeUninit::<libc::passwd>::uninit();
+                let mut found = std::ptr::null_mut();
+                let mut buffer = [0u8; 16384];
+                // The lookup borrows these output slots and the buffer only for this call.
+                let status = unsafe {
+                    libc::getpwnam_r(c"hermes".as_ptr(), account.as_mut_ptr(), buffer.as_mut_ptr().cast(), buffer.len(), &mut found)
+                };
+                if status != 0 { return Err(WRITE_FAILED); }
+                if found.is_null() { return Err("hermes-update-hermes-absent"); }
+
+                let _entry = FILE_ENTRY.lock().map_err(|_| WRITE_FAILED)?;
+                let current = crate::pid2::schedule::status(SCHEDULE).map_err(|_| WRITE_FAILED)?;
+                if let Some(state) = active_state(&current["last_fire"]["state"]) {
+                    return Ok((state, false));
+                }
+
+                let routine = json!({
+                    "schema": "caduceus.pid2.routine.v1",
+                    "intent_id": envelope["intent_id"], "transition": "enable",
+                    "version": envelope["version"], "timestamp": envelope["timestamp"],
+                    "routine": {"routine_id": ROUTINE, "stages": [{
+                        "line": "still", "needs": [{"kind": "await-hermes-stillness"}]
+                    }]}
+                });
+                let schedule = json!({
+                    "schema": "caduceus.pid2.schedule.v1",
+                    "intent_id": envelope["intent_id"], "transition": "register",
+                    "version": envelope["version"], "timestamp": envelope["timestamp"],
+                    "schedule": {"schedule_id": SCHEDULE, "enabled": false,
+                        "on_unmet_need": "wait", "needs": [{"routine_id": ROUTINE, "line": "still"}],
+                        "job": {"band": "appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now",
+                                "action": "update-now"}}
+                });
+                // The PID 2 writers own the notifications and deeds for these rows.
+                attempted = true;
+                crate::pid2::enable(routine.to_string().as_bytes()).map_err(|_| WRITE_FAILED)?;
+                crate::pid2::schedule::register(schedule.to_string().as_bytes()).map_err(|_| WRITE_FAILED)?;
+                let fire = crate::pid2::schedule::queue(SCHEDULE, "owner", None).map_err(|_| WRITE_FAILED)?;
+                Ok((active_state(&fire["state"]).ok_or(WRITE_FAILED)?, true))
+            })();
+            let (state, changed, signal) = match result {
+                Ok((state, changed)) => (Some(state), changed, "none"),
+                Err(signal) => (None, false, signal),
+            };
+            let ok = state.is_some();
+            let (noun, verb) = name.rsplit_once('/').unwrap_or((name, ""));
+            Ok(json!({
+                "schema": "caduceus.staff.receipt.v1", "ok": ok,
+                "stop": {"noun": noun, "verb": verb},
+                "observed": {"route": format!("POST /api/v1/{name}")}, "could_change_to": null,
+                "attempt": {"attempted": attempted, "step": name, "outcome": if ok { "success" } else { signal }},
+                "final_receipt": {"ok": ok, "firstMissingSignal": signal},
+                "waiting_entry_present": ok, "entry_state": state,
+                "mutationPerformed": changed, "firstMissingSignal": signal
+            }))
         }
         Some(NativeCommand::ModelLanePulse) => {
             let mut value = match crate::stats::request_model_lane_pulse() {
