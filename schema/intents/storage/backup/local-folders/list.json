@@ -3,7 +3,8 @@
   "intent": "storage/backup/local-folders/list",
   "payload": {
     "fields": {
-      "path": {"type": "string", "default": "", "meaning": "Relative directory path beneath /home/owner; no leading slash, dot or dot-dot segments, NUL, or dot-prefixed segments. Empty selects the root."}
+      "path": {"type": "string", "default": "", "meaning": "Directory beneath /home/owner: a path relative to it (no empty, dot or dot-dot segment, no NUL, no dot-prefixed segment; empty selects the root) or a full path that is /home/owner or begins /home/owner/, whose prefix is removed. Surrounding whitespace and one trailing slash are dropped. Ignored when house is true."},
+      "house": {"type": "boolean", "default": false, "meaning": "When true the stop does not walk a directory: it answers the house list as a listing of the root, the folders Documents, Pictures, Music, Videos and Desktop in that order, each only when it is a plain directory (not a link, not hidden) on the same disk as /home/owner. Absent or false lists the directory named by path."}
     },
     "required": []
   },
@@ -13,9 +14,11 @@
     "ok": {"type": "boolean", "meaning": "Whether the listing succeeded."},
     "root": {"type": "string", "const": "/home/owner", "meaning": "Root of the curated local folder listing."},
     "path": {"type": ["string", "null"], "meaning": "Relative path listed, or null when unavailable."},
+    "fullPath": {"type": ["string", "null"], "meaning": "The directory listed as a full path (/home/owner for the root), or null when it could not be listed."},
     "folders": {"type": "array", "meaning": "Non-hidden directories in the requested directory.", "items": {"type": "object", "fields": {
       "name": {"type": "string", "meaning": "Directory name."},
       "path": {"type": "string", "meaning": "Directory path relative to the root."},
+      "fullPath": {"type": "string", "meaning": "Directory path as a full path beneath /home/owner."},
       "hasChildren": {"type": "boolean", "meaning": "Whether the directory holds further eligible folders."}
     }}},
     "truncated": {"type": "boolean", "meaning": "Whether the folder list was truncated."},

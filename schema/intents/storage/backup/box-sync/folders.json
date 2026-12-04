@@ -4,7 +4,7 @@
   "payload": {
     "fields": {
       "action": {"type": "string", "enum": ["get", "set"], "default": "get", "meaning": "Read or replace this box's folder selection for HomeServer NAS collection."},
-      "folders": {"type": "array", "items": {"type": "string"}, "meaning": "Directory paths relative to /home/owner; required when action is set."}
+      "folders": {"type": "array", "items": {"type": "string"}, "meaning": "Directory paths, each relative to /home/owner or a full path that is /home/owner or begins /home/owner/; stored relative. Required when action is set."}
     },
     "required": [],
     "anyOf": [
@@ -18,6 +18,7 @@
     "ok": {"type": "boolean", "meaning": "Whether the folder selection was read or set successfully."},
     "root": {"type": "string", "const": "/home/owner", "meaning": "Root of the local folder selection."},
     "folders": {"type": "array", "items": {"type": "string"}, "meaning": "Selected directory paths relative to the root."},
+    "fullPaths": {"type": "array", "items": {"type": "string"}, "meaning": "The selected directories as full paths beneath /home/owner, in the order of folders."},
     "firstMissingSignal": {"type": "string", "enum": [
       "none",
       "box-sync-folders-request-invalid",

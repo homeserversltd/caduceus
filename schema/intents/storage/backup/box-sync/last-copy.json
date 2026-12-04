@@ -1,0 +1,43 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/backup/box-sync/last-copy",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "Whether this box's record was read; a record that holds no copy is read and answers ok with both objects null."
+    },
+    "lastCopy": {
+      "type": ["object", "null"],
+      "meaning": "This box's newest copy to its HomeServer that went well (organ box-sync, verb push, target nas, outcome ok), from the box's own record; null when the record holds none. The record keeps no file count or size for a copy.",
+      "fields": {
+        "at": {"type": "string", "format": "date-time", "pattern": "(Z|\\+00:00)$", "meaning": "UTC date-time of the copy deed."},
+        "outcome": {"type": "string", "const": "ok", "meaning": "Outcome of the copy."},
+        "signal": {"type": "string", "pattern": "^[a-z0-9-]{1,40}$", "meaning": "Copy outcome signal; none when the copy went well."},
+        "durationMs": {"type": "integer", "minimum": 0, "meaning": "Elapsed time in milliseconds."}
+      },
+      "required": ["at", "outcome", "signal", "durationMs"]
+    },
+    "lastTry": {
+      "type": ["object", "null"],
+      "meaning": "This box's newest recorded copy of any outcome; null when the record holds none. A failure that repeats unchanged is recorded once, at the time it began, so a failed lastTry says since when the copy has not gone through and never says it was tried again since.",
+      "fields": {
+        "at": {"type": "string", "format": "date-time", "pattern": "(Z|\\+00:00)$", "meaning": "UTC date-time of the copy deed."},
+        "outcome": {"type": "string", "enum": ["ok", "failed", "refused"], "meaning": "Outcome of the copy."},
+        "signal": {"type": "string", "pattern": "^[a-z0-9-]{1,40}$", "meaning": "Copy outcome signal; none when the copy went well."},
+        "durationMs": {"type": "integer", "minimum": 0, "meaning": "Elapsed time in milliseconds."}
+      },
+      "required": ["at", "outcome", "signal", "durationMs"]
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "Outcome signal; none indicates the record was read.",
+      "enum": ["none", "box-sync-last-copy-unavailable"]
+    }
+  }
+}
