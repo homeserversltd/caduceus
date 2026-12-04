@@ -1635,8 +1635,15 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                         attempted = true;
                         crate::pid2::enable(routine.to_string().as_bytes()).map_err(|_| WRITE_FAILED)?;
                         crate::pid2::schedule::register(schedule.to_string().as_bytes()).map_err(|_| WRITE_FAILED)?;
-                        let fire = crate::pid2::schedule::queue(SCHEDULE, "owner", None).map_err(|_| WRITE_FAILED)?;
-                        Ok((active_state(&fire["state"]).ok_or(WRITE_FAILED)?, true))
+                        let state = match crate::pid2::schedule::queue(SCHEDULE, "owner", None) {
+                            Ok(fire) => active_state(&fire["state"]).ok_or(WRITE_FAILED)?,
+                            // PID 2 returns this wake error only after committing
+                            // a Queued owner fire. The entry was filed; do not
+                            // report a write refusal or try to notify again.
+                            Err(error) if error.starts_with("pid2-command-wake-persist-failed: ") => "Queued".to_owned(),
+                            Err(_) => return Err(WRITE_FAILED),
+                        };
+                        Ok((state, true))
                     })();
                     (filed, attempted)
                 }
