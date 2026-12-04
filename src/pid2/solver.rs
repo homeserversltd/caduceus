@@ -19,10 +19,17 @@ fn held(routine: &str) -> Result<bool,String> {
 
 fn write_line_changed(routine: &str, name: &str, value: Option<&str>, state: &str, reason: Option<&str>) -> Result<bool, String> {
     let db = crate::stats::open_db()?.lock().map_err(|_| "pid2-database-lock-poisoned")?;
+    let wake_schedule = if state == "Done" { super::schedule::awaits_done(&db, routine, name) } else { Ok(false) };
     // An observation is a boot-scoped election: no wake may replace it.
     let changed = db.execute("INSERT INTO pid2_lines(routine_id,line,value,state,observed_at,reason) SELECT ?1,?2,?3,?4,?5,?6 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1) ON CONFLICT(routine_id,line) DO UPDATE SET value=excluded.value,state=excluded.state,observed_at=excluded.observed_at,reason=excluded.reason WHERE pid2_lines.state <> 'Observed' AND (pid2_lines.value IS NOT excluded.value OR pid2_lines.state IS NOT excluded.state OR pid2_lines.reason IS NOT excluded.reason)",params![routine,name,value,state,now(),reason]).map_err(|e| e.to_string())?;
     drop(db);
-    if changed != 0 { REVISION.fetch_add(1,Ordering::Relaxed); deed("line", &format!("{routine}/{name}"), state, reason); }
+    if changed != 0 {
+        REVISION.fetch_add(1,Ordering::Relaxed);
+        if let Err(error) = wake_schedule.and_then(|wake| if wake { super::events::notify_schedule() } else { Ok(()) }) {
+            eprintln!("pid2-schedule-line-wake: {error}");
+        }
+        deed("line", &format!("{routine}/{name}"), state, reason);
+    }
     Ok(changed != 0)
 }
 

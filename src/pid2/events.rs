@@ -983,10 +983,19 @@ pub async fn run() {
     let mut catchup=true;
     let fire_slots=Arc::new(tokio::sync::Semaphore::new(1));
     let mut fired_routes=HashSet::new();
+    const WAITING_FIRE_LOOK: Duration = Duration::from_secs(60);
+    let mut waiting_look = None;
     'events: loop {
         let mut delay=match super::schedule::clock(catchup) {Ok(delay)=>delay,Err(error)=>{eprintln!("pid2-schedule-clock: {error}");Duration::from_secs(300)}};
         match route_deadlines(&tx,&mut fired_routes) {Ok(Some(route_delay))=>delay=delay.min(route_delay),Ok(None)=>{},Err(error)=>eprintln!("pid2-route-deadline: {error}")}
         catchup=false;
+        // Ordinary wakes re-read the queue immediately, but do not slide the
+        // backstop. Only expiry or an empty waiting set changes its cadence.
+        match super::schedule::recheck_waiting() {
+            Ok(true) => { waiting_look.get_or_insert_with(|| tokio::time::Instant::now() + WAITING_FIRE_LOOK); },
+            Ok(false) => waiting_look = None,
+            Err(error) => eprintln!("pid2-schedule-waiting: {error}"),
+        }
         match super::schedule::queued() {
             Ok(ids)=>for id in ids {
                 let Ok(permit)=fire_slots.clone().try_acquire_owned() else { break; };
@@ -995,6 +1004,7 @@ pub async fn run() {
             Err(error)=>eprintln!("pid2-schedule-queue: {error}"),
         }
         let clock_deadline=tokio::time::Instant::now()+delay;
+        let clock_deadline=waiting_look.map_or(clock_deadline, |look| clock_deadline.min(look));
         loop {
             tokio::select! {
                 _=heartbeat.tick()=>{
@@ -1009,7 +1019,20 @@ pub async fn run() {
                     senses.kernel.retry_kanban();
                     if durable {break;}
                 },
-                _=tokio::time::sleep_until(clock_deadline)=>break,
+                _=tokio::time::sleep_until(clock_deadline)=>{
+                    let now=tokio::time::Instant::now();
+                    if waiting_look.is_some_and(|look| look<=now) {
+                        waiting_look=Some(now+WAITING_FIRE_LOOK);
+                        // Supply the standing line keys to the existing walk,
+                        // without sending a second wake to this loop. A Done
+                        // edge from that walk still wakes the queue immediately.
+                        match super::schedule::waiting_lines() {
+                            Ok(keys)=>tx.retain(keys),
+                            Err(error)=>eprintln!("pid2-schedule-waiting-lines: {error}"),
+                        }
+                    }
+                    break;
+                },
                 item=rx.recv()=>{
                     if item.is_none() {break 'events;}
                     break;

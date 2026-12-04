@@ -240,18 +240,128 @@ pub fn update(id:&str,patch:&Value) -> Result<Value,String> {
     Ok(json!({"ok":true,"readback":status(id)?}))
 }
 
-fn unmet(tx:&rusqlite::Transaction<'_>,raw:&[u8]) -> Result<Option<String>,String> {
-    let env:Value=serde_json::from_slice(raw).map_err(|e|e.to_string())?;
-    for need in env.pointer("/schedule/needs").and_then(Value::as_array).into_iter().flatten() {
-        let routine=need.get("routine_id").and_then(Value::as_str).unwrap_or("");
-        let line=need.get("line").and_then(Value::as_str).unwrap_or("");
-        if routine.is_empty() || line.is_empty() {return Ok(Some("pid2-schedule-need-unusable".into()));}
+enum Readiness {
+    Ready,
+    Waiting,
+    Refused(String),
+}
+
+fn waits_for_needs(env: &Value) -> bool {
+    env.pointer("/schedule/on_unmet_need").and_then(Value::as_str) == Some("wait")
+}
+
+fn needs(env: &Value) -> impl Iterator<Item = Option<(&str, &str)>> {
+    env.pointer("/schedule/needs").and_then(Value::as_array).into_iter().flatten().map(|need| {
+        let routine = need.get("routine_id")?.as_str().filter(|v| !v.is_empty())?;
+        let line = need.get("line")?.as_str().filter(|v| !v.is_empty())?;
+        Some((routine, line))
+    })
+}
+
+fn readiness(tx: &rusqlite::Transaction<'_>, env: &Value) -> Result<Readiness, String> {
+    let wait = waits_for_needs(env);
+    let mut waiting = false;
+    for need in needs(env) {
+        let Some((routine, line)) = need else {
+            return Ok(Readiness::Refused("pid2-schedule-need-unusable".into()));
+        };
         let held:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",[routine],|r|r.get(0)).map_err(|e|e.to_string())?;
-        if held {return Ok(Some("pid2-routine-held".into()));}
+        if held && !wait { return Ok(Readiness::Refused("pid2-routine-held".into())); }
         let done:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Done')",params![routine,line],|r|r.get(0)).map_err(|e|e.to_string())?;
-        if !done {return Ok(Some(format!("pid2-schedule-needs-unmet: {routine}/{line}")));}
+        if wait {
+            // A declared line need not have a runtime row yet. An absent
+            // declaration, unlike an unwalked line, cannot ever wake a fire.
+            let declared: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pid2_registrations AS r,
+                  json_each(CAST(r.envelope AS TEXT), '$.routine.stages') AS stage
+                  WHERE r.routine_id=?1 AND
+                  json_extract(CAST(r.envelope AS TEXT), stage.fullkey || '.line')=?2)",
+                params![routine, line], |r| r.get(0),
+            ).map_err(|e| e.to_string())?;
+            if declared {
+                waiting |= held || !done;
+                continue;
+            }
+        } else if done { continue; }
+        return Ok(Readiness::Refused(if held { "pid2-routine-held".into() }
+            else { format!("pid2-schedule-needs-unmet: {routine}/{line}") }));
     }
-    Ok(None)
+    Ok(if waiting { Readiness::Waiting } else { Readiness::Ready })
+}
+
+const WAITING_ROWS: &str = "SELECT f.schedule_id,f.fire_id,s.envelope FROM pid2_fires f
+    JOIN pid2_schedules s USING(schedule_id) WHERE f.state='Waiting'
+    ORDER BY f.queued_at,f.queue_order,f.rowid";
+
+fn waiting_rows(db: &rusqlite::Connection) -> Result<Vec<(String, String, Vec<u8>)>, String> {
+    let mut query = db.prepare(WAITING_ROWS).map_err(|e| e.to_string())?;
+    let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(|e| e.to_string())?.collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+    Ok(rows)
+}
+
+pub(super) fn waiting_lines() -> Result<Vec<super::events::DirtyKey>, String> {
+    use super::events::DirtyKey;
+    let Some(db) = super::read_db()? else { return Ok(Vec::new()); };
+    let mut lines = std::collections::HashSet::new();
+    for (_, _, raw) in waiting_rows(&db)? {
+        let env: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+        lines.extend(needs(&env).flatten().map(|(routine, line)| DirtyKey::Line(routine.into(), line.into())));
+    }
+    Ok(lines.into_iter().collect())
+}
+
+// Called before a Done write under the same DB guard. A Done-to-Done value
+// change is not an edge, and an unrelated line never wakes the schedule loop.
+pub(super) fn awaits_done(db: &rusqlite::Connection, routine: &str, line: &str) -> Result<bool, String> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pid2_fires f JOIN pid2_schedules s USING(schedule_id),
+          json_each(CAST(s.envelope AS TEXT), '$.schedule.needs') AS need
+          WHERE f.state='Waiting' AND
+          json_extract(CAST(s.envelope AS TEXT), need.fullkey || '.routine_id')=?1 AND
+          json_extract(CAST(s.envelope AS TEXT), need.fullkey || '.line')=?2)
+          AND NOT EXISTS(SELECT 1 FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Done')",
+        params![routine, line], |r| r.get(0),
+    ).map_err(|e| e.to_string())
+}
+
+// Read the existing rows, not the world. A promotion joins the tail of the
+// Queued FIFO. Refusals can occur if a registration changed while waiting.
+pub(super) fn recheck_waiting() -> Result<bool, String> {
+    let mut db = crate::stats::open_db()?.lock().map_err(|_| "pid2-database-lock-poisoned")?;
+    let tx = db.transaction().map_err(|e| e.to_string())?;
+    let mut still_waiting = false;
+    let mut transitions = Vec::new();
+    for (id, fire, raw) in waiting_rows(&tx)? {
+        let env: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+        let signal = match readiness(&tx, &env)? {
+            Readiness::Waiting => { still_waiting = true; continue; }
+            Readiness::Ready => None,
+            Readiness::Refused(signal) => Some(signal),
+        };
+        let now = super::now();
+        let row = if let Some(signal) = &signal {
+            tx.execute("UPDATE pid2_fires SET state='Refused',finished_at=?3,first_missing_signal=?4
+                        WHERE schedule_id=?1 AND fire_id=?2 AND state='Waiting'",
+                       params![id, fire, now, signal]).map_err(|e| e.to_string())?;
+            advance_slot(&tx, &id, &fire)?;
+            fire_row(&tx, &id, &fire)?
+        } else {
+            tx.execute("UPDATE pid2_fires SET state='Queued',queued_at=?3,
+                        queue_order=(SELECT COALESCE(MAX(queue_order),0)+1 FROM pid2_fires)
+                        WHERE schedule_id=?1 AND fire_id=?2 AND state='Waiting'",
+                       params![id, fire, now]).map_err(|e| e.to_string())?;
+            None
+        };
+        transitions.push((id, fire, signal, row));
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    drop(db);
+    for (id, fire, signal, row) in transitions {
+        if let Some(row) = row { signal_fire(&fire, &row); }
+        fire_deed(&id, &fire, if signal.is_some() { "Refused" } else { "Queued" }, 0, signal.as_deref());
+    }
+    Ok(still_waiting)
 }
 fn advance_slot(tx:&rusqlite::Transaction<'_>,id:&str,fire:&str) -> Result<(),String> {
     tx.execute("UPDATE pid2_schedules SET last_fired_slot=CASE WHEN last_fired_slot IS NULL OR last_fired_slot<(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN (SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) ELSE last_fired_slot END,retry_slot=CASE WHEN retry_slot=(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN NULL ELSE retry_slot END,retry_queued_at=CASE WHEN retry_slot=(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN NULL ELSE retry_queued_at END,retry_order=CASE WHEN retry_slot=(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN NULL ELSE retry_order END WHERE schedule_id=?1 AND EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2 AND slot IS NOT NULL AND (last_fired_slot IS NULL OR slot>last_fired_slot OR slot=retry_slot))",params![id,fire]).map_err(|e|e.to_string())?;
@@ -267,23 +377,28 @@ fn queue_with_id(id:&str,trigger:&str,slot:Option<i64>,fire_id:&str,waiter:bool)
     let tx=db.transaction().map_err(|e|e.to_string())?;
     let (raw,enabled,max):(Vec<u8>,bool,u64)=tx.query_row("SELECT envelope,enabled,max_seconds FROM pid2_schedules WHERE schedule_id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(|e|e.to_string())?.ok_or("pid2-schedule-not-found")?;
     if matches!(trigger,"round"|"road") && !enabled {drop(tx);drop(db);fire_deed(id,&uuid::Uuid::new_v4().simple().to_string(),"Refused",0,Some("pid2-schedule-disabled"));return Err("pid2-schedule-disabled".into());}
-    let active:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND state IN ('Queued','Running'))",[id],|r|r.get(0)).map_err(|e|e.to_string())?;
+    let active:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND state IN ('Waiting','Queued','Running'))",[id],|r|r.get(0)).map_err(|e|e.to_string())?;
     if active {drop(tx);drop(db);fire_deed(id,&uuid::Uuid::new_v4().simple().to_string(),"Refused",0,Some("pid2-schedule-fire-running"));return Err("pid2-schedule-fire-running".into());}
-    let signal=unmet(&tx,&raw)?; let now=super::now();
-    let state=if signal.is_some() {"Refused"} else {"Queued"};
+    let env: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+    let (state, signal) = match readiness(&tx, &env)? {
+        Readiness::Ready => ("Queued", None),
+        Readiness::Waiting => ("Waiting", None),
+        Readiness::Refused(signal) => ("Refused", Some(signal)),
+    };
+    let now=super::now();
     let order:i64=tx.query_row("SELECT COALESCE(MAX(queue_order),0)+1 FROM pid2_fires",[],|r|r.get(0)).map_err(|e|e.to_string())?;
     tx.execute("INSERT INTO pid2_fires(schedule_id,fire_id,trigger,state,queued_at,finished_at,first_missing_signal,slot,queue_order) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(schedule_id) DO UPDATE SET fire_id=excluded.fire_id,trigger=excluded.trigger,state=excluded.state,queued_at=excluded.queued_at,started_at=NULL,finished_at=excluded.finished_at,duration_ms=NULL,first_missing_signal=excluded.first_missing_signal,rsync_exit_code=NULL,final_file_count=NULL,final_total_bytes=NULL,slot=excluded.slot,queue_order=excluded.queue_order",params![id,fire_id,trigger,state,now,if signal.is_some(){Some(now)}else{None},signal,slot,order]).map_err(|e|e.to_string())?;
     if signal.is_some() {advance_slot(&tx,id,&fire_id)?;}
     tx.commit().map_err(|e|e.to_string())?;drop(db);
     if let Some(signal)=signal {fire_deed(id,&fire_id,"Refused",0,Some(&signal));return Err(signal);}
+    if state == "Waiting" { fire_deed(id, fire_id, "Waiting", 0, None); }
     if let Err(signal)=super::events::notify_schedule() {
-        if !waiter && trigger!="road" {return Err(signal);}
-        // The fire is already committed. A road caller needs its fire ID,
-        // and a waiter needs to keep watching it. A later wake may still
-        // dispatch the queued fire; report the failed nudge separately.
+        if state != "Waiting" && !waiter && trigger!="road" {return Err(signal);}
+        // A waiting fire, road caller or waiter needs the committed fire ID
+        // even if the nudge fails. The next loop wake still sees that row.
         eprintln!("pid2-schedule-wake-after-queue: {signal}");
     }
-    Ok(json!({"ok":true,"fire_id":fire_id,"state":"Queued","max_seconds":max}))
+    Ok(json!({"ok":true,"fire_id":fire_id,"state":state,"max_seconds":max}))
 }
 
 /// Return the next clock delay and queue any missed slots. No periodic polling.
@@ -298,7 +413,7 @@ pub fn clock(catchup:bool) -> Result<Duration,String> {
         let cal=cal_from_row(frequency,time,weekday);
         let current=||previous_slot(&cal,now).filter(|slot|last.is_some_and(|last|*slot>last) && interrupted.is_none_or(|blocked|*slot>blocked));
         if let Some(slot)=retry.filter(|slot|interrupted.is_none_or(|blocked|*slot>blocked)).or_else(current) {
-            let already_held={let db=crate::stats::open_db()?.lock().map_err(|_|"pid2-database-lock-poisoned")?;db.query_row("SELECT EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND (state IN ('Queued','Running') OR (state='Interrupted' AND slot=?2)))",params![id,slot],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())?};
+            let already_held={let db=crate::stats::open_db()?.lock().map_err(|_|"pid2-database-lock-poisoned")?;db.query_row("SELECT EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND (state IN ('Waiting','Queued','Running') OR (state='Interrupted' AND slot=?2)))",params![id,slot],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())?};
             if !already_held { let _=queue(&id,if catchup || retry==Some(slot) {"catch-up"} else {"calendar"},Some(slot)); }
         }
         if let Some(next)=next_slot(&cal,now) {earliest=Some(earliest.map_or(next,|old:i64|old.min(next)));}
@@ -314,10 +429,16 @@ pub fn queued() -> Result<Vec<String>,String> {
     Ok(rows)
 }
 
+fn return_to_waiting(tx: &rusqlite::Transaction<'_>, id: &str, fire: &str) -> Result<bool, String> {
+    tx.execute("UPDATE pid2_fires SET state='Waiting',started_at=NULL
+                WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'", params![id, fire])
+        .map(|changed| changed != 0).map_err(|e| e.to_string())
+}
+
 pub fn execute(id:&str) -> Result<bool,String> {
     // Claim the specific queued fire before the NAS lease or any crossing.
     // Duplicate wakeups may dispatch this worker more than once.
-    let (fire,raw,band,action,max) = {
+    let (fire,envelope,band,action,max) = {
         let mut db=crate::stats::open_db()?.lock().map_err(|_|"pid2-database-lock-poisoned")?;
         super::tables(&db)?;
         let tx=db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e|e.to_string())?;
@@ -325,8 +446,20 @@ pub fn execute(id:&str) -> Result<bool,String> {
         let Some((fire,raw,band,action,max))=row else {return Ok(false);};
         let changed=tx.execute("UPDATE pid2_fires SET state='Running',started_at=?2 WHERE schedule_id=?1 AND fire_id=?3 AND state='Queued' AND NOT EXISTS(SELECT 1 FROM pid2_fires WHERE state='Running') AND schedule_id=(SELECT schedule_id FROM pid2_fires WHERE state='Queued' ORDER BY queued_at,queue_order,rowid LIMIT 1)",params![id,super::now(),fire]).map_err(|e|e.to_string())?;
         if changed!=1 {return Ok(false);}
+        // An opt-in fire whose need lapsed cannot lose to the NAS lease or
+        // expose a Running row before its needs are checked at the claim.
+        let envelope = serde_json::from_slice::<Value>(&raw);
+        if let Ok(env) = &envelope {
+            if waits_for_needs(env) && matches!(readiness(&tx, env)?, Readiness::Waiting) {
+                let changed = return_to_waiting(&tx, id, &fire)?;
+                tx.commit().map_err(|e| e.to_string())?;
+                drop(db);
+                if changed { fire_deed(id, &fire, "Waiting", 0, None); }
+                return Ok(changed);
+            }
+        }
         tx.commit().map_err(|e|e.to_string())?;
-        (fire,raw,band,action,max)
+        (fire,envelope,band,action,max)
     };
     let result=(|| -> Result<bool,String> {
     // A NAS fire and a NAS role swap must never cross the staff concurrently.
@@ -355,17 +488,27 @@ pub fn execute(id:&str) -> Result<bool,String> {
     let started=std::time::Instant::now();
     let mut db=crate::stats::open_db()?.lock().map_err(|_|"pid2-database-lock-poisoned")?;
     let tx=db.transaction().map_err(|e|e.to_string())?;
-    let signal=unmet(&tx,&raw)?;let now=super::now();
-    if let Some(signal)=signal {
-        let changed=tx.execute("UPDATE pid2_fires SET state='Refused',finished_at=?3,first_missing_signal=?4 WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",params![id,fire,now,signal]).map_err(|e|e.to_string())?;
-        if changed!=0 {advance_slot(&tx,id,&fire)?;}
-        commit_terminal(tx,id,&fire,changed)?;drop(db);if changed!=0 {fire_deed(id,&fire,"Refused",0,Some(&signal));}return Ok(changed!=0);
+    let envelope = envelope.map_err(|e|e.to_string())?;
+    match readiness(&tx, &envelope)? {
+        Readiness::Ready => {},
+        Readiness::Waiting => {
+            let changed = return_to_waiting(&tx, id, &fire)?;
+            tx.commit().map_err(|e|e.to_string())?;
+            drop(db);
+            if changed { fire_deed(id, &fire, "Waiting", 0, None); }
+            return Ok(changed);
+        },
+        Readiness::Refused(signal) => {
+            let changed=tx.execute("UPDATE pid2_fires SET state='Refused',finished_at=?3,first_missing_signal=?4 WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",params![id,fire,super::now(),signal]).map_err(|e|e.to_string())?;
+            if changed!=0 {advance_slot(&tx,id,&fire)?;}
+            commit_terminal(tx,id,&fire,changed)?;drop(db);if changed!=0 {fire_deed(id,&fire,"Refused",0,Some(&signal));}return Ok(changed!=0);
+        },
     }
     let baseline_query=if band=="storage/backup/mirror/pull" {"SELECT file_count,total_bytes FROM mirror_pull_baselines WHERE schedule_id=?1"} else {"SELECT file_count,total_bytes FROM pid2_sync_baselines WHERE schedule_id=?1"};
     let baseline:Option<(i64,i64)>=tx.query_row(baseline_query,[id],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(|e|e.to_string())?;
     tx.commit().map_err(|e|e.to_string())?;drop(db);
     let baseline=baseline.map(|(f,b)|json!({"fileCount":f,"totalBytes":b}));
-    let envelope:Value=serde_json::from_slice(&raw).map_err(|e|e.to_string())?;
+
     // Match the run stop's bucket grammar before crossing, without changing the row.
     let bucket=envelope.pointer("/schedule/job/payload/bucket").and_then(Value::as_str).filter(|value| {
         (6..=63).contains(&value.len()) && value.bytes().all(|b|b.is_ascii_alphanumeric() || b==b'-') && !value.get(..3).is_some_and(|prefix|prefix.eq_ignore_ascii_case("b2-"))
