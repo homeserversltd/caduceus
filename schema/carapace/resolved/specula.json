@@ -628,6 +628,7 @@
     "linker mkdir",
     "linker rename",
     "list",
+    "local-ai nap",
     "local-ai runtime check",
     "local-ai runtime status",
     "local-ai runtime update",

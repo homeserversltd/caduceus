@@ -8,6 +8,9 @@ use crate::shared::config;
 type Failure = (StatusCode, Value);
 static EDITION: Mutex<()> = Mutex::new(());
 
+// The same registration as deployables/shared/modules/nap/routine-nap.json.
+const NAP_ROUTINE_ENVELOPE: &str = r#"{"schema":"caduceus.pid2.routine.v1","intent_id":"homesi-nap","transition":"enable","version":"1.0.0","timestamp":"2026-11-02T00:00:00Z","routine":{"routine_id":"nap","stages":[{"line":"nap-rested","needs":[{"kind":"observe-file","path":"/var/opt/hermes/mem0/qdrant/storage/collections/mem0/0/newest_clocks.json"}],"do":[{"route":"local-ai/nap","keep":["ok","judged","folded","stale","gist","firstMissingSignal"],"payload":{}}]}]}}"#;
+
 fn unavailable(signal: &str) -> Failure {
     (StatusCode::SERVICE_UNAVAILABLE, json!({"ok": false, "signal": signal}))
 }
@@ -42,7 +45,8 @@ fn choose(body: &Value) -> Result<Value, Failure> {
     };
     let _guard = EDITION.try_lock().map_err(|_| (StatusCode::CONFLICT,
         json!({"ok": false, "signal": "edition-change-in-progress"})))?;
-    let argument = if wanted.is_null() { "none" } else { "memory" };
+    let enable_nap = !wanted.is_null();
+    let argument = if enable_nap { "memory" } else { "none" };
     let (transport_ok, check) = crossing("edition", json!(["check", argument]))?;
     if check.get("ok").and_then(Value::as_bool) == Some(false) {
         let signal = check.get("signal").and_then(Value::as_str);
@@ -64,6 +68,15 @@ fn choose(body: &Value) -> Result<Value, Failure> {
         fields.insert("edition".into(), wanted);
         Ok(Some(local_ai))
     }).map_err(|signal| unavailable(&signal))?;
+    let (nap, signal) = if enable_nap {
+        (crate::pid2::enable(NAP_ROUTINE_ENVELOPE.as_bytes()), "nap-routine-enable-failed")
+    } else {
+        // Disabling an unregistered routine already succeeds as a no-op.
+        (crate::pid2::disable("nap"), "nap-routine-disable-failed")
+    };
+    nap.map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, json!({
+        "ok": false, "signal": signal, "error": error, "edition_written": changed
+    })))?;
     match memory() {
         Ok(value) => Ok(value),
         Err((status, readback)) => Err((status, json!({
@@ -102,6 +115,8 @@ pub async fn edition_http(body: Value) -> Response {
             Some("card-too-small") => "card-too-small",
             Some("invalid-edition") => "invalid-edition",
             Some("edition-change-in-progress") => "edition-change-in-progress",
+            Some("nap-routine-enable-failed") => "nap-routine-enable-failed",
+            Some("nap-routine-disable-failed") => "nap-routine-disable-failed",
             Some("edition-readback-failed") => "edition-readback-failed",
             Some(_) => "staff-or-config-failure",
             None if result.is_err() => "staff-or-config-failure",

@@ -402,6 +402,7 @@
     "legacy-sbin list",
     "legacy-sbin show",
     "list",
+    "local-ai nap",
     "local-ai runtime status",
     "logs read",
     "network cert house-ca status",
