@@ -11,7 +11,7 @@
       "fields": {
         "homeserver_ip": {"meaning": "The routers option data from the first subnet, carried without type validation; falls back to 192.168.123.1 when there is no router data."},
         "reservations_count": {"type": "integer", "meaning": "Number of projected reservation entries."},
-        "reservations_total": {"type": "integer", "meaning": "First pool start minus the first subnet's network address minus two, clamped to 0 through 249. Without a readable pool start, 249 for a subnet with no pools, otherwise 48."},
+        "reservations_total": {"type": "integer", "meaning": "First pool start minus the first subnet's network address minus two, clamped to 0 through 253. Without a readable pool start, 253 for a subnet with no pools, otherwise 48."},
         "leases_count": {"type": "integer", "meaning": "Number of returned lease rows whose MAC is not reserved."},
         "leases_total": {"type": "integer", "meaning": "Inclusive size of the first dynamic pool, or zero when unavailable."},
         "host_count": {"type": "integer", "meaning": "Number of distinct lowercased MACs across reservations and leases."},

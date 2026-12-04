@@ -5,9 +5,9 @@
     "fields": {
       "max_reservations": {
         "type": "integer",
-        "meaning": "Number of reservation slots. It must fit the current reservations and active non-reserved leases and keep existing reservations inside the new range. 249 removes the dynamic pool.",
+        "meaning": "Number of reservation slots. It must fit the current reservations and active non-reserved leases and keep existing reservations inside the new range. 253 removes the dynamic pool.",
         "minimum": 0,
-        "maximum": 249
+        "maximum": 253
       }
     },
     "required": ["max_reservations"]
@@ -26,7 +26,7 @@
         "invalid-envelope",
         "max_reservations must be an integer",
         "identity-lock-unavailable:network-identity-claim",
-        "max reservations must be between 0 and 249",
+        "max reservations must be between 0 and 253",
         "new boundary cannot accommodate active leases",
         "no subnet4 configuration found",
         "no JSON object found in DHCP config",
