@@ -1,0 +1,13 @@
+{
+  "namespace": "storage/backup/box-sync/last-copy",
+  "admittance": "open",
+  "flags": {},
+  "serve": [],
+  "commands": ["storage backup box-sync last-copy"],
+  "needs": ["backups"],
+  "http_method": "GET",
+  "http_path": "/api/v1/storage/backup/box-sync/last-copy",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "mutation_allowed": false
+}

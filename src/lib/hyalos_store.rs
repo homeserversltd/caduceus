@@ -1046,6 +1046,52 @@ pub(crate) fn read_page(offset: usize, limit: usize, filters: LogFilters) -> Sto
 }
 
 impl LogFilters {
+    /// Read the newest successful NAS push and the newest recorded NAS push
+    /// in the same read-only snapshot, without projecting the rest of the row.
+    #[cfg(leaf_storage_backup_box_sync_last_copy)]
+    pub(crate) fn read_box_sync_last_copy() -> StoreResult<(Option<Value>, Option<Value>)> {
+        fn latest(connection: &Connection, sql: &str) -> StoreResult<Option<Value>> {
+            const INVALID: &str = "sqlite-deed-row-invalid";
+            let mut stmt = connection.prepare(sql)
+                .map_err(|_| "sqlite-box-sync-last-copy-prepare-failed")?;
+            let mut rows = stmt.query([]).map_err(|_| "sqlite-box-sync-last-copy-read-failed")?;
+            let Some(row) = rows.next().map_err(|_| "sqlite-box-sync-last-copy-read-failed")? else {
+                return Ok(None);
+            };
+            let text = |column| row.get::<_, String>(column).map_err(|_| INVALID);
+            let at = chrono::DateTime::parse_from_rfc3339(&text("at")?)
+                .map_err(|_| INVALID)?
+                .with_timezone(&chrono::Utc)
+                .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let outcome = text("outcome")?;
+            let signal = text("signal")?;
+            // A UTC conversion outside the four-digit year range is not RFC 3339.
+            if at.len() != 20
+                || !matches!(outcome.as_str(), "ok" | "failed" | "refused")
+                || !(1..=40).contains(&signal.len())
+                || !signal.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            {
+                return Err(INVALID);
+            }
+            let duration = match row.get::<_, SqlValue>("duration_ms").map_err(|_| INVALID)? {
+                SqlValue::Integer(ms) if ms >= 0 => ms as u64,
+                SqlValue::Text(ms) => ms.parse::<u64>().map_err(|_| INVALID)?,
+                _ => return Err(INVALID),
+            };
+            Ok(Some(json!({"at": at, "outcome": outcome, "signal": signal, "durationMs": duration})))
+        }
+
+        read(|connection| {
+            let last_copy = latest(connection, "SELECT at, outcome, signal, duration_ms FROM deeds
+                WHERE organ = 'box-sync' AND verb = 'push' AND target = 'nas' AND outcome = 'ok'
+                ORDER BY id DESC LIMIT 1")?;
+            let last_try = latest(connection, "SELECT at, outcome, signal, duration_ms FROM deeds
+                WHERE organ = 'box-sync' AND verb = 'push' AND target = 'nas'
+                ORDER BY id DESC LIMIT 1")?;
+            Ok((last_copy, last_try))
+        }).map(|(copies, _)| copies)
+    }
+
     /// The backup door has its own fixed selector and projection. It does not
     /// take generic log filters or return generic Hyalos rows.
     pub(crate) fn read_backup_page(
