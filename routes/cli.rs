@@ -29,8 +29,10 @@ use crate::routes::update_module;
 use crate::routes::{dhcp, network_identity};
 #[cfg(leaf_appliance_name)]
 use crate::routes::dns;
+#[cfg(leaf_storage_disk_test)]
+use crate::routes::drive_test;
 use crate::routes::{
-    disk, drive_test, health, help, homeserver_sbin, hyalos, identity, legacy_sbin, logs,
+    disk, health, help, homeserver_sbin, hyalos, identity, legacy_sbin, logs,
     network, network_read, profile, receipts, serve, source_map, staff,
 };
 use crate::routes::{
@@ -205,6 +207,7 @@ where
                 }
             }
         }
+        #[cfg(leaf_storage_disk_test)]
         [domain, object, verb] if domain == "disk" && object == "test" && verb == "progress" => {
             match policy::allows_command("disk test progress") {
                 Ok(true) => drive_test_print(drive_test::progress_json()),
@@ -215,6 +218,7 @@ where
                 }
             }
         }
+        #[cfg(leaf_storage_disk_test)]
         [domain, object, verb] if domain == "disk" && object == "test" && verb == "results" => {
             match policy::allows_command("disk test results") {
                 Ok(true) => drive_test_print(drive_test::results_json()),
@@ -225,6 +229,7 @@ where
                 }
             }
         }
+        #[cfg(leaf_storage_disk_test)]
         [domain, object, verb, device, test_type, rest @ ..]
             if domain == "disk" && object == "test" && verb == "start" =>
         {
@@ -840,6 +845,7 @@ fn public_action_not_allowed() -> i32 {
     2
 }
 
+#[cfg(leaf_storage_disk_test)]
 fn drive_test_print(result: Result<serde_json::Value, String>) -> i32 {
     match result {
         Ok(value) => {
