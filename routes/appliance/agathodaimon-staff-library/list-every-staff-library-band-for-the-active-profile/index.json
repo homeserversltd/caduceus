@@ -6,7 +6,8 @@
     "all"
   ],
   "commands": [
-    "python list"
+    "python list",
+    "staff actuators"
   ],
   "serve": [
     {

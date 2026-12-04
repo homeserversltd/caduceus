@@ -8,7 +8,15 @@
     }
   ],
   "commands": [
-    "network cert house-ca ensure-root"
+    "network cert house-ca ensure-root",
+    {
+      "name": "cert ensure-root",
+      "needs": ["nas"]
+    },
+    {
+      "name": "cert refresh-root",
+      "needs": ["nas"]
+    }
   ],
   "needs": [
     "all"

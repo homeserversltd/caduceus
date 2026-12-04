@@ -8,7 +8,11 @@
     }
   ],
   "commands": [
-    "network cert house-ca constituent-lock"
+    "network cert house-ca constituent-lock",
+    {
+      "name": "cert constituent-lock",
+      "needs": ["nas"]
+    }
   ],
   "needs": [
     "all"

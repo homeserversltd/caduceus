@@ -8,7 +8,11 @@
     }
   ],
   "commands": [
-    "network cert house-ca trust-install"
+    "network cert house-ca trust-install",
+    {
+      "name": "cert trust-install",
+      "needs": ["desktop"]
+    }
   ],
   "needs": [
     "all"

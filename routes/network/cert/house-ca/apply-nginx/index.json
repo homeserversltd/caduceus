@@ -8,7 +8,11 @@
     }
   ],
   "commands": [
-    "network cert house-ca apply-nginx"
+    "network cert house-ca apply-nginx",
+    {
+      "name": "cert apply-nginx",
+      "needs": ["nas"]
+    }
   ],
   "needs": [
     "all"

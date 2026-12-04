@@ -8,7 +8,8 @@
     }
   ],
   "commands": [
-    "settings datetime household-time state"
+    "settings datetime household-time state",
+    "time state"
   ],
   "needs": [
     "all"

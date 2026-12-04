@@ -8,7 +8,8 @@
     }
   ],
   "commands": [
-    "settings datetime household-time ensure-ntp"
+    "settings datetime household-time ensure-ntp",
+    "time ensure-ntp"
   ],
   "needs": [
     "all"

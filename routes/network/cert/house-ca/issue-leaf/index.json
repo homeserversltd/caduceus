@@ -8,7 +8,11 @@
     }
   ],
   "commands": [
-    "network cert house-ca issue-leaf"
+    "network cert house-ca issue-leaf",
+    {
+      "name": "cert issue-leaf",
+      "needs": ["nas"]
+    }
   ],
   "needs": [
     "all"

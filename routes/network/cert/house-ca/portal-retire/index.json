@@ -8,7 +8,11 @@
     }
   ],
   "commands": [
-    "network cert house-ca portal-retire"
+    "network cert house-ca portal-retire",
+    {
+      "name": "cert portal-retire",
+      "needs": ["nas"]
+    }
   ],
   "needs": [
     "all"

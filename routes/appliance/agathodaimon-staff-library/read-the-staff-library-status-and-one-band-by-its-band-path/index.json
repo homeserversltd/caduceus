@@ -6,7 +6,8 @@
     "all"
   ],
   "commands": [
-    "python status"
+    "python status",
+    "staff status"
   ],
   "serve": [
     {

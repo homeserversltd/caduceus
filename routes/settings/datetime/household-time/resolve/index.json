@@ -8,7 +8,8 @@
     }
   ],
   "commands": [
-    "settings datetime household-time resolve"
+    "settings datetime household-time resolve",
+    "time resolve"
   ],
   "needs": [
     "all"

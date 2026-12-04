@@ -6,7 +6,8 @@
     "all"
   ],
   "commands": [
-    "doors read"
+    "doors read",
+    "help"
   ],
   "serve": [{"rust": "appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile"}],
   "http_method": "POST",

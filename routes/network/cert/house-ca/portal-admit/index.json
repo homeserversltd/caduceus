@@ -8,7 +8,11 @@
     }
   ],
   "commands": [
-    "network cert house-ca portal-admit"
+    "network cert house-ca portal-admit",
+    {
+      "name": "cert portal-admit",
+      "needs": ["nas"]
+    }
   ],
   "needs": [
     "all"
