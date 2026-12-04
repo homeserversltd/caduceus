@@ -20,8 +20,9 @@
       "box-sync-no-folders",
       "box-sync-home-unproven",
       "box-sync-credential-unavailable",
+      "box-sync-peer-unknown",
       "box-sync-rsync-failed",
       "box-sync-unavailable"
-    ], "meaning": "The first missing signal, without credentials or raw errors."}
+    ], "meaning": "The first missing signal, without credentials or raw errors. The push answers box-sync-peer-unknown when the gateway does not know this box: its pair is not accepted there."}
   }
 }
