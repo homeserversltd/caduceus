@@ -969,6 +969,7 @@ fn stage_matches(routine:&str,stage:&Value,key:&super::events::DirtyKey)->bool {
         DirtyKey::All|DirtyKey::Startup=>return true,
         DirtyKey::Routine(id)=>return id==routine || stage_dependencies(routine,stage).iter().any(|(r,_)|r==id),
         DirtyKey::Line(id,line)=>return (id==routine && stage.get("line").and_then(Value::as_str)==Some(line)) || stage_dependencies(routine,stage).contains(&(id.clone(),line.clone())),
+        DirtyKey::WaitingLook(lines)=>return stage.get("line").and_then(Value::as_str).is_some_and(|line|lines.contains(&(routine.to_owned(),line.to_owned()))) || stage_dependencies(routine,stage).iter().any(|line|lines.contains(line)),
         DirtyKey::Schedule=>return false,
         _=>{},
     }
@@ -1054,7 +1055,7 @@ pub(super) fn reconcile(senses:&super::events::Senses,keys:Vec<super::events::Di
             }
             if stage_matches(&line.0,stage,key) {
                 queued.insert(line.clone());
-                if !matches!(key,DirtyKey::Startup|DirtyKey::Offline(_)|DirtyKey::Unavailable(_)|DirtyKey::Job(_,_)|DirtyKey::Schedule) {retry.insert(line.clone());}
+                if !matches!(key,DirtyKey::Startup|DirtyKey::Offline(_)|DirtyKey::Unavailable(_)|DirtyKey::Job(_,_)|DirtyKey::Schedule|DirtyKey::WaitingLook(_)) {retry.insert(line.clone());}
             }
         }
     }

@@ -18,6 +18,7 @@ pub(super) enum DeviceState {
 pub(super) enum DirtyKey {
     All, Startup, Unit(String,String), Job(String,String), Sense(String), Mount(PathBuf), Device(String,String,DeviceState,DeviceState),
     Netns(String), Link(String,String), File(PathBuf), Kanban(PathBuf), Routine(String), Line(String,String), Schedule, Offline(String), Unavailable(String),
+    WaitingLook(std::collections::BTreeSet<(String,String)>),
 }
 #[derive(Default)]
 struct Pending { keys:HashSet<DirtyKey>, full:bool }
@@ -1023,11 +1024,23 @@ pub async fn run() {
                     let now=tokio::time::Instant::now();
                     if waiting_look.is_some_and(|look| look<=now) {
                         waiting_look=Some(now+WAITING_FIRE_LOOK);
-                        // Supply the standing line keys to the existing walk,
-                        // without sending a second wake to this loop. A Done
-                        // edge from that walk still wakes the queue immediately.
+                        // A look only asks for a walk. Keep all of its lines
+                        // in one key, without turning a full dirty set into
+                        // an `All` retry or sending another loop wake.
                         match super::schedule::waiting_lines() {
-                            Ok(keys)=>tx.retain(keys),
+                            Ok(keys) if !keys.is_empty()=>{
+                                let lines=keys.into_iter().filter_map(|key| match key {
+                                    DirtyKey::Line(routine,line)=>Some((routine,line)),
+                                    _=>None,
+                                }).collect();
+                                if let Ok(mut pending)=tx.pending.lock() {
+                                    if !pending.full {
+                                        pending.keys.retain(|key| !matches!(key,DirtyKey::WaitingLook(_)));
+                                        pending.keys.insert(DirtyKey::WaitingLook(lines));
+                                    }
+                                }
+                            },
+                            Ok(_)=>{},
                             Err(error)=>eprintln!("pid2-schedule-waiting-lines: {error}"),
                         }
                     }
