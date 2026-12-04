@@ -137,6 +137,7 @@
     "hermes/git-identity/set-the-git-author-name-and-email-for-hermes-and-owner",
     "hermes/kanban/beat",
     "hermes/kanban/manager",
+    "hermes/update/await-stillness",
     "interactables",
     "interactables/:id/run",
     "interactables/:id/silence",

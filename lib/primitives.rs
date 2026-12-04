@@ -148,6 +148,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now",
     "hermes/kanban-manager/disable-the-kanban-beat-routine-unless-the-asked-position-is-ours",
     "hermes/kanban-manager/enable-the-kanban-beat-routine-when-the-asked-position-is-ours",
+    "hermes/update/await-stillness",
     "appliance/appliance-stats-sampler/ask-the-stats-sampler-to-verify-model-lanes-on-its-next-tick",
     "appliance/appliance-identity/read-the-appliance-identity-from-its-profile-file",
     "appliance/appliance-health-report/read-the-appliance-health-report-of-profile-presence",
@@ -420,6 +421,7 @@ enum NativeCommand {
     ModuleConverge,
     KanbanBeatOff,
     KanbanBeatOn,
+    HermesUpdateAwaitStillness,
     ModelLanePulse,
     ApplianceIdentity,
     ApplianceHealth,
@@ -719,6 +721,7 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now" => Some(NativeCommand::ModuleConverge),
         "hermes/kanban-manager/disable-the-kanban-beat-routine-unless-the-asked-position-is-ours" => Some(NativeCommand::KanbanBeatOff),
         "hermes/kanban-manager/enable-the-kanban-beat-routine-when-the-asked-position-is-ours" => Some(NativeCommand::KanbanBeatOn),
+        "hermes/update/await-stillness" => Some(NativeCommand::HermesUpdateAwaitStillness),
         "appliance/appliance-stats-sampler/ask-the-stats-sampler-to-verify-model-lanes-on-its-next-tick" => Some(NativeCommand::ModelLanePulse),
         "appliance/appliance-identity/read-the-appliance-identity-from-its-profile-file" => Some(NativeCommand::ApplianceIdentity),
         "appliance/appliance-health-report/read-the-appliance-health-report-of-profile-presence" => Some(NativeCommand::ApplianceHealth),
@@ -1552,6 +1555,115 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 let _ = (action, envelope);
                 Ok(serde_json::json!({"ok": false, "firstMissingSignal": "hermes-kanban-routine-move-failed"}))
             }
+        }
+        Some(NativeCommand::HermesUpdateAwaitStillness) => {
+            const WRITE_FAILED: &str = "hermes-update-queue-write-failed";
+            let (filed, attempted) = {
+                #[cfg(leaf_pid2)]
+                {
+                    use serde_json::{json, Value};
+
+                    const ROUTINE: &str = "hermes-stillness";
+                    const SCHEDULE: &str = "hermes-update-at-stillness";
+                    const LINE: &str = "still";
+                    // Serialize concurrent asks through this door. PID 2's own
+                    // queue remains the authority for the one active fire.
+                    static FILING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+                    fn active_state(state: &Value) -> Option<String> {
+                        let state = state.as_str()?;
+                        matches!(state, "Waiting" | "Queued" | "Running").then(|| state.to_owned())
+                    }
+
+                    let mut attempted = false;
+                    let filed = (|| {
+                        let _filing = FILING.lock().map_err(|_| WRITE_FAILED)?;
+                        // Read the account via NSS without spawning a command
+                        // or opening the Hermes home.
+                        let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+                        let mut account = std::ptr::null_mut();
+                        let mut buffer = [0u8; 16384];
+                        let status = unsafe {
+                            libc::getpwnam_r(
+                                c"hermes".as_ptr(),
+                                &mut pwd,
+                                buffer.as_mut_ptr().cast(),
+                                buffer.len(),
+                                &mut account,
+                            )
+                        };
+                        if status != 0 {
+                            return Err(WRITE_FAILED);
+                        }
+                        if account.is_null() {
+                            return Err("hermes-update-hermes-absent");
+                        }
+
+                        let status = crate::pid2::schedule::status(SCHEDULE).map_err(|_| WRITE_FAILED)?;
+                        if let Some(state) = active_state(&status["last_fire"]["state"]) {
+                            return Ok((state, false));
+                        }
+
+                        let timestamp = chrono::Utc::now().to_rfc3339();
+                        let routine = json!({
+                            "schema": "caduceus.pid2.routine.v1",
+                            "intent_id": envelope["intent_id"],
+                            "transition": "enable",
+                            "version": env!("CARGO_PKG_VERSION"),
+                            "timestamp": timestamp,
+                            "routine": {"routine_id": ROUTINE, "stages": [
+                                {"line": LINE, "needs": [{"kind": "await-hermes-stillness"}]}
+                            ]}
+                        });
+                        let schedule = json!({
+                            "schema": "caduceus.pid2.schedule.v1",
+                            "intent_id": envelope["intent_id"],
+                            "transition": "register",
+                            "version": env!("CARGO_PKG_VERSION"),
+                            "timestamp": timestamp,
+                            "schedule": {
+                                "schedule_id": SCHEDULE,
+                                "enabled": false,
+                                "on_unmet_need": "wait",
+                                "needs": [{"routine_id": ROUTINE, "line": LINE}],
+                                "job": {
+                                    "band": "appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now",
+                                    "action": "update-now"
+                                }
+                            }
+                        });
+                        attempted = true;
+                        crate::pid2::enable(routine.to_string().as_bytes()).map_err(|_| WRITE_FAILED)?;
+                        crate::pid2::schedule::register(schedule.to_string().as_bytes()).map_err(|_| WRITE_FAILED)?;
+                        let fire = crate::pid2::schedule::queue(SCHEDULE, "owner", None).map_err(|_| WRITE_FAILED)?;
+                        Ok((active_state(&fire["state"]).ok_or(WRITE_FAILED)?, true))
+                    })();
+                    (filed, attempted)
+                }
+                #[cfg(not(leaf_pid2))]
+                {
+                    (Err::<(String, bool), _>(WRITE_FAILED), false)
+                }
+            };
+            let (state, mutation, signal) = match filed {
+                Ok((state, mutation)) => (Some(state), mutation, "none"),
+                Err(signal) => (None, false, signal),
+            };
+            let ok = state.is_some();
+            Ok(serde_json::json!({
+                "schema": "caduceus.staff.receipt.v1",
+                "stop": {"noun": "hermes/update", "verb": "await-stillness"},
+                "ok": ok,
+                "intent_id": envelope["intent_id"],
+                "waiting_entry_present": ok,
+                "entry_state": state,
+                "mutationPerformed": mutation,
+                "firstMissingSignal": signal,
+                "observed": {"route": "POST /api/v1/hermes/update/await-stillness"},
+                "could_change_to": null,
+                "attempt": {"attempted": attempted, "step": name, "outcome": if ok { "success" } else { signal }},
+                "final_receipt": {"ok": ok, "firstMissingSignal": signal}
+            }))
         }
         Some(NativeCommand::ModelLanePulse) => {
             let mut value = match crate::stats::request_model_lane_pulse() {
