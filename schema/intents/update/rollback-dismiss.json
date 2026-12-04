@@ -1,0 +1,61 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "update/rollback-dismiss",
+  "payload": {
+    "fields": {
+      "run_id": {
+        "type": "string",
+        "meaning": "Exact run_id of the dead stuck rollback press to dismiss.",
+        "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+      }
+    },
+    "required": [
+      "run_id"
+    ]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "The verdict of the operation."
+    },
+    "run_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "The rollback run ID reported by the stop, or null when unavailable."
+    },
+    "dismissed": {
+      "type": "boolean",
+      "meaning": "Whether the named dead rollback press was dismissed."
+    },
+    "removed_shadows": {
+      "type": "integer",
+      "meaning": "Number of rollback shadow directories removed for the named run."
+    },
+    "mutationPerformed": {
+      "type": "boolean",
+      "meaning": "Whether the stop reports a mutation."
+    },
+    "exceptionType": {
+      "type": "string",
+      "meaning": "Exception class when the front door catches a raised stop."
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "The first missing signal for the dismissal; none means no signal is missing.",
+      "enum": [
+        "none",
+        "agathodaimon-update-rollback-dismiss-arguments-invalid",
+        "agathodaimon-update-rollback-dismiss-run-id-invalid",
+        "rollback-dismiss-absent",
+        "rollback-dismiss-run-id-mismatch",
+        "rollback-shadow-record-present",
+        "rollback-shadow-cleanup-failed",
+        "agathodaimon-stop-raised"
+      ]
+    }
+  }
+}

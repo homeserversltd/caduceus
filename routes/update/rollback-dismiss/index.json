@@ -1,0 +1,13 @@
+{
+  "namespace": "update/rollback-dismiss",
+  "admittance": "open",
+  "flags": {},
+  "serve": [{"snake": "update/rollback-dismiss"}],
+  "commands": ["update rollback-dismiss"],
+  "needs": ["all"],
+  "http_method": "POST",
+  "http_path": "/api/v1/update/rollback-dismiss",
+  "body": "required",
+  "receipt": "caduceus.staff.receipt.v1",
+  "mutation_allowed": true
+}
