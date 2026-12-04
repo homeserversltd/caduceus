@@ -1,0 +1,60 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "True when the Git author identities were read."
+    },
+    "name": {
+      "type": "string",
+      "meaning": "Git author name reported by the read."
+    },
+    "email": {
+      "type": "string",
+      "meaning": "Git author email reported by the read."
+    },
+    "hermes": {
+      "type": "object",
+      "meaning": "Git author identity for the hermes account.",
+      "fields": {
+        "name": {
+          "type": "string",
+          "meaning": "Git author name for hermes."
+        },
+        "email": {
+          "type": "string",
+          "meaning": "Git author email for hermes."
+        }
+      }
+    },
+    "owner": {
+      "type": "object",
+      "meaning": "Git author identity for the owner account.",
+      "fields": {
+        "name": {
+          "type": "string",
+          "meaning": "Git author name for owner."
+        },
+        "email": {
+          "type": "string",
+          "meaning": "Git author email for owner."
+        }
+      }
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "The stop's outcome signal; none on success.",
+      "enum": [
+        "none",
+        "git-identity-read-failed"
+      ]
+    }
+  }
+}

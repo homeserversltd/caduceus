@@ -1,0 +1,23 @@
+{
+  "namespace": "hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner"
+    }
+  ],
+  "commands": [
+    "hermes git-identity read"
+  ],
+  "needs": [
+    "hermes"
+  ],
+  "profiles": [
+    "homesi"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1"
+}

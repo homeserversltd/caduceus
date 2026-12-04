@@ -1,0 +1,58 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "hermes/git-identity/set-the-git-author-name-and-email-for-hermes-and-owner",
+  "payload": {
+    "fields": {
+      "name": {
+        "type": "string",
+        "meaning": "Git author name to set for hermes and owner."
+      },
+      "email": {
+        "type": "string",
+        "meaning": "Git author email to set for hermes and owner."
+      }
+    },
+    "required": [
+      "name",
+      "email"
+    ]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "True when the operation completed successfully."
+    },
+    "name": {
+      "type": "string",
+      "meaning": "Git author name reported by the set."
+    },
+    "email": {
+      "type": "string",
+      "meaning": "Git author email reported by the set."
+    },
+    "mutationPerformed": {
+      "type": "boolean",
+      "meaning": "Whether the operation changed Git identity configuration."
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "meaning": "Git configuration file paths reported by the operation."
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "The stop's outcome signal; none on success.",
+      "enum": [
+        "none",
+        "git-identity-input-invalid",
+        "git-identity-name-invalid",
+        "git-identity-email-invalid",
+        "git-identity-write-failed"
+      ]
+    }
+  }
+}
