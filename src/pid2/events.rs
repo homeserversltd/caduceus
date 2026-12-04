@@ -7,6 +7,8 @@ use zbus::{Connection, Message, MatchRule, MessageStream, Proxy, message::Type, 
 
 #[path="kernel_senses.rs"]
 pub(super) mod kernel_senses;
+#[path="hermes_sense.rs"]
+pub(crate) mod hermes_sense;
 
 #[derive(Clone,Debug,Eq,Hash,PartialEq,serde::Serialize,serde::Deserialize)]
 pub(super) enum DeviceState {
@@ -903,7 +905,7 @@ async fn watch_mounts(tx: Wake, mounts: Arc<RwLock<Option<HashSet<PathBuf>>>>) {
     if let Err(error)=result { eprintln!("pid2-mount-watch: {error}"); }
 }
 
-pub struct Senses { pub system: Arc<AtomicBool>, pub owner: Arc<AtomicBool>, pub udev: Arc<AtomicBool>, pub mounts: Arc<RwLock<Option<HashSet<PathBuf>>>>, pub(super) kernel: Arc<kernel_senses::Cache> }
+pub struct Senses { pub system: Arc<AtomicBool>, pub owner: Arc<AtomicBool>, pub udev: Arc<AtomicBool>, pub mounts: Arc<RwLock<Option<HashSet<PathBuf>>>>, pub(super) kernel: Arc<kernel_senses::Cache>, pub(super) hermes: Arc<hermes_sense::Sense> }
 impl Senses { pub fn online(&self, scope: &str) -> bool { match scope { "system"=>self.system.load(Ordering::Acquire), "owner"=>self.owner.load(Ordering::Acquire), "udev"=>self.udev.load(Ordering::Acquire), _=>false } } }
 
 fn route_deadlines(tx:&Wake, fired:&mut HashSet<(String,String,i64,i64)>) -> Result<Option<Duration>,String> {
@@ -936,11 +938,12 @@ pub async fn run() {
     let (mount_event,mount_rx)=tokio::sync::watch::channel(());
     let (manager_updates,manager_rx)=watch::channel(0);
     let tx=Wake{tx:channel,pending:Arc::new(Mutex::new(Pending::default())),offline:Arc::new(std::sync::atomic::AtomicU8::new(0)),reconfigure,mount_event};
-    let senses = Arc::new(Senses { system:Arc::new(AtomicBool::new(false)),owner:Arc::new(AtomicBool::new(false)),udev:Arc::new(AtomicBool::new(false)),mounts:Arc::new(RwLock::new(None)),kernel:Arc::new(kernel_senses::Cache::default()) });
+    let senses = Arc::new(Senses { system:Arc::new(AtomicBool::new(false)),owner:Arc::new(AtomicBool::new(false)),udev:Arc::new(AtomicBool::new(false)),mounts:Arc::new(RwLock::new(None)),kernel:Arc::new(kernel_senses::Cache::default()),hermes:Arc::new(hermes_sense::Sense::default()) });
     let tasks = [
         tokio::spawn(kernel_senses::run(tx.clone(),senses.kernel.clone(),config_rx.clone(),mount_rx)),
         tokio::spawn(watch_mounts(tx.clone(),senses.mounts.clone())),
         tokio::spawn(watch_systemd(tx.clone(),senses.system.clone(),config_rx.clone(),manager_updates)),
+        tokio::spawn(hermes_sense::watch(tx.clone(),senses.hermes.clone(),config_rx.clone())),
         tokio::spawn(watch_owner(tx.clone(),senses.owner.clone(),config_rx,manager_rx)),
         tokio::spawn(watch_fd(udev_socket,"udev",tx.clone(),senses.udev.clone())),
         tokio::spawn(watch_commands(tx.clone())),

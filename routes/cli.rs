@@ -74,6 +74,8 @@ where
     #[cfg(leaf_pid2)]
     if args.as_slice() == ["pid2-owner-sense"] { return crate::pid2::events::owner_sense_cli(); }
     #[cfg(leaf_pid2)]
+    if args.as_slice() == ["pid2-hermes-sense"] { return crate::pid2::events::hermes_sense::cli(); }
+    #[cfg(leaf_pid2)]
     if args.first().is_some_and(|v| ["enable", "disable", "start", "stop", "restart", "hold", "release", "status", "list", "pid2-observe-drm"].contains(&v.as_str())) {
         return crate::pid2::cli(&args);
     }

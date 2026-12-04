@@ -376,11 +376,12 @@ fn file_fields(need:&Value) -> Result<FileFields,&'static str> {
     Ok(Some(fields))
 }
 
+const HERMES_STILLNESS: &str = super::events::hermes_sense::KIND;
+
 // Install only facts named by enabled routine needs, including until needs.
-pub(super) fn watched_kernel() -> Result<super::events::kernel_senses::Watched,String> {
-    let Some(db)=super::read_db()? else { return Ok(Default::default()); };
-    if !super::table_exists(&db,"pid2_registrations")? { return Ok(Default::default()); }
-    let mut watched=super::events::kernel_senses::Watched::default();
+fn visit_enabled_needs(mut visit: impl FnMut(&str,&Value,&Value)) -> Result<(),String> {
+    let Some(db)=super::read_db()? else { return Ok(()); };
+    if !super::table_exists(&db,"pid2_registrations")? { return Ok(()); }
     let mut query=db.prepare("SELECT routine_id,envelope FROM pid2_registrations WHERE enabled=1").map_err(|e|e.to_string())?;
     let mut rows=query.query([]).map_err(|e|e.to_string())?;
     while let Some(row)=rows.next().map_err(|e|e.to_string())? {
@@ -390,19 +391,31 @@ pub(super) fn watched_kernel() -> Result<super::events::kernel_senses::Watched,S
         for stage in envelope.pointer("/routine/stages").and_then(Value::as_array).into_iter().flatten() {
             for field in ["needs","until"] {
                 for need in stage.get(field).and_then(Value::as_array).into_iter().flatten() {
-                    match need.get("kind").and_then(Value::as_str) {
-                        Some("await-netns") => if let Some(name)=need.get("name").and_then(Value::as_str) { watched.names.insert(name.to_owned()); },
-                        Some("observe-link") => if let (Some(ns),Some(link))=(need.get("netns").and_then(Value::as_str),need.get("link").and_then(Value::as_str)) { watched.names.insert(ns.to_owned()); watched.links.insert((ns.to_owned(),link.to_owned())); },
-                        Some("observe-file") => if let (Some(path),Ok(fields),Some(line))=(need.get("path").and_then(Value::as_str),file_fields(need),stage.get("line").and_then(Value::as_str)) {
-                            watched.files.entry(path.into()).or_default().entry(fields).or_default().insert((routine.clone(),line.to_owned()));
-                        },
-                        Some("observe-kanban") => if let Some(home)=need.get("home").and_then(Value::as_str) {watched.kanban.insert(home.into());},
-                        _=>{},
-                    }
+                    visit(&routine,stage,need);
                 }
             }
         }
     }
+    Ok(())
+}
+
+pub(super) fn watched_kernel() -> Result<super::events::kernel_senses::Watched,String> {
+    let mut watched=super::events::kernel_senses::Watched::default();
+    visit_enabled_needs(|routine,stage,need| match need.get("kind").and_then(Value::as_str) {
+        Some("await-netns") => if let Some(name)=need.get("name").and_then(Value::as_str) { watched.names.insert(name.to_owned()); },
+        Some("observe-link") => if let (Some(ns),Some(link))=(need.get("netns").and_then(Value::as_str),need.get("link").and_then(Value::as_str)) { watched.names.insert(ns.to_owned()); watched.links.insert((ns.to_owned(),link.to_owned())); },
+        Some("observe-file") => if let (Some(path),Ok(fields),Some(line))=(need.get("path").and_then(Value::as_str),file_fields(need),stage.get("line").and_then(Value::as_str)) {
+            watched.files.entry(path.into()).or_default().entry(fields).or_default().insert((routine.to_owned(),line.to_owned()));
+        },
+        Some("observe-kanban") => if let Some(home)=need.get("home").and_then(Value::as_str) {watched.kanban.insert(home.into());},
+        _=>{},
+    })?;
+    Ok(watched)
+}
+
+pub(super) fn watched_hermes() -> Result<bool,String> {
+    let mut watched=false;
+    visit_enabled_needs(|_,_,need| watched |= need.get("kind").and_then(Value::as_str)==Some(HERMES_STILLNESS))?;
     Ok(watched)
 }
 
@@ -511,6 +524,11 @@ fn needs(routine: &str, stage_line: &str, need_index: Option<usize>, need: &Valu
             if !Path::new(home).is_absolute() {return Err("pid2-kanban-home-invalid".into());}
             Ok(Some(senses.kernel.kanban(Path::new(home)).ok_or("pid2-kanban-sense-unavailable")?))
         },
+        HERMES_STILLNESS => match senses.hermes.last_answer() {
+            Some(true) => Ok(None),
+            Some(false) => Err("pid2-await-hermes-stillness".into()),
+            None => Err("pid2-hermes-sense-unavailable".into()),
+        },
         "observe-file" => {
             let path=need.get("path").and_then(Value::as_str).ok_or("pid2-file-path-missing")?;
             let fields=file_fields(need)?;
@@ -605,7 +623,10 @@ fn stage_inner(routine: &str, stage: &Value, senses: &super::events::Senses, vis
     if stage.get("until").is_some_and(|value| !value.is_null() && !value.is_array()) { return Err("pid2-until-not-array".into()); }
     let crossings=stage.get("do").and_then(Value::as_array);
     let until=stage.get("until").and_then(Value::as_array);
-    let dynamic=["needs","until"].into_iter().flat_map(|key|stage.get(key).and_then(Value::as_array).into_iter().flatten()).any(|n|matches!(n.get("kind").and_then(Value::as_str),Some("await-netns"|"observe-link"|"observe-file"|"observe-kanban"|"observe-unit"|"observe-block-removed"|"observe-connector")));
+    let mut kinds=["needs","until"].into_iter().flat_map(|key|stage.get(key).and_then(Value::as_array).into_iter().flatten()).filter_map(|n|n.get("kind").and_then(Value::as_str));
+    let hermes=kinds.clone().any(|kind|kind==HERMES_STILLNESS);
+    if hermes { senses.hermes.look(); }
+    let dynamic=hermes || kinds.any(|kind|matches!(kind,"await-netns"|"observe-link"|"observe-file"|"observe-kanban"|"observe-unit"|"observe-block-removed"|"observe-connector"));
     // Migrate a retained boot election before replacing its old line row;
     // a repurposed line without an election must not keep the old value.
     if dynamic {
@@ -627,7 +648,9 @@ fn stage_inner(routine: &str, stage: &Value, senses: &super::events::Senses, vis
         }
         Ok(())
     };
-    if !crossings.is_some_and(|steps|steps.iter().any(|step|step.get("route").is_some())) && until.is_some() && check_until(visiting).is_ok() {
+    // The until shortcut can skip other preconditions, but it cannot declare
+    // a Hermes-gated line Done while the sense is unavailable or not at rest.
+    if (!hermes || senses.hermes.last_answer()==Some(true)) && !crossings.is_some_and(|steps|steps.iter().any(|step|step.get("route").is_some())) && until.is_some() && check_until(visiting).is_ok() {
         let mut db=crate::stats::open_db()?.lock().map_err(|_|"pid2-database-lock-poisoned")?;
         let tx=db.transaction().map_err(|e|e.to_string())?;
         tx.execute("INSERT OR IGNORE INTO pid2_completed(routine_id,line) SELECT ?1,?2 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(|e|e.to_string())?;
@@ -994,6 +1017,7 @@ fn stage_matches(routine:&str,stage:&Value,key:&super::events::DirtyKey)->bool {
             DirtyKey::Sense(scope)|DirtyKey::Offline(scope)|DirtyKey::Unavailable(scope)=>match scope.as_str() {
                 "mount"=>kind=="await-mount", "udev"=>kind=="await-device" || kind=="observe" || kind=="observe-block-removed" || kind=="observe-connector",
                 "netns"=>kind=="await-netns", "link"=>kind=="observe-link", "file"=>kind=="observe-file",
+                "hermes"=>kind==HERMES_STILLNESS,
                 "system"|"owner"=>(kind=="await-ready" && need.get("unit").and_then(Value::as_str).is_some_and(|u|unit_scope(u).is_ok_and(|s|s==*scope))) || (kind=="observe-unit" && need.get("scope").and_then(Value::as_str).unwrap_or("system")==scope), _=>false,
             },
             _=>false,
