@@ -21,9 +21,16 @@ pub(super) enum DirtyKey {
     All, Startup, Unit(String,String), Job(String,String), Sense(String), Mount(PathBuf), Device(String,String,DeviceState,DeviceState),
     Netns(String), Link(String,String), File(PathBuf), Kanban(PathBuf), Routine(String), Line(String,String), Schedule, Offline(String), Unavailable(String),
     WaitingLook(std::collections::BTreeSet<(String,String)>),
+    Hermes,
 }
 #[derive(Default)]
 struct Pending { keys:HashSet<DirtyKey>, full:bool }
+impl Pending {
+    fn over_limit(&self,key:&DirtyKey)->bool {
+        // A single coalesced Hermes observation must not turn into an All walk.
+        *key!=DirtyKey::Hermes && self.keys.len()>=512+usize::from(self.keys.contains(&DirtyKey::Hermes)) && !self.keys.contains(key)
+    }
+}
 #[derive(Clone)]
 struct Wake { tx:mpsc::Sender<()>, pending:Arc<Mutex<Pending>>, offline:Arc<std::sync::atomic::AtomicU8>, reconfigure:tokio::sync::watch::Sender<()>, mount_event:tokio::sync::watch::Sender<()> }
 impl Wake {
@@ -34,7 +41,7 @@ impl Wake {
             for key in keys {
                 if pending.full {break;}
                 if key==DirtyKey::All {pending.full=true; pending.keys.clear();}
-                else if pending.keys.len()>=512 && !pending.keys.contains(&key) {
+                else if pending.over_limit(&key) {
                     pending.full=true; pending.keys.clear(); super::solver::deed("dirty-overflow","pid2","full-walk",None);
                 } else {pending.keys.insert(key);}
             }
@@ -45,7 +52,7 @@ impl Wake {
         if let Ok(mut pending)=self.pending.lock() {
             if !pending.full {
                 if key==DirtyKey::All { pending.full=true; pending.keys.clear(); }
-                else if pending.keys.len()>=512 && !pending.keys.contains(&key) { pending.full=true; pending.keys.clear(); super::solver::deed("dirty-overflow","pid2","full-walk",None); }
+                else if pending.over_limit(&key) { pending.full=true; pending.keys.clear(); super::solver::deed("dirty-overflow","pid2","full-walk",None); }
                 else { pending.keys.insert(key); }
             }
         }
@@ -57,7 +64,7 @@ impl Wake {
             self.offline.fetch_or(bit,Ordering::AcqRel);
             if !pending.full {
                 let key=DirtyKey::Unavailable(scope.to_owned());
-                if pending.keys.len()>=512 && !pending.keys.contains(&key) { pending.full=true; pending.keys.clear(); super::solver::deed("dirty-overflow","pid2","full-walk",None); }
+                if pending.over_limit(&key) { pending.full=true; pending.keys.clear(); super::solver::deed("dirty-overflow","pid2","full-walk",None); }
                 else { pending.keys.insert(key); }
             }
         }

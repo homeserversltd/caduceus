@@ -21,12 +21,12 @@ use tokio::{
     net::UnixStream,
     process::{ChildStdin, Command},
     sync::watch,
+    task::{self, JoinHandle},
     time::{self, Instant},
 };
 
 pub(in crate::pid2) const KIND: &str = "await-hermes-stillness";
 const VERB: &str = "pid2-hermes-sense";
-const SCOPE: &str = "hermes";
 const ASK_BOUND: Duration = Duration::from_secs(8);
 // A failed child is restarted on the owner sense's five-minute backstop,
 // not on a walk or an unrelated reconfiguration.
@@ -137,23 +137,45 @@ fn reply_is_rest(line: &[u8]) -> bool {
             if work.pid != 0 && work.active_agents == 0 && work.active_work.is_empty())
 }
 
-async fn ask(home: &Path, uid: libc::uid_t) -> bool {
+type PointerLookup = JoinHandle<io::Result<Option<PathBuf>>>;
+
+async fn ask(home: &Path, uid: libc::uid_t, pending: &mut Option<PointerLookup>) -> bool {
     let deadline = Instant::now() + ASK_BOUND;
-    let Ok(path) = socket_path(home) else {
-        return false;
-    };
-    if Instant::now() >= deadline {
-        return false;
-    }
-    // A long absolute path may still name an absent socket. If it exists
-    // but cannot fit in Linux's sockaddr_un.sun_path it is silent, not absent.
     let answer = time::timeout_at(deadline, async {
-        let connect = if path.as_os_str().as_bytes().len() < 108 {
-            UnixStream::connect(&path).await
-        } else {
-            fs::symlink_metadata(&path).and(Err(ErrorKind::InvalidData.into()))
+        // A stalled filesystem read must not stall the deadline or stdin EOF.
+        // Keep one lookup in flight, and never certify rest from a late lookup
+        // (the pointer can have been replaced in the meantime).
+        if let Some(late) = pending.as_mut() {
+            let _ = late.await;
+            *pending = None;
+        }
+        if Instant::now() >= deadline {
+            return Ok(false);
+        }
+        let home = home.to_owned();
+        let result = pending
+            .insert(task::spawn_blocking(move || {
+                let path = socket_path(&home)?;
+                if path.as_os_str().as_bytes().len() < 108 {
+                    return Ok(Some(path));
+                }
+                // A long path may still name an absent socket. If it exists
+                // but cannot fit in Linux's sun_path, it is silent, not absent.
+                match fs::symlink_metadata(&path) {
+                    Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+                    Err(e) => Err(e),
+                    Ok(_) => Err(ErrorKind::InvalidData.into()),
+                }
+            }))
+            .await;
+        *pending = None;
+        if Instant::now() >= deadline {
+            return Ok(false);
+        }
+        let Some(path) = result.map_err(io::Error::other)?? else {
+            return Ok(true);
         };
-        let mut socket = match connect {
+        let mut socket = match UnixStream::connect(&path).await {
             Ok(socket) => socket,
             Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
                 return Ok(true);
@@ -175,8 +197,7 @@ async fn ask(home: &Path, uid: libc::uid_t) -> bool {
         Ok(reply_is_rest(&line[..line.len() - 1]))
     })
     .await;
-    // Also bound an immediately-ready result after a delayed synchronous
-    // pointer read or a peer that kept the stream continuously readable.
+    // A continuously readable peer can complete without yielding to the timer.
     Instant::now() < deadline && matches!(answer, Ok(Ok(true)))
 }
 
@@ -311,8 +332,9 @@ async fn observe(home: &Path, uid: libc::uid_t, mut looks: watch::Receiver<u64>)
     let mut ear = HomeWatch::open(home)?;
     let mut seen = 0u64;
     let mut previous = None;
+    let mut pending = None;
     loop {
-        let rest = ask(home, uid).await;
+        let rest = ask(home, uid, &mut pending).await;
         if previous != Some(rest) {
             let answer = if rest { "rest" } else { "not-rest" };
             let ready = if previous.is_none() { "ready " } else { "" };
@@ -397,7 +419,7 @@ impl Sense {
         };
         if state.rest.replace(rest) != Some(rest) {
             drop(state);
-            super::sense(wake, SCOPE);
+            wake.push(DirtyKey::Hermes);
         }
     }
 }
@@ -414,7 +436,7 @@ impl Drop for Attached<'_> {
             let changed = state.rest.take().is_some();
             drop(state);
             if changed {
-                self.wake.push(DirtyKey::Unavailable(SCOPE.into()));
+                self.wake.push(DirtyKey::Hermes);
             }
         }
     }

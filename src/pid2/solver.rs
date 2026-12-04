@@ -378,6 +378,26 @@ fn file_fields(need:&Value) -> Result<FileFields,&'static str> {
 
 const HERMES_STILLNESS: &str = super::events::hermes_sense::KIND;
 
+fn stage_needs(stage:&Value) -> impl Iterator<Item=&Value> {
+    ["needs","until"].into_iter().flat_map(|field|stage.get(field).and_then(Value::as_array).into_iter().flatten())
+}
+
+fn is_hermes_need(need:&Value) -> bool {
+    need.get("kind").and_then(Value::as_str)==Some(HERMES_STILLNESS)
+}
+
+fn has_hermes_need(stage:&Value) -> bool {
+    stage_needs(stage).any(is_hermes_need)
+}
+
+fn hermes_stillness(senses:&super::events::Senses) -> Result<Option<String>,String> {
+    match senses.hermes.last_answer() {
+        Some(true) => Ok(None),
+        Some(false) => Err("pid2-await-hermes-stillness".into()),
+        None => Err("pid2-hermes-sense-unavailable".into()),
+    }
+}
+
 // Install only facts named by enabled routine needs, including until needs.
 fn visit_enabled_needs(mut visit: impl FnMut(&str,&Value,&Value)) -> Result<(),String> {
     let Some(db)=super::read_db()? else { return Ok(()); };
@@ -389,11 +409,7 @@ fn visit_enabled_needs(mut visit: impl FnMut(&str,&Value,&Value)) -> Result<(),S
         let raw:Vec<u8>=row.get(1).map_err(|e|e.to_string())?;
         let envelope:Value=serde_json::from_slice(&raw).map_err(|e|e.to_string())?;
         for stage in envelope.pointer("/routine/stages").and_then(Value::as_array).into_iter().flatten() {
-            for field in ["needs","until"] {
-                for need in stage.get(field).and_then(Value::as_array).into_iter().flatten() {
-                    visit(&routine,stage,need);
-                }
-            }
+            for need in stage_needs(stage) { visit(&routine,stage,need); }
         }
     }
     Ok(())
@@ -415,7 +431,7 @@ pub(super) fn watched_kernel() -> Result<super::events::kernel_senses::Watched,S
 
 pub(super) fn watched_hermes() -> Result<bool,String> {
     let mut watched=false;
-    visit_enabled_needs(|_,_,need| watched |= need.get("kind").and_then(Value::as_str)==Some(HERMES_STILLNESS))?;
+    visit_enabled_needs(|_,_,need| watched |= is_hermes_need(need))?;
     Ok(watched)
 }
 
@@ -524,11 +540,7 @@ fn needs(routine: &str, stage_line: &str, need_index: Option<usize>, need: &Valu
             if !Path::new(home).is_absolute() {return Err("pid2-kanban-home-invalid".into());}
             Ok(Some(senses.kernel.kanban(Path::new(home)).ok_or("pid2-kanban-sense-unavailable")?))
         },
-        HERMES_STILLNESS => match senses.hermes.last_answer() {
-            Some(true) => Ok(None),
-            Some(false) => Err("pid2-await-hermes-stillness".into()),
-            None => Err("pid2-hermes-sense-unavailable".into()),
-        },
+        HERMES_STILLNESS => hermes_stillness(senses),
         "observe-file" => {
             let path=need.get("path").and_then(Value::as_str).ok_or("pid2-file-path-missing")?;
             let fields=file_fields(need)?;
@@ -607,26 +619,27 @@ fn needs(routine: &str, stage_line: &str, need_index: Option<usize>, need: &Valu
     }
 }
 
-fn stage(routine: &str, stage: &Value, senses: &super::events::Senses, visiting: &mut Visiting) -> Result<(), String> {
+fn stage(routine: &str, stage: &Value, senses: &super::events::Senses, visiting: &mut Visiting, observe_only:bool) -> Result<(), String> {
     if held(routine)? { return Ok(()); }
     let name=stage.get("line").and_then(Value::as_str).ok_or("pid2-line-name-missing")?;
     if visiting.active.len()>=128 { return Err("pid2-dependency-depth-exceeded".into()); }
     let key=(routine.to_owned(),name.to_owned());
     if !visiting.active.insert(key.clone()) { return Err("pid2-dependency-cycle".into()); }
-    let result=stage_inner(routine,stage,senses,visiting);
+    let result=stage_inner(routine,stage,senses,visiting,observe_only);
     visiting.active.remove(&key);
     result
 }
-fn stage_inner(routine: &str, stage: &Value, senses: &super::events::Senses, visiting: &mut Visiting) -> Result<(), String> {
+fn stage_inner(routine: &str, stage: &Value, senses: &super::events::Senses, visiting: &mut Visiting, observe_only:bool) -> Result<(), String> {
     let name = stage.get("line").and_then(Value::as_str).ok_or("pid2-line-name-missing")?;
     if stage.get("do").is_some_and(|value| !value.is_null() && !value.is_array()) { return Err("pid2-do-not-array".into()); }
     if stage.get("until").is_some_and(|value| !value.is_null() && !value.is_array()) { return Err("pid2-until-not-array".into()); }
     let crossings=stage.get("do").and_then(Value::as_array);
+    let actions=stage.get("actions").and_then(Value::as_array);
     let until=stage.get("until").and_then(Value::as_array);
-    let mut kinds=["needs","until"].into_iter().flat_map(|key|stage.get(key).and_then(Value::as_array).into_iter().flatten()).filter_map(|n|n.get("kind").and_then(Value::as_str));
-    let hermes=kinds.clone().any(|kind|kind==HERMES_STILLNESS);
+    let hermes=has_hermes_need(stage);
     if hermes { senses.hermes.look(); }
-    let dynamic=hermes || kinds.any(|kind|matches!(kind,"await-netns"|"observe-link"|"observe-file"|"observe-kanban"|"observe-unit"|"observe-block-removed"|"observe-connector"));
+    let defer_actions=observe_only && crossings.into_iter().chain(actions).any(|steps|!steps.is_empty());
+    let dynamic=hermes || stage_needs(stage).filter_map(|n|n.get("kind").and_then(Value::as_str)).any(|kind|matches!(kind,"await-netns"|"observe-link"|"observe-file"|"observe-kanban"|"observe-unit"|"observe-block-removed"|"observe-connector"));
     // Migrate a retained boot election before replacing its old line row;
     // a repurposed line without an election must not keep the old value.
     if dynamic {
@@ -641,16 +654,21 @@ fn stage_inner(routine: &str, stage: &Value, senses: &super::events::Senses, vis
         drop(db);
         if removed!=0 {REVISION.fetch_add(1,Ordering::Relaxed);deed("line",&format!("{routine}/{name}"),"Reevaluate",None);}
     }
-    let separate_election=dynamic || crossings.is_some() || until.is_some() || stage.get("actions").and_then(Value::as_array).is_some_and(|a|!a.is_empty());
+    let separate_election=dynamic || crossings.is_some() || until.is_some() || actions.is_some_and(|a|!a.is_empty());
+    // Neither a conditional branch nor the until shortcut can bypass this
+    // fieldless gate. Regress a previous Done even on an observation-only wake.
+    if hermes {
+        if let Err(reason)=hermes_stillness(senses) {
+            return write_line(routine,name,None,"Waiting",Some(&reason));
+        }
+    }
     let check_until = |visiting: &mut Visiting| -> Result<(),String> {
         if let Some(conditions)=until {
             for condition in conditions { needs(routine,name,None,condition,senses,visiting,separate_election)?; }
         }
         Ok(())
     };
-    // The until shortcut can skip other preconditions, but it cannot declare
-    // a Hermes-gated line Done while the sense is unavailable or not at rest.
-    if (!hermes || senses.hermes.last_answer()==Some(true)) && !crossings.is_some_and(|steps|steps.iter().any(|step|step.get("route").is_some())) && until.is_some() && check_until(visiting).is_ok() {
+    if !defer_actions && !crossings.is_some_and(|steps|steps.iter().any(|step|step.get("route").is_some())) && until.is_some() && check_until(visiting).is_ok() {
         let mut db=crate::stats::open_db()?.lock().map_err(|_|"pid2-database-lock-poisoned")?;
         let tx=db.transaction().map_err(|e|e.to_string())?;
         tx.execute("INSERT OR IGNORE INTO pid2_completed(routine_id,line) SELECT ?1,?2 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(|e|e.to_string())?;
@@ -662,7 +680,7 @@ fn stage_inner(routine: &str, stage: &Value, senses: &super::events::Senses, vis
     let mut value = None;
     let mut need_trace=Vec::new();
     for (need_index,need) in stage.get("needs").and_then(Value::as_array).into_iter().flatten().enumerate() {
-        if let Some(branch)=need.get("when_line").and_then(Value::as_str) {
+        if let Some(branch)=need.get("when_line").and_then(Value::as_str).filter(|_|!is_hermes_need(need)) {
             resolve_line(routine,branch,senses,visiting)?;
             let selected=line(routine,branch)?.and_then(|x|x.0).ok_or("pid2-need-branch-unobserved")?;
             let expected=need.get("when_value").and_then(Value::as_str).unwrap_or("true");
@@ -684,8 +702,17 @@ fn stage_inner(routine: &str, stage: &Value, senses: &super::events::Senses, vis
         match observed {
             Ok(Some(v)) => value=Some(v),
             Ok(None) => {},
-            Err(reason) => { rearm_changed_needs(routine,stage,&needs_token(name,&need_trace),visiting)?; write_line(routine,name,None,"Waiting",Some(&reason))?; return Ok(()); }
+            Err(reason) => {
+                if !defer_actions { rearm_changed_needs(routine,stage,&needs_token(name,&need_trace),visiting)?; }
+                return write_line(routine,name,None,"Waiting",Some(&reason));
+            }
         }
+    }
+    if defer_actions {
+        // An observation can report readiness, not manufacture completion of
+        // a route, staff step or unit action. Keep an already completed line.
+        if line(routine,name)?.is_some_and(|(_,state)|state=="Done") { return Ok(()); }
+        return write_line(routine,name,None,"Waiting",Some("pid2-await-action-wake"));
     }
     let needs_fingerprint=needs_token(name,&need_trace);
     rearm_changed_needs(routine,stage,&needs_fingerprint,visiting)?;
@@ -820,7 +847,7 @@ fn stage_inner(routine: &str, stage: &Value, senses: &super::events::Senses, vis
     }
     let mut ordered: Vec<Result<usize,(String,String)>> = Vec::new();
     let mut units: Vec<(String,String)> = Vec::new();
-    for action in stage.get("actions").and_then(Value::as_array).into_iter().flatten() {
+    for action in actions.into_iter().flatten() {
         if let Some(branch) = action.get("when_line").and_then(Value::as_str) {
             let expected = action.get("when_value").and_then(Value::as_str).unwrap_or("true");
             if let Err(reason)=resolve_line(routine,branch,senses,visiting) { ordered.push(Err(("Held".into(),reason))); continue; }
@@ -946,6 +973,7 @@ fn stage_dependencies(routine:&str,stage:&Value)->HashSet<LineKey> {
     let mut out=HashSet::new();
     for key in ["needs","until"] {
         for need in stage.get(key).and_then(Value::as_array).into_iter().flatten() {
+            if is_hermes_need(need) {continue;}
             if let Some(line)=need.get("when_line").and_then(Value::as_str) {out.insert((routine.to_owned(),line.to_owned()));}
             if need.get("kind").and_then(Value::as_str)==Some("await-line") {
                 if let Some(line)=need.get("line").and_then(Value::as_str) {out.insert((need.get("routine_id").and_then(Value::as_str).unwrap_or(routine).to_owned(),line.to_owned()));}
@@ -994,10 +1022,10 @@ fn stage_matches(routine:&str,stage:&Value,key:&super::events::DirtyKey)->bool {
         DirtyKey::Line(id,line)=>return (id==routine && stage.get("line").and_then(Value::as_str)==Some(line)) || stage_dependencies(routine,stage).contains(&(id.clone(),line.clone())),
         DirtyKey::WaitingLook(lines)=>return stage.get("line").and_then(Value::as_str).is_some_and(|line|lines.contains(&(routine.to_owned(),line.to_owned()))) || stage_dependencies(routine,stage).iter().any(|line|lines.contains(line)),
         DirtyKey::Schedule=>return false,
+        DirtyKey::Hermes=>return has_hermes_need(stage),
         _=>{},
     }
-    let conditions=["needs","until"].into_iter().flat_map(|name|stage.get(name).and_then(Value::as_array).into_iter().flatten());
-    for need in conditions {
+    for need in stage_needs(stage) {
         let kind=need.get("kind").and_then(Value::as_str).unwrap_or("");
         let matches=match key {
             DirtyKey::Netns(name)=>kind=="await-netns" && need.get("name").and_then(Value::as_str)==Some(name),
@@ -1017,7 +1045,6 @@ fn stage_matches(routine:&str,stage:&Value,key:&super::events::DirtyKey)->bool {
             DirtyKey::Sense(scope)|DirtyKey::Offline(scope)|DirtyKey::Unavailable(scope)=>match scope.as_str() {
                 "mount"=>kind=="await-mount", "udev"=>kind=="await-device" || kind=="observe" || kind=="observe-block-removed" || kind=="observe-connector",
                 "netns"=>kind=="await-netns", "link"=>kind=="observe-link", "file"=>kind=="observe-file",
-                "hermes"=>kind==HERMES_STILLNESS,
                 "system"|"owner"=>(kind=="await-ready" && need.get("unit").and_then(Value::as_str).is_some_and(|u|unit_scope(u).is_ok_and(|s|s==*scope))) || (kind=="observe-unit" && need.get("scope").and_then(Value::as_str).unwrap_or("system")==scope), _=>false,
             },
             _=>false,
@@ -1063,9 +1090,25 @@ pub(super) fn reconcile(senses:&super::events::Senses,keys:Vec<super::events::Di
             stages.insert(line,stage.clone());
         }
     }
-    let mut queued=HashSet::new(); let mut retry=HashSet::new();
+    // Hermes changes, and the waiting fire's exact line look, are observations.
+    // A Line key for such a producer must not also select its action consumers.
+    let inputs:Vec<_>=keys.iter().map(|key| {
+        let look=match key { DirtyKey::Line(id,name)=>stages.get(&(id.clone(),name.clone())).is_some_and(has_hermes_need), _=>false };
+        let observation=look || *key==DirtyKey::Hermes;
+        (key,look,observation)
+    }).collect();
+    let mut queued=HashSet::new(); let mut retry=HashSet::new(); let mut actionable=HashSet::new();
     for (line,stage) in &stages {
-        for key in &keys {
+        for &(key,look,observation) in &inputs {
+            if look && !matches!(key,DirtyKey::Line(id,name) if id==&line.0 && name==&line.1) {continue;}
+            let hermes_wait_look=match key {
+                DirtyKey::WaitingLook(lines) if lines.contains(line) => has_hermes_need(stage),
+                DirtyKey::WaitingLook(lines) => {
+                    if stage_dependencies(&line.0,stage).iter().filter(|dep|lines.contains(*dep)).all(|dep|stages.get(dep).is_some_and(has_hermes_need)) {continue;}
+                    false
+                },
+                _ => false,
+            };
             if let DirtyKey::Device(subsystem,devpath,before,super::events::DeviceState::Absent)=key {
                 if subsystem=="block" {
                     for (index,need) in stage.get("needs").and_then(Value::as_array).into_iter().flatten().enumerate() {
@@ -1079,7 +1122,10 @@ pub(super) fn reconcile(senses:&super::events::Senses,keys:Vec<super::events::Di
             }
             if stage_matches(&line.0,stage,key) {
                 queued.insert(line.clone());
-                if !matches!(key,DirtyKey::Startup|DirtyKey::Offline(_)|DirtyKey::Unavailable(_)|DirtyKey::Job(_,_)|DirtyKey::Schedule|DirtyKey::WaitingLook(_)) {retry.insert(line.clone());}
+                if !observation && !hermes_wait_look {
+                    actionable.insert(line.clone());
+                    if !matches!(key,DirtyKey::Startup|DirtyKey::Offline(_)|DirtyKey::Unavailable(_)|DirtyKey::Job(_,_)|DirtyKey::Schedule|DirtyKey::WaitingLook(_)) {retry.insert(line.clone());}
+                }
             }
         }
     }
@@ -1102,13 +1148,14 @@ pub(super) fn reconcile(senses:&super::events::Senses,keys:Vec<super::events::Di
         queued.remove(&line);
         if remaining==0 {return Err("pid2-reconcile-iteration-limit".into());} remaining-=1;
         let Some(item)=stages.get(&line) else {continue;};
+        let observe_only=!actionable.contains(&line);
         let before=line_snapshot(&line.0,&line.1)?;
-        if let Err(error)=stage(&line.0,item,senses,&mut visiting) {write_line(&line.0,&line.1,None,"Held",Some(&error))?;}
+        if let Err(error)=stage(&line.0,item,senses,&mut visiting,observe_only) {write_line(&line.0,&line.1,None,"Held",Some(&error))?;}
         let after=line_snapshot(&line.0,&line.1)?;
-        if before!=after {
+        if before!=after && !observe_only {
             // A changed result dirties its consumers, not its own input.  A
             // second visit to this line requires a new key that it names.
-            if let Some(children)=reverse.get(&line) {let mut children:Vec<_>=children.iter().collect(); children.sort(); for child in children {if visiting.retry.contains(&line) {visiting.retry.insert(child.clone());} if queued.insert(child.clone()) {queue.push_back(child.clone());}}}
+            if let Some(children)=reverse.get(&line) {let mut children:Vec<_>=children.iter().collect(); children.sort(); for child in children {actionable.insert(child.clone()); if visiting.retry.contains(&line) {visiting.retry.insert(child.clone());} if queued.insert(child.clone()) {queue.push_back(child.clone());}}}
         }
     }
     Ok(())
