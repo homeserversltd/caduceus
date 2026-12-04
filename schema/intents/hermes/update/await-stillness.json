@@ -1,0 +1,16 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "hermes/update/await-stillness",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": true,
+  "returns": {
+    "waiting_entry_present": {"type": "boolean", "meaning": "Whether an entry for the held Hermes update stands in PID 2's queue after this ask."},
+    "mutationPerformed": {"type": "boolean", "meaning": "Whether this ask filed the entry; false when an entry already stood or none was filed."},
+    "entry_state": {"type": ["string", "null"], "enum": ["Waiting", "Queued", "Running", null], "meaning": "The entry's state as held by PID 2, or null when no entry stands."},
+    "firstMissingSignal": {"type": "string", "enum": ["none", "hermes-update-hermes-absent", "hermes-update-queue-write-failed"], "meaning": "The first missing signal: none on success, hermes-update-hermes-absent when the body carries no Hermes, or hermes-update-queue-write-failed when the queue could not be written."}
+  }
+}

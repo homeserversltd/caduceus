@@ -19,7 +19,7 @@
           "line": {"type": "string"},
           "select": {"type": "object", "properties": {"line": {"type":"string"}, "map": {"type":"object"}}, "additionalProperties":true},
           "needs": {"type": "array", "items": {"type": "object", "properties": {
-            "kind": {"type": "string", "enum": ["await-device", "await-mount", "await-line", "await-ready", "await-owner", "observe", "await-netns", "observe-link", "observe-file", "observe-unit", "observe-block-removed", "observe-connector", "observe-kanban"]},
+            "kind": {"type": "string", "enum": ["await-device", "await-mount", "await-line", "await-ready", "await-owner", "observe", "await-netns", "observe-link", "observe-file", "observe-unit", "observe-block-removed", "observe-connector", "observe-kanban", "await-hermes-stillness"], "description": "The await-hermes-stillness need is met only while the Hermes gateway's own answer names no work. It takes no other field."},
             "home": {"type": "string", "description": "For observe-kanban: the absolute Hermes home whose kanban.db and kanban/boards/*/kanban.db are heard: inotify IN_MODIFY on each kanban.db-wal and on the boards directory, a read-only read of task_events past the line's cursor on each wake, one deadline at the earliest claim_expires of a running card, and a pidfd on each running worker_pid. Never kanban.db-shm."},
             "name": {"type": "string"}, "netns": {"type": "string"}, "link": {"type": "string"},
             "properties": {"type": "object"}, "path": {"type": "string"},

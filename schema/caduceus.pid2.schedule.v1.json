@@ -1,6 +1,6 @@
 {
   "schema": "caduceus.pid2.schedule.v1",
-  "schema_version": "1.1.0",
+  "schema_version": "1.2.0",
   "role": "Caduceus PID-2 schedule registration",
   "authority": {"owner": "caduceus", "path": "schema/caduceus.pid2.schedule.v1.json"},
   "evolution": {"law": "additive-only", "unknown_fields_preserved": true, "missing_field_semantics": "Absent optional fields mean null; only the frozen kernel is required.", "storage_semantics": "Unknown fields are preserved in passage. The PID 2 registration store and its readbacks keep only seat-declared fields, including declared open objects whole."},
@@ -25,7 +25,8 @@
       "paused": {"type": ["object", "null"], "properties": {"reason": {"type": "string", "enum": ["drive-swap"]}, "at": {"type": "integer"}}, "additionalProperties": false, "description": "Set when a drive swap turned this row off. Absent or null: not paused."},
       "needs": {"type": "array", "items": {"type": "object", "properties": {
         "routine_id": {"type": "string"}, "line": {"type": "string"}
-      }, "additionalProperties": true}}
+      }, "additionalProperties": true}},
+      "on_unmet_need": {"type": ["string", "null"], "enum": ["wait", null], "description": "Absent or null: refuse the fire if any need is unmet. With wait, the fire waits until every need reads Done, then runs. While the fire waits, PID 2 looks at its needs once every sixty seconds and on each need's own event."}
     }, "additionalProperties": true}
   },
   "additionalProperties": true
