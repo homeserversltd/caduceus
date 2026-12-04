@@ -44,6 +44,8 @@ pub mod events;
 pub mod schedule;
 
 const SCHEMA: &str = "caduceus.pid2.routine.v1";
+const STILLNESS_ROUTINE: &str = "hermes-stillness";
+const STILLNESS_SCHEDULE: &str = "hermes-update-at-stillness";
 
 fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
@@ -77,6 +79,16 @@ fn tables(db: &rusqlite::Connection) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+// Keep the entry and listener decision in the same transaction. An absent
+// registration or one already disabled changes no row.
+fn disable_idle_stillness(tx: &rusqlite::Transaction<'_>) -> Result<bool, String> {
+    tx.execute(
+        "UPDATE pid2_registrations SET enabled=0 WHERE routine_id=?1 AND enabled<>0
+         AND NOT EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?2 AND state='Waiting')",
+        params![STILLNESS_ROUTINE, STILLNESS_SCHEDULE],
+    ).map(|changed| changed != 0).map_err(|error| error.to_string())
 }
 
 /// The boot id is compared and runtime rows are cleared atomically; registrations survive.
@@ -120,6 +132,8 @@ pub fn reset_gate() -> Result<bool, String> {
     } else {
         tx.execute("UPDATE pid2_fires SET state='Interrupted',finished_at=?1,first_missing_signal='pid2-fire-interrupted' WHERE state IN ('Queued','Running')", [now()]).map_err(|e| e.to_string())?;
     }
+    // This runs before subscriptions start, so no routine wake is needed.
+    disable_idle_stillness(&tx)?;
     tx.commit().map_err(|e| e.to_string())?;
     drop(db);
     if changed {for (id,fire,_,_,_,_,_,_,_,state) in interrupted { if state!="Interrupted" {schedule::fire_deed(&id,&fire,"Interrupted",0,Some("pid2-fire-interrupted-by-boot"));} }}

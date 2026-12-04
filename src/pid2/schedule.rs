@@ -8,6 +8,7 @@ use std::time::Duration;
 mod conductor;
 
 const SCHEMA: &str = "caduceus.pid2.schedule.v1";
+const UPDATE_NOW_BAND: &str = "appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now";
 
 pub(super) fn fire_deed(id:&str,fire:&str,outcome:&str,duration_ms:i64,signal:Option<&str>) {
     let _=crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({"organ":"pid2","kind":"schedule-fire","level":"info","ok":signal.is_none(),"message":"schedule fire","correlation_id":fire,"attributes_redacted":{"who":"caduceus","verb":"schedule-fire","target":id,"outcome":outcome,"duration_ms":duration_ms,"fire_id":fire,"first_missing_signal":signal}}));
@@ -77,11 +78,26 @@ fn signal_fire(fire:&str,row:&Value) {
         if let Ok(bytes)=serde_json::to_vec(row) {let _=socket.send_to_addr(&bytes,&address);}
     }
 }
-fn commit_terminal(tx:rusqlite::Transaction<'_>,id:&str,fire:&str,changed:usize) -> Result<(),String> {
+fn disarm_after_terminal(tx: &rusqlite::Transaction<'_>, id: &str, changed: usize) -> Result<bool, String> {
+    if changed != 0 && id == super::STILLNESS_SCHEDULE {
+        super::disable_idle_stillness(tx)
+    } else {
+        Ok(false)
+    }
+}
+fn notify_stillness_disabled(disarmed: bool) {
+    if disarmed {
+        if let Err(error) = super::events::notify_routine(super::STILLNESS_ROUTINE) {
+            eprintln!("pid2-stillness-disable-wake: {error}");
+        }
+    }
+}
+fn commit_terminal(tx:rusqlite::Transaction<'_>,id:&str,fire:&str,changed:usize) -> Result<bool,String> {
+    let disarmed=disarm_after_terminal(&tx,id,changed)?;
     let row=if changed!=0 {fire_row(&tx,id,fire)?} else {None};
     tx.commit().map_err(|e|e.to_string())?;
     if let Some(row)=row {signal_fire(fire,&row);}
-    Ok(())
+    Ok(disarmed)
 }
 pub(super) fn wake_interrupted() -> Result<(),String> {
     let Some(db)=super::read_db()? else {return Ok(());};
@@ -331,6 +347,7 @@ pub(super) fn recheck_waiting() -> Result<bool, String> {
     let mut db = crate::stats::open_db()?.lock().map_err(|_| "pid2-database-lock-poisoned")?;
     let tx = db.transaction().map_err(|e| e.to_string())?;
     let mut still_waiting = false;
+    let mut disarmed = false;
     let mut transitions = Vec::new();
     for (id, fire, raw) in waiting_rows(&tx)? {
         let env: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
@@ -341,10 +358,11 @@ pub(super) fn recheck_waiting() -> Result<bool, String> {
         };
         let now = super::now();
         let row = if let Some(signal) = &signal {
-            tx.execute("UPDATE pid2_fires SET state='Refused',finished_at=?3,first_missing_signal=?4
+            let changed = tx.execute("UPDATE pid2_fires SET state='Refused',finished_at=?3,first_missing_signal=?4
                         WHERE schedule_id=?1 AND fire_id=?2 AND state='Waiting'",
                        params![id, fire, now, signal]).map_err(|e| e.to_string())?;
             advance_slot(&tx, &id, &fire)?;
+            disarmed |= disarm_after_terminal(&tx, &id, changed)?;
             fire_row(&tx, &id, &fire)?
         } else {
             tx.execute("UPDATE pid2_fires SET state='Queued',queued_at=?3,
@@ -357,6 +375,7 @@ pub(super) fn recheck_waiting() -> Result<bool, String> {
     }
     tx.commit().map_err(|e| e.to_string())?;
     drop(db);
+    notify_stillness_disabled(disarmed);
     for (id, fire, signal, row) in transitions {
         if let Some(row) = row { signal_fire(&fire, &row); }
         fire_deed(&id, &fire, if signal.is_some() { "Refused" } else { "Queued" }, 0, signal.as_deref());
@@ -387,9 +406,10 @@ fn queue_with_id(id:&str,trigger:&str,slot:Option<i64>,fire_id:&str,waiter:bool)
     };
     let now=super::now();
     let order:i64=tx.query_row("SELECT COALESCE(MAX(queue_order),0)+1 FROM pid2_fires",[],|r|r.get(0)).map_err(|e|e.to_string())?;
-    tx.execute("INSERT INTO pid2_fires(schedule_id,fire_id,trigger,state,queued_at,finished_at,first_missing_signal,slot,queue_order) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(schedule_id) DO UPDATE SET fire_id=excluded.fire_id,trigger=excluded.trigger,state=excluded.state,queued_at=excluded.queued_at,started_at=NULL,finished_at=excluded.finished_at,duration_ms=NULL,first_missing_signal=excluded.first_missing_signal,rsync_exit_code=NULL,final_file_count=NULL,final_total_bytes=NULL,slot=excluded.slot,queue_order=excluded.queue_order",params![id,fire_id,trigger,state,now,if signal.is_some(){Some(now)}else{None},signal,slot,order]).map_err(|e|e.to_string())?;
-    if signal.is_some() {advance_slot(&tx,id,&fire_id)?;}
+    let changed=tx.execute("INSERT INTO pid2_fires(schedule_id,fire_id,trigger,state,queued_at,finished_at,first_missing_signal,slot,queue_order) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(schedule_id) DO UPDATE SET fire_id=excluded.fire_id,trigger=excluded.trigger,state=excluded.state,queued_at=excluded.queued_at,started_at=NULL,finished_at=excluded.finished_at,duration_ms=NULL,first_missing_signal=excluded.first_missing_signal,rsync_exit_code=NULL,final_file_count=NULL,final_total_bytes=NULL,slot=excluded.slot,queue_order=excluded.queue_order",params![id,fire_id,trigger,state,now,if signal.is_some(){Some(now)}else{None},signal,slot,order]).map_err(|e|e.to_string())?;
+    let disarmed=if signal.is_some() {advance_slot(&tx,id,&fire_id)?;disarm_after_terminal(&tx,id,changed)?} else {false};
     tx.commit().map_err(|e|e.to_string())?;drop(db);
+    notify_stillness_disabled(disarmed);
     if let Some(signal)=signal {fire_deed(id,&fire_id,"Refused",0,Some(&signal));return Err(signal);}
     if state == "Waiting" { fire_deed(id, fire_id, "Waiting", 0, None); }
     if let Err(signal)=super::events::notify_schedule() {
@@ -477,8 +497,9 @@ pub fn execute(id:&str) -> Result<bool,String> {
                 let tx=db.transaction().map_err(|e|e.to_string())?;
                 let changed=tx.execute("UPDATE pid2_fires SET state='Refused',finished_at=?3,first_missing_signal='pid2-routine-held' WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",params![id,fire,super::now()]).map_err(|e|e.to_string())?;
                 if changed!=0 {advance_slot(&tx,id,&fire)?;}
-                commit_terminal(tx,id,&fire,changed)?;
+                let disarmed=commit_terminal(tx,id,&fire,changed)?;
                 drop(db);
+                notify_stillness_disabled(disarmed);
                 if changed!=0 {fire_deed(id,&fire,"Refused",0,Some("pid2-routine-held"));}
                 return Ok(changed!=0);
             },
@@ -501,7 +522,11 @@ pub fn execute(id:&str) -> Result<bool,String> {
         Readiness::Refused(signal) => {
             let changed=tx.execute("UPDATE pid2_fires SET state='Refused',finished_at=?3,first_missing_signal=?4 WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",params![id,fire,super::now(),signal]).map_err(|e|e.to_string())?;
             if changed!=0 {advance_slot(&tx,id,&fire)?;}
-            commit_terminal(tx,id,&fire,changed)?;drop(db);if changed!=0 {fire_deed(id,&fire,"Refused",0,Some(&signal));}return Ok(changed!=0);
+            let disarmed=commit_terminal(tx,id,&fire,changed)?;
+            drop(db);
+            notify_stillness_disabled(disarmed);
+            if changed!=0 {fire_deed(id,&fire,"Refused",0,Some(&signal));}
+            return Ok(changed!=0);
         },
     }
     let baseline_query=if band=="storage/backup/mirror/pull" {"SELECT file_count,total_bytes FROM mirror_pull_baselines WHERE schedule_id=?1"} else {"SELECT file_count,total_bytes FROM pid2_sync_baselines WHERE schedule_id=?1"};
@@ -528,7 +553,17 @@ pub fn execute(id:&str) -> Result<bool,String> {
     let deadline=std::time::Instant::now() + budget;
     let export_signal=if conduct {conductor::export(deadline)} else {None};
     let crossing_band=if nas_sync {"storage/backup/nas-sync/sync"} else if forgejo {"storage/backup/forgejo/backup-b2/run"} else {&band};
-    let (mut state,mut signal,exit,counts)=if forgejo && bucket.is_none() {
+    let (mut state,mut signal,exit,counts)=if band==UPDATE_NOW_BAND {
+        // The claim has committed. Use the ordinary launch receipt, not the
+        // backup envelope or the detached update's eventual result.
+        let launch=crate::shared::harmonia::start_update_now_json();
+        if launch["ok"].as_bool()==Some(true) {
+            ("Done",None,None,None)
+        } else {
+            let signal=launch["firstMissingSignal"].as_str().ok_or("pid2-schedule-update-now-signal-missing")?;
+            ("Failed",Some(signal.to_owned()),None,None)
+        }
+    } else if forgejo && bucket.is_none() {
         ("Refused",Some("pid2-schedule-forgejo-bucket-invalid".to_owned()),None,None)
     } else {match crate::gate::snake::schedule_crossing(crossing_band,&input,if conduct {deadline.saturating_duration_since(std::time::Instant::now())} else {budget}) {
         Err(signal)=>("Failed",Some(signal),None,None),
@@ -564,24 +599,30 @@ pub fn execute(id:&str) -> Result<bool,String> {
             tx.execute("INSERT INTO pid2_sync_baselines(schedule_id,file_count,total_bytes,updated_at,fire_id) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(schedule_id) DO UPDATE SET file_count=excluded.file_count,total_bytes=excluded.total_bytes,updated_at=excluded.updated_at,fire_id=excluded.fire_id",params![id,f,b,super::now(),fire]).map_err(|e|e.to_string())?;
         }
     }}
-    commit_terminal(tx,id,&fire,changed)?;drop(db);
+    let disarmed=commit_terminal(tx,id,&fire,changed)?;
+    drop(db);
+    notify_stillness_disabled(disarmed);
     if changed!=0 {fire_deed(id,&fire,state,elapsed,signal.as_deref());}
     Ok(changed!=0)
     })();
     if let Err(signal)=&result {
         // The cached connection or its mutex may itself be the failure.  Use
         // a fresh write connection and touch only the claimed running fire.
-        let recovery=(|| -> Result<usize,String> {
+        let recovery=(|| -> Result<(usize,bool),String> {
             let mut db=rusqlite::Connection::open_with_flags(crate::stats::db_path(),rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(|e|e.to_string())?;
             db.busy_timeout(Duration::from_secs(5)).map_err(|e|e.to_string())?;
             let tx=db.transaction().map_err(|e|e.to_string())?;
             let changed=tx.execute("UPDATE pid2_fires SET state='Failed',finished_at=?3,first_missing_signal=?4 WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",params![id,fire,super::now(),signal]).map_err(|e|e.to_string())?;
             if changed!=0 {advance_slot(&tx,id,&fire)?;}
-            commit_terminal(tx,id,&fire,changed)?;
-            Ok(changed)
+            let disarmed=commit_terminal(tx,id,&fire,changed)?;
+            Ok((changed,disarmed))
         })();
         match recovery {
-            Ok(changed) if changed!=0=>{fire_deed(id,&fire,"Failed",0,Some(signal));return Ok(true);},
+            Ok((changed,disarmed)) if changed!=0=>{
+                notify_stillness_disabled(disarmed);
+                fire_deed(id,&fire,"Failed",0,Some(signal));
+                return Ok(true);
+            },
             Ok(_)=>{},
             Err(error)=>eprintln!("pid2-fire-failure-record-unavailable: {error}"),
         }
