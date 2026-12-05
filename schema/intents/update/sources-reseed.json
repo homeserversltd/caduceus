@@ -71,31 +71,21 @@
       "type": "string",
       "meaning": "Exception class when the front door catches an unhandled stop exception."
     },
+    "detail": {
+      "type": "string",
+      "meaning": "Diagnostic detail (OS, JSON, or validation error text) accompanying a refusal signal."
+    },
     "firstMissingSignal": {
       "type": "string",
-      "meaning": "The helper prefixes named validation errors and free-form OS/JSON diagnostics; the write branch uses a separate prefix.",
+      "meaning": "Named outcome or refusal signal; diagnostic error text rides in detail.",
       "enum": [
-        "agathodaimon-source-map-reseed-source-map-credential-material-forbidden",
-        "agathodaimon-source-map-reseed-source-map-required",
-        "agathodaimon-source-map-reseed-source-map-component-invalid",
-        "agathodaimon-source-map-reseed-source-map-entry-invalid",
-        "agathodaimon-source-map-reseed-source-map-ref-required",
-        "agathodaimon-source-map-reseed-source-map-candidates-required",
-        "agathodaimon-source-map-reseed-source-map-candidate-invalid",
-        "agathodaimon-source-map-reseed-source-map-git-url-required",
-        "agathodaimon-source-map-reseed-source-map-git-url-invalid",
-        "agathodaimon-source-map-reseed-source-map-selector-required",
-        "agathodaimon-source-map-reseed-source-map-local-checkout-path-invalid",
-        "agathodaimon-source-map-reseed-source-map-candidate-kind-invalid",
-        "agathodaimon-source-map-reseed-certificate-json-invalid",
-        "agathodaimon-source-map-reseed-certificate-must-be-object",
-        "agathodaimon-source-map-reseed-certificate-schema-invalid",
-        "agathodaimon-source-map-reseed-certificate-sources-duplicate",
+        "agathodaimon-source-map-missing",
+        "agathodaimon-source-map-invalid",
+        "agathodaimon-source-map-reseed-failed",
+        "agathodaimon-lib-source-map-arguments-invalid",
+        "agathodaimon-source-map-command-invalid",
         "agathodaimon-stop-raised",
         "none"
-      ],
-      "patterns": [
-        "^agathodaimon-source-map-reseed-(?:\\[Errno [0-9]+\\] [\\s\\S]+|[\\s\\S]+: line [0-9]+ column [0-9]+ \\(char [0-9]+\\)|write-failed: [\\s\\S]+)$"
       ]
     }
   }

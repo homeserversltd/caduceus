@@ -23,7 +23,11 @@
     "deed": {"type": "string", "const": "unwritten", "meaning": "The deed path raised while trying to report the outcome."},
     "step": {"type": "string", "meaning": "Failing phase, present on the stop's refusal.", "enum": ["shape", "config", "scratch", "stale", "run", "status", "items", "request"]},
     "reason": {
-      "type": "string", "meaning": "Legacy refusal token or fixed stale-row message, not firstMissingSignal.",
+      "type": "string", "meaning": "Legacy refusal token or fixed stale-row message retained beside firstMissingSignal.",
+      "enum": ["actuator-envelope-invalid", "metadata-invalid", "request-too-large", "request-invalid", "request-unavailable", "request-deadline-exceeded", "config-unavailable", "config-invalid", "config-update-active", "config-write-failed", "scratch-root-invalid", "scratch-unit-name-required", "bucket-invalid", "buckets-invalid", "bucket-not-configured", "bucket-row-duplicate", "bucket-prefix-invalid", "items-invalid", "item-path-invalid", "bucket changed; refresh before saving", "bucket-run-active", "systemd-unavailable", "finished-unit-stop-failed", "finished-unit-reset-failed", "finished-unit-release-failed"]
+    },
+    "firstMissingSignal": {
+      "type": "string", "meaning": "Refusal signal emitted by the stop (mirrors reason on refusal).",
       "enum": ["actuator-envelope-invalid", "metadata-invalid", "request-too-large", "request-invalid", "request-unavailable", "request-deadline-exceeded", "config-unavailable", "config-invalid", "config-update-active", "config-write-failed", "scratch-root-invalid", "scratch-unit-name-required", "bucket-invalid", "buckets-invalid", "bucket-not-configured", "bucket-row-duplicate", "bucket-prefix-invalid", "items-invalid", "item-path-invalid", "bucket changed; refresh before saving", "bucket-run-active", "systemd-unavailable", "finished-unit-stop-failed", "finished-unit-reset-failed", "finished-unit-release-failed"]
     }
   }
