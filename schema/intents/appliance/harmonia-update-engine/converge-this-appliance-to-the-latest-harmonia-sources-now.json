@@ -24,6 +24,21 @@
       "type": "string",
       "meaning": "Key=value launch response."
     },
+    "receiptPayload": {
+      "type": [
+        "object",
+        "string",
+        "null"
+      ],
+      "meaning": "Parsed structured JSON receipt from Harmonia or legacy key=value body."
+    },
+    "intent_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Optional caduceus.staff.v1 intent_id carried into Harmonia."
+    },
     "firstMissingSignal": {
       "type": "string",
       "meaning": "Fixed launch outcomes are enumerated. Open forms include caduceus-harmonia-route-missing:<route>, caduceus-index-child-missing:<name>, caduceus-index-child-invalid:<name>, and crossing or operating-system error text. A gate refusal is a caduceus.staff.receipt.v1, not the successful leaf response; admission configuration errors are also fixed literals. These fields describe the direct update-now door; the Ruyi road wraps its answer separately.",

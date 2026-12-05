@@ -5,10 +5,11 @@
   "authority": {"owner": "caduceus", "path": "schema/harmonia.run_profile.v1.json"},
   "evolution": {"law": "additive-only", "missing_field_semantics": "Absent optional fields mean null", "unknown_fields_preserved": true},
   "required": ["schema", "run_id", "ok"],
-  "optional": ["changed", "mutation", "mode", "profile_id", "identity", "identity_source", "module_count", "operation_count", "config_proposal_count", "run_duration_ms", "first_missing_signal", "module_spine_entered", "selected_profile", "suite_ok", "steps", "module_artifact_debt", "engine_debt", "overall_ok", "degraded", "config_surfaces", "extends", "base_profile_id", "union_module_count", "excluded_module_ids", "observed", "could_change_to", "attempt", "final_receipt", "notify", "touch"],
+  "optional": ["changed", "mutation", "mode", "profile_id", "identity", "identity_source", "module_count", "operation_count", "config_proposal_count", "run_duration_ms", "first_missing_signal", "module_spine_entered", "selected_profile", "suite_ok", "steps", "module_artifact_debt", "engine_debt", "overall_ok", "degraded", "config_surfaces", "extends", "base_profile_id", "union_module_count", "excluded_module_ids", "observed", "could_change_to", "attempt", "final_receipt", "notify", "touch", "intent_id"],
   "fields": {
     "schema": {"type": "string", "const": "harmonia.run_profile.v1"},
     "run_id": {"type": "string"},
+    "intent_id": {"type": ["string", "null"], "description": "Optional caduceus.staff.v1 intent_id carried when invoked by the Caduceus serve."},
     "ok": {"type": "boolean"},
     "changed": {"type": "boolean"},
     "mutation": {"type": "boolean"},

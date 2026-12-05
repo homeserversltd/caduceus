@@ -39,6 +39,13 @@
       ],
       "meaning": "Parsed child JSON or the unparsed key=value body."
     },
+    "intent_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Optional caduceus.staff.v1 intent_id carried into Harmonia."
+    },
     "rawChildStdout": {
       "type": "string",
       "meaning": "The child output as returned by the crossing."
