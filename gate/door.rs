@@ -392,6 +392,19 @@ async fn read_payload(
             if !value.is_object() {
                 return Err(DoorFailure::new(StatusCode::BAD_REQUEST, "caduceus-request-body-object-required"));
             }
+            if value.get("schema").and_then(Value::as_str) == Some(crate::protocol::SCHEMA_ID) {
+                let mut object = match value.get("payload") {
+                    None | Some(Value::Null) => Map::new(),
+                    Some(Value::Object(map)) => map.clone(),
+                    Some(_) => {
+                        return Err(DoorFailure::new(StatusCode::BAD_REQUEST, "caduceus-request-body-object-required"));
+                    }
+                };
+                if let Some(flags) = value.get("flags").filter(|flags| !flags.is_null()) {
+                    object.entry("flags".to_string()).or_insert_with(|| flags.clone());
+                }
+                return Ok(Value::Object(object));
+            }
             Ok(value)
         }
         _ => Err(DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-generic-body-declaration-invalid")),
