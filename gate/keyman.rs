@@ -68,8 +68,37 @@ fn plan(verb: &str, payload: &Value) -> Result<(Vec<String>, Option<Value>, bool
         "create-key" => {
             let target = valid_string(payload, "target")?;
             if !matches!(target, "vault" | "external" | "both") { return Err(()); }
-            let strategy = strategy()?; let password = valid_string(payload, "password")?;
-            Ok((vec!["--target".into(),target.into(),"--strategy".into(),strategy.into()], Some(json!({"password":password,"planned":planned})), planned))
+            let strategy = strategy()?;
+            let password = valid_string(payload, "password")?;
+            let mut body = Map::new();
+            body.insert("password".into(), json!(password));
+            body.insert("planned".into(), json!(planned));
+            if matches!(target, "vault" | "both") {
+                let old_vault_password = valid_string(payload, "old_vault_password")?;
+                body.insert("old_vault_password".into(), json!(old_vault_password));
+            }
+            if matches!(target, "external" | "both") {
+                let Some(Value::Object(passwords)) = payload.get("old_device_passwords") else {
+                    return Err(());
+                };
+                if passwords.is_empty()
+                    || !passwords.iter().all(|(device, password)| {
+                        device_valid(device)
+                            && device.starts_with("/dev/")
+                            && password.as_str().is_some_and(|s| {
+                                !s.trim().is_empty() && !s.contains('\0')
+                            })
+                    })
+                {
+                    return Err(());
+                }
+                body.insert("old_device_passwords".into(), Value::Object(passwords.clone()));
+            }
+            Ok((
+                vec!["--target".into(), target.into(), "--strategy".into(), strategy.into()],
+                Some(Value::Object(body)),
+                planned,
+            ))
         },
         "update-key" => {
             let device = valid_string(payload, "device")?; if !device_valid(device) { return Err(()); }
