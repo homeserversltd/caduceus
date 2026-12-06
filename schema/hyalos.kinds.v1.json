@@ -15,7 +15,7 @@
   "held",
   "error"
  ],
- "note": "First matching rule wins. A rule matches when every field it names matches: organ and verb exactly; kind exactly or one of a list; outcome exactly (lower-cased); signal exactly; bad true when the event's ok is false or its outcome, lower-cased, is in bad_outcomes, bad false when not. A rule gives the row's kind and level.",
+ "note": "First matching rule wins. A rule matches when every field it names matches: organ and verb exactly; kind exactly or one of a list; outcome exactly (lower-cased); signal exactly; bad true when the event's ok is false or its outcome, lower-cased, is in bad_outcomes, bad false when not; updated true when attributes_redacted.updated_count is a u64 greater than zero, updated false otherwise. A rule gives the row's kind and level.",
  "rules": [
   {
    "organ": "harmonia",
@@ -25,6 +25,18 @@
     "harmonia.transaction"
    ],
    "bad": true,
+   "row": {
+    "kind": "run",
+    "level": 1
+   }
+  },
+  {
+   "organ": "harmonia",
+   "kind": [
+    "harmonia.run_profile",
+    "harmonia.run_profile.v1"
+   ],
+   "updated": true,
    "row": {
     "kind": "run",
     "level": 1

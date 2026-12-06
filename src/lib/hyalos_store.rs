@@ -227,6 +227,8 @@ struct Rule {
     outcome: Option<String>,
     signal: Option<String>,
     bad: Option<bool>,
+    #[serde(default)]
+    updated: Option<bool>,
     row: Class,
 }
 
@@ -297,6 +299,11 @@ impl Policy {
             .or_else(|| fields["outcome"].as_str());
         let outcome_is = |name: &str| outcome.is_some_and(|value| value.eq_ignore_ascii_case(name));
         let bad = !event.ok || self.table.bad_outcomes.iter().any(|name| outcome_is(name));
+        let updated = event
+            .attributes_redacted
+            .get("updated_count")
+            .and_then(Value::as_u64)
+            .is_some_and(|count| count > 0);
         self.table
             .rules
             .iter()
@@ -313,6 +320,7 @@ impl Policy {
                         .as_deref()
                         .is_none_or(|name| signal == Some(name))
                     && rule.bad.is_none_or(|expected| expected == bad)
+                    && rule.updated.is_none_or(|expected| expected == updated)
             })
             .map(|rule| (&rule.row, bad))
             .ok_or("seat-no-match")
