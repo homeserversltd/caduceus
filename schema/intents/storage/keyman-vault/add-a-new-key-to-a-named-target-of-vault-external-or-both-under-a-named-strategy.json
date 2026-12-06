@@ -26,6 +26,22 @@
         "meaning": "Password; nonblank after trimming and containing no NUL. Sent on stdin; the aggregate serialized child document has a 65536-byte cap.",
         "secret": true
       },
+      "old_vault_password": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "meaning": "Current passphrase for the system vault; required when target is vault or both. Verified before any key change.",
+        "secret": true
+      },
+      "old_device_passwords": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "meaning": "Map of mounted NAS device path (/dev/...) to its current passphrase; required when target is external or both. Verified before any key change.",
+        "secret": true
+      },
       "planned": {
         "type": [
           "boolean",
