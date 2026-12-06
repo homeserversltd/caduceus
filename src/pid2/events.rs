@@ -2,7 +2,7 @@
 use futures_util::{FutureExt, StreamExt};
 use serde_json::Value;
 use std::{collections::{HashMap, HashSet, VecDeque}, ffi::CString, io::{Read, Seek, SeekFrom, Write}, os::fd::{AsRawFd, FromRawFd, OwnedFd}, path::PathBuf, sync::{Arc, Mutex, OnceLock, RwLock, atomic::{AtomicBool, Ordering}}, time::Duration};
-use tokio::{io::{unix::AsyncFd, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Interest}, sync::{mpsc, watch}};
+use tokio::{io::{unix::AsyncFd, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Interest}, sync::{mpsc, oneshot, watch}};
 use zbus::{Connection, Message, MatchRule, MessageStream, Proxy, message::Type, zvariant::{OwnedObjectPath, OwnedValue}};
 
 #[path="kernel_senses.rs"]
@@ -401,12 +401,17 @@ fn owner_manager_changed(updates: &watch::Sender<u64>, unit: Option<&str>, was_u
     updates.send_modify(|fence|if went_down {*fence=fence.wrapping_add(1);});
 }
 
-async fn wait_for_owner_manager(updates: &mut watch::Receiver<u64>, unit: &str) -> Option<u64> {
+fn signal_startup_settled(ready: &mut Option<oneshot::Sender<()>>) {
+    if let Some(ready)=ready.take() { let _=ready.send(()); }
+}
+
+async fn wait_for_owner_manager(updates: &mut watch::Receiver<u64>, unit: &str, startup_ready: &mut Option<oneshot::Sender<()>>) -> Option<u64> {
     loop {
         // Mark the current notification before reading the cache so a change
         // during that read stays pending even if the task has not parked yet.
         let fence=*updates.borrow_and_update();
         if owner_manager_active(unit) {return Some(fence);}
+        signal_startup_settled(startup_ready);
         updates.changed().await.ok()?;
     }
 }
@@ -449,8 +454,9 @@ async fn streams(conn: &Connection, scope: &str) -> Result<(MessageStream,String
     Ok((incoming,owner))
 }
 
-async fn watch_systemd(tx: Wake, online: Arc<AtomicBool>,mut config:tokio::sync::watch::Receiver<()>,manager_updates:watch::Sender<u64>) {
+async fn watch_systemd(tx: Wake, online: Arc<AtomicBool>,mut config:tokio::sync::watch::Receiver<()>,manager_updates:watch::Sender<u64>,startup_ready:oneshot::Sender<()>) {
     use crate::stats::indicators::unit_state;
+    let mut startup_ready=Some(startup_ready);
     let mut refresh=true;
     loop {
         if refresh {
@@ -467,7 +473,9 @@ async fn watch_systemd(tx: Wake, online: Arc<AtomicBool>,mut config:tokio::sync:
             if watched!=units || owner_unit!=manager {return Err("pid2-unit-watch-reconfigured".into());}
             install_scope("system",watched.clone(),owner_unit.clone());
             unit_state::set_online("system",true);
-            online.store(true,Ordering::Release); sense(&tx,"system");
+            online.store(true,Ordering::Release);
+            signal_startup_settled(&mut startup_ready);
+            sense(&tx,"system");
             owner_manager_changed(&manager_updates,owner_unit.as_deref(),&mut manager_was_up);
             loop {
                 let item = if let Some(message)=pending.pop_front() { Some(Ok(message)) } else { tokio::select! {
@@ -513,6 +521,11 @@ async fn watch_systemd(tx: Wake, online: Arc<AtomicBool>,mut config:tokio::sync:
         clear_installed("system");
         crate::stats::indicators::unit_state::set_online("system",false);
         online.store(false,Ordering::Release); tx.offline("system");
+        if let Some(ready)=startup_ready.take() {
+            // The owner watcher also needs a first outcome when there is no system snapshot.
+            manager_updates.send_modify(|_| {});
+            let _=ready.send(());
+        }
         let reconfigured=matches!(&connected,Err(error) if error=="pid2-unit-watch-reconfigured");
         let owner_changed=matches!(&connected,Err(error) if error=="pid2-systemd-owner-changed");
         if let Err(error)=connected { if !reconfigured {eprintln!("pid2-system-systemd-watch: {error}");} }
@@ -617,19 +630,27 @@ pub fn owner_sense_cli() -> i32 {
     } }
 }
 
-async fn watch_owner(tx: Wake, online: Arc<AtomicBool>,mut config:tokio::sync::watch::Receiver<()>,mut manager_updates:watch::Receiver<u64>) {
+async fn watch_owner(tx: Wake, online: Arc<AtomicBool>,mut config:tokio::sync::watch::Receiver<()>,mut manager_updates:watch::Receiver<u64>,startup_ready:oneshot::Sender<()>) {
+    let mut startup_ready=Some(startup_ready);
+    if scoped_units("owner").is_empty() {
+        signal_startup_settled(&mut startup_ready);
+    } else {
+        // A cold system cache is not evidence of an inactive manager.
+        let _=manager_updates.changed().await;
+    }
     loop {
         let uid=owner_uid();
         let unit=uid.as_ref().ok().copied().map(owner_manager_unit);
         let fence=if let Some(unit)=unit.as_deref() {
             if !owner_manager_installed(unit) {tx.reconfigure.send_replace(());}
-            let Some(fence)=wait_for_owner_manager(&mut manager_updates,unit).await else {return;};
+            let Some(fence)=wait_for_owner_manager(&mut manager_updates,unit,&mut startup_ready).await else {return;};
             fence
         } else { 0 }; // Unavailable owner account: keep the existing error/retry path.
         if let Err(error)=refresh_units() {
             eprintln!("pid2-owner-unit-config: {error}");
         }
         let watched=scoped_units("owner");
+        if watched.is_empty() { signal_startup_settled(&mut startup_ready); }
         let connected = async {
             let executable=std::env::current_exe().map_err(|e|e.to_string())?;
             let uid=uid?;
@@ -666,7 +687,14 @@ async fn watch_owner(tx: Wake, online: Arc<AtomicBool>,mut config:tokio::sync::w
                 let line=String::from_utf8(std::mem::take(&mut bytes)).map_err(|_|"pid2-owner-child-protocol-invalid")?;
                 match line.as_str() {
                     "syncing" => { if online.load(Ordering::Acquire) {crate::stats::indicators::unit_state::set_online("owner",false); online.store(false,Ordering::Release); tx.offline("owner");} },
-                    "ready" => { if watched!=scoped_units("owner") {return Err("pid2-unit-watch-reconfigured".into());} set_installed("owner",watched.clone()); crate::stats::indicators::unit_state::set_online("owner",true); online.store(true,Ordering::Release); eprintln!("pid2-owner-sense-online"); sense(&tx,"owner"); },
+                    "ready" => {
+                        if watched!=scoped_units("owner") {return Err("pid2-unit-watch-reconfigured".into());}
+                        set_installed("owner",watched.clone());
+                        crate::stats::indicators::unit_state::set_online("owner",true);
+                        online.store(true,Ordering::Release);
+                        signal_startup_settled(&mut startup_ready);
+                        eprintln!("pid2-owner-sense-online"); sense(&tx,"owner");
+                    },
                     "owner-changed" => return Err("pid2-owner-changed".into()),
                     "job" if online.load(Ordering::Acquire) => { sense(&tx,"owner"); },
                     _ => {
@@ -698,6 +726,7 @@ async fn watch_owner(tx: Wake, online: Arc<AtomicBool>,mut config:tokio::sync::w
         crate::stats::indicators::unit_state::set_online("owner",false);
         let manager_stopped=connected.is_ok();
         if online.swap(false,Ordering::AcqRel) || !manager_stopped {tx.offline("owner");}
+        signal_startup_settled(&mut startup_ready);
         let reconfigured=matches!(&connected,Err(error) if error=="pid2-unit-watch-reconfigured");
         let owner_changed=matches!(&connected,Err(error) if error=="pid2-owner-changed");
         if let Err(error)=connected { if !reconfigured {eprintln!("pid2-owner-systemd-watch: {error}");} }
@@ -944,17 +973,24 @@ pub async fn run() {
     let (reconfigure,config_rx)=tokio::sync::watch::channel(());
     let (mount_event,mount_rx)=tokio::sync::watch::channel(());
     let (manager_updates,manager_rx)=watch::channel(0);
+    let (system_ready,system_ready_rx)=oneshot::channel();
+    let (owner_ready,owner_ready_rx)=oneshot::channel();
     let tx=Wake{tx:channel,pending:Arc::new(Mutex::new(Pending::default())),offline:Arc::new(std::sync::atomic::AtomicU8::new(0)),reconfigure,mount_event};
     let senses = Arc::new(Senses { system:Arc::new(AtomicBool::new(false)),owner:Arc::new(AtomicBool::new(false)),udev:Arc::new(AtomicBool::new(false)),mounts:Arc::new(RwLock::new(None)),kernel:Arc::new(kernel_senses::Cache::default()),hermes:Arc::new(hermes_sense::Sense::default()) });
     let tasks = [
         tokio::spawn(kernel_senses::run(tx.clone(),senses.kernel.clone(),config_rx.clone(),mount_rx)),
         tokio::spawn(watch_mounts(tx.clone(),senses.mounts.clone())),
-        tokio::spawn(watch_systemd(tx.clone(),senses.system.clone(),config_rx.clone(),manager_updates)),
+        tokio::spawn(watch_systemd(tx.clone(),senses.system.clone(),config_rx.clone(),manager_updates,system_ready)),
         tokio::spawn(hermes_sense::watch(tx.clone(),senses.hermes.clone(),config_rx.clone())),
-        tokio::spawn(watch_owner(tx.clone(),senses.owner.clone(),config_rx,manager_rx)),
+        tokio::spawn(watch_owner(tx.clone(),senses.owner.clone(),config_rx,manager_rx,owner_ready)),
         tokio::spawn(watch_fd(udev_socket,"udev",tx.clone(),senses.udev.clone())),
         tokio::spawn(watch_commands(tx.clone())),
     ];
+    // Do not start the solver on cold caches; proceed on first outcomes or the deadline.
+    let _=tokio::time::timeout(Duration::from_secs(5),async {
+        let _=system_ready_rx.await;
+        let _=owner_ready_rx.await;
+    }).await;
     tx.push(DirtyKey::Startup);
     // The solver has its own coalesced worker: a slow walk never delays the clock.
     let (solver_tx,mut solver_rx)=mpsc::channel::<()>(1);
