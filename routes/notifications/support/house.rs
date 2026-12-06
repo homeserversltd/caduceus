@@ -4,7 +4,7 @@ use crate::routes::leaf_ruyi::gateway;
 use axum::http::StatusCode;
 use serde::de::{self, Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{json, Value};
-use std::{fs, io::Read, net::Ipv4Addr};
+use std::{collections::BTreeSet, fs, io::Read, net::Ipv4Addr};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -299,6 +299,39 @@ fn dns_records() -> Result<Vec<DnsRecord>, Failure> {
         }
     }
     Ok(records)
+}
+
+pub(super) fn suggest_available_name(declared: &str, portals: &Value) -> String {
+    let mut taken: BTreeSet<_> = dns_records()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|record| record.name)
+        .collect();
+    for portal in portals["portals"].as_array().into_iter().flatten() {
+        let names = std::iter::once(&portal["fqdn"])
+            .chain(portal["aliases"].as_array().into_iter().flatten());
+        taken.extend(names.filter_map(Value::as_str).map(|name| {
+            name.trim_end_matches('.').to_ascii_lowercase()
+        }));
+    }
+
+    if !taken.contains(&declared.trim_end_matches('.').to_ascii_lowercase()) {
+        return declared.to_owned();
+    }
+    let Some(stem) = declared.strip_suffix(".home.arpa") else {
+        return declared.to_owned();
+    };
+    for suffix in 2..=u64::MAX {
+        let candidate = format!("{stem}-{suffix}.home.arpa");
+        if !valid_name(&candidate) {
+            // A later suffix cannot make this label shorter or fix its stem.
+            break;
+        }
+        if !taken.contains(&candidate) {
+            return candidate;
+        }
+    }
+    declared.to_owned()
 }
 
 pub(super) fn validate_names(

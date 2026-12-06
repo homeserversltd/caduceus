@@ -3,6 +3,7 @@ use axum::http::StatusCode;
 use chrono::{DateTime, Duration, Local, LocalResult, NaiveTime, TimeZone, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn error() -> Failure { unavailable("notification-state-unavailable") }
@@ -111,6 +112,22 @@ pub(super) fn clear(id: &str, kind: &str) -> Result<Value, Failure> {
     let acted = stamp(timestamp).as_str().unwrap_or("").to_owned();
     let changed = db.execute("UPDATE notifications SET state='cleared',acted_at=?3,row=json_set(row,'$.state','cleared','$.acted_at',?4) WHERE id=?1 AND kind=?2 AND state='pending' AND (expires_at IS NULL OR expires_at>?3)", params![id,kind,timestamp,acted]).map_err(|_| error())?;
     Ok(json!({"schema":super::SCHEMA,"ok":true,"id":id,"state":if changed == 0 { "absent" } else { "cleared" }}))
+}
+
+pub(super) fn clear_stale_link_ups(mac_lower: &str, active_ids: &BTreeSet<String>) -> Result<(), Failure> {
+    let prefix = format!("link-up:{mac_lower}:");
+    let active = serde_json::to_string(active_ids).map_err(|_| error())?;
+    let db = crate::stats::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
+    init(&db)?;
+    let timestamp = now();
+    let acted = stamp(timestamp).as_str().unwrap_or("").to_owned();
+    db.execute(
+        "UPDATE notifications SET state='cleared',acted_at=?3,row=json_set(row,'$.state','cleared','$.acted_at',?4)
+         WHERE kind='house-link-up' AND state='pending' AND substr(id,1,length(?1))=?1
+         AND id NOT IN (SELECT value FROM json_each(?2))",
+        params![prefix, active, timestamp, acted],
+    ).map_err(|_| error())?;
+    Ok(())
 }
 
 pub(super) fn list(all: bool) -> Result<Vec<Value>, Failure> {

@@ -199,21 +199,38 @@ pub(crate) fn record_stave_failure(stave: Option<&Value>, signal: &'static str) 
 
 pub(crate) async fn post_stave(stave: Value) -> Result<(), Failure> {
     if !gateway_profile() { return Ok(()); }
-    let roster = json!({"staves":[stave]});
-    let rows = candidates(&roster);
+    let Some(mac) = stave["mac"].as_str().filter(|mac| !mac.is_empty()).map(str::to_ascii_lowercase) else {
+        return Ok(());
+    };
+    let rows = candidates(&json!({"staves":[stave]}));
+    let active_ids = rows.iter().filter_map(|row| row["id"].as_str().map(str::to_owned)).collect();
+    let stale_mac = mac.clone();
+    tokio::task::spawn_blocking(move || ledger::clear_stale_link_ups(&stale_mac, &active_ids))
+        .await.map_err(|_| unavailable("notification-state-unavailable"))??;
     if rows.is_empty() { return Ok(()); }
+
     let portals = house::portals(None).await?;
-    for mut row in rows {
-        let mac = row["from"]["mac"].as_str().unwrap_or("");
-        let admitted = !mac.is_empty() && portals["portals"].as_array().is_some_and(|items| items.iter().any(|p| p["fqdn"] == row["names"][0] && p["origin"] == "face" && p["owner_mac"].as_str().is_some_and(|owner| owner.eq_ignore_ascii_case(mac))));
-        row["color"] = json!("blue");
-        row["ttl"] = json!("until-acted");
-        row["actions"] = json!([{"verb":"accept","label":"Accept","fields":{"names":"list"}},{"verb":"dismiss","label":"Dismiss"}]);
-        let id = row["id"].as_str().unwrap_or("").to_owned();
-        tokio::task::spawn_blocking(move || ledger::post(row,false)).await.map_err(|_| unavailable("notification-state-unavailable"))??;
-        if admitted { tokio::task::spawn_blocking(move || ledger::change(&id,"accepted")).await.map_err(|_| unavailable("notification-state-unavailable"))??; }
-    }
-    Ok(())
+    let admitted = portals["portals"].as_array().into_iter().flatten().any(|portal| {
+        portal["origin"] == "face"
+            && portal["owner_mac"].as_str().is_some_and(|owner| owner.eq_ignore_ascii_case(&mac))
+    });
+    tokio::task::spawn_blocking(move || {
+        for mut row in rows {
+            if admitted {
+                let id = row["id"].as_str().unwrap_or("");
+                ledger::change(id, "accepted")?;
+                continue;
+            }
+            if let Some(declared) = row["names"][0].as_str() {
+                row["names"][0] = json!(house::suggest_available_name(declared, &portals));
+            }
+            row["color"] = json!("blue");
+            row["ttl"] = json!("until-acted");
+            row["actions"] = json!([{"verb":"accept","label":"Accept","fields":{"names":"list"}},{"verb":"dismiss","label":"Dismiss"}]);
+            ledger::post(row, false)?;
+        }
+        Ok(())
+    }).await.map_err(|_| unavailable("notification-state-unavailable"))?
 }
 
 fn project_update_pin_requirements(value: &mut Value) {
