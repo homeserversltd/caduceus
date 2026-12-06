@@ -90,6 +90,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "storage/backup/pair/copy-now",
     "storage/keyman-vault/status-the-keyman-vault-key-state",
     "storage/backup/ledger",
+    "storage_backup_drive_card_read",
     "storage/nas/prefire",
     "storage/nas/drives",
     "storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
@@ -323,6 +324,8 @@ enum NativeCommand {
     KeymanStatus,
     #[cfg(leaf_storage_backup_ledger)]
     BackupLedger,
+    #[cfg(leaf_storage_backup_drive_card)]
+    BackupDriveCardRead,
     #[cfg(leaf_storage_nas_prefire)]
     NasPrefire,
     #[cfg(leaf_keyman_create_key)]
@@ -708,6 +711,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "storage/keyman-vault/status-the-keyman-vault-key-state" => Some(NativeCommand::KeymanStatus),
         #[cfg(leaf_storage_backup_ledger)]
         "storage/backup/ledger" => Some(NativeCommand::BackupLedger),
+        #[cfg(leaf_storage_backup_drive_card)]
+        "storage_backup_drive_card_read" => Some(NativeCommand::BackupDriveCardRead),
         #[cfg(leaf_storage_nas_prefire)]
         "storage/nas/prefire" => Some(NativeCommand::NasPrefire),
         #[cfg(leaf_keyman_create_key)]
@@ -1239,6 +1244,11 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             value["outcome"] = serde_json::json!(match status.as_u16() { 200 => "ok", 400 => "request-invalid", 403 => "forbidden", _ => "failed" });
             Ok(value)
         }
+        #[cfg(leaf_storage_backup_drive_card)]
+        Some(NativeCommand::BackupDriveCardRead) => crate::gate::blocking_task(
+            "storage backup drive card",
+            crate::routes::leaf_storage_backup_drive_card::read_card,
+        ).await.map_err(|_| "caduceus-native-task-failed".to_owned()),
         #[cfg(leaf_storage_nas_prefire)]
         Some(NativeCommand::NasPrefire) => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);

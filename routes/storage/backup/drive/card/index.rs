@@ -44,11 +44,7 @@ fn unavailable() -> Value {
 }
 
 pub(crate) fn read_card() -> Value {
-    let crossing = match crate::shared::config::resolved_profile().as_deref() {
-        Ok("homeconsole" | "hometv" | "homesi" | "specula") =>
-            snake::crossing_path_with_timeout(STOP, &json!({}), Duration::from_secs(60)).ok(),
-        _ => None,
-    };
+    let crossing = snake::crossing_path_with_timeout(STOP, &json!({}), Duration::from_secs(60)).ok();
     let mut card = crossing.and_then(|v| {
         if v["ok"].as_bool() != Some(true) { return None; }
         let mut receipt = v.get("receiptPayload")?.clone();

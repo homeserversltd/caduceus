@@ -2,7 +2,7 @@
   "namespace": "storage/backup/drive/card",
   "admittance": "open",
   "flags": {},
-  "serve": [],
+  "serve": [{"rust": "storage_backup_drive_card_read"}],
   "commands": ["storage backup drive card"],
   "needs": ["all"],
   "http_method": "GET",
