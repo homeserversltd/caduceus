@@ -1,0 +1,19 @@
+{
+  "namespace": "storage/keyman-vault/list-the-user-managed-keys-in-the-secrets-register",
+  "admittance": "open",
+  "administrative": false,
+  "mutation_allowed": false,
+  "profiles": ["homeserver", "homesi", "hometv"],
+  "needs": ["all"],
+  "commands": ["staff intent"],
+  "serve": [
+    {
+      "snake": "keyman/secret/list"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/keyman-vault/list-the-user-managed-keys-in-the-secrets-register",
+  "body": "optional",
+  "deadline_seconds": 30,
+  "receipt": "caduceus.staff.receipt.v1"
+}

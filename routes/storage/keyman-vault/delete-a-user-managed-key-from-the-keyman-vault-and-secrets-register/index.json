@@ -1,0 +1,24 @@
+{
+  "namespace": "storage/keyman-vault/delete-a-user-managed-key-from-the-keyman-vault-and-secrets-register",
+  "admittance": "open",
+  "administrative": true,
+  "mutation_allowed": true,
+  "profiles": ["homeserver", "homesi", "hometv"],
+  "needs": ["all"],
+  "commands": ["staff intent"],
+  "serve": [
+    {
+      "snake": "keyman/secret/delete"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/keyman-vault/delete-a-user-managed-key-from-the-keyman-vault-and-secrets-register",
+  "body": "required",
+  "deadline_seconds": 60,
+  "receipt": "caduceus.staff.receipt.v1",
+  "status_table": {
+    "ok": 200,
+    "request-invalid": 400,
+    "failed": 503
+  }
+}
