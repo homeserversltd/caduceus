@@ -124,7 +124,7 @@ pub(super) fn clear_stale_link_ups(mac_lower: &str, active_ids: &BTreeSet<String
     db.execute(
         "UPDATE notifications SET state='cleared',acted_at=?3,row=json_set(row,'$.state','cleared','$.acted_at',?4)
          WHERE kind='house-link-up' AND state='pending' AND substr(id,1,length(?1))=?1
-         AND id NOT IN (SELECT value FROM json_each(?2))",
+         AND (expires_at IS NULL OR expires_at>?3) AND id NOT IN (SELECT value FROM json_each(?2))",
         params![prefix, active, timestamp, acted],
     ).map_err(|_| error())?;
     Ok(())
