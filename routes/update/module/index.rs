@@ -36,14 +36,24 @@ fn declaration() -> Result<(Value, Vec<Value>), String> {
 }
 
 pub fn execute_envelope(raw: Value) -> Result<Value, String> {
-    let (module, apply) = module_request(&raw)?;
+    // The native dispatcher and legacy CLI synthesize this envelope's ID
+    // from a route name. It is not a caller's Harmonia intent ID.
+    execute_with_intent(&raw, None)
+}
+
+fn execute_incoming_envelope(raw: Value) -> Result<Value, String> {
+    let intent_id = raw.get("intent_id").and_then(Value::as_str);
+    execute_with_intent(&raw, intent_id)
+}
+
+fn execute_with_intent(raw: &Value, intent_id: Option<&str>) -> Result<Value, String> {
+    let (module, apply) = module_request(raw)?;
     let module = module.to_owned();
     let (declaration, serve) = declaration()?;
     let mut response = match crate::gate::receive(raw.clone(), &serve, &declaration, false) {
         Ok(response) => response,
-        Err(signal) => return Ok(crate::routes::canopy::receive_refusal(&raw, NAMESPACE, signal)),
+        Err(signal) => return Ok(crate::routes::canopy::receive_refusal(raw, NAMESPACE, signal)),
     };
-    let intent_id = raw.get("intent_id").and_then(Value::as_str);
     let (exit_code, stdout) = harmonia::invoke_update_module_with_intent(&module, apply, intent_id);
     let parsed_receipt = serde_json::from_str::<Value>(stdout.trim())
         .unwrap_or_else(|_| Value::String(stdout.clone()));
@@ -71,7 +81,8 @@ pub(crate) async fn route(
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<ApiErrorBody>)> {
     match policy::allows_command(COMMAND) {
         Ok(true) => {
-            let result = crate::gate::blocking_task(COMMAND, move || execute_envelope(raw)).await?;
+            let result =
+                crate::gate::blocking_task(COMMAND, move || execute_incoming_envelope(raw)).await?;
             match result {
                 Ok(value) => Ok((crate::gate::mutation_status(&value), Json(value))),
                 Err(error) => Err(api_error_signal(COMMAND, &error)),
