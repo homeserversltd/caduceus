@@ -5,8 +5,12 @@
   "exousia": true,
   "mutation_allowed": true,
   "returns": {
-    "ok": {"type": "boolean", "meaning": "Whether the factor was written."},
-    "factor": {"type": "number", "meaning": "The JSON number written on success."},
-    "firstMissingSignal": {"type": "string", "meaning": "none on success, otherwise the payload, range, or household config write signal."}
+    "ok": {"type": "boolean", "meaning": "Whether the override was written."},
+    "factor": {"type": "number", "meaning": "The active factor written on success."},
+    "default": {"type": "number", "meaning": "Default factor for this processor, or the table fallback when unknown."},
+    "processor": {"type": "string", "meaning": "Exact processor model name, or empty when unavailable."},
+    "known": {"type": "boolean", "meaning": "Whether the processor matches an entry in the calibration table."},
+    "overridden": {"type": "boolean", "meaning": "True on success, even if the stored factor equals the processor default."},
+    "firstMissingSignal": {"type": "string", "meaning": "none on success, otherwise the payload, range, or override store write signal."}
   }
 }

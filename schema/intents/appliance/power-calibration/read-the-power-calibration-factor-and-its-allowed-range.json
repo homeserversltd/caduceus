@@ -5,10 +5,14 @@
   "exousia": false,
   "mutation_allowed": false,
   "returns": {
-    "ok": {"type": "boolean", "meaning": "Whether the household configuration was read or the key was absent."},
-    "factor": {"type": "number", "meaning": "Stored finite in-range factor, or 1.0 when missing or invalid."},
+    "ok": {"type": "boolean", "meaning": "Whether the override store was read, including when no override was present."},
+    "factor": {"type": "number", "meaning": "Active factor: the valid stored override, or the processor default."},
+    "default": {"type": "number", "meaning": "Default factor for this processor, or the table fallback when unknown."},
+    "processor": {"type": "string", "meaning": "Exact processor model name, or empty when unavailable."},
+    "known": {"type": "boolean", "meaning": "Whether the processor matches an entry in the calibration table."},
+    "overridden": {"type": "boolean", "meaning": "Whether a valid stored override supplies the active factor."},
     "minimum": {"type": "number", "meaning": "Inclusive minimum factor."},
     "maximum": {"type": "number", "meaning": "Inclusive maximum factor."},
-    "firstMissingSignal": {"type": "string", "meaning": "none on success, otherwise the household config read signal."}
+    "firstMissingSignal": {"type": "string", "meaning": "none on success, otherwise the override store read signal."}
   }
 }

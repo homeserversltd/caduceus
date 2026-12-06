@@ -1,0 +1,16 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/power-calibration/reset-the-power-calibration-factor-to-the-processor-default",
+  "payload": {"fields": {}, "required": []},
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the override was cleared from the store."},
+    "factor": {"type": "number", "meaning": "Active factor after reset, equal to default."},
+    "default": {"type": "number", "meaning": "Default factor for this processor, or the table fallback when unknown."},
+    "processor": {"type": "string", "meaning": "Exact processor model name, or empty when unavailable."},
+    "known": {"type": "boolean", "meaning": "Whether the processor matches an entry in the calibration table."},
+    "overridden": {"type": "boolean", "meaning": "False on success; the processor default supplies the active factor."},
+    "firstMissingSignal": {"type": "string", "meaning": "none on success, otherwise the override store reset signal."}
+  }
+}

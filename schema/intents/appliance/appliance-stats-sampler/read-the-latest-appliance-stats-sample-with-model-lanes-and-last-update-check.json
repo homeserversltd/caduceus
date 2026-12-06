@@ -36,7 +36,19 @@
       "type": "object",
       "meaning": "Power indicator block. Existing watts, sources, ts and firstMissingSignal remain unchanged.",
       "fields": {
-        "calibration": {"type": "object", "meaning": "Saved calibration factor and its inclusive minimum and maximum.", "fields": {"factor": {"type": "number"}, "minimum": {"type": "number"}, "maximum": {"type": "number"}}},
+        "calibration": {
+          "type": "object",
+          "meaning": "Active calibration factor, processor default and identity, override state, and inclusive range.",
+          "fields": {
+            "factor": {"type": "number"},
+            "default": {"type": "number"},
+            "processor": {"type": "string"},
+            "known": {"type": "boolean"},
+            "overridden": {"type": "boolean"},
+            "minimum": {"type": "number"},
+            "maximum": {"type": "number"}
+          }
+        },
         "calibratedWatts": {"type": ["number", "null"], "meaning": "watts multiplied by calibration.factor, or null when watts is null."},
         "averages": {"type": "object", "meaning": "For each window 5s, 30s and 60s, the mean of finite non-negative raw watts whose sample timestamps are in [ts - window, ts], inclusive; null when none exist.", "fields": {"5s": {"type": ["number", "null"]}, "30s": {"type": ["number", "null"]}, "60s": {"type": ["number", "null"]}}},
         "calibratedAverages": {"type": "object", "meaning": "Each average multiplied by calibration.factor, or null when that average is null.", "fields": {"5s": {"type": ["number", "null"]}, "30s": {"type": ["number", "null"]}, "60s": {"type": ["number", "null"]}}}
