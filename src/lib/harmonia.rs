@@ -9,13 +9,32 @@ use std::time::{Duration, Instant};
 
 pub const DEFAULT_HARMONIA_BIN: &str = "/usr/local/bin/harmonia";
 const HARMONIA_PRESS_BAND: &str = "appliance/harmonia-press";
+const HARMONIA_UPDATE_NOW_BAND: &str =
+    "appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now";
+
+// Match receipt options only after the operation and its operands. In
+// particular, interactable list owns its own --json argument.
+fn update_receipt_options(args: &[&str]) -> bool {
+    matches!(
+        args,
+        [] | ["--json"]
+            | ["--intent-id", _]
+            | ["--json", "--intent-id", _]
+            | ["--intent-id", _, "--json"]
+    )
+}
+
 fn harmonia_band(argv: &[String]) -> &'static str {
     let tail: Vec<&str> = argv.iter().skip(1).map(String::as_str).collect();
     match tail.as_slice() {
-        ["update", "--check"] => "appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check",
-        ["update", "--apply"] => "appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now",
-        ["update-module", _, "--module", _] => "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying",
-        ["update-module", _, "--module", _, "--apply"] => "appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now",
+        ["update", "--check", options @ ..] if update_receipt_options(options) =>
+            "appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check",
+        ["update", "--apply", options @ ..] if update_receipt_options(options) =>
+            HARMONIA_UPDATE_NOW_BAND,
+        ["update-module", _, "--module", _, "--apply", options @ ..] if update_receipt_options(options) =>
+            "appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now",
+        ["update-module", _, "--module", _, options @ ..] if update_receipt_options(options) =>
+            "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying",
         ["interactable", "list", "--json"] => "appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable",
         ["interactable", "run", _] => "appliance/harmonia-pending-interactables/run-one-pending-harmonia-interactable-by-its-id",
         ["interactable", "silence", _] => "appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-on-by-its-id",
@@ -39,23 +58,22 @@ pub fn route(route_key: &str) -> Result<Value, String> {
         .ok_or_else(|| format!("caduceus-harmonia-route-missing:{route_key}"))
 }
 
+fn declared_args(route: &Value) -> impl Iterator<Item = &str> {
+    route
+        .get("args")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+}
+
 pub fn build_argv(route: &Value, rest: &[String]) -> Result<Vec<String>, String> {
     let bin = route
         .get("bin")
         .and_then(Value::as_str)
         .unwrap_or(DEFAULT_HARMONIA_BIN)
         .to_string();
-    let mut args = route
-        .get("args")
-        .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let mut args = declared_args(route).map(str::to_owned).collect::<Vec<_>>();
     if let Some(flags) = route.get("flags").and_then(Value::as_object) {
         for flag in rest {
             if let Some(extra) = flags.get(flag).and_then(Value::as_array) {
@@ -146,19 +164,24 @@ fn strip_manager_footer(stderr: &mut String, invocation_id: &str) -> Option<(i32
     Some(completion)
 }
 
-// The staff band owns systemd-run and its dollar escaping. Caduceus sends the
-// original program argv and transcript correlation id; the transient service
-// itself remains systemd-owned if this caller is restarted.
+fn harmonia_press_payload(invocation_id: &str, argv: &[String], intent_id: Option<&str>) -> Value {
+    let mut input = json!({"argv": argv, "invocation_id": invocation_id});
+    if let Some(intent_id) = intent_id {
+        input["intent_id"] = json!(intent_id);
+    }
+    input
+}
+
+// The staff band owns systemd-run and its dollar escaping. The transient
+// service itself remains systemd-owned if this caller is restarted.
 fn invoke_harmonia_press_band(
     invocation_id: &str,
     argv: &[String],
+    intent_id: Option<&str>,
     stdout_file: &File,
     stderr_file: &File,
 ) -> io::Result<std::process::ExitStatus> {
-    let input = json!({
-        "argv": argv,
-        "invocation_id": invocation_id,
-    });
+    let input = harmonia_press_payload(invocation_id, argv, intent_id);
     crate::gate::snake::crossing_path_with_streamed_output(
         harmonia_band(argv),
         &input,
@@ -168,10 +191,18 @@ fn invoke_harmonia_press_band(
     )
 }
 
-fn invoke_in_transient_service(argv: &[String]) -> io::Result<InvocationOutput> {
+fn invoke_in_transient_service(
+    argv: &[String],
+    intent_id: Option<&str>,
+) -> io::Result<InvocationOutput> {
     let (invocation_id, mut stdout_file, mut stderr_file) = create_transcripts()?;
-    let manager_status =
-        invoke_harmonia_press_band(&invocation_id, argv, &stdout_file, &stderr_file)?;
+    let manager_status = invoke_harmonia_press_band(
+        &invocation_id,
+        argv,
+        intent_id,
+        &stdout_file,
+        &stderr_file,
+    )?;
     let mut stdout_bytes = Vec::new();
     let mut stderr_bytes = Vec::new();
     stdout_file.seek(SeekFrom::Start(0))?;
@@ -232,19 +263,31 @@ pub fn invoke_body_to_json(route_key: &str, code: i32, body: &str) -> Value {
                 .map(|value| value == "true")
         })
         .unwrap_or(code == 0);
-    json!({
+    let intent_id = json_fields
+        .as_ref()
+        .and_then(|value| value.get("intent_id"))
+        .and_then(Value::as_str);
+    let mut receipt = json!({
         "schema": typed_string("schema").unwrap_or("caduceus.harmonia.invoke.v1"),
         "route": route_key,
         "ok": ok,
         "exitCode": code,
         "body": body,
+        "intent_id": intent_id,
         "firstMissingSignal": typed_string("first_missing_signal").unwrap_or(if ok { "none" } else { "caduceus-harmonia-command-failed" })
-    })
+    });
+    receipt["receiptPayload"] = json_fields.unwrap_or_else(|| Value::String(body.to_owned()));
+    receipt
 }
 
-fn invoke_argv(route_key: &str, route_value: &Value, argv: &[String]) -> (i32, String) {
+fn invoke_argv(
+    route_key: &str,
+    route_value: &Value,
+    argv: &[String],
+    intent_id: Option<&str>,
+) -> (i32, String) {
     let bin = argv.first().unwrap();
-    let output = invoke_in_transient_service(argv);
+    let output = invoke_in_transient_service(argv, intent_id);
     match output {
         Ok(result) => {
             let ok = result.success;
@@ -305,10 +348,10 @@ pub fn invoke(route_key: &str, rest: &[String], dry_run: bool) -> (i32, String) 
             return (1, body);
         }
     };
-    invoke_argv(route_key, &route_value, &argv)
+    invoke_argv(route_key, &route_value, &argv, None)
 }
 
-pub fn invoke_with_args(route_key: &str, args: &[String]) -> (i32, String) {
+fn invoke_with_args(route_key: &str, args: &[String], intent_id: Option<&str>) -> (i32, String) {
     let route_value = match route(route_key) {
         Ok(value) => value,
         Err(err) => {
@@ -326,10 +369,19 @@ pub fn invoke_with_args(route_key: &str, args: &[String]) -> (i32, String) {
     let mut argv = Vec::with_capacity(args.len() + 1);
     argv.push(bin);
     argv.extend(args.iter().cloned());
-    invoke_argv(route_key, &route_value, &argv)
+    argv.extend(declared_args(&route_value).map(str::to_owned));
+    invoke_argv(route_key, &route_value, &argv, intent_id)
 }
 
 pub fn invoke_update_module(module_id: &str, apply: bool) -> (i32, String) {
+    invoke_update_module_with_intent(module_id, apply, None)
+}
+
+pub(crate) fn invoke_update_module_with_intent(
+    module_id: &str,
+    apply: bool,
+    intent_id: Option<&str>,
+) -> (i32, String) {
     let profile_ref = match config::harmonia_profile_index_path() {
         Ok(profile_ref) => profile_ref,
         Err(err) => {
@@ -348,7 +400,7 @@ pub fn invoke_update_module(module_id: &str, apply: bool) -> (i32, String) {
     if apply {
         args.push("--apply".to_string());
     }
-    invoke_with_args("update_module", &args)
+    invoke_with_args("update_module", &args, intent_id)
 }
 
 const HARMONIA_ENGINE_LOCK: &str = "var/lib/harmonia/engine-run.lock";
@@ -728,10 +780,9 @@ fn start_update_now(deadline: Option<Instant>, engine_pid: &mut Option<u32>) -> 
             return update_now_response(1, false, "failed", &signal, None, None);
         }
     };
-    if argv.len() != 3
-        || argv[0] != DEFAULT_HARMONIA_BIN
-        || argv[1] != "update"
-        || argv[2] != "--apply"
+    let band = harmonia_band(&argv);
+    if argv.first().map(String::as_str) != Some(DEFAULT_HARMONIA_BIN)
+        || band != HARMONIA_UPDATE_NOW_BAND
     {
         return update_now_response(
             1,
@@ -802,8 +853,7 @@ fn start_update_now(deadline: Option<Instant>, engine_pid: &mut Option<u32>) -> 
         return update_now_response(1, false, "failed", UPDATE_WAIT_TIMED_OUT, None, None);
     }
     let invocation_id = uuid::Uuid::new_v4().to_string();
-    let band = harmonia_band(&argv);
-    let payload = json!({"argv": argv, "invocation_id": invocation_id});
+    let payload = harmonia_press_payload(&invocation_id, &argv, None);
     let started_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let child = match crate::gate::snake::crossing_spawn(band, &payload) {
         Ok(child) => child,

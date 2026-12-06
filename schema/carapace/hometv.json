@@ -69,7 +69,8 @@
       "bin": "/usr/local/bin/harmonia",
       "args": [
         "update",
-        "--apply"
+        "--apply",
+        "--json"
       ]
     },
     "update_check": {

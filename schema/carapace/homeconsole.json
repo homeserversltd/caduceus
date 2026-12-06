@@ -57,13 +57,15 @@
     },
     "update_module": {
       "bin": "/usr/local/bin/harmonia",
+      "args": ["--json"],
       "raw_json": true
     },
     "update_now": {
       "bin": "/usr/local/bin/harmonia",
       "args": [
         "update",
-        "--apply"
+        "--apply",
+        "--json"
       ]
     },
     "update_check": {

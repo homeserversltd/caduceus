@@ -43,7 +43,8 @@ pub fn execute_envelope(raw: Value) -> Result<Value, String> {
         Ok(response) => response,
         Err(signal) => return Ok(crate::routes::canopy::receive_refusal(&raw, NAMESPACE, signal)),
     };
-    let (exit_code, stdout) = harmonia::invoke_update_module(&module, apply);
+    let intent_id = raw.get("intent_id").and_then(Value::as_str);
+    let (exit_code, stdout) = harmonia::invoke_update_module_with_intent(&module, apply, intent_id);
     let parsed_receipt = serde_json::from_str::<Value>(stdout.trim())
         .unwrap_or_else(|_| Value::String(stdout.clone()));
     let child = harmonia::invoke_body_to_json("update_module", exit_code, &stdout);
