@@ -27,8 +27,7 @@ fn update_receipt_options(args: &[&str]) -> bool {
 fn harmonia_band(argv: &[String]) -> &'static str {
     let tail: Vec<&str> = argv.iter().skip(1).map(String::as_str).collect();
     match tail.as_slice() {
-        ["update", "--check", options @ ..] if update_receipt_options(options) =>
-            "appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check",
+        ["update", "--check"] => "appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check",
         ["update", "--apply", options @ ..] if update_receipt_options(options) =>
             HARMONIA_UPDATE_NOW_BAND,
         ["update-module", _, "--module", _, "--apply", options @ ..] if update_receipt_options(options) =>
