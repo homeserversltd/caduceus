@@ -11,10 +11,7 @@
     "network time-upstream"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "hometv"
+    "kea"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/time-upstream",
