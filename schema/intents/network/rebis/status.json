@@ -1,0 +1,29 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "network/rebis/status",
+  "payload": {"fields": {}, "required": []},
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "observed": {"type": ["object", "null"], "meaning": "Rebis posture observation, or null when it is unavailable."},
+    "could-change": {"type": "array", "items": {"type": "string"}, "meaning": "Empty because status does not request a change."},
+    "attempt": {"type": "string", "meaning": "Posture read or the phase at which the read failed."},
+    "final": {
+      "type": ["object", "null"],
+      "meaning": "Rebis posture and Tailscale state when available.",
+      "fields": {
+        "posture": {"type": "string", "enum": ["open-home", "armored-wild"], "meaning": "Current posture."},
+        "lastPosture": {"type": ["string", "null"], "enum": ["open-home", "armored-wild", null], "meaning": "Last recorded posture, if known."},
+        "replayNeeded": {"type": "boolean", "meaning": "Whether the recorded posture needs to be reapplied."},
+        "tailscaleRunning": {"type": "boolean", "meaning": "Whether Tailscale is running."},
+        "installed": {"type": "boolean", "meaning": "Whether the Rebis binary is installed."}
+      }
+    },
+    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "Status never changes posture."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "Status outcome; none on a successful read.",
+      "enum": ["none", "rebis-binary-missing", "rebis-status-failed", "rebis-output-invalid"]
+    }
+  }
+}

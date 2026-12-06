@@ -1,0 +1,24 @@
+{
+  "namespace": "network/rebis/toggle",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "network/rebis/toggle"
+    }
+  ],
+  "commands": [
+    "network rebis toggle"
+  ],
+  "needs": [
+    "all"
+  ],
+  "profiles": [
+    "hometv",
+    "specula"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/rebis/toggle",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1"
+}

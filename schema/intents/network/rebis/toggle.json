@@ -1,0 +1,33 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "network/rebis/toggle",
+  "payload": {
+    "fields": {
+      "posture": {"type": "string", "enum": ["open-home", "armored-wild", "toggle"], "meaning": "Optional target posture; omit or pass toggle to flip between open-home and armored-wild."}
+    },
+    "required": []
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "observed": {"type": ["object", "null"], "meaning": "Initial posture and Tailscale state when observed."},
+    "could-change": {"type": "array", "items": {"type": "string"}, "meaning": "Posture changes the request could make."},
+    "attempt": {"type": ["string", "object", "null"], "meaning": "Attempted posture transition or the phase that prevented it."},
+    "final": {
+      "type": ["object", "null"],
+      "meaning": "Posture transition outcome when available.",
+      "fields": {
+        "posture": {"type": "string", "enum": ["open-home", "armored-wild"], "meaning": "Resulting posture."},
+        "previousPosture": {"type": ["string", "null"], "enum": ["open-home", "armored-wild", null], "meaning": "Posture before the transition, if known."},
+        "tailscaleRunning": {"type": "boolean", "meaning": "Whether Tailscale is running."},
+        "failedDimension": {"type": ["string", "null"], "meaning": "Dimension of the transition that failed, or null if none failed."}
+      }
+    },
+    "mutationPerformed": {"type": "boolean", "meaning": "Whether the request changed the posture."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "Transition outcome; none on success.",
+      "enum": ["none", "rebis-binary-missing", "rebis-tailscale-not-running", "rebis-transition-failed", "rebis-output-invalid"]
+    }
+  }
+}

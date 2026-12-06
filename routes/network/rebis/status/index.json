@@ -1,0 +1,24 @@
+{
+  "namespace": "network/rebis/status",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "network/rebis/status"
+    }
+  ],
+  "commands": [
+    "network rebis status"
+  ],
+  "needs": [
+    "all"
+  ],
+  "profiles": [
+    "hometv",
+    "specula"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/rebis/status",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1"
+}
