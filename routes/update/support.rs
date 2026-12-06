@@ -5,11 +5,10 @@ use crate::gate::{
 use crate::routes::{receipts, update_appliance as update};
 use crate::shared::policy;
 use axum::{
-    extract::{rejection::JsonRejection, Json, Query},
+    extract::{rejection::JsonRejection, Json},
     http::{HeaderMap, StatusCode},
 };
 use serde_json::Value;
-use std::collections::HashMap;
 pub(crate) async fn update_status_route() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
     gated_json("update status", update::read_json).await
 }
@@ -46,49 +45,6 @@ pub(crate) async fn update_check_route(
 pub(crate) async fn receipts_latest_route() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)>
 {
     gated_json("receipts latest", receipts::read_latest_json).await
-}
-
-pub(crate) async fn receipts_ledger_route(
-    Query(query): Query<HashMap<String, String>>,
-) -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    let page = query
-        .get("page")
-        .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(1);
-    let per_page = query
-        .get("per_page")
-        .or_else(|| query.get("perPage"))
-        .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(10);
-    let module = query.get("module").cloned();
-    match policy::allows_command("receipts ledger") {
-        Ok(true) => {
-            let result = blocking_task("receipts ledger", move || {
-                receipts::read_ledger_json(page, per_page, module.as_deref())
-            })
-            .await?;
-            match result {
-                Ok(value) => Ok(Json(value)),
-                Err(_) => Err((
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    Json(ApiErrorBody {
-                        ok: false,
-                        command: "receipts ledger".to_string(),
-                        first_missing_signal: "caduceus-harmonia-ledger-unreadable".to_string(),
-                    }),
-                )),
-            }
-        }
-        Ok(false) => Err(api_error("receipts ledger")),
-        Err(_) => Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(ApiErrorBody {
-                ok: false,
-                command: "receipts ledger".to_string(),
-                first_missing_signal: "caduceus-carapace-desync".to_string(),
-            }),
-        )),
-    }
 }
 
 pub(crate) async fn update_service_status_route() -> (StatusCode, Json<Value>) {

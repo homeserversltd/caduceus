@@ -14,8 +14,5 @@ pub(crate) async fn route(
     .await
 }
 pub fn register(router: Router) -> Router {
-    router.route(
-        "/api/v1/network/device/wifi/status",
-        axum::routing::get(route),
-    )
+    router
 }

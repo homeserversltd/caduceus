@@ -29,10 +29,6 @@ struct VaultSupportAutoBody {
     flags: Option<Value>,
 }
 
-pub(crate) async fn posture_route() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    gated_json("exousia posture read", attendance::posture_json).await
-}
-
 pub(crate) async fn pin_mode_read_route() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
     blocking_task("access pin mode", crate::shared::attendance::pin_mode_json)
         .await
