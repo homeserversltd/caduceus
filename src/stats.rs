@@ -211,12 +211,61 @@ fn open_db_once() -> Result<Connection, String> {
         .map_err(|e| e.to_string())?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS local_ai_library (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, facts TEXT NOT NULL, answer TEXT NOT NULL, updated_at INTEGER NOT NULL);")
         .map_err(|e| e.to_string())?;
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS power_calibration (
+             id INTEGER PRIMARY KEY CHECK(id=1),
+             factor REAL NOT NULL,
+             updated_at INTEGER NOT NULL
+         );",
+    )
+    .map_err(|e| e.to_string())?;
     if let Err(error) = retire_raw_tier(&mut c) {
         // Do not cache a retirement failure as a failed store open. An intact
         // legacy table will be seen again on the next process start.
         eprintln!("stats raw retirement outcome=deferred signal={error}");
     }
     Ok(c)
+}
+
+pub(crate) fn power_calibration_override_read() -> Result<Option<f64>, String> {
+    use rusqlite::types::ValueRef;
+
+    let db = open_db()?.lock().map_err(|e| e.to_string())?;
+    let mut query = db
+        .prepare_cached("SELECT factor FROM power_calibration WHERE id = 1")
+        .map_err(|e| e.to_string())?;
+    query
+        .query_row([], |row| {
+            Ok(match row.get_ref(0)? {
+                ValueRef::Real(factor) => Some(factor),
+                ValueRef::Integer(factor) => Some(factor as f64),
+                _ => None,
+            })
+        })
+        .optional()
+        .map(Option::flatten)
+        .map_err(|e| e.to_string())
+}
+
+pub(crate) fn power_calibration_override_set(factor: f64) -> Result<(), String> {
+    open_db()?
+        .lock()
+        .map_err(|e| e.to_string())?
+        .execute(
+            "INSERT OR REPLACE INTO power_calibration (id, factor, updated_at) VALUES (1, ?1, ?2)",
+            params![factor, now()],
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+pub(crate) fn power_calibration_override_reset() -> Result<(), String> {
+    open_db()?
+        .lock()
+        .map_err(|e| e.to_string())?
+        .execute("DELETE FROM power_calibration WHERE id = 1", [])
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 fn legacy_raw_tier_exists(c: &Connection) -> rusqlite::Result<bool> {
@@ -3080,9 +3129,10 @@ fn collect_loop(
         let watts = value.pointer("/power/watts").and_then(Value::as_f64);
         let power_watts = watts.filter(|w| w.is_finite() && *w >= 0.0);
         let averages = power_averages(ts, power_watts, sample_started);
-        let (factor, minimum, maximum) = crate::shared::primitives::power_calibration_snapshot();
+        let (calibration, _) = crate::shared::primitives::power_calibration_snapshot();
+        let factor = calibration.factor;
         if let Some(power) = value.get_mut("power").and_then(Value::as_object_mut) {
-            power.insert("calibration".into(), json!({"factor": factor, "minimum": minimum, "maximum": maximum}));
+            power.insert("calibration".into(), json!(calibration));
             power.insert("calibratedWatts".into(), json!(watts.map(|w| w * factor)));
             power.insert("averages".into(), json!({"5s": averages[0], "30s": averages[1], "60s": averages[2]}));
             power.insert("calibratedAverages".into(), json!({

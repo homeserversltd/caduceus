@@ -485,6 +485,39 @@ fn main() {
             rust_string(&embedded), rust_string(&makers.to_string())))
         .expect("hardware table output must be writable");
 
+    let power_calibration_path = "schema/power-calibration/processors.json";
+    println!("cargo:rerun-if-changed={power_calibration_path}");
+    let power_calibration_bytes = fs::read_to_string(power_calibration_path)
+        .expect("power calibration table must be readable");
+    let power_calibration: serde_json::Value = serde_json::from_str(&power_calibration_bytes)
+        .expect("power calibration table must be valid JSON");
+    let valid_factor = |value: &serde_json::Value| {
+        value
+            .as_f64()
+            .is_some_and(|factor| factor.is_finite() && (0.1..=10.0).contains(&factor))
+    };
+    assert!(
+        valid_factor(&power_calibration["default"]),
+        "power calibration default must be a number in [0.1, 10.0]"
+    );
+    let processors = power_calibration["processors"]
+        .as_object()
+        .expect("power calibration processors must be an object");
+    for (processor, factor) in processors {
+        assert!(
+            !processor.trim().is_empty() && valid_factor(factor),
+            "invalid power calibration entry for {processor:?}: expected a non-empty name and a number in [0.1, 10.0]"
+        );
+    }
+    fs::write(
+        Path::new(&out_dir).join("power_calibration_table.rs"),
+        format!(
+            "pub const POWER_CALIBRATION_TABLE_JSON: &str = {};\n",
+            rust_string(&power_calibration_bytes)
+        ),
+    )
+    .expect("power calibration table output must be writable");
+
     // Public seats have one source each. Preserve their exact bytes in the binary.
     println!("cargo:rerun-if-changed=schema");
     // Expose the contracted public seats, including release and update-set.

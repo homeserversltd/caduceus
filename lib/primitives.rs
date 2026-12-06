@@ -175,6 +175,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run",
     "appliance/power-calibration/read-the-power-calibration-factor-and-its-allowed-range",
     "appliance/power-calibration/set-the-power-calibration-factor-by-its-value",
+    "appliance/power-calibration/reset-the-power-calibration-factor-to-the-processor-default",
     "appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds",
     "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata",
     "appliance/household-config/set-one-household-config-value-by-its-path",
@@ -452,6 +453,7 @@ enum NativeCommand {
     UpdateHeadline,
     PowerCalibrationRead,
     PowerCalibrationSet,
+    PowerCalibrationReset,
     AttendanceLimitRead,
     ModulesList,
     ConfigSet,
@@ -520,37 +522,120 @@ enum NativeCommand {
     RoutineHold,
 }
 
-const POWER_CALIBRATION_KEY: &str = "global.power.calibration";
 const POWER_CALIBRATION_MIN: f64 = 0.1;
 const POWER_CALIBRATION_MAX: f64 = 10.0;
-const POWER_CALIBRATION_DEFAULT: f64 = 1.0;
+
+// Both inclusions of this file use the cache in shared::primitives.
+#[allow(dead_code)]
+pub(crate) fn processor_power_calibration_default() -> (&'static str, f64, bool) {
+    use std::sync::OnceLock;
+
+    mod compiled {
+        include!(concat!(env!("OUT_DIR"), "/power_calibration_table.rs"));
+    }
+
+    static TABLE: OnceLock<serde_json::Value> = OnceLock::new();
+    static PROCESSOR: OnceLock<String> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        serde_json::from_str(compiled::POWER_CALIBRATION_TABLE_JSON)
+            .expect("build validated the power calibration table")
+    });
+    let processor = PROCESSOR.get_or_init(|| {
+        std::fs::read_to_string("/proc/cpuinfo")
+            .ok()
+            .and_then(|data| {
+                data.lines().find_map(|line| {
+                    let (key, value) = line.split_once(':')?;
+                    (key.trim() == "model name").then(|| value.trim().to_owned())
+                })
+            })
+            .unwrap_or_default()
+    });
+    match table["processors"][processor.as_str()].as_f64() {
+        Some(factor) => (processor, factor, true),
+        None => (
+            processor,
+            table["default"]
+                .as_f64()
+                .expect("build validated the power calibration default"),
+            false,
+        ),
+    }
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct PowerCalibrationSnapshot {
+    pub(crate) factor: f64,
+    default: f64,
+    processor: &'static str,
+    known: bool,
+    overridden: bool,
+    minimum: f64,
+    maximum: f64,
+}
+
+fn compose_power_calibration(override_factor: Option<f64>) -> PowerCalibrationSnapshot {
+    let (processor, default, known) =
+        crate::shared::primitives::processor_power_calibration_default();
+    let override_factor = override_factor.filter(|factor| {
+        factor.is_finite() && (POWER_CALIBRATION_MIN..=POWER_CALIBRATION_MAX).contains(factor)
+    });
+    PowerCalibrationSnapshot {
+        factor: override_factor.unwrap_or(default),
+        default,
+        processor,
+        known,
+        overridden: override_factor.is_some(),
+        minimum: POWER_CALIBRATION_MIN,
+        maximum: POWER_CALIBRATION_MAX,
+    }
+}
+
+pub(crate) fn power_calibration_snapshot() -> (PowerCalibrationSnapshot, bool) {
+    match crate::stats::power_calibration_override_read() {
+        Ok(factor) => (compose_power_calibration(factor), true),
+        Err(_) => (compose_power_calibration(None), false),
+    }
+}
 
 fn power_calibration_read() -> serde_json::Value {
-    let result = crate::shared::config::get_json(POWER_CALIBRATION_KEY);
-    let (factor, signal) = match result {
-        Ok(value) => {
-            let factor = value.get("value").and_then(serde_json::Value::as_f64)
-                .filter(|n| n.is_finite() && (POWER_CALIBRATION_MIN..=POWER_CALIBRATION_MAX).contains(n))
-                .unwrap_or(POWER_CALIBRATION_DEFAULT);
-            (factor, None)
-        }
-        Err(signal) if signal == "caduceus-household-config-key-missing" => (POWER_CALIBRATION_DEFAULT, None),
-        Err(signal) => (POWER_CALIBRATION_DEFAULT, Some(signal)),
-    };
-    let mut answer = serde_json::json!({"ok": signal.is_none(), "factor": factor,
-        "minimum": POWER_CALIBRATION_MIN, "maximum": POWER_CALIBRATION_MAX,
-        "firstMissingSignal": signal.as_deref().unwrap_or("none")});
-    if signal.is_some() { answer["outcome"] = serde_json::json!("failed"); }
+    use serde_json::json;
+
+    let (snapshot, store_readable) = power_calibration_snapshot();
+    let mut answer = json!(snapshot);
+    answer["ok"] = json!(store_readable);
+    if store_readable {
+        answer["firstMissingSignal"] = json!("none");
+    } else {
+        answer["firstMissingSignal"] = json!("caduceus-stats-store-unavailable");
+        answer["outcome"] = json!("failed");
+    }
     answer
 }
 
-// This file is included in two module paths; the stats collector uses one.
-#[allow(dead_code)]
-pub(crate) fn power_calibration_snapshot() -> (f64, f64, f64) {
-    let answer = power_calibration_read();
-    let factor = answer.get("factor").and_then(serde_json::Value::as_f64)
-        .unwrap_or(POWER_CALIBRATION_DEFAULT);
-    (factor, POWER_CALIBRATION_MIN, POWER_CALIBRATION_MAX)
+fn power_calibration_write_answer(
+    write: Result<(), String>,
+    override_factor: Option<f64>,
+) -> serde_json::Value {
+    use serde_json::json;
+
+    if write.is_err() {
+        return json!({
+            "ok": false,
+            "firstMissingSignal": "caduceus-stats-store-unavailable",
+            "outcome": "failed"
+        });
+    }
+    let snapshot = compose_power_calibration(override_factor);
+    json!({
+        "ok": true,
+        "factor": snapshot.factor,
+        "default": snapshot.default,
+        "processor": snapshot.processor,
+        "known": snapshot.known,
+        "overridden": snapshot.overridden,
+        "firstMissingSignal": "none"
+    })
 }
 
 fn power_calibration_set(envelope: &serde_json::Value) -> serde_json::Value {
@@ -561,13 +646,14 @@ fn power_calibration_set(envelope: &serde_json::Value) -> serde_json::Value {
     if !(POWER_CALIBRATION_MIN..=POWER_CALIBRATION_MAX).contains(&number) {
         return serde_json::json!({"ok": false, "firstMissingSignal": "power-calibration-factor-out-of-range", "outcome": "request-invalid"});
     }
-    let factor = value.expect("validated factor").clone();
-    match crate::shared::config::set_json(POWER_CALIBRATION_KEY, factor.clone()) {
-        Ok(result) if result.get("ok").and_then(serde_json::Value::as_bool) == Some(true) =>
-            serde_json::json!({"ok": true, "factor": factor, "firstMissingSignal": "none"}),
-        Ok(result) => serde_json::json!({"ok": false, "firstMissingSignal": result.get("firstMissingSignal").cloned().unwrap_or(serde_json::json!("caduceus-household-config-write-failed")), "outcome": "failed"}),
-        Err(signal) => serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "failed"}),
-    }
+    power_calibration_write_answer(
+        crate::stats::power_calibration_override_set(number),
+        Some(number),
+    )
+}
+
+fn power_calibration_reset() -> serde_json::Value {
+    power_calibration_write_answer(crate::stats::power_calibration_override_reset(), None)
 }
 
 fn command(name: &str) -> Option<NativeCommand> {
@@ -752,6 +838,7 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run" => Some(NativeCommand::UpdateHeadline),
         "appliance/power-calibration/read-the-power-calibration-factor-and-its-allowed-range" => Some(NativeCommand::PowerCalibrationRead),
         "appliance/power-calibration/set-the-power-calibration-factor-by-its-value" => Some(NativeCommand::PowerCalibrationSet),
+        "appliance/power-calibration/reset-the-power-calibration-factor-to-the-processor-default" => Some(NativeCommand::PowerCalibrationReset),
         "appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds" => Some(NativeCommand::AttendanceLimitRead),
         "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata" => Some(NativeCommand::ModulesList),
         "appliance/household-config/set-one-household-config-value-by-its-path" => Some(NativeCommand::ConfigSet),
@@ -1930,6 +2017,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         Some(NativeCommand::UpdateHeadline) => Ok(update_headline()),
         Some(NativeCommand::PowerCalibrationRead) => Ok(power_calibration_read()),
         Some(NativeCommand::PowerCalibrationSet) => Ok(power_calibration_set(envelope)),
+        Some(NativeCommand::PowerCalibrationReset) => Ok(power_calibration_reset()),
         Some(NativeCommand::AttendanceLimitRead) => Ok(serde_json::json!({
             "ok": true,
             "seconds": crate::shared::attendance::inactivity_limit_seconds(),
