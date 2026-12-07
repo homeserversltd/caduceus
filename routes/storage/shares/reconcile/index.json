@@ -6,8 +6,6 @@
   "commands": ["staff intent"],
   "needs": ["all"],
   "profiles": ["homeserver"],
-  "http_method": "POST",
-  "http_path": "/api/v1/storage/shares/reconcile",
   "body": "none",
   "receipt": "caduceus.staff.receipt.v1",
   "routine_callable": true

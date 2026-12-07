@@ -6,8 +6,6 @@
   "commands": ["staff intent"],
   "needs": ["all"],
   "profiles": ["homeserver", "specula"],
-  "http_method": "POST",
-  "http_path": "/api/v1/network/neighbors/probe",
   "body": "none",
   "receipt": "caduceus.staff.receipt.v1",
   "administrative": false,

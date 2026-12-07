@@ -6,8 +6,6 @@
   "commands": ["staff intent"],
   "needs": ["sway"],
   "profiles": ["hometv", "homesi"],
-  "http_method": "GET",
-  "http_path": "/api/v1/settings/display/hdmi-hold",
   "body": "none",
   "receipt": "caduceus.staff.receipt.v1",
   "administrative": false,

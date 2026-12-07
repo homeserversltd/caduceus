@@ -297,8 +297,5 @@ pub fn results_json() -> Result<Value, String> {
 
 /// Canonical registration seam for this leaf.
 pub fn register(router: axum::Router) -> axum::Router {
-    router.route("/api/v1/storage/disk/test", axum::routing::post(start_route)).route(
-        "/api/v1/storage/disk/test/progress",
-        axum::routing::get(crate::routes::storage_support::hard_drive_test_progress_route),
-    )
+    router.route("/api/v1/storage/disk/test", axum::routing::post(start_route))
 }

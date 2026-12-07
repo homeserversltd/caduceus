@@ -5,8 +5,6 @@
   "serve": [{"snake": "network/dhcp/update-reservation-hostname"}],
   "commands": ["staff intent"],
   "needs": ["kea"],
-  "http_method": "POST",
-  "http_path": "/api/v1/network/dhcp/reservation-hostname",
   "body": "required",
   "receipt": "caduceus.staff.receipt.v1",
   "administrative": true,

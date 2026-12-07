@@ -131,19 +131,6 @@ async fn dhcp_reservations_read_route() -> Result<Json<Value>, (StatusCode, Json
     native_dhcp_list_route(native_kea_read::RESERVATION_COMMAND).await
 }
 
-async fn dhcp_doorways_read_route() -> Result<(StatusCode, Json<Value>), (StatusCode, Json<ApiErrorBody>)> {
-    let mut value = native_dhcp_read(native_kea_read::DOORWAYS_COMMAND).await?;
-    let status = if value["ok"] == true {
-        StatusCode::OK
-    } else if network_read::is_not_the_gateway_refusal(&value) {
-        StatusCode::NOT_FOUND
-    } else {
-        StatusCode::SERVICE_UNAVAILABLE
-    };
-    crate::shared::load_trace::enrich_json(&mut value);
-    Ok((status, Json(value)))
-}
-
 #[cfg(carapace_feature_kea)]
 fn dhcp_staff_intent_response(
     result: Result<Value, Value>,
@@ -235,11 +222,7 @@ pub fn register(router: Router) -> Router {
             "/api/v1/network/dhcp/status",
             axum::routing::get(dhcp_status_route),
         )
-        .route("/api/v1/network/dhcp/reservations", reservations_route)
-        .route(
-            "/api/v1/network/dhcp/doorways",
-            axum::routing::get(dhcp_doorways_read_route),
-        );
+        .route("/api/v1/network/dhcp/reservations", reservations_route);
     #[cfg(carapace_feature_kea)]
     let router = router
         .route(
