@@ -41,6 +41,7 @@ pub(crate) const ARPEGGIO_RESCUE: &str = "rescue";
 pub(crate) const ARPEGGIO_OUROBOROS: &str = "ouroboros";
 pub(crate) const ARPEGGIO_FINALLY: &str = "finally";
 pub(crate) const ARPEGGIO_PARTS: [&str; 4] = [ARPEGGIO_SERVE, ARPEGGIO_RESCUE, ARPEGGIO_OUROBOROS, ARPEGGIO_FINALLY];
+const CHORD_RECEIPT_SCHEMA: &str = "caduceus.chord.receipt.v1";
 const MAX_CROSSING_DEADLINE: Duration = Duration::from_secs(600);
 const MAX_REQUEST_BODY_BYTES: usize = 2 * 1024 * 1024;
 
@@ -57,7 +58,7 @@ struct DoorReply {
     body: Value,
     receipt: Value,
     changed: Option<bool>,
-    is_chord: bool,
+    is_arpeggio: bool,
 }
 
 struct DeedGuard {
@@ -312,7 +313,7 @@ async fn handle_request(
                 let ok = reply.receipt.get("ok").and_then(Value::as_bool) == Some(true);
                 let signal = receipt_signal(&reply.receipt).filter(|signal| ok || *signal != "none")
                     .unwrap_or(if ok { "none" } else { "caduceus-generic-actuator-refused" });
-                if reply.is_chord && (!ok || reply.changed == Some(true)) {
+                if reply.is_arpeggio && (!ok || reply.changed == Some(true)) {
                     deed.record(
                         if ok { "success" } else { "refused" },
                         signal,
@@ -488,11 +489,13 @@ async fn dispatch(
                 .iter().any(|field| step.get(*field).is_some())
         });
     let chord_receipt_schema = if is_chord {
-        Some(receipt_schema.unwrap_or("caduceus.chord.receipt.v1"))
+        Some(receipt_schema.unwrap_or(CHORD_RECEIPT_SCHEMA))
     } else {
         None
     };
     let validation_schema = receipt_schema.or(chord_receipt_schema);
+    // A single snake step can return an aggregate without running a native chord.
+    let is_arpeggio = is_chord || validation_schema == Some(CHORD_RECEIPT_SCHEMA);
     if let Some(schema) = validation_schema {
         if crate::routes::leaf_schema::declaration(schema).is_none()
             && !crate::routes::leaf_schema::shared_seat_absent(schema) {
@@ -520,12 +523,15 @@ async fn dispatch(
     let crossed_stop = crossed_stop.as_deref();
     let bound_stop = crossed_stop.or((!is_chord).then_some(namespace));
     if validation_schema.is_some_and(|schema| {
-        !(schema != "caduceus.chord.receipt.v1" && bound_stop.is_some_and(|stop| crate::routes::leaf_schema::bound(&receipt, stop)))
-            && !(is_chord && schema == "caduceus.chord.receipt.v1" && crate::routes::leaf_schema::aggregate_bound(&receipt, namespace))
+        if schema == CHORD_RECEIPT_SCHEMA {
+            !crate::routes::leaf_schema::aggregate_bound(&receipt, namespace)
+        } else {
+            !bound_stop.is_some_and(|stop| crate::routes::leaf_schema::bound(&receipt, stop))
+        }
     }) {
         return Err(DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync").with_witness(receipt, None).after_attempt());
     }
-    let changed = declared_receipt_change(validation_schema, bound_stop, is_chord.then_some(namespace), &receipt);
+    let changed = declared_receipt_change(validation_schema, bound_stop, is_arpeggio.then_some(namespace), &receipt);
     // Bind the HTTP answer to its own intent only after checking the crossing's stop.
     if !is_chord
         && crossed_stop.is_some_and(|stop| stop != namespace)
@@ -543,7 +549,7 @@ async fn dispatch(
         })?;
     let status = status_from_declaration(declaration, &receipt)
         .unwrap_or_else(|| crate::gate::mutation_status(&receipt));
-    Ok(DoorReply { status, body, receipt, changed, is_chord })
+    Ok(DoorReply { status, body, receipt, changed, is_arpeggio })
 }
 
 // Only a boolean declared by the expected public seat can establish a no-op.
@@ -552,9 +558,9 @@ pub(crate) fn declared_receipt_change(schema: Option<&str>, stop: Option<&str>, 
     let schema = schema?;
     let seat_id = if stop.is_some_and(|path| crate::routes::leaf_schema::bound(receipt, path)) {
         "caduceus.staff.receipt.v1"
-    } else if schema == "caduceus.chord.receipt.v1"
+    } else if schema == CHORD_RECEIPT_SCHEMA
         && routine.is_some_and(|path| crate::routes::leaf_schema::aggregate_bound(receipt, path)) {
-        "caduceus.chord.receipt.v1"
+        CHORD_RECEIPT_SCHEMA
     } else {
         return None;
     };

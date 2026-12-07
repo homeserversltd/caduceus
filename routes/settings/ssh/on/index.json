@@ -1,1 +1,1 @@
-{"namespace":"settings/ssh/on","admittance":"open","flags":{},"serve":[{"snake":"settings/ssh/on","verb":["settings","ssh"]}],"commands":["settings ssh on"],"needs":["all"]}
+{"namespace":"settings/ssh/on","admittance":"open","flags":{},"http_method":"POST","body":"optional","deadline_seconds":600,"receipt":"caduceus.chord.receipt.v1","serve":[{"snake":"settings/ssh/on","verb":["settings","ssh"]}],"commands":["settings ssh on"],"needs":["all"]}

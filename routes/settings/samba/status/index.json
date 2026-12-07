@@ -1,1 +1,1 @@
-{"namespace":"settings/samba/status","admittance":"open","flags":{"receiptSchema":"caduceus.staff.receipt.v1"},"serve":[{"snake":"settings/samba/status"}],"commands":["settings samba status"],"needs":["nas"]}
+{"namespace":"settings/samba/status","admittance":"open","flags":{"receiptSchema":"caduceus.staff.receipt.v1"},"http_method":"GET","body":"none","deadline_seconds":180,"serve":[{"snake":"settings/samba/status"}],"commands":["settings samba status"],"needs":["nas"]}
