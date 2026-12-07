@@ -311,9 +311,6 @@ fn unknown_receipt(action: &str, signal: &'static str) -> Value {
 
 fn guard(action: &str) -> Result<(), (StatusCode, Json<Value>)> {
     let command = command(action);
-    if crate::routes::profile_routes::ACTIVE_PROFILE != "homeserver" {
-        return Err(forbidden(action, "caduceus-public-action-not-allowed"));
-    }
     match crate::shared::policy::allows_command(&command) {
         Ok(true) => Ok(()),
         Ok(false) => Err(forbidden(action, "caduceus-public-action-not-allowed")),

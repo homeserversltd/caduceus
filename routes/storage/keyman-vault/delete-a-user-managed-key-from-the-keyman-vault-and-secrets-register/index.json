@@ -16,9 +16,11 @@
   "body": "required",
   "deadline_seconds": 60,
   "receipt": "caduceus.staff.receipt.v1",
+  "status_field": "firstMissingSignal",
   "status_table": {
     "ok": 200,
     "request-invalid": 400,
+    "keyman-secret-request-invalid": 400,
     "failed": 503
   }
 }

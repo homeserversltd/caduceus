@@ -484,7 +484,7 @@ async fn dispatch(
         }
     }
     deed.attempted = true;
-    let (receipt, crossed_stop) = if is_chord {
+    let (mut receipt, crossed_stop) = if is_chord {
         let receipt = crate::gate::snake::execute_native_chord(
             namespace, serve, finally, &envelope, chord_receipt_schema.expect("chord schema selected"), deadline,
         ).await.map_err(|signal| DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal).after_attempt())?;
@@ -510,6 +510,16 @@ async fn dispatch(
         return Err(DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync").with_witness(receipt, None).after_attempt());
     }
     let changed = declared_receipt_change(validation_schema, bound_stop, is_chord.then_some(namespace), &receipt);
+    // Bind the HTTP answer to its own intent only after checking the crossing's stop.
+    if !is_chord
+        && crossed_stop.is_some_and(|stop| stop != namespace)
+        && receipt.get("schema").and_then(Value::as_str) == Some("caduceus.staff.receipt.v1")
+    {
+        let (noun, verb) = namespace.rsplit_once('/').unwrap_or((namespace, ""));
+        if let Some(object) = receipt.as_object_mut() {
+            object.insert("stop".into(), json!({"noun": noun, "verb": verb}));
+        }
+    }
     let body = project_response(declaration, &receipt)
         .map_err(|signal| {
             let failure = DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal).with_witness(receipt.clone(), changed);
