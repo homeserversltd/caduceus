@@ -186,9 +186,23 @@ fn matching_state(mac: &str, credential: &str) -> Result<Option<String>, Failure
     })
 }
 
-/// The mirror and key doors call this with the presented credential, not its digest.
+/// Check an accepted pair with its presented credential, regardless of drive role.
 pub fn admitted(mac: &str, credential: &str) -> bool {
     matches!(matching_state(mac, credential), Ok(Some(state)) if state == "accepted")
+}
+
+/// Only accepted pairs with a backup drive may read the NAS mirror.
+pub(crate) fn verify_drive_peer(mac: &str, credential: &str) -> Result<bool, Failure> {
+    if !valid_mac(mac) || !valid_credential(credential) { return Ok(false); }
+    let supplied = digest(credential)?;
+    with_db(|db| {
+        let stored: Option<String> = db.query_row(
+            "SELECT credential_sha256 FROM backup_pairs WHERE mac=?1 AND state='accepted' AND has_backup_drive != 0",
+            [mac],
+            |r| r.get(0),
+        ).optional().map_err(|_| UNAVAILABLE)?;
+        Ok(stored.is_some_and(|stored| equal_digest(&stored, &supplied)))
+    })
 }
 
 // The bounded export-and-act step is shared by the conductor and copy-now.

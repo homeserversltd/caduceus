@@ -29,7 +29,9 @@ async fn route(mut request: Request<Body>) -> Response {
     let credential = headers.get("x-caduceus-pair-credential").and_then(|v| v.to_str().ok()).unwrap_or("");
     let pair_mac = mac.to_owned();
     let pair_credential = credential.to_owned();
-    match tokio::task::spawn_blocking(move || crate::routes::leaf_storage_backup_pair::admitted(&pair_mac, &pair_credential)).await {
+    match tokio::task::spawn_blocking(move || {
+        crate::routes::leaf_storage_backup_pair::verify_drive_peer(&pair_mac, &pair_credential).unwrap_or(false)
+    }).await {
         Ok(true) => {},
         Ok(false) => return refusal(StatusCode::UNAUTHORIZED, "backup-pair-unknown"),
         Err(_) => return refusal(StatusCode::SERVICE_UNAVAILABLE, "backup-pair-unavailable"),
