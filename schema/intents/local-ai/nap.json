@@ -11,6 +11,17 @@
         "meaning": "Memory scope override; nonblank after trimming. If omitted, retain any argv override; explicit null selects the owning account’s configured scope.",
         "minLength": 1,
         "pattern": "[^\\u0009-\\u000D\\u001C-\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]"
+      },
+      "filter": {
+        "type": ["object", "null"],
+        "default": null,
+        "meaning": "Optional soft-expiry rules and batch cap. Omitted or null selects primitive Nap: no filtering and no batch cap.",
+        "fields": {
+          "drop_patterns": {"type": "array", "meaning": "Filter memories whose text contains a case-insensitive literal substring in this list.", "items": {"type": "string"}},
+          "drop_sources": {"type": "array", "meaning": "Filter memories whose metadata.source or metadata.channel exactly matches an entry in this list.", "items": {"type": "string"}},
+          "keep_patterns": {"type": "array", "meaning": "Keep memories whose text contains a case-insensitive literal substring in this list, overriding either drop rule.", "items": {"type": "string"}},
+          "max_batch": {"type": ["integer", "null"], "minimum": 1, "meaning": "Maximum unjudged ADD rows processed in one pass; omitted or null leaves the pass uncapped."}
+        }
       }
     },
     "required": []
@@ -22,13 +33,14 @@
     "judged": {"type": "integer", "meaning": "Count of candidate memories judged."},
     "folded": {"type": "integer", "meaning": "Count marked or proposed as duplicates."},
     "stale": {"type": "integer", "meaning": "Count marked or proposed as contradicted."},
+    "filtered": {"type": "integer", "meaning": "Count of memories marked or proposed as filtered; 0 when filter is omitted or null."},
     "gist": {"type": "integer", "meaning": "Count of gists written or proposed."},
     "unresolved": {"type": "integer", "meaning": "Count of unresolved judgments; absent when no pass reply was obtained."},
     "decision_failures": {"type": "object", "meaning": "Model-decision parse or shape failure counts by reason."},
     "dry_run": {"type": "boolean", "meaning": "Whether the child ran in dry mode; present in a completed child result."},
     "marks": {
       "type": "array",
-      "meaning": "Child fold/stale outcomes, including proposals in a dry run.",
+      "meaning": "Child fold, stale and filtered outcomes, including proposals in a dry run.",
       "items": {
         "type": "object",
         "fields": {
@@ -36,7 +48,8 @@
           "newer_id": {"meaning": "Newer memory id from history."},
           "older_text": {"type": "string", "meaning": "Older memory excerpt.", "maxLength": 160},
           "newer_text": {"type": "string", "meaning": "Newer memory excerpt.", "maxLength": 160},
-          "state": {"type": "string", "meaning": "Proposed or written mark.", "enum": ["folded", "stale"]},
+          "state": {"type": "string", "meaning": "Proposed or written mark.", "enum": ["folded", "stale", "filtered"]},
+          "rule": {"type": "string", "meaning": "Optional matched filter rule when state is filtered."},
           "score": {"type": "number", "meaning": "Similarity score."}
         }
       }

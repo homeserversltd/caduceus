@@ -33,6 +33,10 @@ async fn nap(
             .ok_or_else(|| crate::gate::service_unavailable(ROUTE, "local-ai-nap-count-missing"))?;
         answer.insert(name.into(), json!(count));
     }
+    answer.insert(
+        "filtered".into(),
+        json!(receipt.get("filtered").and_then(Value::as_u64).unwrap_or(0)),
+    );
     Ok((StatusCode::OK, Json(Value::Object(answer))))
 }
 
