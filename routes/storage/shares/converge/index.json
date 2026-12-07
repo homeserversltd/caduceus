@@ -9,6 +9,7 @@
   "http_method": "POST",
   "http_path": "/api/v1/storage/shares/converge",
   "body": "optional",
+  "deadline_seconds": 120,
   "receipt": "caduceus.staff.receipt.v1",
   "administrative": true
 }

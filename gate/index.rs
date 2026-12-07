@@ -1664,6 +1664,53 @@ async fn wait_for_shutdown(mut stop: watch::Receiver<bool>) {
     while stop.changed().await.is_ok() && !*stop.borrow() {}
 }
 
+#[cfg(leaf_storage_shares_converge)]
+fn rebuild_shares_at_start() -> Value {
+    const STOP: &str = "storage/shares/converge";
+    let refusal = |signal: &str| {
+        serde_json::json!({
+            "schema": "caduceus.staff.receipt.v1",
+            "stop": {"noun": "storage/shares", "verb": "converge"},
+            "ok": false,
+            "firstMissingSignal": signal,
+            "observed": null,
+            "could_change_to": null,
+            "attempt": {"attempted": false},
+            "final_receipt": {"ok": false, "firstMissingSignal": signal}
+        })
+    };
+    let (mut receipt, crossing_ok) = match crate::gate::snake::crossing_path_with_timeout(
+        STOP,
+        &serde_json::json!({}),
+        std::time::Duration::from_secs(120),
+    ) {
+        Ok(crossing) => (
+            crossing
+                .get("receiptPayload")
+                .cloned()
+                .filter(Value::is_object)
+                .unwrap_or_else(|| refusal("caduceus-staff-invalid-receipt")),
+            crossing.get("ok").and_then(Value::as_bool) == Some(true),
+        ),
+        Err(signal) => (refusal(&signal), false),
+    };
+
+    let bound = crate::routes::leaf_schema::bound(&receipt, STOP);
+    if let Some(object) = receipt.as_object_mut() {
+        if !bound {
+            object
+                .entry("doorSignal")
+                .or_insert_with(|| serde_json::json!("caduceus-schema-desync"));
+            object.entry("crossedStop").or_insert_with(|| serde_json::json!(STOP));
+        } else if !crossing_ok && object.get("ok").and_then(Value::as_bool) != Some(false) {
+            object
+                .entry("doorSignal")
+                .or_insert_with(|| serde_json::json!("caduceus-agathodaimon-refused"));
+        }
+    }
+    receipt
+}
+
 pub async fn run_async() -> i32 {
     if let Err(error) = audit_native_commands() {
         eprintln!("caduceus-native-audit-failed: {error}");
@@ -1732,7 +1779,7 @@ pub async fn run_async() -> i32 {
     };
     #[cfg(leaf_storage_shares_converge)]
     tokio::task::spawn_blocking(|| {
-        let receipt = crate::routes::leaf_storage_shares_converge::rebuild_at_start();
+        let receipt = rebuild_shares_at_start();
         let outcome = if let Some(signal) = receipt.get("doorSignal") {
             signal.as_str().unwrap_or("caduceus-agathodaimon-refused")
         } else if receipt.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
