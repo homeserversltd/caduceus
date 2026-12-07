@@ -25,13 +25,12 @@ static MUTATIONS: Semaphore = Semaphore::const_new(1);
 
 type Failure = (StatusCode, &'static str);
 
+fn refusal_value(signal: &str) -> Value {
+    json!({"schema": SCHEMA, "ok": false, "firstMissingSignal": signal})
+}
+
 fn refusal((status, signal): Failure) -> Response {
-    (
-        status,
-        Json(json!({"schema": SCHEMA, "ok": false,
-        "firstMissingSignal": signal})),
-    )
-        .into_response()
+    (status, Json(refusal_value(signal))).into_response()
 }
 
 fn unavailable(signal: &'static str) -> Failure {
@@ -562,16 +561,15 @@ async fn mutate(
     let started = Instant::now();
     let verb = if dismiss { "dismiss" } else { "accept" };
     let deed_id = id.clone();
-    let result: Result<Value, Failure> = async {
+    let result: Result<(StatusCode, Value), Failure> = async {
         if !gateway_profile() {
-            // There is no peer-pinned HTTP credential path in this source.
             return Err((StatusCode::FORBIDDEN, "link-up-accept-on-homeserver"));
         }
         admin(&headers)?;
         let _permit = MUTATIONS
             .try_acquire()
             .map_err(|_| unavailable("link-up-busy"))?;
-        let Json(body) = body.map_err(|_| (StatusCode::BAD_REQUEST, "link-up-request-invalid"))?;
+        let Json(mut body) = body.map_err(|_| (StatusCode::BAD_REQUEST, "link-up-request-invalid"))?;
         if body
             .get("schema")
             .is_some_and(|schema| !schema.is_null() && schema.as_str() != Some(SCHEMA))
@@ -588,8 +586,16 @@ async fn mutate(
             let stored_id = id.clone();
             tokio::task::spawn_blocking(move || ledger::change(&stored_id, "dismissed"))
                 .await.map_err(|_| unavailable("notification-state-unavailable"))??;
-            return Ok(json!({"schema": SCHEMA, "ok": true, "id": id, "state": "dismissed"}));
+            return Ok((StatusCode::OK, json!({"schema": SCHEMA, "ok": true, "id": id, "state": "dismissed"})));
         }
+        let dry_run = body["dry_run"] == true;
+        let child_pin = match body.as_object_mut().and_then(|object| object.remove("child_pin")) {
+            _ if dry_run => None,
+            None | Some(Value::Null) => None,
+            Some(Value::String(pin)) if pin.is_empty() => None,
+            Some(Value::String(pin)) => Some(pin),
+            _ => return Err((StatusCode::BAD_REQUEST, "link-up-child-pin-required")),
+        };
         let names = names(&body, &candidate)?;
         let portals = house::portals(None).await?;
         let owned_names = names.clone();
@@ -602,20 +608,46 @@ async fn mutate(
         .map_err(|_| unavailable("link-up-name-observation-failed"))??;
         let portal = names[0].clone();
         let lan_ip = candidate["from"]["ipv4"].as_str().unwrap().to_owned();
-        let upstream = candidate["upstream"].as_str().unwrap().to_owned();
         let mac = candidate["from"]["mac"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| unavailable("link-up-child-mac-unavailable"))?.to_ascii_lowercase();
         let aliases = names[1..].to_vec();
         let child = roster["staves"].as_array().into_iter().flatten()
             .find(|row| row["mac"] == candidate["from"]["mac"] && row["ipv4"] == candidate["from"]["ipv4"]);
+        let child_port = |row: &Value| row["caduceus_port"].as_u64()
+            .and_then(|port| u16::try_from(port).ok()).filter(|port| *port != 0).unwrap_or(8787);
+        if let Some(pin) = child_pin {
+            // Only a matching live stave may receive the child's PIN.
+            let child = child.ok_or_else(|| unavailable("link-up-child-address-unavailable"))?;
+            let ip = lan_ip.parse::<std::net::Ipv4Addr>()
+                .map_err(|_| unavailable("link-up-child-address-unavailable"))?;
+            let (sub_ca_fingerprint, leaf_fingerprint) = match house::enroll_sub_ca(
+                std::net::SocketAddrV4::new(ip, child_port(child)), &portal, &aliases, &mac, pin,
+            ).await {
+                Ok(fingerprints) => fingerprints,
+                Err(error) => {
+                    let (status, signal) = error.failure;
+                    let mut value = refusal_value(signal);
+                    if let Some(proof) = error.proof { value["proof"] = json!(proof); }
+                    return Ok((status, value));
+                }
+            };
+            let accepted_id = id.clone();
+            tokio::task::spawn_blocking(move || ledger::change(&id, "accepted"))
+                .await.map_err(|_| unavailable("notification-state-unavailable"))??;
+            return Ok((StatusCode::OK, json!({
+                "schema": SCHEMA, "ok": true, "id": accepted_id, "state": "accepted",
+                "enrollment": "sub-ca", "portal": portal, "names": names,
+                "sub_ca_fingerprint": sub_ca_fingerprint, "leaf_fingerprint": leaf_fingerprint,
+            })));
+        }
+        let upstream = candidate["upstream"].as_str().unwrap().to_owned();
         let claim_tiles: Vec<String> = if let Some(child) = child {
-            let listener = child["caduceus_port"].as_u64().and_then(|n| u16::try_from(n).ok()).filter(|n| *n != 0).unwrap_or(8787);
             let ip = lan_ip.parse::<std::net::Ipv4Addr>().map_err(|_| unavailable("link-up-child-address-unavailable"))?;
-            house::child_portals(ip, listener).await.unwrap_or_default().iter().filter_map(|entry| entry.local_url.as_str())
+            house::child_portals(ip, child_port(child)).await.unwrap_or_default().iter().filter_map(|entry| entry.local_url.as_str())
                 .filter_map(|url| url.strip_prefix("https://"))
                 .map(|url| url.strip_suffix('/').unwrap_or(url))
                 .filter(|name| house::valid_name(name)).map(str::to_owned).collect()
         } else { Vec::new() };
-        if body["dry_run"] == true {
+        if dry_run {
             let mut argv = vec!["caduceus".to_owned(), "cert".to_owned()];
             argv.extend(["portal-admit".to_owned(), portal.clone(), lan_ip.clone(), upstream.clone()]);
             if !aliases.is_empty() { argv.extend(["--aliases".to_owned(), aliases.join(",")]); }
@@ -628,24 +660,23 @@ async fn mutate(
                 },
                 None => json!([]),
             };
-            return Ok(
+            return Ok((StatusCode::OK,
                 json!({"schema": SCHEMA, "ok": true, "dry_run": true, "attempted": false,
-                "portal": names[0], "names": names, "argv": argv, "child_portals": child_portals}),
-            );
+                "enrollment": "gateway-proxy", "portal": names[0], "names": names, "argv": argv,
+                "child_portals": child_portals}),
+            ));
         }
         failed_binds().lock().map_err(|_| unavailable("link-up-bind-memory-unavailable"))?.retain(|_, (_, owner)| owner != &mac);
         let mut receipt = house::admit(portal, lan_ip, upstream, aliases, mac, "face", claim_tiles, None).await?;
         // Preserve every staff receipt field. A failed composite is never called
         // accepted, and a pending dismissal is cleared only after full success.
         if receipt.get("converged").is_some_and(|v| v == false) && receipt["ok"] == true {
-            return Ok(json!({"schema": SCHEMA, "ok": false,
-                "firstMissingSignal": "link-up-portal-admit-incomplete", "staff": receipt}));
+            return Ok((StatusCode::SERVICE_UNAVAILABLE, json!({"schema": SCHEMA, "ok": false,
+                "firstMissingSignal": "link-up-portal-admit-incomplete", "staff": receipt})));
         }
         if receipt["ok"] != true {
-            return Ok(receipt);
+            return Ok((StatusCode::SERVICE_UNAVAILABLE, receipt));
         }
-        let child = roster["staves"].as_array().into_iter().flatten()
-            .find(|row| row["mac"] == candidate["from"]["mac"] && row["ipv4"] == candidate["from"]["ipv4"]);
         receipt["child_portals"] = match child {
             Some(child) => match bind_child_portals(child, &roster, false, None).await {
                 Ok(results) => json!(results),
@@ -657,17 +688,13 @@ async fn mutate(
         tokio::task::spawn_blocking(move || ledger::change(&id, "accepted"))
             .await
             .map_err(|_| unavailable("notification-state-unavailable"))??;
-        Ok(json!({"schema":SCHEMA,"ok":true,"id":accepted_id,"state":"accepted","staff":receipt,"portal":names[0],"names":names}))
+        Ok((StatusCode::OK, json!({"schema":SCHEMA,"ok":true,"id":accepted_id,"state":"accepted",
+            "enrollment":"gateway-proxy","staff":receipt,"portal":names[0],"names":names})))
     }
     .await;
     match result {
-        Ok(value) => {
+        Ok((status, value)) => {
             record(&deed_id, verb, &value, started);
-            let status = if value["ok"] == true {
-                StatusCode::OK
-            } else {
-                StatusCode::SERVICE_UNAVAILABLE
-            };
             (status, Json(value)).into_response()
         }
         Err(failure) => {
@@ -692,7 +719,14 @@ async fn accept(
     let key = id.clone();
     match tokio::task::spawn_blocking(move || ledger::get(&key)).await {
         Ok(Ok(row)) if row["kind"] == "house-link-up" => mutate(id, headers, body, false).await,
-        Ok(Ok(_)) => action(axum::extract::Path((id, "accept".to_owned())), headers, body.ok()).await,
+        Ok(Ok(_)) => {
+            // The generic notify act stop must never receive a child credential.
+            let fields = body.ok().map(|Json(mut value)| {
+                if let Some(object) = value.as_object_mut() { object.remove("child_pin"); }
+                Json(value)
+            });
+            action(axum::extract::Path((id, "accept".to_owned())), headers, fields).await
+        }
         Ok(Err(error)) => refusal(error),
         Err(_) => refusal(unavailable("notification-state-unavailable")),
     }

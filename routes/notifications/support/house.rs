@@ -4,7 +4,7 @@ use crate::routes::leaf_ruyi::gateway;
 use axum::http::StatusCode;
 use serde::de::{self, Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{json, Value};
-use std::{collections::BTreeSet, fs, io::Read, net::Ipv4Addr};
+use std::{collections::BTreeSet, fmt::Write as _, fs, io::Read, net::{Ipv4Addr, SocketAddrV4}};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -409,6 +409,176 @@ pub(super) fn validate_names(
         }
     }
     Ok(())
+}
+
+const PREPARE_PATH: &str = "/api/v1/network/house-ca/prepare-this-child-sub-ca-csr-by-its-fqdn-and-lan-ip";
+const SIGN_STOP: &str = "network/house-ca/sign-one-child-sub-ca-csr-by-its-pem-and-bounds";
+const INSTALL_PATH: &str = "/api/v1/network/house-ca/install-this-child-sub-ca-and-issue-local-https-leaf";
+const PREPARE_FAILED: Failure = (StatusCode::BAD_GATEWAY, "link-up-child-sub-ca-prepare-failed");
+const SIGN_FAILED: Failure = (StatusCode::BAD_GATEWAY, "link-up-child-sub-ca-sign-failed");
+const INSTALL_FAILED: Failure = (StatusCode::BAD_GATEWAY, "link-up-child-sub-ca-install-failed");
+
+pub(super) struct EnrollmentRefusal {
+    pub failure: Failure,
+    pub proof: Option<String>,
+}
+
+impl From<Failure> for EnrollmentRefusal {
+    fn from(failure: Failure) -> Self {
+        Self { failure, proof: None }
+    }
+}
+
+// Private peer calls use the pinned address directly; do not follow redirects,
+// route through a proxy, or retain raw request/reply bytes in a receipt.
+async fn child_post(
+    child: SocketAddrV4,
+    path: &'static str,
+    headers: &[(&'static str, &str)],
+    payload: Value,
+    seconds: u64,
+) -> Option<(StatusCode, Value)> {
+    let data = serde_json::to_vec(&payload).ok()?;
+    drop(payload);
+    let mut request = format!(
+        "POST {path} HTTP/1.0\r\nHost: {child}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+        data.len()
+    );
+    for (name, value) in headers {
+        axum::http::HeaderValue::from_str(value).ok()?;
+        write!(request, "{name}: {value}\r\n").ok()?;
+    }
+    request.push_str("\r\n");
+    timeout(Duration::from_secs(seconds), async {
+        let mut stream = TcpStream::connect(child).await.ok()?;
+        stream.write_all(request.as_bytes()).await.ok()?;
+        stream.write_all(&data).await.ok()?;
+        let mut bytes = Vec::new();
+        stream.take(MAX_BODY as u64 + 1).read_to_end(&mut bytes).await.ok()?;
+        if bytes.len() > MAX_BODY { return None; }
+        let split = bytes.windows(4).position(|v| v == b"\r\n\r\n")?;
+        let body = &bytes[split + 4..];
+        let mut lines = std::str::from_utf8(&bytes[..split]).ok()?.split("\r\n");
+        let mut status_line = lines.next()?.split_whitespace();
+        if !matches!(status_line.next()?, "HTTP/1.0" | "HTTP/1.1") { return None; }
+        let status = StatusCode::from_u16(status_line.next()?.parse().ok()?).ok()?;
+        // Exousia may refuse at the gate without returning a JSON body.
+        if status == StatusCode::FORBIDDEN { return Some((status, Value::Null)); }
+        for line in lines {
+            let (name, value) = line.split_once(':')?;
+            if name.eq_ignore_ascii_case("transfer-encoding")
+                || (name.eq_ignore_ascii_case("content-length") && value.trim().parse::<usize>().ok()? != body.len())
+            { return None; }
+        }
+        Some((status, serde_json::from_slice(body).ok()?))
+    }).await.ok().flatten()
+}
+
+fn nonempty(value: &Value) -> Option<&str> {
+    value.as_str().filter(|text| !text.trim().is_empty())
+}
+
+fn public_label<'a>(value: &'a Value, excluded: &[&str]) -> Option<&'a str> {
+    // Project only a bounded proof/fingerprint label, never a free-form
+    // diagnostic or an opaque extension from an upstream response.
+    nonempty(value).filter(|label| {
+        label.len() <= 128 && !excluded.contains(label)
+            && label.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':' | b'.'))
+    })
+}
+
+fn public_pem(value: &Value) -> Option<&str> {
+    nonempty(value).filter(|text| !text.contains("PRIVATE KEY"))
+}
+
+async fn enrollment_crossing(path: &'static str, payload: Value) -> Option<(bool, Value)> {
+    crate::gate::blocking_task(path, move || {
+        let mut crossing = crate::gate::snake::crossing_path_with_timeout(
+            path, &payload, Duration::from_secs(120),
+        ).ok()?;
+        let exited = crossing["ok"] == true;
+        let receipt = crossing.as_object_mut()?.remove("receiptPayload")?;
+        Some((exited && receipt["ok"] == true && receipt["converged"] != false, receipt))
+    }).await.ok().flatten()
+}
+
+async fn enrollment_write(path: &'static str, payload: Value) -> Result<(), Failure> {
+    if enrollment_crossing(path, payload).await.is_some_and(|(ok, _)| ok) {
+        Ok(())
+    } else {
+        Err(INSTALL_FAILED)
+    }
+}
+
+pub(super) async fn enroll_sub_ca(
+    child: SocketAddrV4,
+    portal: &str,
+    aliases: &[String],
+    mac: &str,
+    pin: String,
+) -> Result<(String, String), EnrollmentRefusal> {
+    let lan_ip = child.ip().to_string();
+    let (status, prepared) = child_post(child, PREPARE_PATH, &[], json!({
+        "fqdn": portal, "lan_ip": lan_ip, "aliases": aliases,
+    }), 120).await.ok_or(PREPARE_FAILED)?;
+    let csr = public_pem(&prepared["csr_pem"])
+        .filter(|_| status.is_success() && prepared["ok"] == true)
+        .ok_or(PREPARE_FAILED)?;
+
+    let (signed_ok, signed) = enrollment_crossing(SIGN_STOP, json!({
+        "csrPem": csr, "fqdn": portal, "lan_ip": lan_ip, "aliases": aliases, "owner_mac": mac,
+    })).await.ok_or(SIGN_FAILED)?;
+    let sub_ca = public_pem(&signed["sub_ca_pem"]);
+    let ca = public_pem(&signed["ca_pem"]);
+    let excluded = [pin.as_str(), csr, sub_ca.unwrap_or_default(), ca.unwrap_or_default()];
+    let fingerprint = public_label(&signed["sub_ca_fingerprint"], &excluded);
+    let (true, Some(sub_ca), Some(ca), Some(sub_ca_fingerprint)) = (signed_ok, sub_ca, ca, fingerprint) else {
+        return Err(EnrollmentRefusal {
+            failure: SIGN_FAILED,
+            proof: public_label(&signed["proof"], &excluded).map(str::to_owned),
+        });
+    };
+
+    let document = uuid::Uuid::new_v4().to_string();
+    let (status, opened) = child_post(child, "/api/v1/exousia/open", &[("x-caduceus-document", &document)], json!({
+        "pin": pin, "documentId": document, "documentIncarnation": document,
+    }), 10).await.ok_or(INSTALL_FAILED)?;
+    if status == StatusCode::FORBIDDEN || ["code", "firstMissingSignal"].iter()
+        .any(|key| opened[*key] == "exousia-pin-wrong")
+    {
+        return Err((StatusCode::FORBIDDEN, "link-up-child-pin-wrong").into());
+    }
+    let attendance = nonempty(&opened["attendance"])
+        .filter(|token| status.is_success() && opened["ok"] == true
+            && token.len() <= 512 && token.bytes().all(|b| b.is_ascii_graphic()))
+        .ok_or(INSTALL_FAILED)?;
+    let (status, installed) = child_post(child, INSTALL_PATH, &[
+        ("x-caduceus-document", &document), ("x-caduceus-attendance", attendance),
+    ], json!({
+        "fqdn": portal, "lan_ip": lan_ip, "subCaPem": sub_ca, "caPem": ca, "aliases": aliases,
+    }), 180).await.ok_or(INSTALL_FAILED)?;
+    let leaf_fingerprint = public_label(&installed["leaf_fingerprint"], &[pin.as_str(), csr, sub_ca, ca, attendance])
+        .filter(|_| status.is_success() && installed["ok"] == true)
+        .ok_or(INSTALL_FAILED)?.to_owned();
+    let sub_ca_fingerprint = sub_ca_fingerprint.to_owned();
+    drop((pin, prepared, signed, opened, installed));
+
+    // This leg binds the child IP, not a port-80 gateway proxy. Install must
+    // have returned a leaf fingerprint before any DNS or face-state writes.
+    let primary = portal.strip_suffix(".home.arpa").ok_or(INSTALL_FAILED)?;
+    enrollment_write("network/dns/alias/remove", json!({"label": primary, "hostname": "home"})).await?;
+    enrollment_write("network/dns/device-name/create", json!({
+        "hostname": primary, "ip": lan_ip, "move": true, "adopt": false,
+    })).await?;
+    for alias in aliases {
+        let label = alias.strip_suffix(".home.arpa").ok_or(INSTALL_FAILED)?;
+        enrollment_write("network/dns/alias/create", json!({"label": label, "hostname": primary})).await?;
+    }
+    enrollment_write("network/house-ca/converge-the-house-ca-state-to-one-named-transition", json!({
+        "transition": {"portals": [{"fqdn": portal, "lan_ip": lan_ip, "aliases": aliases,
+            "origin": "face", "owner_mac": mac, "upstream": format!("https://{lan_ip}:443")}]},
+    })).await?;
+    Ok((sub_ca_fingerprint, leaf_fingerprint))
 }
 
 pub(super) async fn admit(portal: String, lan_ip: String, upstream: String, aliases: Vec<String>, mac: String, origin: &'static str, claim_tiles: Vec<String>, deadline: Option<std::time::Instant>) -> Result<Value, Failure> {
