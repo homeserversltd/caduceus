@@ -1,0 +1,52 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "network/house-ca/install-this-child-sub-ca-and-issue-local-https-leaf",
+  "payload": {
+    "fields": {
+      "fqdn": {
+        "type": "string",
+        "meaning": "This child's admitted fully qualified DNS name."
+      },
+      "lan_ip": {
+        "type": "string",
+        "meaning": "This child's admitted LAN IPv4 address."
+      },
+      "subCaPem": {
+        "type": "string",
+        "meaning": "The public Hestia-signed child intermediate CA certificate in PEM, matching this child's local sub-CA key."
+      },
+      "caPem": {
+        "type": "string",
+        "meaning": "The public Hestia root CA certificate in PEM for verifying the child sub-CA."
+      },
+      "aliases": {
+        "type": "array",
+        "meaning": "Additional admitted DNS names for the local HTTPS leaf, within the child sub-CA's permitted bounds.",
+        "items": {"type": "string"}
+      },
+      "dry-run": {"type": "boolean", "meaning": "Plan installation and local leaf issuance without writing certificates or keys or reloading nginx.", "default": false}
+    },
+    "required": ["fqdn", "lan_ip", "subCaPem", "caPem"]
+  },
+  "exousia": true,
+  "mutation_allowed": null,
+  "dry-run": true,
+  "returns": {
+    "primitive": {"type": "string", "meaning": "The certificate operation named by the stop."},
+    "role": {"type": "string", "meaning": "Normalized appliance profile used by the certificate operation."},
+    "changed": {"type": "boolean", "meaning": "Whether the primitive reports a change; some failure paths may report partial effects."},
+    "dry_run": {"type": "boolean", "meaning": "Whether the primitive returned a dry-run receipt; a refusal before planning can report false."},
+    "fqdn": {"type": "string", "meaning": "This child's admitted fully qualified DNS name."},
+    "lan_ip": {"type": "string", "meaning": "This child's admitted LAN IPv4 address."},
+    "sub_ca_fingerprint": {"type": "string", "meaning": "SHA-256 fingerprint of this child's intermediate CA certificate."},
+    "leaf_fingerprint": {"type": "string", "meaning": "SHA-256 fingerprint of the local HTTPS leaf certificate."},
+    "leaf_not_after": {"type": "string", "meaning": "The local HTTPS leaf certificate's notAfter value."},
+    "nginx_reloaded": {"type": "boolean", "meaning": "Whether local nginx was reloaded for HTTPS; false in a dry run."},
+    "proof": {"type": "string", "meaning": "Evidence named by the primitive for this outcome."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "Outcome token; none on success.",
+      "enum": ["none", "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
+    }
+  }
+}

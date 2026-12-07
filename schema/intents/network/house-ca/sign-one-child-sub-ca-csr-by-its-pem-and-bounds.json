@@ -1,0 +1,54 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "network/house-ca/sign-one-child-sub-ca-csr-by-its-pem-and-bounds",
+  "payload": {
+    "fields": {
+      "csrPem": {
+        "type": "string",
+        "meaning": "PEM certificate signing request from the child appliance. It contains no private key."
+      },
+      "fqdn": {
+        "type": "string",
+        "meaning": "The child's admitted fully qualified DNS name."
+      },
+      "lan_ip": {
+        "type": "string",
+        "meaning": "The child's admitted LAN IPv4 address, constrained to a single address (/32)."
+      },
+      "aliases": {
+        "type": "array",
+        "meaning": "Additional admitted DNS names for the child.",
+        "items": {"type": "string"}
+      },
+      "owner_mac": {"type": "string", "meaning": "Optional MAC address associated with the admitted child."},
+      "dry-run": {"type": "boolean", "meaning": "Plan signing and report the proposed bounds without issuing a certificate or changing CA state.", "default": false}
+    },
+    "required": ["csrPem", "fqdn", "lan_ip"]
+  },
+  "exousia": true,
+  "mutation_allowed": null,
+  "dry-run": true,
+  "returns": {
+    "primitive": {"type": "string", "meaning": "The certificate operation named by the stop."},
+    "role": {"type": "string", "meaning": "Normalized appliance profile used by the certificate operation."},
+    "changed": {"type": "boolean", "meaning": "Whether the primitive reports a change; some failure paths may report partial effects."},
+    "dry_run": {"type": "boolean", "meaning": "Whether the primitive returned a dry-run receipt; a refusal before planning can report false."},
+    "state_generation": {"type": "integer", "meaning": "Reported generation of the certificate state, or 0 when not available."},
+    "client_reinstall_required": {"type": "boolean", "meaning": "Signing a child sub-CA does not require clients to reinstall the Hestia root.", "const": false},
+    "fqdn": {"type": "string", "meaning": "The child's admitted fully qualified DNS name."},
+    "lan_ip": {"type": "string", "meaning": "The child's admitted LAN IPv4 address."},
+    "permitted_dns": {"type": "array", "meaning": "Admitted DNS names in the child sub-CA's permitted name constraints.", "items": {"type": "string"}},
+    "permitted_ip": {"type": "string", "meaning": "The single permitted LAN IPv4 address in /32 notation."},
+    "sub_ca_pem": {"type": "string", "meaning": "The public Hestia-signed child intermediate CA certificate in PEM, with path length zero."},
+    "ca_pem": {"type": "string", "meaning": "The public Hestia root CA certificate in PEM."},
+    "ca_fingerprint": {"type": "string", "meaning": "SHA-256 fingerprint of the Hestia root CA certificate."},
+    "sub_ca_fingerprint": {"type": "string", "meaning": "SHA-256 fingerprint of the child intermediate CA certificate."},
+    "sub_ca_not_after": {"type": "string", "meaning": "The child intermediate CA certificate's notAfter value."},
+    "proof": {"type": "string", "meaning": "Evidence named by the primitive for this outcome."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "Outcome token; none on success.",
+      "enum": ["none", "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
+    }
+  }
+}

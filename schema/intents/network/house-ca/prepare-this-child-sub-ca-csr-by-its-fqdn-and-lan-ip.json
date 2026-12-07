@@ -1,0 +1,42 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "network/house-ca/prepare-this-child-sub-ca-csr-by-its-fqdn-and-lan-ip",
+  "payload": {
+    "fields": {
+      "fqdn": {
+        "type": "string",
+        "meaning": "This child's admitted fully qualified DNS name."
+      },
+      "lan_ip": {
+        "type": "string",
+        "meaning": "This child's admitted LAN IPv4 address."
+      },
+      "aliases": {
+        "type": "array",
+        "meaning": "Additional admitted DNS names for the child.",
+        "items": {"type": "string"}
+      },
+      "dry-run": {"type": "boolean", "meaning": "Plan CSR preparation without creating or writing a key or request.", "default": false}
+    },
+    "required": ["fqdn", "lan_ip"]
+  },
+  "exousia": false,
+  "mutation_allowed": null,
+  "dry-run": true,
+  "returns": {
+    "primitive": {"type": "string", "meaning": "The certificate operation named by the stop."},
+    "role": {"type": "string", "meaning": "Normalized appliance profile used by the certificate operation."},
+    "changed": {"type": "boolean", "meaning": "Whether the primitive reports a change; some failure paths may report partial effects."},
+    "dry_run": {"type": "boolean", "meaning": "Whether the primitive returned a dry-run receipt; a refusal before planning can report false."},
+    "fqdn": {"type": "string", "meaning": "This child's admitted fully qualified DNS name."},
+    "lan_ip": {"type": "string", "meaning": "This child's admitted LAN IPv4 address."},
+    "csr_pem": {"type": "string", "meaning": "This child's public sub-CA certificate signing request in PEM, when available."},
+    "key_present": {"type": "boolean", "meaning": "Whether the local child sub-CA key is present; the key itself never leaves the child."},
+    "proof": {"type": "string", "meaning": "Evidence named by the primitive for this outcome."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "Outcome token; none on success.",
+      "enum": ["none", "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
+    }
+  }
+}
