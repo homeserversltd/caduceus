@@ -4,8 +4,8 @@ pub use crate::routes::report_links::*;
 
 use axum::{
     body::Body,
-    extract::{Json, Path},
-    http::{header::CONTENT_TYPE, Request, StatusCode},
+    extract::Json,
+    http::{header::CONTENT_TYPE, StatusCode},
     response::IntoResponse,
 };
 use http_body_util::BodyExt;
@@ -19,12 +19,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
-use tower_http::limit::RequestBodyLimitLayer;
 
 pub const DEFAULT_CHUNK_SIZE: u64 = 4 * 1024 * 1024;
 pub const MAX_CHUNK_SIZE: u64 = 8 * 1024 * 1024;
-pub const CHUNK_BODY_MARGIN: usize = 64 * 1024;
-pub const CHUNK_BODY_LIMIT: usize = MAX_CHUNK_SIZE as usize + CHUNK_BODY_MARGIN;
 
 #[derive(Deserialize)]
 struct UploadStart {
@@ -180,33 +177,6 @@ async fn staff_route(
             "caduceus-carapace-desync",
         )),
     }
-}
-
-async fn file_ingress(
-    headers: HeaderMap,
-    axum::Json(mut body): axum::Json<serde_json::Value>,
-) -> axum::response::Response {
-    crate::gate::strip_administrative_flags(&mut body);
-    if document_attendance_admitted(&headers).is_err() {
-        if upload_pin_required() {
-            return ingress_refusal(StatusCode::FORBIDDEN, "ingress", "exousia-pin-required");
-        }
-        if let Some(object) = body.as_object_mut() {
-            object.remove("mode");
-            object.remove("uid");
-            object.remove("gid");
-        }
-    }
-    staff_route("storage/upload/ingress", body)
-        .await
-        .into_response()
-}
-
-async fn file_ingress_start(
-    headers: HeaderMap,
-    Json(body): Json<Value>,
-) -> axum::response::Response {
-    start_session(headers, body).await
 }
 
 pub(crate) async fn start_session(
@@ -370,14 +340,6 @@ pub(crate) async fn start_session(
     (StatusCode::OK, Json(json!({"upload_id": upload_id}))).into_response()
 }
 
-async fn file_ingress_chunk(
-    Path((upload_id, index)): Path<(String, u64)>,
-    request: Request<Body>,
-) -> axum::response::Response {
-    let (parts, body) = request.into_parts();
-    file_ingress_chunk_named(parts.headers, upload_id, index, body).await
-}
-
 pub(crate) async fn file_ingress_chunk_named(
     headers: HeaderMap,
     upload_id: String,
@@ -491,13 +453,6 @@ pub(crate) async fn file_ingress_chunk_named(
         .into_response()
 }
 
-async fn file_ingress_complete(
-    headers: HeaderMap,
-    Path(upload_id): Path<String>,
-) -> axum::response::Response {
-    complete_session(headers, upload_id).await
-}
-
 pub(crate) async fn complete_session(
     headers: HeaderMap,
     upload_id: String,
@@ -560,13 +515,6 @@ pub(crate) async fn complete_session(
     }
 }
 
-async fn file_ingress_abort(
-    headers: HeaderMap,
-    Path(upload_id): Path<String>,
-) -> axum::response::Response {
-    remove_session(headers, upload_id).await
-}
-
 pub(crate) async fn remove_session(
     headers: HeaderMap,
     upload_id: String,
@@ -602,7 +550,7 @@ async fn force_permissions(
 ) -> axum::response::Response {
     crate::gate::strip_administrative_flags(&mut body);
     // This door changes ownership and modes under the ingress root; it admits
-    // only the callers the ingress doors beside it admit.
+    // only callers with current document attendance.
     if let Err(response) = document_attendance_admitted(&headers) {
         return response;
     }
@@ -614,24 +562,6 @@ async fn force_permissions(
 /// Canonical registration seam for this leaf.
 pub fn register(router: axum::Router) -> axum::Router {
     router
-        .route("/api/v1/file/ingress", axum::routing::post(file_ingress))
-        .route(
-            "/api/v1/file/ingress/start",
-            axum::routing::post(file_ingress_start),
-        )
-        .route(
-            "/api/v1/file/ingress/:upload_id/chunk/:index",
-            axum::routing::post(file_ingress_chunk)
-                .layer(RequestBodyLimitLayer::new(CHUNK_BODY_LIMIT)),
-        )
-        .route(
-            "/api/v1/file/ingress/:upload_id/complete",
-            axum::routing::post(file_ingress_complete),
-        )
-        .route(
-            "/api/v1/file/ingress/:upload_id",
-            axum::routing::delete(file_ingress_abort),
-        )
         .route(
             "/api/v1/upload/force-permissions",
             axum::routing::post(force_permissions),

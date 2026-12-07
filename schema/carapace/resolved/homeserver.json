@@ -793,7 +793,6 @@
     "update sources-reseed",
     "update status",
     "vault auto-decrypt",
-    "vault status",
     "vault unlock",
     "vpn status",
     "xenia mutate",

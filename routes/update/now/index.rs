@@ -79,10 +79,5 @@ pub fn now(rest: &[String]) -> i32 {
 
 /// Canonical registration seam for this leaf.
 pub fn register(router: axum::Router) -> axum::Router {
-    let router = router
-        .route(
-            "/api/v1/update/now",
-            axum::routing::post(crate::routes::update_support::update_now_route),
-        );
     router
 }

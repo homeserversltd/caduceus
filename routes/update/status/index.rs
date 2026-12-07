@@ -64,8 +64,4 @@ pub fn toggle(module_id: &str, state: &str) -> i32 {
 /// Canonical registration seam for this leaf.
 pub fn register(router: axum::Router) -> axum::Router {
     router
-        .route(
-            "/api/v1/update/status",
-            axum::routing::get(crate::routes::update_support::update_status_route),
-        )
 }

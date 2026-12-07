@@ -715,14 +715,6 @@ pub(crate) async fn act_named(id: String, verb: String, headers: HeaderMap, fiel
     action(axum::extract::Path((id, verb)), headers, Some(Json(fields))).await
 }
 
-async fn dismiss(
-    axum::extract::Path(id): axum::extract::Path<String>,
-    headers: HeaderMap,
-    body: Option<Json<Value>>,
-) -> Response {
-    action(axum::extract::Path((id, "dismiss".to_owned())), headers, body).await
-}
-
 async fn set_hidden(id: String, hidden: bool, path: &str) -> Response {
     if !gateway_profile() {
         return match house::gateway_set_hidden(path, hidden).await {
@@ -917,13 +909,4 @@ pub fn register(router: Router) -> Router {
         .route("/api/v1/notifications/forward", axum::routing::post(forward))
         .route("/api/v1/notifications/:id/hide", axum::routing::post(hide))
         .route("/api/v1/notifications/:id/unhide", axum::routing::post(unhide))
-        .route("/api/v1/notifications/:id/:verb", axum::routing::post(action))
-        .route(
-            "/api/v1/notifications/:id/accept",
-            axum::routing::post(accept),
-        )
-        .route(
-            "/api/v1/notifications/:id/dismiss",
-            axum::routing::post(dismiss),
-        )
 }

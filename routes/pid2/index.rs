@@ -4,9 +4,13 @@ use serde_json::{json, Value};
 type Response = Result<Json<Value>, (StatusCode, Json<Value>)>;
 const RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
 pub(crate) fn refusal(signal: String, noun: &str, verb: &str, route: &str, attempted: Option<bool>) -> (StatusCode, Json<Value>) {
+    refusal_with_status(StatusCode::SERVICE_UNAVAILABLE, signal, noun, verb, route, attempted)
+}
+
+fn refusal_with_status(status: StatusCode, signal: String, noun: &str, verb: &str, route: &str, attempted: Option<bool>) -> (StatusCode, Json<Value>) {
     // The semaphore refuses before the worker can run; other worker failures may be post-act.
     let attempted = if signal == "pid2-door-busy" { Some(false) } else { attempted };
-    (StatusCode::SERVICE_UNAVAILABLE, Json(json!({
+    (status, Json(json!({
         "schema": RECEIPT_SCHEMA, "ok": false,
         "firstMissingSignal": signal, "first_missing_signal": signal,
         "stop": {"noun": noun, "verb": verb}, "observed": {"route": route},
@@ -69,9 +73,26 @@ async fn command(Path(verb): Path<String>, body: Bytes) -> Response {
         _ => "unplaced-verb",
     };
     let route = "POST /api/v1/pid2/{verb}";
-    let value: Value = match serde_json::from_slice(&body) { Ok(v) => v, Err(e) => return respond(Err(format!("pid2-invalid-json: {e}")),None,&verb,"pid2",stop_verb,route,Some(false)) };
-    if verb == "enable" { return respond(work(move || crate::pid2::enable(&body)).await,Some(value),"pid2-enable","pid2",stop_verb,route,None); }
-    if let Err(signal)=crate::protocol::Envelope::parse(value.clone()) { return respond(Err(signal),Some(value),&verb,"pid2",stop_verb,route,Some(false)); }
+    let bad_request = |signal| Err(refusal_with_status(StatusCode::BAD_REQUEST, signal, "pid2", stop_verb, route, Some(false)));
+    let value: Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(error) => return bad_request(format!("pid2-invalid-json: {error}")),
+    };
+    if stop_verb == "unplaced-verb" {
+        return bad_request("pid2-action-unknown".into());
+    }
+    if verb == "enable" {
+        // Enable reads the routine schema, not the staff command envelope.
+        return match work(move || crate::pid2::enable(&body)).await {
+            Err(signal) if signal.starts_with("pid2-schema-desync: ")
+                || signal.starts_with("pid2-kernel-missing: ")
+                || signal == "pid2-routine-id-unavailable" => bad_request(signal),
+            result => respond(result, Some(value), "pid2-enable", "pid2", stop_verb, route, None),
+        };
+    }
+    if let Err(signal) = crate::protocol::Envelope::parse(value.clone()) {
+        return bad_request(signal);
+    }
     let payload=value.get("payload").filter(|v|v.is_object()).unwrap_or(&value).clone();
     command_payload(verb,payload,value,"pid2",stop_verb,route).await
 }

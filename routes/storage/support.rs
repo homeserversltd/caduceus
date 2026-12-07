@@ -1,10 +1,8 @@
 use crate::gate::{
-    administrative_admits, api_error, api_error_signal, gated_json, missing_signal, ApiErrorBody,
+    administrative_admits, api_error, api_error_signal, missing_signal, ApiErrorBody,
 };
 #[cfg(leaf_storage_disk_census)]
 use crate::routes::disk;
-#[cfg(leaf_storage_disk_test)]
-use crate::routes::drive_test;
 use crate::storage_categories;
 use axum::{
     extract::Json,
@@ -32,12 +30,6 @@ pub(crate) async fn disk_census_route(
             }),
         )
     })
-}
-
-#[cfg(leaf_storage_disk_test)]
-pub(crate) async fn hard_drive_test_progress_route(
-) -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    gated_json("disk test progress", drive_test::progress_json).await
 }
 
 pub(crate) async fn storage_categories_route(
