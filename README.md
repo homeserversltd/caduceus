@@ -1,105 +1,59 @@
+![Caduceus — One Typed Control Door for Every Appliance](assets/hero.png)
+
 # Caduceus
 
-Caduceus provides a local CLI and HTTP API for managing HomeServer, HomeSI,
-and HomeTV devices. Available commands depend on the product.
+**One typed Rust control door for every appliance in your house.**
 
-## Command surface
+Caduceus is the local CLI and HTTP API behind [HOMESERVER LLC](https://arpaservers.com) appliances (**HomeServer**, **HomeSI**, and **HomeTV**). Instead of letting web apps touch system files or run scattered root scripts, every interface and CLI command talks through one compiled, profile-gated actuator that returns typed JSON receipts.
 
-Core:
+---
 
-```text
+## How it works
+
+![How Caduceus Handles an Action — Receive, Gate, Act, Receipt](assets/how-it-works.png)
+
+- **Receive:** Accepts requests from the local CLI (`caduceus ...`) or HTTP API (`:3014`).
+- **Gate:** Checks the product's compiled route carapace (`schema/carapace/<name>.json`) and PIN attendance. Undeclared routes do not exist in the binary.
+- **Act:** Executes fast native Rust doors (TLS certificates, stats, PID-2 routines, health) or delegates privileged system actions to typed staff bands.
+- **Receipt:** Returns a structured JSON receipt and records one short audit line.
+
+---
+
+## Command & HTTP highlights
+
+```bash
+# Discover every command compiled into this device
 caduceus help
-caduceus identity show
-caduceus profile show
-caduceus health
-caduceus serve
+
+# Inspect device identity, carapace, and available HTTP doors
+curl http://127.0.0.1:3014/api/v1/health
+curl http://127.0.0.1:3014/api/v1/carapace
+curl http://127.0.0.1:3014/api/v1/doors
 ```
 
-Sync, update, receipts, staff, network, PJLink, and profile-specific routes are
-declared per product in `schema/carapace/<name>.json`. Run `caduceus help` on
-your device to see the commands it supports.
+### Household TLS (Hestia Anchor)
 
-### Cert band (Hestia Anchor household TLS)
+HomeServer issues TLS certificates under a household root CA; clients trust that CA with one command:
 
-HomeServer issues TLS certificates under a household root CA. Clients can
-trust that CA using the exported bundle. See the [route declarations](routes/).
-
-HomeServer:
-
-```text
-caduceus cert status
-caduceus cert issue-leaf [identity] [--sans h1,h2] [--ips a,b] [--dry-run]
-caduceus cert bundle create [platform] [--dry-run]
-caduceus cert apply <portal> <upstream> <certificate> <key> [--dry-run]
-caduceus cert portal-admit <portal> <lan-ip> <upstream> [--aliases a,b] [--dry-run]
-```
-
-Client trust:
-
-```text
+```bash
 caduceus cert status
 caduceus cert trust-install <bundle> [--platform linux] [--dry-run]
 ```
 
-## HTTP (LAN-open, profile-gated)
+See [routes/](routes/) for canonical route declarations.
 
-The listener reads the `caduceus.bind` string from `/etc/appliance/config.json`.
-Declare an IP address and port (for example, `{"caduceus":{"bind":"127.0.0.1:8787"}}`).
-There is no default bind or environment override. Missing or invalid declarations
-stop `caduceus serve` with `caduceus-bind-undeclared` and exit status 1.
+---
 
-Core:
+## Part of the Sovereign 3
 
-```text
-GET /health
-GET /api/v1/identity
-GET /api/v1/profile
-GET /api/v1/health
-```
+Caduceus is one piece of the [HOMESERVER LLC](https://arpaservers.com) Sovereign 3 appliance stack:
 
-Cert routes:
+- **[Harmonia](https://github.com/homeserversltd/harmonia)** — Self-healing transactional Rust update engine
+- **[Coronatio](https://github.com/homeserversltd/coronatio)** — Rust web crown for HomeServer
+- **[Noesis](https://github.com/homeserversltd/noesis)** — Rust web face for HomeSI
+- **[Rebis](https://github.com/homeserversltd/rebis)** — Zero-dependency Rust fail-closed network posture engine
+- **[Keyman](https://github.com/homeserversltd/keyman)** — Zeroizing encrypted credential vault and offline Ed25519 signing
 
-```text
-GET  /api/v1/cert/status
-POST /api/v1/cert/issue-leaf
-POST /api/v1/cert/bundle
-POST /api/v1/cert/bundle/create
-POST /api/v1/cert/apply
-POST /api/v1/cert/trust-install
-POST /api/v1/cert/portal-admit
-```
+## License
 
-`GET /api/v1/doors` lists the routes available on the device. Caduceus
-returns JSON receipts for commands.
-
-### Run a command for a Xenia cartridge
-
-| Method | Route | Body | Success |
-|---|---|---|---|
-| POST | `/api/v1/xenia/<id>/run` | `{ "band": "<band>", "envelope": { ... } }` | Receipt with `verdict: ran` and one audit entry. |
-
-## Product profiles
-
-`GET /api/v1/carapace` reports the device's compiled profile declaration and
-build identity. Profiles select CLI commands and HTTP routes without renaming
-namespaces such as `console/restart`.
-
-HomeSI provides the Noesis interface and supports `sway`, `pactl`, `desktop`,
-and `gtk4` commands.
-
-## Legacy script discovery
-
-`caduceus legacy-sbin list` and `caduceus legacy-sbin show <script-id>` are
-read-only discovery commands. They do not execute scripts. For household TLS,
-use the `cert` commands above.
-
-## Bands
-
-Public command bands are selected from route leaves and the carapace. Each band may ship a
-`README.md` explaining what powers it grants — start with **cert** for household
-TLS.
-
-## Roadmap
-
-Planned for HomeTV: **PJLink** control of network projectors and displays
-(power, input, and status) through the CLI and HTTP API.
+Licensed under the **Business Source License 1.1**, automatically converting to **GNU Affero General Public License v3.0 (AGPL v3.0)** three years after each version's release. See [license](license). For commercial licensing or upfitter inquiries, contact `owner@arpaservers.com`.
