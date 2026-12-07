@@ -196,7 +196,7 @@ fn pull(mac: &str, inlet: Option<&str>, deadline: Instant) -> Result<(), String>
 pub(super) fn boxes(deadline: Instant) -> Result<Option<String>, String> {
     let pairs = crate::routes::leaf_storage_backup_pair::conductor_pairs().map_err(|_| "backup-pair-unavailable".to_owned())?;
     let mut rows = Vec::with_capacity(pairs.len());
-    for pair in pairs {
+    for pair in pairs.into_iter().filter(|pair| pair.has_backup_drive) {
         let started = Instant::now();
         let result = pull(&pair.mac, pair.inlet_name.as_deref(), deadline);
         rows.push((pair,result,started.elapsed()));

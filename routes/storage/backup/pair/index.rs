@@ -13,7 +13,12 @@ fn report_wake() -> &'static (std::sync::Mutex<WakeMap>, std::sync::Condvar) {
     REPORT_WAKE.get_or_init(|| (std::sync::Mutex::new(WakeMap::new()), std::sync::Condvar::new()))
 }
 
-pub(crate) struct ConductorPair { pub mac: String, pub hostname: String, pub inlet_name: Option<String> }
+pub(crate) struct ConductorPair {
+    pub mac: String,
+    pub hostname: String,
+    pub inlet_name: Option<String>,
+    pub has_backup_drive: bool,
+}
 pub(crate) struct ConductorReport { pub outcome: String, pub signal: String }
 
 // Ask the existing schema door's startup registry, rather than carrying a
@@ -61,8 +66,13 @@ fn report_signal(value: &str) -> &str {
 
 pub(crate) fn conductor_pairs() -> Result<Vec<ConductorPair>, String> {
     with_db(|db| {
-        let mut q = db.prepare("SELECT mac,hostname,inlet_name FROM backup_pairs WHERE state='accepted' ORDER BY accepted_at,mac").map_err(|_| UNAVAILABLE)?;
-        let rows = q.query_map([], |r| Ok(ConductorPair { mac:r.get(0)?, hostname:r.get::<_,Option<String>>(1)?.unwrap_or_default(), inlet_name:r.get(2)? })).map_err(|_| UNAVAILABLE)?;
+        let mut q = db.prepare("SELECT mac,hostname,inlet_name,COALESCE(has_backup_drive,1) != 0 FROM backup_pairs WHERE state='accepted' ORDER BY accepted_at,mac").map_err(|_| UNAVAILABLE)?;
+        let rows = q.query_map([], |r| Ok(ConductorPair {
+            mac: r.get(0)?,
+            hostname: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            inlet_name: r.get(2)?,
+            has_backup_drive: r.get(3)?,
+        })).map_err(|_| UNAVAILABLE)?;
         rows.collect::<Result<Vec<_>,_>>().map_err(|_| UNAVAILABLE)
     }).map_err(|_| "backup-pair-unavailable".into())
 }
@@ -107,7 +117,7 @@ fn initialize(db: &Connection) -> Result<(), Failure> {
     let mut stmt = db.prepare("PRAGMA table_info(backup_pairs)").map_err(|_| UNAVAILABLE)?;
     let columns = stmt.query_map([], |r| r.get::<_, String>(1)).map_err(|_| UNAVAILABLE)?
         .collect::<Result<Vec<_>, _>>().map_err(|_| UNAVAILABLE)?;
-    for (name, ty) in [("inlet_name", "TEXT"), ("report_outcome", "TEXT"), ("report_signal", "TEXT"), ("report_at", "TEXT"), ("report_duration_ms", "INTEGER"), ("report_received_at", "INTEGER")] {
+    for (name, ty) in [("inlet_name", "TEXT"), ("report_outcome", "TEXT"), ("report_signal", "TEXT"), ("report_at", "TEXT"), ("report_duration_ms", "INTEGER"), ("report_received_at", "INTEGER"), ("has_backup_drive", "INTEGER NOT NULL DEFAULT 1")] {
         if !columns.iter().any(|c| c == name) {
             db.execute_batch(&format!("ALTER TABLE backup_pairs ADD COLUMN {name} {ty}")).map_err(|_| UNAVAILABLE)?;
         }
@@ -262,6 +272,10 @@ fn request_drive(body: &Value) -> Result<(Option<String>, Option<i64>), Failure>
     }
 }
 
+fn accepted_drive(db: &Connection, mac: &str) -> Result<bool, Failure> {
+    db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pairs WHERE mac=?1 AND state='accepted' AND has_backup_drive != 0)", [mac], |r| r.get(0)).map_err(|_| UNAVAILABLE)
+}
+
 // Complete an owner's standing ask only from the box's proven IPv4 address.
 async fn request_or_complete(body: Value, peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>) -> Result<(Value, bool), Failure> {
     let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();
@@ -271,19 +285,17 @@ async fn request_or_complete(body: Value, peer: Option<ConnectInfo<crate::gate::
     if !valid_mac(&mac) || !valid_digest(&supplied) || hostname.is_empty() || hostname.len() > 253 { return Err(INVALID); }
     let (part, size) = request_drive(&body)?;
     let key = mac.clone();
-    let (accepted, ask) = blocking(move || with_db(|db| {
-        let accepted = db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pairs WHERE mac=?1 AND state='accepted')", [&key], |r| r.get::<_, bool>(0)).map_err(|_| UNAVAILABLE)?;
-        if accepted { return Ok((true, None)); }
+    let ask = blocking(move || with_db(|db| {
+        if accepted_drive(db, &key)? { return Ok(None); }
         let ask: Option<(Option<String>, String)> = db.query_row("SELECT ipv4,inlet_name FROM backup_pair_asks WHERE mac=?1", [&key], |r| Ok((r.get(0)?,r.get(1)?))).optional().map_err(|_| UNAVAILABLE)?;
-        let Some((asked_ip, inlet)) = ask else { return Ok((accepted, None)); };
+        let Some((asked_ip, inlet)) = ask else { return Ok(None); };
         let has_ruyi: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='ruyi')", [], |r| r.get(0)).map_err(|_| UNAVAILABLE)?;
         let roster = if has_ruyi { db.query_row("SELECT json_extract(row,'$.ipv4') FROM ruyi WHERE mac=?1", [&key], |r| r.get::<_, Option<String>>(0)).optional().map_err(|_| UNAVAILABLE)? } else { None };
-        Ok((accepted, Some((roster.unwrap_or(asked_ip), inlet))))
+        Ok(Some((roster.unwrap_or(asked_ip), inlet)))
     })).await?;
-    if accepted || !ask.as_ref().is_some_and(|(address, _)| address.as_deref() == Some(ipv4.as_str())) {
+    let Some((_, inlet)) = ask.filter(|(address, _)| address.as_deref() == Some(ipv4.as_str())) else {
         return blocking(move || request(&mac, &hostname, &supplied, &ipv4)).await;
-    }
-    let inlet = ask.unwrap().1;
+    };
     const ENROLL_FAILED: Failure = (StatusCode::BAD_GATEWAY, "backup-pair-enroll-failed");
     // Move the exported string into the sole long-lived secret buffer immediately.
     struct Secret(String);
@@ -305,7 +317,7 @@ async fn request_or_complete(body: Value, peer: Option<ConnectInfo<crate::gate::
     blocking(move || with_db(|db| {
         let tx = db.transaction().map_err(|_| UNAVAILABLE)?;
         let timestamp = now();
-        tx.execute("INSERT INTO backup_pairs(mac,hostname,ipv4,credential_sha256,state,inlet_name,requested_at,accepted_at) VALUES(?1,?2,?3,?4,'accepted',?5,?6,?6) ON CONFLICT(mac) DO UPDATE SET hostname=excluded.hostname,ipv4=excluded.ipv4,credential_sha256=excluded.credential_sha256,state='accepted',inlet_name=excluded.inlet_name,requested_at=excluded.requested_at,accepted_at=excluded.accepted_at", params![key,hostname,ipv4,supplied,name,timestamp]).map_err(|_| UNAVAILABLE)?;
+        tx.execute("INSERT INTO backup_pairs(mac,hostname,ipv4,credential_sha256,state,inlet_name,requested_at,accepted_at,has_backup_drive) VALUES(?1,?2,?3,?4,'accepted',?5,?6,?6,1) ON CONFLICT(mac) DO UPDATE SET hostname=excluded.hostname,ipv4=excluded.ipv4,credential_sha256=excluded.credential_sha256,state='accepted',inlet_name=excluded.inlet_name,requested_at=excluded.requested_at,accepted_at=excluded.accepted_at,has_backup_drive=1", params![key,hostname,ipv4,supplied,name,timestamp]).map_err(|_| UNAVAILABLE)?;
         if tx.execute("DELETE FROM backup_pair_asks WHERE mac=?1", [&key]).map_err(|_| UNAVAILABLE)? != 1 { return Err(UNAVAILABLE); }
         tx.commit().map_err(|_| UNAVAILABLE)?;
         Ok(())
@@ -337,13 +349,13 @@ async fn request_or_complete(body: Value, peer: Option<ConnectInfo<crate::gate::
 fn list() -> Result<Value, Failure> {
     with_db(|db| {
     let has_ruyi: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='ruyi')", [], |r| r.get(0)).map_err(|_| UNAVAILABLE)?;
-    let sql = if has_ruyi { "SELECT p.mac,COALESCE(json_extract(r.row,'$.hostname'),p.hostname),p.ipv4,p.state,p.requested_at,p.accepted_at,p.report_outcome,p.report_signal,p.report_at,p.report_duration_ms FROM backup_pairs p LEFT JOIN ruyi r ON r.mac=p.mac ORDER BY CASE p.state WHEN 'accepted' THEN 0 ELSE 1 END, CASE WHEN p.state='accepted' THEN p.accepted_at ELSE p.requested_at END, p.mac" } else { "SELECT mac,hostname,ipv4,state,requested_at,accepted_at,report_outcome,report_signal,report_at,report_duration_ms FROM backup_pairs ORDER BY CASE state WHEN 'accepted' THEN 0 ELSE 1 END, CASE WHEN state='accepted' THEN accepted_at ELSE requested_at END, mac" };
+    let sql = if has_ruyi { "SELECT p.mac,COALESCE(json_extract(r.row,'$.hostname'),p.hostname),p.ipv4,p.state,p.requested_at,p.accepted_at,p.report_outcome,p.report_signal,p.report_at,p.report_duration_ms,p.has_backup_drive FROM backup_pairs p LEFT JOIN ruyi r ON r.mac=p.mac ORDER BY CASE p.state WHEN 'accepted' THEN 0 ELSE 1 END, CASE WHEN p.state='accepted' THEN p.accepted_at ELSE p.requested_at END, p.mac" } else { "SELECT mac,hostname,ipv4,state,requested_at,accepted_at,report_outcome,report_signal,report_at,report_duration_ms,has_backup_drive FROM backup_pairs ORDER BY CASE state WHEN 'accepted' THEN 0 ELSE 1 END, CASE WHEN state='accepted' THEN accepted_at ELSE requested_at END, mac" };
     let mut query = db.prepare(sql).map_err(|_| UNAVAILABLE)?;
-    let rows = query.query_map([], |r| Ok(json!({"mac":r.get::<_,String>(0)?,"hostname":r.get::<_,Option<String>>(1)?,"ipv4":r.get::<_,Option<String>>(2)?,"state":r.get::<_,String>(3)?,"requested_at":r.get::<_,i64>(4)?,"accepted_at":r.get::<_,Option<i64>>(5)?,"report_outcome":r.get::<_,Option<String>>(6)?,"report_signal":r.get::<_,Option<String>>(7)?,"report_at":r.get::<_,Option<String>>(8)?,"report_duration_ms":r.get::<_,Option<i64>>(9)?,"asked_at":null}))).map_err(|_| UNAVAILABLE)?;
+    let rows = query.query_map([], |r| Ok(json!({"mac":r.get::<_,String>(0)?,"hostname":r.get::<_,Option<String>>(1)?,"ipv4":r.get::<_,Option<String>>(2)?,"state":r.get::<_,String>(3)?,"requested_at":r.get::<_,i64>(4)?,"accepted_at":r.get::<_,Option<i64>>(5)?,"report_outcome":r.get::<_,Option<String>>(6)?,"report_signal":r.get::<_,Option<String>>(7)?,"report_at":r.get::<_,Option<String>>(8)?,"report_duration_ms":r.get::<_,Option<i64>>(9)?,"has_backup_drive":r.get::<_,i64>(10)? != 0,"asked_at":null}))).map_err(|_| UNAVAILABLE)?;
     let mut rows = rows.collect::<Result<Vec<_>,_>>().map_err(|_| UNAVAILABLE)?;
     let sql = if has_ruyi { "SELECT a.mac,COALESCE(json_extract(r.row,'$.hostname'),a.hostname),a.ipv4,a.asked_at FROM backup_pair_asks a LEFT JOIN ruyi r ON r.mac=a.mac WHERE NOT EXISTS(SELECT 1 FROM backup_pairs p WHERE p.mac=a.mac) ORDER BY a.asked_at,a.mac" } else { "SELECT a.mac,a.hostname,a.ipv4,a.asked_at FROM backup_pair_asks a WHERE NOT EXISTS(SELECT 1 FROM backup_pairs p WHERE p.mac=a.mac) ORDER BY a.asked_at,a.mac" };
     let mut query = db.prepare(sql).map_err(|_| UNAVAILABLE)?;
-    let asks = query.query_map([], |r| Ok(json!({"mac":r.get::<_,String>(0)?,"hostname":r.get::<_,Option<String>>(1)?,"ipv4":r.get::<_,Option<String>>(2)?,"state":"asked","asked_at":r.get::<_,i64>(3)?,"requested_at":null,"accepted_at":null,"report_outcome":null,"report_signal":null,"report_at":null,"report_duration_ms":null}))).map_err(|_| UNAVAILABLE)?;
+    let asks = query.query_map([], |r| Ok(json!({"mac":r.get::<_,String>(0)?,"hostname":r.get::<_,Option<String>>(1)?,"ipv4":r.get::<_,Option<String>>(2)?,"state":"asked","has_backup_drive":true,"asked_at":r.get::<_,i64>(3)?,"requested_at":null,"accepted_at":null,"report_outcome":null,"report_signal":null,"report_at":null,"report_duration_ms":null}))).map_err(|_| UNAVAILABLE)?;
     rows.extend(asks.collect::<Result<Vec<_>,_>>().map_err(|_| UNAVAILABLE)?);
     Ok(json!({"ok":true,"pairs":rows}))
     })
@@ -353,7 +365,7 @@ fn change(mac: &str, accept: bool) -> Result<(Value, bool), Failure> {
     if !valid_mac(mac) { return Err(INVALID); }
     with_db(|db| {
     if accept {
-        let count = db.execute("UPDATE backup_pairs SET state='accepted',accepted_at=?2 WHERE mac=?1 AND state='pending'", params![mac,now()]).map_err(|_| UNAVAILABLE)?;
+        let count = db.execute("UPDATE backup_pairs SET state='accepted',accepted_at=?2,has_backup_drive=1 WHERE mac=?1 AND state='pending'", params![mac,now()]).map_err(|_| UNAVAILABLE)?;
         if count == 0 { return Err((StatusCode::NOT_FOUND,"backup-pair-not-pending")); }
         Ok((json!({"ok":true,"state":"accepted"}), true))
     } else {
@@ -395,6 +407,79 @@ fn inlet_name(hostname: &str) -> Result<String, Failure> {
     Ok(format!("{stem}_pin_inlet"))
 }
 
+const INLET_TAKEN: Failure = (StatusCode::CONFLICT, "backup-pair-inlet-name-taken");
+const INLET_STORE_FAILED: Failure = (StatusCode::BAD_GATEWAY, "backup-pair-inlet-store-failed");
+
+fn inlet_taken(mac: &str, name: &str) -> Result<bool, Failure> {
+    with_db(|db| db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pairs WHERE mac<>?1 AND inlet_name=?2) OR EXISTS(SELECT 1 FROM backup_pair_asks WHERE mac<>?1 AND inlet_name=?2)", params![mac,name], |r| r.get(0)).map_err(|_| UNAVAILABLE))
+}
+
+fn put_inlet(mac: &str, name: &str, pin: &str) -> Result<(), Failure> {
+    match crate::gate::snake::crossing_path("storage/backup/pin-inlet/put", &json!({"name":name,"username":mac,"password":pin})) {
+        Err(signal) if signal == "pin-inlet-name-taken" => Err(INLET_TAKEN),
+        Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => Ok(()),
+        _ => Err(INLET_STORE_FAILED),
+    }
+}
+
+async fn verify_owner_pin(pin: String) -> Result<(), Failure> {
+    blocking(move || crate::shared::attendance::verify_administrative_pin(&pin).map_err(|signal| match signal.as_str() {
+        "exousia-pin-required" => (StatusCode::FORBIDDEN, "exousia-pin-required"),
+        "exousia-pin-wrong" => (StatusCode::FORBIDDEN, "exousia-pin-wrong"),
+        _ => UNAVAILABLE,
+    })).await
+}
+
+async fn link_folder_box(body: Value, peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>) -> Result<(Value, bool), Failure> {
+    let mac = body.get("mac").and_then(Value::as_str).filter(|mac| valid_mac(mac)).ok_or(INVALID)?.to_owned();
+    let hostname = body.get("hostname").and_then(Value::as_str).filter(|host| !host.is_empty() && host.len() <= 253).ok_or(INVALID)?.to_owned();
+    let digest = body.get("credential_sha256").and_then(Value::as_str).filter(|digest| valid_digest(digest)).ok_or(INVALID)?.to_owned();
+    let ipv4 = match peer {
+        Some(ConnectInfo(crate::gate::ConnectionInfo::Tcp(addr))) => match addr.ip() {
+            std::net::IpAddr::V4(ip) => Some(ip.to_string()),
+            std::net::IpAddr::V6(ip) => ip.to_ipv4_mapped().map(|ip| ip.to_string()),
+        },
+        _ => None,
+    };
+    let pin = body.pointer("/flags/exousia/pin").and_then(Value::as_str).unwrap_or("").to_owned();
+    let box_pin = match body.pointer("/flags/inlet/pin") {
+        None => None,
+        Some(pin) => match pin.as_str().ok_or(INVALID)? {
+            "" => None,
+            pin if pin.len() <= 511 && !pin.bytes().any(|c| matches!(c, 0 | b'\r' | b'\n' | b'"')) => Some(pin.to_owned()),
+            _ => return Err(INVALID),
+        },
+    };
+    drop(body);
+    verify_owner_pin(pin).await?;
+    let _guard = PAIR_LOCK.lock().await;
+    blocking(move || {
+        let inlet = if let Some(pin) = box_pin {
+            let previous = with_db(|db| db.query_row(
+                "SELECT COALESCE((SELECT inlet_name FROM backup_pairs WHERE mac=?1),(SELECT inlet_name FROM backup_pair_asks WHERE mac=?1))",
+                [&mac], |r| r.get::<_, Option<String>>(0),
+            ).map_err(|_| UNAVAILABLE))?;
+            // A folder link permits hostnames that do not fit the Keyman name pattern.
+            let name = previous.unwrap_or_else(|| inlet_name(&hostname)
+                .unwrap_or_else(|_| format!("box_{}_pin_inlet", mac.replace(':', ""))));
+            if inlet_taken(&mac, &name)? { return Err(INLET_STORE_FAILED); }
+            put_inlet(&mac, &name, &pin).map_err(|_| INLET_STORE_FAILED)?;
+            Some(name)
+        } else { None };
+        let has_backup_drive = with_db(|db| db.query_row(
+            "INSERT INTO backup_pairs(mac,hostname,ipv4,credential_sha256,state,inlet_name,requested_at,accepted_at,has_backup_drive)
+             VALUES(?1,?2,?3,?4,'accepted',?5,?6,?6,0)
+             ON CONFLICT(mac) DO UPDATE SET hostname=excluded.hostname,ipv4=excluded.ipv4,
+                credential_sha256=excluded.credential_sha256,state='accepted',
+                inlet_name=COALESCE(excluded.inlet_name,backup_pairs.inlet_name),
+                accepted_at=COALESCE(backup_pairs.accepted_at,excluded.accepted_at)
+             RETURNING has_backup_drive",
+            params![mac,hostname,ipv4,digest,inlet,now()], |r| Ok(r.get::<_, i64>(0)? != 0),
+        ).map_err(|_| UNAVAILABLE))?;
+        Ok((json!({"ok":true,"state":"accepted","has_backup_drive":has_backup_drive}), true))
+    }).await
+}
+
 async fn act(mac: &str, pin: &str, thing: &str, payload: Option<Value>) -> Result<Value, Failure> {
     let mut request = json!({"schema":crate::routes::leaf_schema::row_schema(),"target":mac,"thing":thing,"flags":{"exousia":{"pin":pin}}});
     if let Some(payload) = payload { request["payload"] = payload; }
@@ -404,12 +489,14 @@ async fn act(mac: &str, pin: &str, thing: &str, payload: Option<Value>) -> Resul
 }
 
 fn undo_ask(mac: &str, inlet: &str) -> Result<(), Failure> {
-    let row = with_db(|db| {
+    let paired = with_db(|db| {
         db.execute("DELETE FROM backup_pair_asks WHERE mac=?1", [mac]).map_err(|_| UNAVAILABLE)?;
-        Ok(())
-    });
+        db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pairs WHERE mac=?1 AND inlet_name=?2)", params![mac,inlet], |r| r.get::<_, bool>(0)).map_err(|_| UNAVAILABLE)
+    })?;
+    // A failed or cancelled USB ask must not delete the folder link's inlet.
+    if paired { return Ok(()); }
     let deleted = crate::gate::snake::crossing_path("storage/backup/pin-inlet/delete", &json!({"name":inlet,"username":mac}));
-    if row.is_err() || !deleted.is_ok_and(|value| value.get("ok").and_then(Value::as_bool) == Some(true)) {
+    if !deleted.is_ok_and(|value| value.get("ok").and_then(Value::as_bool) == Some(true)) {
         return Err(UNAVAILABLE);
     }
     Ok(())
@@ -423,7 +510,7 @@ async fn ask(mac: String, box_pin: String) -> Result<(Value, bool), Failure> {
     if box_pin.len() > 511 || box_pin.bytes().any(|c| matches!(c, 0 | b'\r' | b'\n' | b'"')) { return Err(INVALID); }
     let key = mac.clone();
     let (accepted, asked) = blocking(move || with_db(|db| {
-        let accepted = db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pairs WHERE mac=?1 AND state='accepted')", [&key], |r| r.get::<_, bool>(0)).map_err(|_| UNAVAILABLE)?;
+        let accepted = accepted_drive(db, &key)?;
         let asked = db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pair_asks WHERE mac=?1)", [&key], |r| r.get::<_, bool>(0)).map_err(|_| UNAVAILABLE)?;
         Ok((accepted, asked))
     })).await?;
@@ -445,22 +532,18 @@ async fn ask(mac: String, box_pin: String) -> Result<(Value, bool), Failure> {
     })).await?;
     let (hostname, ipv4) = roster.and_then(|(host, ip)| host.filter(|s| !s.is_empty()).map(|host| (host, ip)))
         .ok_or((StatusCode::BAD_GATEWAY, "backup-pair-box-unreachable"))?;
-    let inlet = inlet_name(&hostname)?;
+    let key = mac.clone();
+    let linked_inlet = blocking(move || with_db(|db| {
+        db.query_row("SELECT inlet_name FROM backup_pairs WHERE mac=?1 AND state='accepted'", [&key], |r| r.get::<_, Option<String>>(0)).optional().map(Option::flatten).map_err(|_| UNAVAILABLE)
+    })).await?;
+    let inlet = match linked_inlet { Some(name) => name, None => inlet_name(&hostname)? };
     let key = mac.clone(); let name = inlet.clone();
-    let taken = blocking(move || with_db(|db| db.query_row("SELECT EXISTS(SELECT 1 FROM backup_pairs WHERE mac<>?1 AND inlet_name=?2) OR EXISTS(SELECT 1 FROM backup_pair_asks WHERE mac<>?1 AND inlet_name=?2)", params![key,name], |r| r.get::<_,bool>(0)).map_err(|_| UNAVAILABLE))).await?;
-    if taken { return Err((StatusCode::CONFLICT, "backup-pair-inlet-name-taken")); }
+    if blocking(move || inlet_taken(&key, &name)).await? { return Err(INLET_TAKEN); }
     let checked = act(&mac, &box_pin, "pin-check", None).await.map_err(|_| (StatusCode::BAD_GATEWAY, "backup-pair-box-unreachable"))?;
     if checked.pointer("/answers/0/signal").and_then(Value::as_str) == Some("exousia-pin-wrong") { return Err((StatusCode::FORBIDDEN, "backup-pair-box-pin-wrong")); }
     if checked.pointer("/answers/0/signal") != Some(&Value::Null) || checked.pointer("/answers/0/answer/answers/0/answer/verified").and_then(Value::as_bool) != Some(true) { return Err((StatusCode::BAD_GATEWAY, "backup-pair-box-unreachable")); }
     let key = mac.clone(); let name = inlet.clone();
-    blocking(move || {
-        let result = crate::gate::snake::crossing_path("storage/backup/pin-inlet/put", &json!({"name":name,"username":key,"password":box_pin}));
-        match result {
-            Err(signal) if signal == "pin-inlet-name-taken" => Err((StatusCode::CONFLICT, "backup-pair-inlet-name-taken")),
-            Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => Ok(()),
-            _ => Err((StatusCode::BAD_GATEWAY, "backup-pair-inlet-store-failed")),
-        }
-    }).await?;
+    blocking(move || put_inlet(&key, &name, &box_pin)).await?;
     let key = mac.clone(); let name = inlet.clone(); let host = hostname.clone();
     let inserted = blocking(move || with_db(|db| {
         db.execute("INSERT INTO backup_pair_asks(mac,hostname,ipv4,inlet_name,main_size_bytes,asked_at) VALUES(?1,?2,?3,?4,?5,?6)", params![key,host,ipv4,name,size,now()]).map_err(|_| UNAVAILABLE)?;
@@ -524,19 +607,14 @@ async fn accept(mac: String, pin: String) -> Result<(Value, bool), Failure> {
             let n = db.execute("UPDATE backup_pairs SET inlet_name=?2 WHERE mac=?1 AND state='pending'", params![key,inlet]).map_err(|_| UNAVAILABLE)?;
             if n != 1 { return Err(UNAVAILABLE); } Ok(())
         })?;
-        let value = match crate::gate::snake::crossing_path("storage/backup/pin-inlet/put", &json!({"name":inlet,"username":key,"password":secret})) {
-            Ok(value) => value,
-            Err(signal) if signal == "pin-inlet-name-taken" => {
-                with_db(|db| {
-                    db.execute("UPDATE backup_pairs SET inlet_name=NULL WHERE mac=?1 AND state='pending' AND inlet_name=?2", params![key,inlet]).map_err(|_| UNAVAILABLE)?;
-                    Ok(())
-                })?;
-                return Err((StatusCode::CONFLICT, "backup-pair-inlet-name-taken"));
-            }
-            Err(_) => return Err((StatusCode::BAD_GATEWAY, "backup-pair-inlet-store-failed")),
-        };
-        if value.get("ok").and_then(Value::as_bool) != Some(true) { return Err((StatusCode::BAD_GATEWAY, "backup-pair-inlet-store-failed")); }
-        Ok(())
+        let stored = put_inlet(&key, &inlet, &secret);
+        if stored == Err(INLET_TAKEN) {
+            with_db(|db| {
+                db.execute("UPDATE backup_pairs SET inlet_name=NULL WHERE mac=?1 AND state='pending' AND inlet_name=?2", params![key,inlet]).map_err(|_| UNAVAILABLE)?;
+                Ok(())
+            })?;
+        }
+        stored
     }).await?;
     let home = blocking(|| Ok(crate::routes::leaf_ruyi::current_identity().mac)).await?
         .filter(|m| valid_mac(m)).ok_or((StatusCode::BAD_GATEWAY, "backup-pair-enroll-failed"))?;
@@ -701,11 +779,11 @@ pub(crate) async fn handle_named(
     }
     let verb = verb.to_owned();
     let started = Instant::now();
-    let mutation = matches!(verb.as_str(), "request" | "ask" | "accept" | "revoke" | "report" | "copy-now");
+    let mutation = matches!(verb.as_str(), "request" | "ask" | "accept" | "revoke" | "report" | "copy-now" | "link-folder-box");
     let is_copy_now = verb == "copy-now";
     let is_request = verb == "request";
     let work = async move {
-        let deed = verb.clone();
+        let deed = if verb == "link-folder-box" { "link-folder".to_owned() } else { verb.clone() };
         let target = if verb == "copy-now" { body.get("mac").and_then(Value::as_str).filter(|mac| valid_mac(mac)).unwrap_or("backup-pair").to_owned() } else { "backup-pair".to_owned() };
         let result = if verb == "copy-now" {
             let mac = target.clone();
@@ -717,6 +795,8 @@ pub(crate) async fn handle_named(
             drop(body);
             let _guard = PAIR_LOCK.lock().await;
             ask(mac, box_pin).await
+        } else if verb == "link-folder-box" {
+            link_folder_box(body, peer).await
         } else if verb == "revoke" {
             let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();
             let _guard = PAIR_LOCK.lock().await;
@@ -726,12 +806,7 @@ pub(crate) async fn handle_named(
             let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();
             let box_pin = body.pointer("/flags/inlet/pin").and_then(Value::as_str).unwrap_or("").to_owned();
             drop(body);
-            let verified = blocking(move || crate::shared::attendance::verify_administrative_pin(&pin).map_err(|signal| match signal.as_str() {
-                "exousia-pin-required" => (StatusCode::FORBIDDEN, "exousia-pin-required"),
-                "exousia-pin-wrong" => (StatusCode::FORBIDDEN, "exousia-pin-wrong"),
-                _ => UNAVAILABLE,
-            })).await;
-            match verified {
+            match verify_owner_pin(pin).await {
                 Err(error) => Err(error),
                 Ok(()) => {
                     let _guard = PAIR_LOCK.lock().await;

@@ -1,0 +1,23 @@
+{
+  "namespace": "storage/backup-box-pairing/link-one-lan-box-for-folder-backup",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["nas"],
+  "commands": ["staff intent"],
+  "serve": [{"rust": "storage/backup-box-pairing/link-one-lan-box-for-folder-backup"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/backup-box-pairing/link-one-lan-box-for-folder-backup",
+  "body": "required",
+  "administrative": true,
+  "mutation_allowed": true,
+  "status_table": {
+    "ok": 200,
+    "request-invalid": 400,
+    "unauthorized": 401,
+    "forbidden": 403,
+    "not-found": 404,
+    "conflict": 409,
+    "bad-gateway": 502,
+    "failed": 503
+  }
+}

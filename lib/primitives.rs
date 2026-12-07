@@ -83,6 +83,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/household-notification-ledger/act-on-one-pending-household-notification-by-its-id-and-verb",
     "storage/backup-box-pairing/add-a-pending-member-for-a-lan-box-that-requests-pairing",
     "storage/backup-box-pairing/ask-one-lan-box-by-its-mac-to-hold-a-backup-drive-checking-its-pin",
+    "storage/backup-box-pairing/link-one-lan-box-for-folder-backup",
     "storage/backup-box-pairing/status-one-pair-member-named-by-mac-and-credential-in-the-payload",
     "storage/backup/pair/list",
     "storage/backup/pair/accept",
@@ -308,6 +309,8 @@ enum NativeCommand {
     BackupPairRequest,
     #[cfg(leaf_storage_backup_pair)]
     BackupPairAsk,
+    #[cfg(leaf_storage_backup_pair)]
+    BackupPairLinkFolder,
     #[cfg(leaf_storage_backup_pair)]
     BackupPairStatus,
     #[cfg(leaf_storage_backup_pair)]
@@ -695,6 +698,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "storage/backup-box-pairing/add-a-pending-member-for-a-lan-box-that-requests-pairing" => Some(NativeCommand::BackupPairRequest),
         #[cfg(leaf_storage_backup_pair)]
         "storage/backup-box-pairing/ask-one-lan-box-by-its-mac-to-hold-a-backup-drive-checking-its-pin" => Some(NativeCommand::BackupPairAsk),
+        #[cfg(leaf_storage_backup_pair)]
+        "storage/backup-box-pairing/link-one-lan-box-for-folder-backup" => Some(NativeCommand::BackupPairLinkFolder),
         #[cfg(leaf_storage_backup_pair)]
         "storage/backup-box-pairing/status-one-pair-member-named-by-mac-and-credential-in-the-payload" => Some(NativeCommand::BackupPairStatus),
         #[cfg(leaf_storage_backup_pair)]
@@ -1206,19 +1211,28 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             response_to_primitive_value(crate::routes::leaf_storage_backup_pair::handle_named(verb, peer, payload).await).await
         }
         #[cfg(leaf_storage_backup_pair)]
-        Some(cmd @ (NativeCommand::BackupPairAsk | NativeCommand::BackupPairList | NativeCommand::BackupPairAccept | NativeCommand::BackupPairRevoke | NativeCommand::BackupPairCopyNow)) => {
+        Some(cmd @ (NativeCommand::BackupPairAsk | NativeCommand::BackupPairLinkFolder | NativeCommand::BackupPairList | NativeCommand::BackupPairAccept | NativeCommand::BackupPairRevoke | NativeCommand::BackupPairCopyNow)) => {
             let mut body = envelope.get("payload").cloned().unwrap_or_else(|| serde_json::json!({}));
             if let (Some(object), Some(flags)) = (body.as_object_mut(), envelope.get("flags")) {
                 object.insert("flags".into(), flags.clone());
             }
             let verb = match cmd {
                 NativeCommand::BackupPairAsk => "ask",
+                NativeCommand::BackupPairLinkFolder => "link-folder-box",
                 NativeCommand::BackupPairList => "list",
                 NativeCommand::BackupPairAccept => "accept",
                 NativeCommand::BackupPairRevoke => "revoke",
                 _ => "copy-now",
             };
-            response_to_primitive_value(crate::routes::leaf_storage_backup_pair::handle_named(verb, None, body).await).await
+            let peer = if verb == "link-folder-box" {
+                crate::gate::door::current_caller().unwrap_or_default().peer.map(axum::extract::ConnectInfo)
+            } else { None };
+            let mut value = response_to_primitive_value(crate::routes::leaf_storage_backup_pair::handle_named(verb, peer, body).await).await?;
+            // Success uses the route's `ok` status alias; only refusals need the adapter's outcome.
+            if verb == "link-folder-box" && value["ok"] == true {
+                if let Some(object) = value.as_object_mut() { object.remove("outcome"); }
+            }
+            Ok(value)
         }
         #[cfg(leaf_keyman_key_status)]
         Some(NativeCommand::KeymanStatus) => execute_keyman(name, "keyman key-status", "key-status", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await.map(|value| stamp_own_stop(value, "storage/keyman-vault", "status-the-keyman-vault-key-state")),

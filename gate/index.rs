@@ -1008,6 +1008,18 @@ async fn administrative_route_gate(mut request: Request<Body>, next: middleware:
     let declaration = administrative
         .then(|| declared_http_route(&method, &path))
         .flatten();
+    // This single native door always verifies Exousia itself, like pair/accept.
+    // The ordinary Admin Mode gate can waive verification and redacts the PIN
+    // before dispatch. Keep the PIN on this native-only route, never on a snake step.
+    const LINK_FOLDER: &str = "storage/backup-box-pairing/link-one-lan-box-for-folder-backup";
+    if method == "POST" && path.strip_prefix("/api/v1/") == Some(LINK_FOLDER)
+        && declaration.as_ref().is_some_and(|route| {
+            route["namespace"] == LINK_FOLDER
+                && route["serve"] == serde_json::json!([{"rust": LINK_FOLDER}])
+        })
+    {
+        return next.run(request).await;
+    }
     if matches!(path.as_str(),
         "/api/v1/appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it"
         | "/api/v1/appliance/hyalos-appliance-log/add-one-schema-stamped-channel-event-to-the-appliance-log-by-appending-it")
