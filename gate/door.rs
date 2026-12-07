@@ -59,6 +59,7 @@ struct DoorReply {
     receipt: Value,
     changed: Option<bool>,
     is_arpeggio: bool,
+    crossing_refused: bool,
 }
 
 struct DeedGuard {
@@ -310,10 +311,18 @@ async fn handle_request(
         let changed = result.as_ref().is_ok_and(|reply| reply.status.is_success() && reply.changed == Some(true) && reply.receipt.get("ok").and_then(Value::as_bool)==Some(true) && reply.receipt.get("converged").and_then(Value::as_bool)!=Some(false));
         let response = match result {
             Ok(reply) => {
-                let ok = reply.receipt.get("ok").and_then(Value::as_bool) == Some(true);
-                let signal = receipt_signal(&reply.receipt).filter(|signal| ok || *signal != "none")
+                let receipt_ok = reply.receipt.get("ok").and_then(Value::as_bool);
+                let ok = !reply.crossing_refused && receipt_ok == Some(true);
+                let door_signal = if reply.crossing_refused {
+                    reply.receipt.get("doorSignal").and_then(Value::as_str)
+                } else { None };
+                let signal = door_signal.or_else(|| receipt_signal(&reply.receipt))
+                    .filter(|signal| ok || *signal != "none")
                     .unwrap_or(if ok { "none" } else { "caduceus-generic-actuator-refused" });
-                if reply.is_arpeggio && (!ok || reply.changed == Some(true)) {
+                // An explicit stop refusal keeps its own deed; record a contradictory crossing here.
+                if (reply.is_arpeggio && (!ok || reply.changed == Some(true)))
+                    || (reply.crossing_refused && receipt_ok != Some(false))
+                {
                     deed.record(
                         if ok { "success" } else { "refused" },
                         signal,
@@ -503,21 +512,26 @@ async fn dispatch(
         }
     }
     deed.attempted = true;
-    let (mut receipt, crossed_stop) = if is_chord {
+    let (mut receipt, crossed_stop, crossing_refused) = if is_chord {
         let receipt = crate::gate::snake::execute_native_chord(
             namespace, serve, finally, &envelope, chord_receipt_schema.expect("chord schema selected"), deadline,
         ).await.map_err(|signal| DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal).after_attempt())?;
-        (receipt, None)
+        (receipt, None, false)
     } else {
         let bounded_timeout = deadline.min(MAX_CROSSING_DEADLINE);
         let crossing = crate::gate::snake::execute_ordered_serve_with_timeout(
             serve, &envelope, Some(bounded_timeout),
         ).await.map_err(|signal| DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal).after_attempt())?;
+        let crossing_ok = crossing.get("ok").and_then(Value::as_bool) == Some(true);
         let crossed_stop = crossing.get("crossedStop").and_then(Value::as_str).map(ToOwned::to_owned);
         let receipt = crossing.get("receiptPayload").cloned().ok_or_else(|| {
             DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-generic-receipt-missing").after_attempt()
         })?;
-        (receipt, crossed_stop)
+        // Ordered serve folds receipt refusal into `ok` even if the child exited cleanly.
+        let business_refusal = receipt.get("ok").and_then(Value::as_bool) == Some(false)
+            && crossing.pointer("/stepReceipts/0/ok").and_then(Value::as_bool) == Some(true);
+        let crossing_refused = !crossing_ok && crossed_stop.is_some() && !business_refusal;
+        (receipt, crossed_stop, crossing_refused)
     };
 
     let crossed_stop = crossed_stop.as_deref();
@@ -542,6 +556,17 @@ async fn dispatch(
             object.insert("stop".into(), json!({"noun": noun, "verb": verb}));
         }
     }
+    if crossing_refused {
+        if receipt.get("ok").and_then(Value::as_bool) != Some(false) {
+            if let Some(object) = receipt.as_object_mut() {
+                object.entry("doorSignal").or_insert_with(|| json!("caduceus-agathodaimon-refused"));
+            }
+        }
+        return Ok(DoorReply {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            body: receipt.clone(), receipt, changed, is_arpeggio, crossing_refused,
+        });
+    }
     let body = project_response(declaration, &receipt)
         .map_err(|signal| {
             let failure = DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal).with_witness(receipt.clone(), changed);
@@ -549,7 +574,7 @@ async fn dispatch(
         })?;
     let status = status_from_declaration(declaration, &receipt)
         .unwrap_or_else(|| crate::gate::mutation_status(&receipt));
-    Ok(DoorReply { status, body, receipt, changed, is_arpeggio })
+    Ok(DoorReply { status, body, receipt, changed, is_arpeggio, crossing_refused })
 }
 
 // Only a boolean declared by the expected public seat can establish a no-op.
