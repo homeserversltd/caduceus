@@ -1,1 +1,1 @@
-{"namespace":"network/cert/ensure-root","admittance":"open","flags":{},"serve":[{"snake":"network/cert/house-ca/ensure-root"}],"commands":[],"needs":["nas"]}
+{"namespace":"network/cert/ensure-root","http_door":false,"admittance":"open","flags":{},"serve":[{"snake":"network/cert/house-ca/ensure-root"}],"commands":[],"needs":["nas"]}

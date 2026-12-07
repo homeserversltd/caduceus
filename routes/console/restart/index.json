@@ -1,1 +1,1 @@
-{"namespace":"console/restart","admittance":"open","flags":{},"serve":[{"snake":"console/restart","verb":["console","restart"]}],"commands":["console restart"],"needs":["console-management"]}
+{"namespace":"console/restart","admittance":"open","flags":{},"http_method":"POST","http_path":"/api/v1/console/restart","body":"required","receipt":"caduceus.staff.receipt.v1","serve":[{"snake":"console/restart","verb":["console","restart"]}],"commands":["console restart"],"needs":["console-management"]}
