@@ -87,6 +87,7 @@
     "pactl",
     "desktop",
     "gtk4",
-    "backups"
+    "backups",
+    "tailscale"
   ]
 }

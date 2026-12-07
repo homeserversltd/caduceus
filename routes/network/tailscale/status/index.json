@@ -15,7 +15,8 @@
   ],
   "profiles": [
     "homeserver",
-    "specula"
+    "specula",
+    "hometv"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/tailscale/status",

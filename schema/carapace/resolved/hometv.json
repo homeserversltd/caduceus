@@ -169,6 +169,12 @@
     "network/seat-tunnels/status-whether-the-openvpn-port-forwarding-and-tailscale-tunnels-are-up-on-this-seat",
     "network/status",
     "network/tailnet",
+    "network/tailscale/authkey",
+    "network/tailscale/down",
+    "network/tailscale/status",
+    "network/tailscale/tailnet",
+    "network/tailscale/up",
+    "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin",
     "network/transmission-vpn-tunnel/status-the-openvpn-and-transmission-processes-and-the-vpn-unit-enabled-flag",
     "network/vpn",
     "network/wake-on-lan/ask-one-lan-device-by-its-ip-whether-it-answers-by-ping",
@@ -348,6 +354,11 @@
     "network rebis toggle",
     "network speedtest",
     "network status",
+    "network tailscale authkey",
+    "network tailscale down",
+    "network tailscale status",
+    "network tailscale tailnet",
+    "network tailscale up",
     "network wake-on-lan probe",
     "network wake-on-lan send",
     "notify act",
@@ -476,6 +487,7 @@
     "gtk4",
     "pactl",
     "settings",
-    "sway"
+    "sway",
+    "tailscale"
   ]
 }
