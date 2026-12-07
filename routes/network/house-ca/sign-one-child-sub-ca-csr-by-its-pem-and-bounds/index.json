@@ -1,0 +1,23 @@
+{
+  "namespace": "network/house-ca/sign-one-child-sub-ca-csr-by-its-pem-and-bounds",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "network/house-ca/sign-one-child-sub-ca-csr-by-its-pem-and-bounds"
+    }
+  ],
+  "commands": ["staff intent"],
+  "needs": [
+    "all"
+  ],
+  "profiles": [
+    "homeserver",
+    "specula"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/house-ca/sign-one-child-sub-ca-csr-by-its-pem-and-bounds",
+  "body": "required",
+  "receipt": "caduceus.staff.receipt.v1",
+  "administrative": true
+}

@@ -240,6 +240,7 @@
     "network/house-ca/retire-one-homeserver-portal-by-its-name",
     "network/house-ca/rotate-the-house-ca-root-key-and-certificate",
     "network/house-ca/sign-one-certificate-signing-request-by-its-pem",
+    "network/house-ca/sign-one-child-sub-ca-csr-by-its-pem-and-bounds",
     "network/house-ca/status-the-house-ca-root-and-leaf-certificates-and-their-validity",
     "network/identity/claim",
     "network/identity/device/add",

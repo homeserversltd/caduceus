@@ -125,6 +125,8 @@
     "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server",
     "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server-for-the-local-engine",
     "network/house-ca/install-the-house-ca-trust-bundle-into-this-seats-trust-store-by-its-platform",
+    "network/house-ca/install-this-child-sub-ca-and-issue-local-https-leaf",
+    "network/house-ca/prepare-this-child-sub-ca-csr-by-its-fqdn-and-lan-ip",
     "network/house-ca/status-the-house-ca-root-and-leaf-certificates-and-their-validity",
     "network/lan-device-notes/read-the-free-text-notes-of-network-devices-from-the-state-file",
     "network/lan-device-notes/set-the-free-text-note-of-a-network-device-by-its-mac",
