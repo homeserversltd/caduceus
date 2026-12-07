@@ -3,7 +3,7 @@
   "intent": "local-ai/library",
   "payload": {
     "fields": {
-      "known": {"type": "object", "meaning": "Optional. The facts the caller already holds: shelf file name to an object {bytes, mtime, role, kv_bytes_per_ctx, architecture, header_bytes, sheet}. A shelf file whose current byte size and mtime in whole seconds equal its entry is not parsed if the entry contains sheet. A file whose entry lacks sheet is parsed again. An absent field, or an entry that is malformed, is skipped and the file is parsed; it is never a refusal."},
+      "known": {"type": "object", "meaning": "Optional. The facts the caller already holds: shelf file name to an object {bytes, mtime, role, kv_bytes_per_ctx, architecture, header_bytes, sheet}, with optional sidecar_mtime and sidecar. A shelf file whose current byte size and mtime in whole seconds equal its entry is not parsed if the entry contains sheet. A file whose entry lacks sheet is parsed again. Sidecar facts have their own modification time. An absent field, or an entry that is malformed, is skipped and the file is parsed; it is never a refusal."},
       "args": {
         "type": "array",
         "meaning": "Optional empty argument vector consumed by the front door. The read stop refuses any forwarded argument.",
@@ -30,7 +30,7 @@
           "mmproj_bytes": {"type": "integer", "meaning": "Paired projector bytes, zero without a projector."},
           "file_bytes": {"type": "integer", "meaning": "Model plus paired projector bytes."},
           "ctx": {"type": "integer", "meaning": "Context size used for the estimate."},
-          "kv_bytes_per_ctx": {"type": "integer", "meaning": "Estimated KV bytes per context token."},
+          "kv_bytes_per_ctx": {"type": "integer", "meaning": "Unscaled f16 K+V bytes per context token, the baseline for sizing a different context or cache type."},
           "kv_bytes": {"type": "integer", "meaning": "Estimated KV bytes for the context size."},
           "blocks": {"type": ["integer", "null"], "meaning": "Estimated whole GiB blocks rounded up, or null on a failed save."},
           "fits": {"type": "boolean", "meaning": "Whether this save fits on the current GPU card in its role slot (blocks <= free_blocks + current_slot_blocks, with the role slot declared on the card), or false when no GPU is available or blocks is null."},
@@ -44,9 +44,14 @@
               "size_label": {"type": "string", "meaning": "Parameter count label as stated by general.size_label, such as 9B."},
               "file_type": {"type": "integer", "meaning": "Quantisation code as read from general.file_type."},
               "context_length": {"type": "integer", "meaning": "Context the model was trained for, as read from <architecture>.context_length."},
-              "licence": {"type": "string", "meaning": "Licence as read from general.license."}
+              "licence": {"type": "string", "meaning": "Licence as read from general.license."},
+              "embedding_length": {"type": "integer", "meaning": "Native embedding vector dimension count from <architecture>.embedding_length."},
+              "pooling_type": {"type": ["integer", "string"], "meaning": "Native pooling type from <architecture>.pooling_type."},
+              "reasoning_capable": {"type": "boolean", "meaning": "True when tokenizer.chat_template advertises thinking/reasoning markers such as <think>."}
             }
           },
+          "sidecar": {"type": "object", "meaning": "Optional structured sidecar read from <stem>.json beside <stem>.gguf under appliance.local_ai.model_sidecar.v1; omitted when absent or unreadable."},
+          "sidecar_signal": {"type": "string", "meaning": "Non-fatal signal when a sibling sidecar was present but unreadable or invalid."},
           "selectable": {"type": "boolean", "meaning": "Whether the save is usable for selection."},
           "firstMissingSignal": {
             "type": "string",
@@ -78,7 +83,7 @@
       }
     },
     "unavailable_saves": {"type": "integer", "meaning": "Number of saves that are not selectable."},
-    "facts": {"type": "object", "meaning": "Shelf file name to {bytes, mtime, role, kv_bytes_per_ctx, architecture, header_bytes, sheet} for every shelf file the stop parsed or reused; the caller may hold it and send it back as known. The sheet is optional."},
+    "facts": {"type": "object", "meaning": "Shelf file name to {bytes, mtime, role, kv_bytes_per_ctx, architecture, header_bytes, sheet} for every shelf file the stop parsed or reused; the caller may hold it and send it back as known. The sheet, sidecar_mtime (the sibling sidecar's modification time) and sidecar (its structured facts) are optional."},
     "as_of": {"type": ["integer", "null"], "meaning": "Set by Caduceus when it answers from its stored row: the row's update time in Unix seconds, or null before any row. The staff stop never sets it."},
     "refreshing": {"type": "boolean", "meaning": "Set by Caduceus: true while a background refresh of the stored shelf is in flight. The staff stop never sets it."},
     "formula": {"type": "string", "meaning": "Block accounting formula."},

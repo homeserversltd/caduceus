@@ -9,7 +9,8 @@
     ]
   },
   "seats": {
-    "appliance.local_ai.v1": {"file": "schema/appliance.local_ai.v1.json", "schema_version": "1.0.0"},
+    "appliance.local_ai.v1": {"file": "schema/appliance.local_ai.v1.json", "schema_version": "1.1.0"},
+    "appliance.local_ai.model_sidecar.v1": {"file": "schema/appliance.local_ai.model_sidecar.v1.json", "schema_version": "1.0.0"},
     "caduceus.beam.v1": {"file": "schema/caduceus.beam.v1.json", "schema_version": "1.0.0"},
     "caduceus.staff.crossing.v1": {"file": "schema/caduceus.staff.crossing.v1.json", "schema_version": "1.0.0"},
     "caduceus.staff.receipt.v1": {"file": "schema/caduceus.staff.receipt.v1.json", "schema_version": "1.1.0"},

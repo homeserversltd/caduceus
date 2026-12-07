@@ -1,7 +1,7 @@
 {
   "schema": "appliance.local_ai.v1",
-  "schema_version": "1.0.0",
-  "role": "HomeSI local_ai declaration in /etc/appliance/config.json. Caduceus alone writes model/mmproj through its sole-writer lever; staff and Harmonia read this seat.",
+  "schema_version": "1.1.0",
+  "role": "HomeSI local_ai declaration in /etc/appliance/config.json. Caduceus alone writes model, mmproj, ctx and EngineFlags through its sole-writer lever; staff and Harmonia read this seat.",
   "authority": {
     "owner": "caduceus",
     "path": "schema/appliance.local_ai.v1.json"
@@ -67,7 +67,20 @@
             },
             "lan": {
               "type": "boolean"
-            }
+            },
+            "flash_attn": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
+            "cache_type_k": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "cache_type_v": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "batch": {"type": ["integer", "null"], "minimum": 1},
+            "ubatch": {"type": ["integer", "null"], "minimum": 1},
+            "parallel": {"type": ["integer", "null"], "minimum": 1},
+            "alias": {"type": ["string", "null"], "maxLength": 128},
+            "pooling": {"type": ["string", "null"], "enum": ["none", "mean", "cls", "last", "rank", null]},
+            "reasoning": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
+            "reasoning_budget": {"type": ["integer", "null"], "minimum": -1},
+            "cache_ram": {"type": ["integer", "null"], "minimum": 0},
+            "ui": {"type": ["boolean", "null"]},
+            "host": {"type": ["string", "null"], "maxLength": 45, "format": "ipv4"}
           },
           "required": [
             "role",
@@ -104,7 +117,20 @@
             },
             "lan": {
               "type": "boolean"
-            }
+            },
+            "flash_attn": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
+            "cache_type_k": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "cache_type_v": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "batch": {"type": ["integer", "null"], "minimum": 1},
+            "ubatch": {"type": ["integer", "null"], "minimum": 1},
+            "parallel": {"type": ["integer", "null"], "minimum": 1},
+            "alias": {"type": ["string", "null"], "maxLength": 128},
+            "pooling": {"type": ["string", "null"], "enum": ["none", "mean", "cls", "last", "rank", null]},
+            "reasoning": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
+            "reasoning_budget": {"type": ["integer", "null"], "minimum": -1},
+            "cache_ram": {"type": ["integer", "null"], "minimum": 0},
+            "ui": {"type": ["boolean", "null"]},
+            "host": {"type": ["string", "null"], "maxLength": 45, "format": "ipv4"}
           },
           "required": [
             "role",
@@ -149,7 +175,20 @@
               ],
               "maxLength": 255,
               "description": "Paired projector file on shelf, or null when empty."
-            }
+            },
+            "flash_attn": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
+            "cache_type_k": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "cache_type_v": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "batch": {"type": ["integer", "null"], "minimum": 1},
+            "ubatch": {"type": ["integer", "null"], "minimum": 1},
+            "parallel": {"type": ["integer", "null"], "minimum": 1},
+            "alias": {"type": ["string", "null"], "maxLength": 128},
+            "pooling": {"type": ["string", "null"], "enum": ["none", "mean", "cls", "last", "rank", null]},
+            "reasoning": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
+            "reasoning_budget": {"type": ["integer", "null"], "minimum": -1},
+            "cache_ram": {"type": ["integer", "null"], "minimum": 0},
+            "ui": {"type": ["boolean", "null"]},
+            "host": {"type": ["string", "null"], "maxLength": 45, "format": "ipv4"}
           },
           "required": [
             "role",
@@ -186,7 +225,20 @@
             },
             "lan": {
               "type": "boolean"
-            }
+            },
+            "flash_attn": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
+            "cache_type_k": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "cache_type_v": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "batch": {"type": ["integer", "null"], "minimum": 1},
+            "ubatch": {"type": ["integer", "null"], "minimum": 1},
+            "parallel": {"type": ["integer", "null"], "minimum": 1},
+            "alias": {"type": ["string", "null"], "maxLength": 128},
+            "pooling": {"type": ["string", "null"], "enum": ["none", "mean", "cls", "last", "rank", null]},
+            "reasoning": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
+            "reasoning_budget": {"type": ["integer", "null"], "minimum": -1},
+            "cache_ram": {"type": ["integer", "null"], "minimum": 0},
+            "ui": {"type": ["boolean", "null"]},
+            "host": {"type": ["string", "null"], "maxLength": 45, "format": "ipv4"}
           },
           "required": [
             "role",
@@ -214,7 +266,7 @@
     ],
     "ROUTINE": "Fixed roles brain=text-to-text, embed=embedding, ear=speech-to-text; a null model is an empty stopped slot.",
     "TARGET": "/etc/appliance/config.json local_ai",
-    "FLAGS": "Optional mmproj on ear; unknown fields preserved."
+    "FLAGS": "Optional mmproj on ear and optional EngineFlags per slot. Missing or null EngineFlags select primitive behavior; unknown fields are preserved."
   },
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF."
 }
