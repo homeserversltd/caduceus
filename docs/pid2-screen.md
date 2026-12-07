@@ -1,6 +1,6 @@
 # PID-2 screen routine
 
-The following is a registration envelope, not a built-in routine or an installed registry file. Hand it to `caduceus enable` on standard input, or to the attended `POST /api/v1/pid2/enable` door. Registrations live in `stats.sqlite3`; the boot gate clears runtime rows when the boot ID changes.
+Register this routine with `caduceus enable` on standard input or with an attended `POST /api/v1/pid2/enable` request. Registrations persist across boots; runtime state clears when the boot ID changes.
 
 ```json
 {
@@ -34,6 +34,6 @@ The following is a registration envelope, not a built-in routine or an installed
 }
 ```
 
-The owner Sway readiness observation is supplied by the existing owner-scoped `hometv-sway-session.target`: Sway's serialized handoff checks its IPC socket and imports its environment before starting that target. PID-2 reads the target through the sibling `unit/control` staff crossing; its `readback.active_state` is the signal. The target is observe-only in the PID-2 unit enumeration. A missing crossing or inactive target holds the line; it does not start Sunshine. The linkage between the future screen/headless units and this handoff remains a deployment boundary. This repository does not create the staff band, install either unit, or start a live body.
+The routine uses the active state of `hometv-sway-session.target` as its Sway readiness signal. It observes that target without starting it. If the target is inactive or its state is unavailable, the routine waits rather than starting Sunshine.
 
-The PID-2 HTTP read doors are `GET /api/v1/pid2/list` and `GET /api/v1/pid2/status/<routine-or-unit>`. Mutations use `POST /api/v1/pid2/<verb>` with an Alkahest envelope; administrative admission applies. `enable` receives the routine envelope itself. For `disable`, `hold`, `release`, `start`, `stop`, `restart`, and `answer`, `payload` carries the target or answer. The CLI exposes `enable`, `disable`, `hold`, `release`, `start`, `stop`, `restart`, `status`, and `list` on HomeSI and HomeServer. A successful queue receipt is not evidence that a unit is running: readback reports the row and the separately observed staff state.
+The PID-2 HTTP read doors are `GET /api/v1/pid2/list` and `GET /api/v1/pid2/status/<routine-or-unit>`. Mutations use `POST /api/v1/pid2/<verb>` with a Caduceus request envelope and require administrative authorization. `enable` receives the routine envelope itself. For `disable`, `hold`, `release`, `start`, `stop`, `restart`, and `answer`, `payload` carries the target or answer. The CLI exposes `enable`, `disable`, `hold`, `release`, `start`, `stop`, `restart`, `status`, and `list` on HomeSI and HomeServer. A successful queue receipt is not evidence that a unit is running: readback reports the row and the separately observed staff state.

@@ -1,12 +1,7 @@
 # Caduceus
 
-Caduceus is the public Rust appliance-control lever for sovereign HOMESERVER devices.
-
-It gives users a safe local command surface for public device management while the private land organs stay sealed away:
-
-- Harmonia performs declared profile convergence.
-- Caduceus routes public appliance intent and writes public-safe receipts.
-- Arcadia and future front ends may call Caduceus instead of duplicating actuator code.
+Caduceus provides a local CLI and HTTP API for managing HomeServer, HomeSI,
+and HomeTV devices. Available commands depend on the product.
 
 ## Command surface
 
@@ -21,14 +16,13 @@ caduceus serve
 ```
 
 Sync, update, receipts, staff, network, PJLink, and profile-specific routes are
-declared per appliance in `schema/carapace/<name>.json`. Run `caduceus help` on
-device for the full list allowed on that body.
+declared per product in `schema/carapace/<name>.json`. Run `caduceus help` on
+your device to see the commands it supports.
 
 ### Cert band (Hestia Anchor household TLS)
 
-HomeServer mints TLS leaves under one household root CA; Console, TV, and other
-clients install the exported CA bundle once. **Full public documentation:**
-[`routes canonical leaves`](routes/).
+HomeServer issues TLS certificates under a household root CA. Clients can
+trust that CA using the exported bundle. See the [route declarations](routes/).
 
 HomeServer:
 
@@ -40,7 +34,7 @@ caduceus cert apply <portal> <upstream> <certificate> <key> [--dry-run]
 caduceus cert portal-admit <portal> <lan-ip> <upstream> [--aliases a,b] [--dry-run]
 ```
 
-HomeConsole / HomeTV:
+Client trust:
 
 ```text
 caduceus cert status
@@ -63,7 +57,7 @@ GET /api/v1/profile
 GET /api/v1/health
 ```
 
-Cert band (see band README for body schemas and profile matrix):
+Cert routes:
 
 ```text
 GET  /api/v1/cert/status
@@ -75,14 +69,14 @@ POST /api/v1/cert/trust-install
 POST /api/v1/cert/portal-admit
 ```
 
-Additional routes (legacy sbin, sync, update, PJLink, staff, …) follow the
-same pattern: profile-gated, JSON receipts, no client credentials on the wire.
+`GET /api/v1/doors` lists the routes available on the device. Caduceus
+returns JSON receipts for commands.
 
 ### Xenia run door
 
 | Method | Door | Body | Success |
 |---|---|---|---|
-| POST | `/api/v1/xenia/<id>/run` | `{ "band": "<band>", "envelope": { ... } }` | stamped staff receipt, `verdict: ran`, and one Hyalos line |
+| POST | `/api/v1/xenia/<id>/run` | `{ "band": "<band>", "envelope": { ... } }` | stamped staff receipt, `verdict: ran`, and one audit entry |
 
 The clone source and consumed grant refuse with these exact signals, one per line:
 
@@ -101,42 +95,20 @@ The clone source and consumed grant refuse with these exact signals, one per lin
 - `xenos-run-timeout`
 - `xenos-launcher-absent`
 
-## Profiles and roots
+## Product profiles
 
-Caduceus carapaces are authored in `schema/carapace/<name>.json` and compiled
-into each binary. Route leaves and their sclerites select CLI and HTTP routes;
-`GET /api/v1/carapace` reports the compiled declaration and build identity.
+`GET /api/v1/carapace` reports the device's compiled profile declaration and
+build identity. Profiles select CLI commands and HTTP routes without renaming
+namespaces such as `console/restart`.
 
-The shipped appliance profile names are `homeserver`, `homeconsole`, `hometv`,
-`homesi`, and `specula`. The HomeConsole carapace lives at `schema/carapace/homeconsole.json`;
-`CADUCEUS_PROFILE=homeconsole` builds its `caduceus-homeconsole-x86_64` Release
-asset. Appliance profile names do not rename verb namespaces such as
-`console/restart`.
+HomeSI provides the Noesis interface and supports `sway`, `pactl`, `desktop`,
+and `gtk4` commands.
 
-The `homesi` profile keeps the Noesis face and includes the TV desktop's sway, pactl, desktop and gtk4 doors.
+## Legacy script discovery
 
-For isolated development, set `CADUCEUS_ROOT` to a fixture root containing
-`etc/appliance/profile.json`, `etc/appliance/config.json`, and `var/lib/caduceus`. Serving also
-requires an isolated `CADUCEUS_STAFF_SOCKET`; `CADUCEUS_ROOT` does not isolate
-external commands, including the maintenance journal vacuum.
-
-## Staff actuators (Python engines)
-
-Privileged Python mutation is installed from the sbin repository at
-`/usr/local/sbin`: the actuator catalog is `/usr/local/sbin/profile.json`,
-launchers are `caduceus-*`, and the runtime package is `agathodaimon`.
-The **cert** band crosses its house-ca stops (network/cert/house-ca/*) on the sbin shelf; operators call the Rust membrane only.
-
-## Legacy sbin ingestion
-
-The first legacy ingestion tranche preserves one-off Serverbox/sbin script bodies
-under `data/legacy-sbin/manifest.json` and exposes them through read-only
-Caduceus list/show surfaces. Caduceus does not execute those bodies in this
-tranche; conversion into typed appliance actions follows from the manifest, one
-capability at a time.
-
-New TLS work uses the **cert** band, not `sslKey.sh` / `createCertBundle.sh`
-directly.
+`caduceus legacy-sbin list` and `caduceus legacy-sbin show <script-id>` are
+read-only discovery commands. They do not execute scripts. For household TLS,
+use the `cert` commands above.
 
 ## Bands
 
