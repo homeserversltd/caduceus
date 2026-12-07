@@ -1,0 +1,23 @@
+{
+  "namespace": "hermes/model/read-hermes-local-brain",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "hermes/model/read-hermes-local-brain"
+    }
+  ],
+  "commands": [
+    "hermes model read"
+  ],
+  "needs": [
+    "hermes"
+  ],
+  "profiles": [
+    "homesi"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/hermes/model/read-hermes-local-brain",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1"
+}

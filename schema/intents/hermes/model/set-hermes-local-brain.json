@@ -1,0 +1,64 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "hermes/model/set-hermes-local-brain",
+  "payload": {
+    "fields": {
+      "use_local_brain": {
+        "type": "boolean",
+        "meaning": "Point Hermes at the local brain slot at http://127.0.0.1:8100/v1 when true, or restore its saved prior model configuration when false."
+      },
+      "restart_gateway": {
+        "type": "boolean",
+        "default": true,
+        "meaning": "Restart hermes-gateway.service after updating config.yaml; defaults to true when omitted."
+      }
+    },
+    "required": [
+      "use_local_brain"
+    ]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "True when the requested Hermes model configuration operation completed successfully."
+    },
+    "use_local_brain": {
+      "type": "boolean",
+      "meaning": "Whether the resulting Hermes configuration points at the local brain slot."
+    },
+    "provider": {
+      "type": "string",
+      "meaning": "The resulting Hermes model provider."
+    },
+    "model": {
+      "type": "string",
+      "meaning": "The resulting Hermes model."
+    },
+    "base_url": {
+      "type": "string",
+      "meaning": "The resulting base URL for the Hermes model."
+    },
+    "gateway_restarted": {
+      "type": "boolean",
+      "meaning": "Whether hermes-gateway.service was restarted."
+    },
+    "mutationPerformed": {
+      "type": "boolean",
+      "meaning": "Whether the operation changed the Hermes model configuration."
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "The stop's outcome signal; none on success.",
+      "enum": [
+        "none",
+        "hermes-local-brain-input-invalid",
+        "hermes-local-brain-slot-empty",
+        "hermes-local-brain-snapshot-missing",
+        "hermes-local-brain-write-failed",
+        "hermes-local-brain-gateway-restart-failed"
+      ]
+    }
+  }
+}

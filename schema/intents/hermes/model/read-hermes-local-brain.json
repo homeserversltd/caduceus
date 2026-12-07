@@ -1,0 +1,52 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "hermes/model/read-hermes-local-brain",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "True when the Hermes local brain configuration was read."
+    },
+    "use_local_brain": {
+      "type": "boolean",
+      "meaning": "Whether Hermes points at the local brain slot at http://127.0.0.1:8100/v1."
+    },
+    "provider": {
+      "type": "string",
+      "meaning": "The configured Hermes model provider."
+    },
+    "model": {
+      "type": "string",
+      "meaning": "The configured Hermes model."
+    },
+    "base_url": {
+      "type": "string",
+      "meaning": "The configured base URL for the Hermes model."
+    },
+    "auth_present": {
+      "type": "boolean",
+      "meaning": "Whether authentication is configured, without returning credential values."
+    },
+    "saved_config_present": {
+      "type": "boolean",
+      "meaning": "Whether a prior Hermes model configuration is saved for restoration."
+    },
+    "brain_slot_model": {
+      "type": ["string", "null"],
+      "meaning": "The model seated in the local brain slot, or null when the slot is empty."
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "The stop's outcome signal; none on success.",
+      "enum": [
+        "none",
+        "hermes-local-brain-read-failed"
+      ]
+    }
+  }
+}
