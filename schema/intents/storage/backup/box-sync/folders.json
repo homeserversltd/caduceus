@@ -19,6 +19,7 @@
     "root": {"type": "string", "const": "/home/owner", "meaning": "Root of the local folder selection."},
     "folders": {"type": "array", "items": {"type": "string"}, "meaning": "Selected directory paths relative to the root."},
     "fullPaths": {"type": "array", "items": {"type": "string"}, "meaning": "The selected directories as full paths beneath /home/owner, in the order of folders."},
+    "linked": {"type": "boolean", "meaning": "True when this box holds a sealed backup_pair credential for linking with its HomeServer."},
     "firstMissingSignal": {"type": "string", "enum": [
       "none",
       "box-sync-folders-request-invalid",

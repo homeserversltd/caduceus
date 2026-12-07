@@ -1,0 +1,25 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/backup/box-sync/link",
+  "description": "Satellite-side stop that mints or reuses this box's backup_pair credential in Keyman and links this box to its HomeServer for folder-to-NAS backup without requiring a USB backup drive. The HomeServer PIN rides flags.inlet.pin and is never stored or echoed.",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the link operation succeeded."},
+    "linked": {"type": "boolean", "meaning": "Whether this box is linked to its HomeServer for folder-to-NAS backup."},
+    "state": {"type": "string", "enum": ["accepted"], "meaning": "The HomeServer's pair state on success."},
+    "has_backup_drive": {"type": "boolean", "meaning": "Whether this box holds a paired USB backup drive for Stage 2 NAS mirroring."},
+    "firstMissingSignal": {"type": "string", "enum": [
+      "none",
+      "box-sync-home-unproven",
+      "box-sync-link-pin-required",
+      "box-sync-link-pin-wrong",
+      "box-sync-credential-unavailable",
+      "box-sync-link-failed"
+    ], "meaning": "The first missing condition, without credentials or raw errors; none indicates success."}
+  }
+}

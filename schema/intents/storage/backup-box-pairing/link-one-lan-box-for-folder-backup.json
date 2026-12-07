@@ -1,0 +1,57 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/backup-box-pairing/link-one-lan-box-for-folder-backup",
+  "description": "HomeServer door admitting a LAN box for Stage 1 folder-to-NAS backup without a USB drive. Verified by HomeServer's Exousia PIN (flags.exousia.pin); records backup_pairs with state='accepted' and has_backup_drive=false (preserving has_backup_drive=true if the box already holds a paired backup drive). Optional flags.inlet.pin seals the box's PIN inlet for nightly Stage 1 collection.",
+  "payload": {
+    "fields": {
+      "mac": {
+        "type": "string",
+        "meaning": "Lowercase colon-separated MAC address, exactly 17 ASCII bytes.",
+        "pattern": "^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$"
+      },
+      "hostname": {
+        "type": "string",
+        "meaning": "Hostname of the box, at most 253 UTF-8 bytes.",
+        "maxLength": 253
+      },
+      "credential_sha256": {
+        "type": "string",
+        "meaning": "Lowercase 64-character hexadecimal digest.",
+        "pattern": "^[0-9a-f]{64}$"
+      }
+    },
+    "required": [
+      "mac",
+      "hostname",
+      "credential_sha256"
+    ]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "Whether the box was admitted for folder backup."
+    },
+    "state": {
+      "type": "string",
+      "meaning": "Pair state on success.",
+      "enum": ["accepted"]
+    },
+    "has_backup_drive": {
+      "type": "boolean",
+      "meaning": "False for a drive-free link; true is preserved for a box that already holds a paired USB backup drive."
+    },
+    "signal": {
+      "type": "string",
+      "meaning": "Literal refusal, absent on success; carries no PIN or credential value.",
+      "enum": [
+        "backup-pair-invalid",
+        "backup-pair-unavailable",
+        "backup-pair-inlet-store-failed",
+        "exousia-pin-required",
+        "exousia-pin-wrong"
+      ]
+    }
+  }
+}

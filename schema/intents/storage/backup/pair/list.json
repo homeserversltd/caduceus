@@ -20,6 +20,7 @@
           "hostname": {"type": ["string", "null"], "meaning": "The box's hostname, if known."},
           "ipv4": {"type": ["string", "null"], "meaning": "The box's IPv4 address, if known."},
           "state": {"type": "string", "enum": ["asked", "pending", "accepted"], "meaning": "Pairing state. An asked row is one the owner asked and the box has not yet answered."},
+          "has_backup_drive": {"type": "boolean", "meaning": "True when this box holds a paired USB backup drive for Stage 2 NAS mirroring; false when linked for Stage 1 folder-to-NAS backup only."},
           "asked_at": {"type": ["integer", "null"], "meaning": "Time the owner asked, in epoch seconds, for an asked row; otherwise null."},
           "requested_at": {"type": ["integer", "null"], "meaning": "Pair request time in epoch seconds, if known."},
           "accepted_at": {"type": ["integer", "null"], "meaning": "Pair acceptance time in epoch seconds, if accepted."},
