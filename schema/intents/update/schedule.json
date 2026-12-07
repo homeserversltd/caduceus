@@ -1,0 +1,77 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "update/schedule",
+  "payload": {
+    "fields": {
+      "calendar": {
+        "type": "string",
+        "meaning": "Systemd calendar expression for harmonia.update_interval (for example hourly, daily, *-*-* 03:00:00, Sun *-*-* 03:00:00, *-*-01 03:00:00). Omitted or null observes the current schedule without mutating."
+      }
+    },
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": null,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "The verdict of the operation."
+    },
+    "calendar": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "The effective systemd calendar expression, or null when it cannot be determined."
+    },
+    "source": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Whether the effective schedule was declared in config or defaulted, or null when undetermined.",
+      "enum": [
+        "declared",
+        "default",
+        null
+      ]
+    },
+    "timer_updated": {
+      "type": "boolean",
+      "meaning": "Whether the update to harmonia.timer completed."
+    },
+    "changed": {
+      "type": "boolean",
+      "meaning": "Whether the schedule changed."
+    },
+    "mutationPerformed": {
+      "type": "boolean",
+      "meaning": "Whether the stop performed a write."
+    },
+    "exceptionType": {
+      "type": "string",
+      "meaning": "Exception class when the front door catches a raised stop."
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "Argument, configuration, or timer outcome; OS and UTF-8 decoding exceptions are returned as diagnostic text.",
+      "enum": [
+        "agathodaimon-update-schedule-arguments-invalid",
+        "agathodaimon-update-schedule-calendar-invalid",
+        "agathodaimon-update-schedule-config-missing",
+        "agathodaimon-update-schedule-config-invalid",
+        "agathodaimon-update-schedule-config-not-object",
+        "agathodaimon-update-schedule-harmonia-not-object",
+        "agathodaimon-update-schedule-interval-invalid",
+        "agathodaimon-update-schedule-timer-reload-failed",
+        "household-config-lock-unavailable",
+        "agathodaimon-stop-raised",
+        "none"
+      ],
+      "patterns": [
+        "^\\[Errno [0-9]+\\] [\\s\\S]+$",
+        "^'utf-8' codec can't decode [\\s\\S]+$"
+      ]
+    }
+  }
+}

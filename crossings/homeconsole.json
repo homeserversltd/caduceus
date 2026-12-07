@@ -85,6 +85,7 @@
     "storage/vault/policy/write",
     "update/module-mode",
     "update/module-toggle",
+    "update/schedule",
     "update/service",
     "update/sources-reseed"
   ],
@@ -162,6 +163,10 @@
     ],
     [
       "update",
+      "schedule"
+    ],
+    [
+      "update",
       "service"
     ],
     [
@@ -215,6 +220,7 @@
     "/api/v1/update/modules",
     "/api/v1/update/module-mode",
     "/api/v1/update/now",
+    "/api/v1/update/schedule",
     "/api/v1/update/service/status",
     "/api/v1/update/service/toggle",
     "/api/v1/upload/force-permissions"

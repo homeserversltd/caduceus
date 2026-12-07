@@ -195,6 +195,7 @@
     "update/profile-refresh",
     "update/profile-retire",
     "update/module-mode",
+    "update/schedule",
     "update/service",
     "update/sources-reseed",
     "xenos/run"
@@ -438,6 +439,10 @@
     ],
     [
       "update",
+      "schedule"
+    ],
+    [
+      "update",
       "service"
     ],
     [
@@ -637,6 +642,7 @@
     "/api/v1/update/modules",
     "/api/v1/update/modules/:id",
     "/api/v1/update/now",
+    "/api/v1/update/schedule",
     "/api/v1/update/service/status",
     "/api/v1/update/service/toggle",
     "/api/v1/update/status",

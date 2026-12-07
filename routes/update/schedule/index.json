@@ -1,0 +1,13 @@
+{
+  "namespace": "update/schedule",
+  "admittance": "open",
+  "flags": {},
+  "serve": [{"snake": "update/schedule"}],
+  "commands": ["update schedule"],
+  "needs": ["all"],
+  "http_method": "POST",
+  "http_path": "/api/v1/update/schedule",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "mutation_allowed": true
+}
