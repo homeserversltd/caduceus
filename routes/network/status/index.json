@@ -1,1 +1,1 @@
-{"namespace":"network/status","admittance":"open","flags":{},"serve":[],"commands":["network status"],"needs":["all"]}
+{"namespace":"network/status","http_door":false,"admittance":"open","flags":{},"serve":[],"commands":["network status"],"needs":["all"]}

@@ -1,5 +1,6 @@
 {
   "namespace": "log/level",
+  "http_door": false,
   "admittance": "open",
   "flags": {},
   "serve": [],

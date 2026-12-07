@@ -1,5 +1,6 @@
 {
   "namespace": "network/dhcp/reservation-hostname",
+  "http_door": false,
   "admittance": "open",
   "flags": {},
   "serve": [{"snake": "network/dhcp/update-reservation-hostname"}],

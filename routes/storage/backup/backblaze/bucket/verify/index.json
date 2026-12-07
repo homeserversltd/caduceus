@@ -1,5 +1,6 @@
 {
   "namespace": "storage/backup/backblaze/bucket/verify",
+  "http_door": false,
   "admittance": "open",
   "flags": {},
   "serve": [

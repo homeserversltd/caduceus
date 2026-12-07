@@ -1,5 +1,6 @@
 {
   "namespace": "storage/shares/reconcile",
+  "http_door": false,
   "admittance": "open",
   "flags": {},
   "serve": [{"snake": "storage/shares/converge"}],

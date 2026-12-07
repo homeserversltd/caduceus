@@ -1,5 +1,6 @@
 {
   "namespace": "storage/backup/backblaze/bucket/items",
+  "http_door": false,
   "admittance": "open",
   "flags": {},
   "serve": [

@@ -719,6 +719,29 @@ fn main() {
     };
 
     let leaf_entries = walk_json_leaves(Path::new("routes"));
+    let selected_leaf_entries = &leaf_entries;
+    let universal_door_opt_outs: BTreeSet<&str> = selected_leaf_entries
+        .iter()
+        .filter(|entry| {
+            entry.get("http_door").and_then(serde_json::Value::as_bool) == Some(false)
+        })
+        .filter_map(|entry| entry.get("namespace").and_then(serde_json::Value::as_str))
+        .collect();
+    #[derive(PartialEq, Eq)]
+    enum HttpRegistration {
+        Handwritten,
+        Universal,
+        Disabled,
+    }
+    let http_registration = |namespace: &str| {
+        if Path::new(&format!("routes/{namespace}/index.rs")).is_file() {
+            HttpRegistration::Handwritten
+        } else if universal_door_opt_outs.contains(namespace) {
+            HttpRegistration::Disabled
+        } else {
+            HttpRegistration::Universal
+        }
+    };
     let chord_seat_path = "schema/caduceus.chord.v1.json";
     println!("cargo:rerun-if-changed={chord_seat_path}");
     let chord_seat: serde_json::Value = serde_json::from_str(
@@ -783,7 +806,7 @@ fn main() {
             assert!(ring_budget.saturating_add(finalizer_budget) <= route_deadline,
                 "{namespace}: ouroboros and finalizer deadlines exceed route budget");
         }
-        let is_generic = !Path::new(&format!("routes/{namespace}/index.rs")).is_file();
+        let is_generic = http_registration(namespace) == HttpRegistration::Universal;
         let is_chord = serve.is_some_and(|steps| steps.len() != 1)
             || ring.is_some()
             || serve.into_iter().flatten().any(|step| step.get("settles_on").is_some())
@@ -853,11 +876,11 @@ fn main() {
                 }
             }
         }
-        if !Path::new(&format!("routes/{namespace}/index.rs")).is_file() {
+        if is_generic {
             assert!(!namespace.is_empty() && namespace.len() <= 128 && namespace.bytes().all(|c| c.is_ascii_alphanumeric() || b"_.-/".contains(&c)),
                 "{namespace}: generic deed namespace exceeds bounded line budget");
         }
-        if !Path::new(&format!("routes/{namespace}/index.rs")).is_file() && ordinal > 1 {
+        if is_generic && ordinal > 1 {
             assert!(seen.len() <= 32 && seen.iter().all(|id| !id.is_empty() && id.len() <= 48 && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))),
                 "{namespace}: chord deed stage identifiers invalid");
             // The door limits the serialized stage summary at emission time;
@@ -1153,10 +1176,13 @@ fn main() {
     }
     let selected_paths: Vec<(String, String, bool)> = selected.iter().filter_map(|name| {
         let entry = leaf_entries.iter().find(|v| v.get("namespace").and_then(serde_json::Value::as_str) == Some(name.as_str()))?;
-        let generic = !Path::new(&format!("routes/{name}/index.rs")).is_file();
+        let registration = http_registration(name);
+        if registration == HttpRegistration::Disabled {
+            return None;
+        }
         let path = entry.get("http_path").and_then(serde_json::Value::as_str).map(ToOwned::to_owned)
             .unwrap_or_else(|| format!("/api/v1/{name}"));
-        Some((name.clone(), path, generic))
+        Some((name.clone(), path, registration == HttpRegistration::Universal))
     }).collect();
     for (i, (left, lp, lg)) in selected_paths.iter().enumerate() {
         for (right, rp, rg) in selected_paths.iter().skip(i + 1) {
@@ -1164,7 +1190,6 @@ fn main() {
                 "generic route path overlap: {left} ({lp}) and {right} ({rp})");
         }
     }
-    let selected_leaf_entries = leaf_entries.clone();
     // The generated module set is the active resolved carapace closure.
     for entry in walk_json_leaves(Path::new("routes")) {
         if let Some(namespace) = entry.get("namespace").and_then(serde_json::Value::as_str) {
@@ -1179,7 +1204,15 @@ fn main() {
     for namespace in &selected {
         let ident = module_ident(namespace);
         let path = format!("{namespace}/index.rs");
-        if !Path::new(&format!("routes/{path}")).is_file() {
+        let registration = http_registration(namespace);
+        if registration != HttpRegistration::Universal {
+            // The canonical path can still be used by CLI code (e.g. log/level).
+            modules.push_str(&format!(
+                "pub const {}_CANONICAL: &str = \"/api/v1/{namespace}\";\n",
+                ident.to_uppercase()
+            ));
+        }
+        if registration != HttpRegistration::Handwritten {
             continue;
         }
         let source_text =
@@ -1249,10 +1282,6 @@ fn main() {
             prelude.push_str("use crate::routes::network_read_route; ");
         }
         modules.push_str(&format!("pub mod {ident} {{ {prelude} include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/routes/{path}\")); }}\n"));
-        modules.push_str(&format!(
-            "pub const {}_CANONICAL: &str = \"/api/v1/{namespace}\";\n",
-            ident.to_uppercase()
-        ));
     }
     modules.push_str(&format!(
         "pub const SELECTED_LEAF_MODULES: &[&str] = &[{}];\n",
@@ -1310,12 +1339,16 @@ fn main() {
     let mut universal_door_leaves = Vec::new();
     modules.push_str("pub fn register_selected(mut router: axum::Router) -> axum::Router {\n");
     for namespace in &selected {
-        let ident = module_ident(namespace);
-        if Path::new(&format!("routes/{namespace}/index.rs")).is_file() {
-            modules.push_str(&format!("    router = {ident}::register(router);\n"));
-        } else {
-            universal_door_leaves.push(rust_string(namespace));
-            modules.push_str(&format!("    router = crate::gate::door::register(router, selected_declaration({}).expect(\"selected declaration\"));\n", rust_string(namespace)));
+        match http_registration(namespace) {
+            HttpRegistration::Handwritten => {
+                let ident = module_ident(namespace);
+                modules.push_str(&format!("    router = {ident}::register(router);\n"));
+            }
+            HttpRegistration::Universal => {
+                universal_door_leaves.push(rust_string(namespace));
+                modules.push_str(&format!("    router = crate::gate::door::register(router, selected_declaration({}).expect(\"selected declaration\"));\n", rust_string(namespace)));
+            }
+            HttpRegistration::Disabled => {}
         }
     }
     modules.push_str(

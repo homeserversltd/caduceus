@@ -221,6 +221,22 @@ async fn handle_request(
             return finish_failure(namespace, method, &command, "policy", failure);
         }
     }
+    if declaration.get("require_document_attendance").and_then(Value::as_bool) == Some(true) {
+        let document = parts.headers.get("x-caduceus-document")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default();
+        let attendance = parts.headers.get("x-caduceus-attendance")
+            .and_then(|value| value.to_str().ok());
+        if let Err(signal) = crate::gate::document_attendance_admits(document, attendance) {
+            return finish_failure(
+                namespace,
+                method,
+                &command,
+                "attendance",
+                DoorFailure::new(StatusCode::UNAUTHORIZED, signal),
+            );
+        }
+    }
 
     let receipt_schema = match receipt_schema(&declaration) {
         Some(schema) if crate::routes::leaf_schema::declaration(schema).is_some()

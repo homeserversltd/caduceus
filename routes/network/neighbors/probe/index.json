@@ -1,5 +1,6 @@
 {
   "namespace": "network/neighbors/probe",
+  "http_door": false,
   "admittance": "open",
   "flags": {},
   "serve": [{"snake": "network/neighbor/probe"}],
