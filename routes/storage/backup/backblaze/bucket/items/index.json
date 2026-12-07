@@ -18,10 +18,7 @@
       ]
     }
   ],
-  "commands": [
-    "staff intent",
-    "storage backup backblaze bucket items"
-  ],
+  "commands": [],
   "needs": [
     "nas"
   ],

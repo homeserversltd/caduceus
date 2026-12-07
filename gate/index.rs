@@ -251,19 +251,6 @@ where
     })
 }
 
-pub(crate) async fn gated_mutation(
-    command: &str,
-    run: fn() -> Value,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<ApiErrorBody>)> {
-    match policy::allows_command(command) {
-        Ok(true) => {
-            let value = blocking_task(command, run).await?;
-            Ok((mutation_status(&value), Json(value)))
-        }
-        Ok(false) => Err(api_error(command)),
-        Err(_) => Err(api_error_signal(command, "caduceus-carapace-desync")),
-    }
-}
 pub(crate) fn document_attendance_admits(
     document: &str,
     token: Option<&str>,

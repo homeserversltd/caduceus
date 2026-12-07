@@ -11,10 +11,7 @@
       ]
     }
   ],
-  "commands": [
-    "staff intent",
-    "storage backup backblaze bucket remove"
-  ],
+  "commands": [],
   "needs": [
     "nas"
   ],

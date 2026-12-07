@@ -1,5 +1,5 @@
 use crate::gate::{
-    api_error, api_error_signal, blocking_task, gated_json, gated_mutation, missing_signal,
+    api_error, api_error_signal, blocking_task, gated_json, missing_signal,
     service_unavailable, ApiErrorBody,
 };
 use crate::routes::{receipts, update_appliance as update};
@@ -9,10 +9,6 @@ use axum::{
     http::{HeaderMap, StatusCode},
 };
 use serde_json::Value;
-pub(crate) async fn update_status_route() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    gated_json("update status", update::read_json).await
-}
-
 pub(crate) async fn update_now_route(
     _headers: HeaderMap,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<ApiErrorBody>)> {
@@ -34,12 +30,6 @@ pub(crate) async fn update_now_route(
         Ok(false) => Err(api_error("update now")),
         Err(_) => Err(api_error_signal("update now", "caduceus-carapace-desync")),
     }
-}
-
-pub(crate) async fn update_check_route(
-    headers: HeaderMap,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<ApiErrorBody>)> {
-    gated_mutation("update check", || update::invoke_check_json(&[])).await
 }
 
 pub(crate) async fn receipts_latest_route() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)>

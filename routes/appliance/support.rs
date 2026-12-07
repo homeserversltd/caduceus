@@ -43,7 +43,24 @@ async fn registered_service_action_route(
         .await?;
         result
             .map(|value| (mutation_status(&value), Json(value)))
-            .map_err(|reason| api_error_signal("staff intent", &reason))
+            .map_err(|reason| {
+                let status = match reason.as_str() {
+                    "caduceus-portal-service-not-allowed" => StatusCode::NOT_FOUND,
+                    "caduceus-portal-service-intent-invalid"
+                    | "caduceus-portal-service-name-missing"
+                    | "caduceus-portal-service-action-missing"
+                    | "caduceus-portal-systemd-service-missing" => StatusCode::BAD_REQUEST,
+                    _ => return api_error_signal("staff intent", &reason),
+                };
+                (
+                    status,
+                    Json(ApiErrorBody {
+                        ok: false,
+                        command: "staff intent".into(),
+                        first_missing_signal: reason,
+                    }),
+                )
+            })
     } else {
         Err(api_error("staff intent"))
     }

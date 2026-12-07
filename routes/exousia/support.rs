@@ -1,6 +1,6 @@
 use crate::gate::ConnectionInfo;
 use crate::gate::{
-    access_attendance_admits, api_error, api_error_signal, gated_json, gated_mutation,
+    access_attendance_admits, api_error, api_error_signal, gated_json,
     mutation_status, blocking_task, vault_attendance_admits, ApiErrorBody, VAULT_ATTENDANCE_COMMAND,
 };
 use crate::routes::{change_pin, hyalos, open_vault, staff};
