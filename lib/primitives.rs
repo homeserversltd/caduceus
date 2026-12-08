@@ -107,6 +107,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat",
     "network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin",
     "network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every",
+    "network/ruyi-road-relay/verify-the-backup-drive-legitimacy-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every",
     "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin",
     "settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config",
     "settings/transmission-vpn-settings/set-the-transmission-vpn-settings-in-the-appliance-config-atomically",
@@ -356,6 +357,8 @@ enum NativeCommand {
     RuyiRoadUpdate,
     #[cfg(leaf_ruyi)]
     RuyiRoadBackupDrive,
+    #[cfg(leaf_ruyi)]
+    RuyiRoadBackupDriveVerify,
     #[cfg(leaf_network_tailscale_authkey)]
     TailscaleAuthkey,
     #[cfg(leaf_transmission_vpn_settings)]
@@ -745,6 +748,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin" => Some(NativeCommand::RuyiRoadUpdate),
         #[cfg(leaf_ruyi)]
         "network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every" => Some(NativeCommand::RuyiRoadBackupDrive),
+        #[cfg(leaf_ruyi)]
+        "network/ruyi-road-relay/verify-the-backup-drive-legitimacy-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every" => Some(NativeCommand::RuyiRoadBackupDriveVerify),
         #[cfg(leaf_network_tailscale_authkey)]
         "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin" => Some(NativeCommand::TailscaleAuthkey),
         #[cfg(leaf_transmission_vpn_settings)]
@@ -1388,6 +1393,16 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             use axum::response::IntoResponse;
             let target = envelope.pointer("/payload/target").and_then(serde_json::Value::as_str);
             let response = match crate::routes::leaf_ruyi::road::road_get(target, Some("backup-drive")).await {
+                Ok(answer) => answer.into_response(),
+                Err(error) => ruyi_error_response(error, name),
+            };
+            response_to_primitive_value(response).await
+        }
+        #[cfg(leaf_ruyi)]
+        Some(NativeCommand::RuyiRoadBackupDriveVerify) => {
+            use axum::response::IntoResponse;
+            let target = envelope.pointer("/payload/target").and_then(serde_json::Value::as_str);
+            let response = match crate::routes::leaf_ruyi::road::road_get(target, Some("backup-drive-verify")).await {
                 Ok(answer) => answer.into_response(),
                 Err(error) => ruyi_error_response(error, name),
             };

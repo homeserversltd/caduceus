@@ -5,10 +5,14 @@ pub(crate) const BOX_SYNC_PUSH_ACT: &str = "box-sync-push";
 pub(crate) const BOX_SYNC_PUSH_STOP: &str = "storage/backup/box-sync/push";
 pub(crate) const BOX_SYNC_PUSH_LIMIT: Duration = Duration::from_secs(240);
 
+const BACKUP_DRIVE_VERIFY_STOP: &str = "storage/backup/drive/verify-legitimacy";
+const BACKUP_DRIVE_VERIFY_TIMEOUT: Duration = Duration::from_secs(30);
+
 // Only this map selects a peer door; query parameters never supply a path.
 const GET_THINGS: &[(&str, Option<&str>, Duration)] = &[
     ("stats", None, Duration::from_millis(500)),
     ("backup-drive", Some("/api/v1/storage/backup/drive/card"), Duration::from_secs(70)),
+    ("backup-drive-verify", Some("/api/v1/storage/backup/drive/verify-legitimacy"), BACKUP_DRIVE_VERIFY_TIMEOUT),
 ];
 
 // The returned address is the one that answered both identity requests. It is
@@ -313,7 +317,7 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
         if valid && (pin.is_empty() || !s.contains(pin)) { s } else { "peer-signal-withheld" }
     }).unwrap_or("none");
     let deed_thing = match thing.as_str() {
-        "stats" | "update-now" | "backup-drive" | "backup-pull" | "pin-check" | "backup-enroll" | BOX_SYNC_PUSH_ACT => thing.as_str(),
+        "stats" | "update-now" | "backup-drive" | "backup-drive-verify" | "backup-pull" | "pin-check" | "backup-enroll" | BOX_SYNC_PUSH_ACT => thing.as_str(),
         _ => "undeclared",
     };
     let deed = json!({
@@ -381,6 +385,26 @@ pub(crate) async fn road_get(raw_target: Option<&str>, raw_thing: Option<&str>) 
                     Ok(card) => answer(&mac, &name, true, None, Some(card)),
                     Err(_) => answer(&mac, &name, true, Some("road-task-failed".to_owned()), None),
                 }
+            });
+            task_peers.insert(handle.id(), peer);
+        } else if thing == "backup-drive-verify" {
+            let mac = self_mac.to_owned();
+            let name = hostname.clone();
+            let peer = (mac.clone(), name.clone());
+            let handle = tasks.spawn(async move {
+                let receipt = crate::gate::blocking_task("storage backup drive verify-legitimacy", || {
+                    let mut crossing = crate::gate::snake::crossing_path_with_timeout(
+                        BACKUP_DRIVE_VERIFY_STOP, &json!({}), BACKUP_DRIVE_VERIFY_TIMEOUT,
+                    ).ok()?;
+                    if crossing["ok"] != true {
+                        return None;
+                    }
+                    crossing.as_object_mut()?.remove("receiptPayload").filter(|receipt| {
+                        receipt["ok"] == true && leaf_schema::bound(receipt, BACKUP_DRIVE_VERIFY_STOP)
+                    })
+                }).await.ok().flatten();
+                let signal = receipt.is_none().then(|| "backup-drive-verify-unavailable".to_owned());
+                answer(&mac, &name, true, signal, receipt)
             });
             task_peers.insert(handle.id(), peer);
         } else {
