@@ -19,11 +19,13 @@
           "line": {"type": "string"},
           "select": {"type": "object", "properties": {"line": {"type":"string"}, "map": {"type":"object"}}, "additionalProperties":true},
           "needs": {"type": "array", "items": {"type": "object", "properties": {
-            "kind": {"type": "string", "enum": ["await-device", "await-mount", "await-line", "await-ready", "await-owner", "observe", "await-netns", "observe-link", "observe-file", "observe-unit", "observe-block-removed", "observe-connector", "observe-kanban", "await-hermes-stillness"], "description": "The await-hermes-stillness need is met only while the Hermes gateway's own answer names no work. It takes no other field."},
+            "kind": {"type": "string", "enum": ["await-device", "await-mount", "await-line", "await-ready", "await-owner", "observe", "await-netns", "observe-link", "observe-file", "observe-dir", "observe-unit", "observe-block-removed", "observe-connector", "observe-kanban", "await-hermes-stillness"], "description": "The await-hermes-stillness need is met only while the Hermes gateway's own answer names no work. It takes no other field."},
             "home": {"type": "string", "description": "For observe-kanban: the absolute Hermes home whose kanban.db and kanban/boards/*/kanban.db are heard: inotify IN_MODIFY on each kanban.db-wal and on the boards directory, a read-only read of task_events past the line's cursor on each wake, one deadline at the earliest claim_expires of a running card, and a pidfd on each running worker_pid. Never kanban.db-shm."},
             "name": {"type": "string"}, "netns": {"type": "string"}, "link": {"type": "string"},
             "properties": {"type": "object"}, "path": {"type": "string"},
             "fields": {"type": ["array", "null"], "items": {"type": "string"}, "description": "For observe-file: hash these top-level JSON keys in sorted order, using null for missing keys. Omitted or null watches the entire file."},
+            "extensions": {"type": ["array", "null"], "items": {"type": "string"}, "description": "For observe-dir: match these lowercase suffixes without a dot. Omitted, null or empty matches all visible regular files."},
+            "non_empty": {"type": ["boolean", "null"], "description": "For observe-dir: wait while the directory is absent or has no matching files. Defaults to false."},
             "routine_id": {"type": "string"}, "line": {"type": "string"},
             "value": {}, "unit": {"type": "string"}, "scope": {"type": "string"},
             "observer": {"type": "string"}, "pattern": {"type": "string"},
@@ -37,9 +39,11 @@
             "backstop_seconds":{"type":"integer", "minimum":1, "maximum":21600}
           }, "additionalProperties":true}},
           "until": {"type":"array", "items":{"type":"object", "properties":{
-            "kind":{"type":"string", "enum":["await-device", "await-mount", "await-line", "await-ready", "await-owner", "observe", "await-netns", "observe-link", "observe-file", "observe-unit", "observe-connector"]},
+            "kind":{"type":"string", "enum":["await-device", "await-mount", "await-line", "await-ready", "await-owner", "observe", "await-netns", "observe-link", "observe-file", "observe-dir", "observe-unit", "observe-connector"]},
             "name":{"type":"string"}, "netns":{"type":"string"}, "link":{"type":"string"},
             "fields":{"type":["array","null"], "items":{"type":"string"}, "description":"For observe-file: hash these top-level JSON keys in sorted order, using null for missing keys. Omitted or null watches the entire file."},
+            "extensions": {"type": ["array", "null"], "items": {"type": "string"}, "description": "For observe-dir: match these lowercase suffixes without a dot. Omitted, null or empty matches all visible regular files."},
+            "non_empty": {"type": ["boolean", "null"], "description": "For observe-dir: wait while the directory is absent or has no matching files. Defaults to false."},
             "properties":{"type":"object"}, "path":{"type":"string"}, "routine_id":{"type":"string"}, "line":{"type":"string"}, "value":{}, "unit":{"type":"string"}, "scope":{"type":"string"}, "observer":{"type":"string"}, "pattern":{"type":"string"}, "seat":{"type":"string"}, "when_line":{"type":"string"}, "when_value":{},
             "readiness":{"type":"string", "description":"Optional readiness rule for await-ready; overrides the unit default when present."}
           }, "additionalProperties":true}},

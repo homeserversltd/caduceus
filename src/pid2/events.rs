@@ -19,7 +19,7 @@ pub(super) enum DeviceState {
 #[derive(Clone,Debug,Eq,Hash,PartialEq,serde::Serialize,serde::Deserialize)]
 pub(super) enum DirtyKey {
     All, Startup, Unit(String,String), Job(String,String), Sense(String), Mount(PathBuf), Device(String,String,DeviceState,DeviceState),
-    Netns(String), Link(String,String), File(PathBuf), Kanban(PathBuf), Routine(String), Line(String,String), Schedule, Offline(String), Unavailable(String),
+    Netns(String), Link(String,String), File(PathBuf), Dir(PathBuf), Kanban(PathBuf), Routine(String), Line(String,String), Schedule, Offline(String), Unavailable(String),
     WaitingLook(std::collections::BTreeSet<(String,String)>),
     Hermes,
 }

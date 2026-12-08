@@ -1,7 +1,7 @@
-//! Native subscriptions for the namespace, link and file needs.
+//! Native subscriptions for the namespace, link, file and directory needs.
 use super::{DirtyKey, Wake};
 use serde_json::{Map,Value};
-use std::{collections::{BTreeMap,HashMap,HashSet,VecDeque}, ffi::{CString,OsString}, fs::{self,File,OpenOptions}, io::{self,Read}, os::{fd::{AsRawFd,FromRawFd,OwnedFd},unix::{ffi::OsStrExt,fs::{MetadataExt,OpenOptionsExt}}}, path::{Path,PathBuf}, sync::{Arc,RwLock,atomic::{AtomicBool,Ordering}}, time::Duration};
+use std::{collections::{BTreeMap,HashMap,HashSet,VecDeque}, ffi::{CString,OsStr,OsString}, fs::{self,File,OpenOptions}, io::{self,Read}, os::{fd::{AsRawFd,FromRawFd,OwnedFd},unix::{ffi::OsStrExt,fs::{MetadataExt,OpenOptionsExt}}}, path::{Path,PathBuf}, sync::{Arc,RwLock,atomic::{AtomicBool,Ordering}}, time::Duration};
 use tokio::{io::unix::AsyncFd, sync::watch, task::JoinHandle};
 #[path="kanban_sense.rs"]
 mod kanban_sense;
@@ -14,12 +14,16 @@ impl Task {async fn stop(mut self) {self.0.abort();let _=(&mut self.0).await;}}
 pub(in crate::pid2) type FileFields = Option<Vec<String>>;
 type Lines = HashSet<(String,String)>;
 type Projections = HashSet<FileFields>;
+// Sorted, unique suffixes; an empty filter means all visible regular files.
+pub(in crate::pid2) type DirExtensions = Vec<String>;
+type DirProjections = HashSet<DirExtensions>;
 
 #[derive(Clone,Default,PartialEq,Eq)]
 pub(in crate::pid2) struct Watched {
     pub names:HashSet<String>,
     pub links:HashSet<(String,String)>,
     pub files:HashMap<PathBuf,HashMap<FileFields,Lines>>,
+    pub dirs: HashMap<PathBuf, DirProjections>,
     pub kanban:HashSet<PathBuf>,
 }
 #[derive(Default)]
@@ -36,13 +40,17 @@ impl FileRow {
     }
 }
 #[derive(Default)]
-struct Rows { names:HashMap<String,Option<bool>>, links:HashMap<(String,String),Option<String>>, files:HashMap<PathBuf,HashMap<FileFields,FileRow>>, kanban:HashMap<PathBuf,Option<String>>, kanban_failed:HashSet<PathBuf> }
+struct Rows { names:HashMap<String,Option<bool>>, links:HashMap<(String,String),Option<String>>, files:HashMap<PathBuf,HashMap<FileFields,FileRow>>, dirs: HashMap<PathBuf, HashMap<DirExtensions, Option<String>>>, kanban:HashMap<PathBuf,Option<String>>, kanban_failed:HashSet<PathBuf> }
 #[derive(Default)]
 pub(in crate::pid2) struct Cache { rows:RwLock<Rows>, watch_set_online:AtomicBool, kanban_retry:tokio::sync::Notify }
 impl Cache {
     pub fn netns(&self,name:&str)->Option<bool> { if !self.watch_set_online.load(Ordering::Acquire) {return None;} self.rows.read().ok()?.names.get(name).copied().flatten() }
     pub fn link(&self,ns:&str,link:&str)->Option<String> { if !self.watch_set_online.load(Ordering::Acquire) {return None;} self.rows.read().ok()?.links.get(&(ns.into(),link.into())).cloned().flatten() }
     pub fn file(&self,path:&Path,fields:&FileFields)->Option<String> { if !self.watch_set_online.load(Ordering::Acquire) {return None;} self.rows.read().ok()?.files.get(path)?.get(fields)?.value.clone() }
+    pub fn dir(&self, path: &Path, extensions: &DirExtensions) -> Option<String> {
+        if !self.watch_set_online.load(Ordering::Acquire) { return None; }
+        self.rows.read().ok()?.dirs.get(path)?.get(extensions)?.clone()
+    }
     pub fn kanban(&self,home:&Path)->Option<String> { if !self.watch_set_online.load(Ordering::Acquire) {return None;} self.rows.read().ok()?.kanban.get(home)?.clone() }
     fn kanban_value(&self,tx:&Wake,home:&Path,value:Option<String>) {
         if let Ok(mut rows)=self.rows.write() {if let Some(old)=rows.kanban.get_mut(home) {if *old!=value {*old=value;drop(rows);tx.push(DirtyKey::Kanban(home.into()));}}}
@@ -62,6 +70,7 @@ impl Cache {
                 if row.value.is_none() {row.dirty_keys(path,fields,&mut keys);}
             }
         }
+        keys.extend(r.dirs.iter().filter_map(|(path, values)| values.values().any(Option::is_none).then(|| DirtyKey::Dir(path.clone()))));
         keys.extend(r.kanban.iter().filter_map(|(home,value)|(value.is_none() || r.kanban_failed.contains(home)).then(||DirtyKey::Kanban(home.clone()))));
         keys
     }
@@ -71,6 +80,7 @@ impl Cache {
             for v in r.names.values_mut() {*v=None;}
             for v in r.links.values_mut() {*v=None;}
             for row in r.files.values_mut().flat_map(HashMap::values_mut) {row.value=None;}
+            for value in r.dirs.values_mut().flat_map(HashMap::values_mut) { *value = None; }
             for value in r.kanban.values_mut() {*value=None;}
         }
     }
@@ -114,40 +124,113 @@ impl Cache {
         drop(rows);
         for key in dirty {tx.push(key);}
     }
+    fn dir_values(&self, tx: &Wake, path: &Path, digests: Option<&HashMap<DirExtensions, String>>) {
+        let Ok(mut rows) = self.rows.write() else { return; };
+        let Some(values) = rows.dirs.get_mut(path) else { return; };
+        let mut dirty = false;
+        for (extensions, value) in values {
+            let next = match digests {
+                Some(digests) => match digests.get(extensions) { Some(v) => Some(v), None => continue },
+                None => None,
+            };
+            if value.as_ref() != next {
+                *value = next.cloned();
+                dirty = true;
+            }
+        }
+        drop(rows);
+        if dirty { tx.push(DirtyKey::Dir(path.into())); }
+    }
 }
 
 fn valid_name(name:&str)->bool { !name.is_empty() && name!="." && name!=".." && !name.contains('/') && !name.as_bytes().contains(&0) }
 pub(in crate::pid2) fn valid_link(name:&str)->bool {valid_name(name) && name.len()<libc::IFNAMSIZ && !name.bytes().any(|b|b==b':' || b.is_ascii_whitespace())}
 fn valid_path(path:&Path)->bool { path.is_absolute() && path.file_name().is_some() && !path.components().any(|c|matches!(c,std::path::Component::ParentDir|std::path::Component::CurDir)) }
 
-// One inotify fd watches the target's existing directory ancestors. Directory
-// entries are filtered against the exact target and missing parents are followed.
-pub(super) struct DirWatch { fd:AsyncFd<OwnedFd>, dirs:HashMap<i32,PathBuf>, target:PathBuf }
+pub(in crate::pid2) fn valid_dir_path(path: &Path) -> bool {
+    path.is_absolute() && !path.as_os_str().as_bytes().contains(&0)
+        && !path.components().any(|c| c == std::path::Component::ParentDir)
+}
+
+fn path_missing(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::NotFound || error.raw_os_error() == Some(libc::ENOTDIR)
+}
+
+const DIR_CONTENT: u32 = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_DELETE | libc::IN_MOVED_FROM;
+const DIR_ENTRY: u32 = DIR_CONTENT | libc::IN_CREATE;
+const DIR_SELF: u32 = libc::IN_DELETE_SELF | libc::IN_MOVE_SELF;
+
+#[derive(PartialEq)]
+enum DirChange { None, Contents, Topology }
+
+// One fd watches the existing directories on the path. The file sense only
+// follows ancestors; observe-dir also watches entries of the target itself.
+pub(super) struct DirWatch { fd:AsyncFd<OwnedFd>, dirs:HashMap<i32,Vec<PathBuf>>, target:PathBuf }
 impl DirWatch {
     pub(super) fn open(target:&Path)->io::Result<Self> {
+        Self::open_paths(target, target.parent().into_iter().flat_map(Path::ancestors), true)
+    }
+
+    fn open_dir(target: &Path) -> io::Result<Self> {
+        // Parent first: creation or replacement during setup is either seen
+        // while adding the child watch or queued on an already-watched parent.
+        let ancestry: Vec<_> = target.ancestors().collect();
+        Self::open_paths(target, ancestry.into_iter().rev(), false)
+    }
+
+    fn open_paths<'a>(target: &Path, paths: impl Iterator<Item = &'a Path>, file: bool) -> io::Result<Self> {
         let raw=unsafe {libc::inotify_init1(libc::IN_CLOEXEC|libc::IN_NONBLOCK)};
         if raw<0 {return Err(io::Error::last_os_error());}
         let owned=unsafe {OwnedFd::from_raw_fd(raw)};
-        let mut dirs=HashMap::new();
-        if let Some(parent)=target.parent() {
-            for dir in parent.ancestors() {
-                if !dir.is_dir() {continue;}
-                let c=CString::new(dir.as_os_str().as_bytes()).map_err(|_|io::Error::new(io::ErrorKind::InvalidInput,"NUL in watched path"))?;
-                let mask=libc::IN_ONLYDIR|libc::IN_CREATE|libc::IN_DELETE|libc::IN_MOVED_FROM|libc::IN_MOVED_TO|libc::IN_CLOSE_WRITE|libc::IN_ATTRIB|libc::IN_DELETE_SELF|libc::IN_MOVE_SELF;
-                let wd=unsafe {libc::inotify_add_watch(owned.as_raw_fd(),c.as_ptr(),mask)};
-                if wd<0 {return Err(io::Error::last_os_error());}
-                dirs.insert(wd,dir.to_path_buf());
+        let mut dirs = HashMap::<i32, Vec<PathBuf>>::new();
+        let mask = libc::IN_ONLYDIR | DIR_ENTRY | DIR_SELF | if file { libc::IN_ATTRIB } else { 0 };
+        for dir in paths {
+            if file && !dir.is_dir() { continue; }
+            let c=CString::new(dir.as_os_str().as_bytes()).map_err(|_|io::Error::new(io::ErrorKind::InvalidInput,"NUL in watched path"))?;
+            let wd=unsafe {libc::inotify_add_watch(owned.as_raw_fd(),c.as_ptr(),mask)};
+            if wd < 0 {
+                let error = io::Error::last_os_error();
+                if !file && path_missing(&error) { continue; }
+                return Err(error);
             }
+            dirs.entry(wd).or_default().push(dir.to_owned());
         }
         Ok(Self{fd:AsyncFd::new(owned)?,dirs,target:target.into()})
     }
     pub(super) async fn changed(&self)->io::Result<bool> {
-        let mut ready=self.fd.readable().await?;
         let mut relevant=false;
+        self.read_events(|dir, name, _| {
+            let changed = if name.is_empty() { dir.to_owned() } else { dir.join(name) };
+            if self.target.starts_with(changed) { relevant = true; }
+        }).await?;
+        Ok(relevant)
+    }
+
+    async fn dir_changed(&self) -> io::Result<DirChange> {
+        let mut change = DirChange::None;
+        self.read_events(|dir, name, mask| {
+            if change == DirChange::Topology { return; }
+            if name.is_empty() {
+                if mask & (DIR_SELF | libc::IN_UNMOUNT | libc::IN_IGNORED) != 0 {
+                    change = DirChange::Topology;
+                }
+            } else if dir == self.target {
+                if mask & DIR_CONTENT != 0 && mask & libc::IN_ISDIR == 0 && !name.as_bytes().starts_with(b".") {
+                    change = DirChange::Contents;
+                }
+            } else if mask & DIR_ENTRY != 0 && self.target.starts_with(dir.join(name)) {
+                change = DirChange::Topology;
+            }
+        }).await?;
+        Ok(change)
+    }
+
+    async fn read_events(&self, mut visit: impl FnMut(&Path, &OsStr, u32)) -> io::Result<()> {
+        let mut ready=self.fd.readable().await?;
         let mut buffer=[0u8;16384];
         loop {
             let n=unsafe {libc::read(self.fd.get_ref().as_raw_fd(),buffer.as_mut_ptr().cast(),buffer.len())};
-            if n<0 {let e=io::Error::last_os_error();if e.kind()==io::ErrorKind::Interrupted {continue;} if e.kind()==io::ErrorKind::WouldBlock {ready.clear_ready();return Ok(relevant);} return Err(e);}
+            if n<0 {let e=io::Error::last_os_error();if e.kind()==io::ErrorKind::Interrupted {continue;} if e.kind()==io::ErrorKind::WouldBlock {ready.clear_ready();return Ok(());} return Err(e);}
             if n==0 {return Err(io::Error::new(io::ErrorKind::UnexpectedEof,"inotify closed"));}
             let mut offset=0usize;
             while offset<(n as usize) {
@@ -156,11 +239,10 @@ impl DirWatch {
                 let end=offset+std::mem::size_of::<libc::inotify_event>()+event.len as usize;
                 if end>n as usize {return Err(io::Error::new(io::ErrorKind::InvalidData,"invalid inotify event"));}
                 if event.mask&libc::IN_Q_OVERFLOW!=0 {return Err(io::Error::new(io::ErrorKind::Other,"inotify overflow"));}
-                if let Some(dir)=self.dirs.get(&event.wd) {
+                if let Some(dirs)=self.dirs.get(&event.wd) {
                     let start=offset+std::mem::size_of::<libc::inotify_event>();
                     let raw=&buffer[start..end];let len=raw.iter().position(|b|*b==0).unwrap_or(raw.len());
-                    let changed=if len==0 {dir.clone()} else {dir.join(std::ffi::OsStr::from_bytes(&raw[..len]))};
-                    if self.target==changed || self.target.starts_with(&changed) {relevant=true;}
+                    for dir in dirs { visit(dir, OsStr::from_bytes(&raw[..len]), event.mask); }
                 }
                 offset=end;
             }
@@ -269,6 +351,97 @@ async fn file_task(tx:Wake,cache:Arc<Cache>,path:PathBuf,mut projections:watch::
         }
         cache.file_values(&tx,&path,None);
         if tx.closed() {return;}
+        tokio::time::sleep(Duration::from_secs(300)).await;
+    }
+}
+
+fn dir_digests(path: &Path, wanted: &DirProjections) -> io::Result<HashMap<DirExtensions, String>> {
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(error) if path_missing(&error) => {
+            return Ok(wanted.iter().cloned().map(|extensions| (extensions, "absent".into())).collect());
+        }
+        Err(error) => return Err(error),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.as_bytes().starts_with(b".") { continue; }
+        let suffix = Path::new(&name).extension().and_then(OsStr::to_str).map(str::to_lowercase);
+        let matches = |extensions: &DirExtensions| {
+            extensions.is_empty() || suffix.as_ref().is_some_and(|ext| extensions.binary_search(ext).is_ok())
+        };
+        if !wanted.iter().any(matches) { continue; }
+        // DirEntry::metadata does not follow symlinks. A concurrent removal
+        // can invalidate the entry; its queued event will refresh the snapshot.
+        let meta = match entry.metadata() {
+            Ok(meta) if meta.is_file() => meta,
+            Ok(_) => continue,
+            Err(error) if path_missing(&error) => continue,
+            Err(error) => return Err(error),
+        };
+        files.push((name, suffix, meta.len(), meta.mtime(), meta.mtime_nsec()));
+    }
+    files.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    Ok(wanted.iter().map(|extensions| {
+        let mut digest = md5::Context::new();
+        let mut any = false;
+        for (name, suffix, len, sec, nsec) in &files {
+            if !extensions.is_empty() && !suffix.as_ref().is_some_and(|ext| extensions.binary_search(ext).is_ok()) { continue; }
+            any = true;
+            let bytes = name.as_bytes();
+            // Frame raw Unix names and fixed-width metadata without a locale
+            // conversion or an ambiguous separator between records.
+            digest.consume((bytes.len() as u64).to_le_bytes());
+            digest.consume(bytes);
+            digest.consume(len.to_le_bytes());
+            digest.consume(sec.to_le_bytes());
+            digest.consume(nsec.to_le_bytes());
+        }
+        (extensions.clone(), if any { format!("md5:{:x}", digest.compute()) } else { "empty".into() })
+    }).collect())
+}
+
+async fn dir_once(tx: &Wake, cache: &Cache, path: &Path, projections: &mut watch::Receiver<DirProjections>, mounts: &mut watch::Receiver<()>) -> io::Result<()> {
+    'watch: loop {
+        mounts.borrow_and_update();
+        let watcher = DirWatch::open_dir(path)?;
+        loop {
+            let wanted = projections.borrow_and_update().clone();
+            let digests = dir_digests(path, &wanted)?;
+            if mounts.has_changed().unwrap_or(false) { continue 'watch; }
+            cache.dir_values(tx, path, Some(&digests));
+            loop {
+                tokio::select! {
+                    event = watcher.dir_changed() => match event? {
+                        DirChange::Topology => continue 'watch,
+                        DirChange::Contents => break,
+                        DirChange::None => {},
+                    },
+                    result = projections.changed() => {
+                        if result.is_err() { return Ok(()); }
+                        break;
+                    },
+                    result = mounts.changed() => {
+                        if result.is_err() { return Ok(()); }
+                        continue 'watch;
+                    },
+                }
+            }
+        }
+    }
+}
+
+async fn dir_task(tx: Wake, cache: Arc<Cache>, path: PathBuf, mut projections: watch::Receiver<DirProjections>, mut mounts: watch::Receiver<()>) {
+    loop {
+        match dir_once(&tx, &cache, &path, &mut projections, &mut mounts).await {
+            Ok(()) => return,
+            Err(error) => eprintln!("pid2-dir-watch: {error}"),
+        }
+        cache.dir_values(&tx, &path, None);
+        if tx.closed() { return; }
+        // Recovery from a failed subscription, never a healthy rescan timer.
         tokio::time::sleep(Duration::from_secs(300)).await;
     }
 }
@@ -488,6 +661,7 @@ async fn namespace_task(tx:Wake,cache:Arc<Cache>,name:String,mut links:watch::Re
 pub(super) async fn run(tx:Wake,cache:Arc<Cache>,mut changed:watch::Receiver<()>,mounts:watch::Receiver<()>) {
     let mut namespaces:HashMap<String,(watch::Sender<HashSet<String>>,Task)>=HashMap::new();
     let mut files:HashMap<PathBuf,(watch::Sender<Projections>,Task)>=HashMap::new();
+    let mut dirs: HashMap<PathBuf, (watch::Sender<DirProjections>, Task)> = HashMap::new();
     let (kanban_tx,kanban_rx)=watch::channel(HashSet::<PathBuf>::new());
     let _kanban_task=Task(tokio::spawn(kanban_sense::run(tx.clone(),cache.clone(),kanban_rx)));
     loop {
@@ -495,6 +669,12 @@ pub(super) async fn run(tx:Wake,cache:Arc<Cache>,mut changed:watch::Receiver<()>
             Ok(next)=>{
                 if let Ok(mut rows)=cache.rows.write() {
                     rows.names.retain(|k,_|next.names.contains(k));rows.links.retain(|k,_|next.links.contains(k));rows.files.retain(|k,_|next.files.contains_key(k));
+                    rows.dirs.retain(|path, _| next.dirs.contains_key(path));
+                    for (path, wanted) in &next.dirs {
+                        let values = rows.dirs.entry(path.clone()).or_default();
+                        values.retain(|extensions, _| wanted.contains(extensions));
+                        for extensions in wanted { values.entry(extensions.clone()).or_insert(None); }
+                    }
                     rows.kanban.retain(|k,_|next.kanban.contains(k));
                     rows.kanban_failed.retain(|k|next.kanban.contains(k));
                     for home in &next.kanban {rows.kanban.entry(home.clone()).or_insert(None);}
@@ -533,13 +713,24 @@ pub(super) async fn run(tx:Wake,cache:Arc<Cache>,mut changed:watch::Receiver<()>
                         files.insert(path.clone(),(sender,Task(task)));
                     }
                 }
+                dirs.retain(|path, _| next.dirs.contains_key(path));
+                for (path, wanted) in &next.dirs {
+                    if let Some((sender, _)) = dirs.get(path) {
+                        if *sender.borrow() != *wanted { sender.send_replace(wanted.clone()); }
+                    } else {
+                        let (sender, receiver) = watch::channel(wanted.clone());
+                        let task = tokio::spawn(dir_task(tx.clone(), cache.clone(), path.clone(), receiver, mounts.clone()));
+                        dirs.insert(path.clone(), (sender, Task(task)));
+                    }
+                }
             },
             Err(error)=>{
                 eprintln!("pid2-kernel-watch-set: {error}");
                 cache.invalidate();
-                for scope in ["netns","link","file"] {tx.offline(scope);}
+                for scope in ["netns","link","file","dir"] {tx.offline(scope);}
                 for (_,(_,task)) in namespaces.drain() {task.stop().await;}
                 for (_,(_,task)) in files.drain() {task.stop().await;}
+                for (_, (_, task)) in dirs.drain() { task.stop().await; }
                 cache.invalidate();
                 tokio::select! {
                     result=changed.changed()=>if result.is_err(){break;},

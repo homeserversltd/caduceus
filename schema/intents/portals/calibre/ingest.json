@@ -1,0 +1,30 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "portals/calibre/ingest",
+  "payload": {
+    "fields": {
+      "uploadDir": {"type": "string", "default": "/mnt/nas/books/upload", "meaning": "Directory holding uploaded books."},
+      "libraryPath": {"type": "string", "default": "/mnt/nas/books", "meaning": "Calibre library to receive the books."},
+      "extensions": {"type": "array", "items": {"type": "string"}, "default": ["pdf", "epub", "mobi", "azw", "azw3"], "meaning": "Lowercase book suffixes without leading dots."}
+    },
+    "required": []
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {"type": "boolean"},
+    "added": {"type": "integer"},
+    "duplicates": {"type": "integer"},
+    "failed": {"type": "integer"},
+    "skipped": {"type": "integer"},
+    "quarantined": {"type": "array", "items": {"type": "string"}},
+    "firstMissingSignal": {"type": "string", "enum": [
+      "none",
+      "calibre-ingest-library-missing",
+      "calibre-ingest-calibredb-unavailable",
+      "calibre-ingest-user-missing",
+      "calibre-ingest-request-invalid",
+      "calibre-ingest-failed"
+    ]}
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "namespace": "portals/calibre/ingest",
+  "admittance": "open",
+  "profiles": ["homeserver", "test-homeserver", "specula"],
+  "needs": ["portals"],
+  "serve": [{"snake": "portals/calibre/ingest"}],
+  "commands": ["portals calibre ingest"],
+  "http_method": "POST",
+  "http_path": "/api/v1/portals/calibre/ingest",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "mutation_allowed": true,
+  "exousia": true
+}

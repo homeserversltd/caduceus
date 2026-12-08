@@ -1,6 +1,6 @@
 //! Level-triggered reconciliation: events are hints, current observations are truth.
 use super::{now, tables};
-use super::events::kernel_senses::FileFields;
+use super::events::kernel_senses::{valid_dir_path, DirExtensions, FileFields};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap,HashMap,HashSet,VecDeque}, path::Path, sync::atomic::{AtomicU64,Ordering}};
@@ -376,6 +376,18 @@ fn file_fields(need:&Value) -> Result<FileFields,&'static str> {
     Ok(Some(fields))
 }
 
+fn dir_extensions(need: &Value) -> Result<DirExtensions, &'static str> {
+    let Some(value) = need.get("extensions").filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let mut extensions = value.as_array().and_then(|items| {
+        items.iter().map(|item| item.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()
+    }).ok_or("pid2-dir-extensions-invalid")?;
+    extensions.sort_unstable();
+    extensions.dedup();
+    Ok(extensions)
+}
+
 const HERMES_STILLNESS: &str = super::events::hermes_sense::KIND;
 
 fn stage_needs(stage:&Value) -> impl Iterator<Item=&Value> {
@@ -422,6 +434,12 @@ pub(super) fn watched_kernel() -> Result<super::events::kernel_senses::Watched,S
         Some("observe-link") => if let (Some(ns),Some(link))=(need.get("netns").and_then(Value::as_str),need.get("link").and_then(Value::as_str)) { watched.names.insert(ns.to_owned()); watched.links.insert((ns.to_owned(),link.to_owned())); },
         Some("observe-file") => if let (Some(path),Ok(fields),Some(line))=(need.get("path").and_then(Value::as_str),file_fields(need),stage.get("line").and_then(Value::as_str)) {
             watched.files.entry(path.into()).or_default().entry(fields).or_default().insert((routine.to_owned(),line.to_owned()));
+        },
+        Some("observe-dir") => if let (Some(path), Ok(extensions)) = (
+            need.get("path").and_then(Value::as_str).map(Path::new).filter(|p| valid_dir_path(p)),
+            dir_extensions(need),
+        ) {
+            watched.dirs.entry(path.to_owned()).or_default().insert(extensions);
         },
         Some("observe-kanban") => if let Some(home)=need.get("home").and_then(Value::as_str) {watched.kanban.insert(home.into());},
         _=>{},
@@ -548,6 +566,23 @@ fn needs(routine: &str, stage_line: &str, need_index: Option<usize>, need: &Valu
             if need.get("value").filter(|v|!v.is_null()).is_some_and(|expected|expected.as_str()!=Some(&value)) {return Err("pid2-await-file-value".into());}
             Ok(Some(value))
         },
+        "observe-dir" => {
+            let path = Path::new(need.get("path").and_then(Value::as_str).ok_or("pid2-dir-path-missing")?);
+            if !valid_dir_path(path) { return Err("pid2-dir-path-invalid".into()); }
+            let extensions = dir_extensions(need)?;
+            let non_empty = match need.get("non_empty").filter(|v| !v.is_null()) {
+                Some(v) => v.as_bool().ok_or("pid2-dir-non-empty-invalid")?,
+                None => false,
+            };
+            let value = senses.kernel.dir(path, &extensions).ok_or("pid2-dir-sense-unavailable")?;
+            if non_empty && matches!(value.as_str(), "empty" | "absent") {
+                return Err("pid2-await-dir-non-empty".into());
+            }
+            if need.get("value").filter(|v| !v.is_null()).is_some_and(|expected| expected.as_str() != Some(&value)) {
+                return Err("pid2-await-dir-value".into());
+            }
+            Ok(Some(value))
+        },
         "observe-connector" => {
             if !senses.online("udev") { return Err("pid2-udev-sense-unavailable".into()); }
             let pattern = need.get("pattern").and_then(Value::as_str).unwrap_or("*-HDMI-*");
@@ -639,7 +674,7 @@ fn stage_inner(routine: &str, stage: &Value, senses: &super::events::Senses, vis
     let hermes=has_hermes_need(stage);
     if hermes { senses.hermes.look(); }
     let defer_actions=observe_only && crossings.into_iter().chain(actions).any(|steps|!steps.is_empty());
-    let dynamic=hermes || stage_needs(stage).filter_map(|n|n.get("kind").and_then(Value::as_str)).any(|kind|matches!(kind,"await-netns"|"observe-link"|"observe-file"|"observe-kanban"|"observe-unit"|"observe-block-removed"|"observe-connector"));
+    let dynamic=hermes || stage_needs(stage).filter_map(|n|n.get("kind").and_then(Value::as_str)).any(|kind|matches!(kind,"await-netns"|"observe-link"|"observe-file"|"observe-dir"|"observe-kanban"|"observe-unit"|"observe-block-removed"|"observe-connector"));
     // Migrate a retained boot election before replacing its old line row;
     // a repurposed line without an election must not keep the old value.
     if dynamic {
@@ -689,7 +724,7 @@ fn stage_inner(routine: &str, stage: &Value, senses: &super::events::Senses, vis
         }
         let observed=needs(routine,name,Some(need_index),need,senses,visiting,separate_election);
         let mut declared=serde_json::Map::new();
-        for key in ["kind","properties","path","home","name","netns","link","routine_id","line","value","unit","scope","observer","pattern","seat","readiness"] {
+        for key in ["kind","properties","path","home","name","netns","link","routine_id","line","value","unit","scope","observer","pattern","seat","readiness","extensions","non_empty"] {
             if let Some(v)=need.get(key) { declared.insert(key.into(),v.clone()); }
         }
         if need.get("kind").and_then(Value::as_str)==Some("observe-file") {
@@ -1031,6 +1066,7 @@ fn stage_matches(routine:&str,stage:&Value,key:&super::events::DirtyKey)->bool {
             DirtyKey::Netns(name)=>kind=="await-netns" && need.get("name").and_then(Value::as_str)==Some(name),
             DirtyKey::Link(ns,link)=>kind=="observe-link" && need.get("netns").and_then(Value::as_str)==Some(ns) && need.get("link").and_then(Value::as_str)==Some(link),
             DirtyKey::File(path)=>kind=="observe-file" && need.get("fields").is_none_or(Value::is_null) && need.get("path").and_then(Value::as_str).is_some_and(|p|Path::new(p)==path),
+            DirtyKey::Dir(path)=>kind=="observe-dir" && need.get("path").and_then(Value::as_str).is_some_and(|p|Path::new(p)==path),
             DirtyKey::Kanban(home)=>kind=="observe-kanban" && need.get("home").and_then(Value::as_str).is_some_and(|p|Path::new(p)==home),
             DirtyKey::Mount(path)=>kind=="await-mount" && need.get("path").and_then(Value::as_str).is_some_and(|p|Path::new(p)==path),
             DirtyKey::Device(subsystem,device,before,after)=>{
@@ -1044,7 +1080,7 @@ fn stage_matches(routine:&str,stage:&Value,key:&super::events::DirtyKey)->bool {
             DirtyKey::Unit(scope,unit)=>need.get("unit").and_then(Value::as_str)==Some(unit) && ((kind=="await-ready" && unit_scope(unit).is_ok_and(|s|s==*scope)) || (kind=="observe-unit" && need.get("scope").and_then(Value::as_str).unwrap_or("system")==scope)),
             DirtyKey::Sense(scope)|DirtyKey::Offline(scope)|DirtyKey::Unavailable(scope)=>match scope.as_str() {
                 "mount"=>kind=="await-mount", "udev"=>kind=="await-device" || kind=="observe" || kind=="observe-block-removed" || kind=="observe-connector",
-                "netns"=>kind=="await-netns", "link"=>kind=="observe-link", "file"=>kind=="observe-file",
+                "netns"=>kind=="await-netns", "link"=>kind=="observe-link", "file"=>kind=="observe-file", "dir"=>kind=="observe-dir",
                 "system"|"owner"=>(kind=="await-ready" && need.get("unit").and_then(Value::as_str).is_some_and(|u|unit_scope(u).is_ok_and(|s|s==*scope))) || (kind=="observe-unit" && need.get("scope").and_then(Value::as_str).unwrap_or("system")==scope), _=>false,
             },
             _=>false,
