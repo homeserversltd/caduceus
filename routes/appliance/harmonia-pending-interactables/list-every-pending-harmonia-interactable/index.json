@@ -21,5 +21,13 @@
   "status_table": {
     "refused": 403,
     "answered": 200
-  }
+  },
+  "face_controls": [
+    {
+      "face": "Coronatio",
+      "id": "update-interactables",
+      "method": "GET",
+      "path": "/api/caduceus/interactables"
+    }
+  ]
 }

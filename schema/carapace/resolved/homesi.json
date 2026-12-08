@@ -584,5 +584,140 @@
     "settings",
     "sway",
     "woodpecker"
+  ],
+  "face_controls": [
+    {
+      "face": "GTK",
+      "id": "gtk-about-system",
+      "leaf": "appliance/appliance-system-summary/read-the-software-and-hardware-facts-of-the-about-page-in-one-call",
+      "method": "PLUG",
+      "path": "gtk://about_system"
+    },
+    {
+      "face": "GTK",
+      "id": "gtk-appearance",
+      "leaf": "settings/appearance/read",
+      "method": "PLUG",
+      "path": "gtk://appearance"
+    },
+    {
+      "face": "GTK",
+      "id": "gtk-date-time",
+      "leaf": "settings/datetime/read",
+      "method": "PLUG",
+      "path": "gtk://date_time"
+    },
+    {
+      "face": "GTK",
+      "id": "gtk-displays",
+      "leaf": "settings/display/read",
+      "method": "PLUG",
+      "path": "gtk://displays"
+    },
+    {
+      "face": "GTK",
+      "id": "gtk-energy-power",
+      "leaf": "settings/energy/read",
+      "method": "PLUG",
+      "path": "gtk://energy_power"
+    },
+    {
+      "face": "GTK",
+      "id": "gtk-harmonia-updates",
+      "leaf": "appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence",
+      "method": "PLUG",
+      "path": "gtk://harmonia_updates"
+    },
+    {
+      "face": "GTK",
+      "id": "gtk-input",
+      "leaf": "settings/input/read",
+      "method": "PLUG",
+      "path": "gtk://input"
+    },
+    {
+      "face": "GTK",
+      "id": "gtk-keyboard",
+      "leaf": "settings/keyboard/read",
+      "method": "PLUG",
+      "path": "gtk://keyboard"
+    },
+    {
+      "face": "GTK",
+      "id": "gtk-notifications",
+      "leaf": "settings/notifications/read",
+      "method": "PLUG",
+      "path": "gtk://notifications"
+    },
+    {
+      "face": "GTK",
+      "id": "gtk-region-language",
+      "leaf": "settings/region/read",
+      "method": "PLUG",
+      "path": "gtk://region_language"
+    },
+    {
+      "face": "GTK",
+      "id": "gtk-shortcuts",
+      "leaf": "settings/shortcuts/read",
+      "method": "PLUG",
+      "path": "gtk://shortcuts"
+    },
+    {
+      "face": "GTK",
+      "id": "gtk-sound",
+      "leaf": "settings/sound/read",
+      "method": "PLUG",
+      "path": "gtk://sound"
+    },
+    {
+      "face": "Noesis",
+      "id": "attendance-limit",
+      "leaf": "appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds",
+      "method": "GET",
+      "path": "/attendance/limit"
+    },
+    {
+      "face": "Noesis",
+      "id": "git-identity",
+      "leaf": "hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner",
+      "method": "GET",
+      "path": "/git-identity"
+    },
+    {
+      "face": "Noesis",
+      "id": "hermes-local-brain",
+      "leaf": "hermes/model/read-hermes-local-brain",
+      "method": "GET",
+      "path": "/memory/hermes-local-brain"
+    },
+    {
+      "face": "Noesis",
+      "id": "local-ai-nap",
+      "leaf": "local-ai/nap",
+      "method": "GET",
+      "path": "/memory/nap"
+    },
+    {
+      "face": "Noesis",
+      "id": "update-headline",
+      "leaf": "appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run",
+      "method": "GET",
+      "path": "/update/headline"
+    },
+    {
+      "face": "Noesis",
+      "id": "update-service",
+      "leaf": "update/service/status",
+      "method": "GET",
+      "path": "/update/service"
+    },
+    {
+      "face": "Noesis",
+      "id": "wifi-radio",
+      "leaf": "network/networkmanager-wifi/read-the-wifi-radio-posture-present-and-enabled",
+      "method": "GET",
+      "path": "/wifi/radio"
+    }
   ]
 }

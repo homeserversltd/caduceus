@@ -18,5 +18,13 @@
   "body": "optional",
   "mutation_allowed": false,
   "deadline_seconds": 60,
-  "receipt": "caduceus.staff.receipt.v1"
+  "receipt": "caduceus.staff.receipt.v1",
+  "face_controls": [
+    {
+      "face": "GTK",
+      "id": "gtk-about-system",
+      "method": "PLUG",
+      "path": "gtk://about_system"
+    }
+  ]
 }

@@ -442,5 +442,6 @@
     "pactl",
     "settings",
     "sway"
-  ]
+  ],
+  "face_controls": []
 }

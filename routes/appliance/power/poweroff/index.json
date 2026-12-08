@@ -11,5 +11,14 @@
   "body": "optional",
   "receipt": "caduceus.staff.receipt.v1",
   "administrative": true,
-  "mutation_allowed": true
+  "mutation_allowed": true,
+  "face_controls": [
+    {
+      "face": "Coronatio",
+      "id": "admin-shutdown",
+      "method": "POST",
+      "path": "/admit/admin/action/shutdown",
+      "hold": "power-off-never-pressed"
+    }
+  ]
 }

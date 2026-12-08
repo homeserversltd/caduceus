@@ -19,5 +19,13 @@
   "http_method": "POST",
   "http_path": "/api/v1/network/networkmanager-wifi/read-the-wifi-radio-posture-present-and-enabled",
   "body": "optional",
-  "receipt": "caduceus.staff.receipt.v1"
+  "receipt": "caduceus.staff.receipt.v1",
+  "face_controls": [
+    {
+      "face": "Noesis",
+      "id": "wifi-radio",
+      "method": "GET",
+      "path": "/wifi/radio"
+    }
+  ]
 }

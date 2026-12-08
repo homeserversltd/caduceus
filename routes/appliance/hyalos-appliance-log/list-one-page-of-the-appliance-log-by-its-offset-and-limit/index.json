@@ -10,5 +10,13 @@
   "body": "optional",
   "mutation_allowed": false,
   "administrative": true,
-  "status_table": {"request-invalid": 400, "failed": 503}
+  "status_table": {"request-invalid": 400, "failed": 503},
+  "face_controls": [
+    {
+      "face": "Coronatio",
+      "id": "admin-view-logs",
+      "method": "GET",
+      "path": "/admit/admin/action/view-logs"
+    }
+  ]
 }

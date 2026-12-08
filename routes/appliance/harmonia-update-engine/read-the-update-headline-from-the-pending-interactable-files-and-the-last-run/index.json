@@ -8,5 +8,13 @@
   "http_method": "POST",
   "http_path": "/api/v1/appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run",
   "body": "optional",
-  "mutation_allowed": false
+  "mutation_allowed": false,
+  "face_controls": [
+    {
+      "face": "Noesis",
+      "id": "update-headline",
+      "method": "GET",
+      "path": "/update/headline"
+    }
+  ]
 }

@@ -23,5 +23,13 @@
   "http_method": "POST",
   "http_path": "/api/v1/settings/sound/read",
   "body": "optional",
-  "receipt": "caduceus.staff.receipt.v1"
+  "receipt": "caduceus.staff.receipt.v1",
+  "face_controls": [
+    {
+      "face": "GTK",
+      "id": "gtk-sound",
+      "method": "PLUG",
+      "path": "gtk://sound"
+    }
+  ]
 }

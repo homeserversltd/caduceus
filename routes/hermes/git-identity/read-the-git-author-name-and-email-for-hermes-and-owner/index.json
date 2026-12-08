@@ -19,5 +19,13 @@
   "http_method": "POST",
   "http_path": "/api/v1/hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner",
   "body": "optional",
-  "receipt": "caduceus.staff.receipt.v1"
+  "receipt": "caduceus.staff.receipt.v1",
+  "face_controls": [
+    {
+      "face": "Noesis",
+      "id": "git-identity",
+      "method": "GET",
+      "path": "/git-identity"
+    }
+  ]
 }

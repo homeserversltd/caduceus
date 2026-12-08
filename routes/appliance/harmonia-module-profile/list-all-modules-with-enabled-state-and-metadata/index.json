@@ -10,5 +10,13 @@
   "body": "optional",
   "mutation_allowed": false,
   "status_table": {"refused": 403},
-  "deadline_seconds": 60
+  "deadline_seconds": 60,
+  "face_controls": [
+    {
+      "face": "Coronatio",
+      "id": "update-modules",
+      "method": "GET",
+      "path": "/api/caduceus/update/modules"
+    }
+  ]
 }

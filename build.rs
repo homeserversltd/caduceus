@@ -243,7 +243,7 @@ fn walk_json_leaves(root: &Path) -> Vec<serde_json::Value> {
     out
 }
 
-fn defconfig_for_profile(profile: &str) -> Vec<String> {
+fn defconfig_for_profile(profile: &str) -> (Vec<String>, Option<String>) {
     let path = format!("schema/carapace/{profile}.json");
     let text = fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("carapace-defconfig-unreadable:{path}:{error}"));
@@ -254,7 +254,7 @@ fn defconfig_for_profile(profile: &str) -> Vec<String> {
         .and_then(serde_json::Value::as_str)
         .unwrap_or_default();
     assert_eq!(declared, profile, "carapace-defconfig-profile-mismatch:{path}");
-    value
+    let answers = value
         .get("sclerites")
         .and_then(serde_json::Value::as_array)
         .unwrap_or_else(|| panic!("carapace-defconfig-sclerites-missing:{path}"))
@@ -265,7 +265,141 @@ fn defconfig_for_profile(profile: &str) -> Vec<String> {
                 .unwrap_or_else(|| panic!("carapace-defconfig-answer-invalid:{path}"))
                 .to_owned()
         })
-        .collect()
+        .collect();
+    let gui_face = value
+        .get("gui_face")
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    (answers, gui_face)
+}
+
+struct FaceControl<'a> {
+    face: &'a str,
+    id: &'a str,
+    method: &'a str,
+    path: &'a str,
+    hold: Option<&'a str>,
+    leaf: &'a str,
+}
+
+impl FaceControl<'_> {
+    fn into_resolved(self) -> serde_json::Value {
+        let mut value = serde_json::json!({
+            "face": self.face,
+            "id": self.id,
+            "method": self.method,
+            "path": self.path,
+            "leaf": self.leaf,
+        });
+        if let Some(hold) = self.hold {
+            value["hold"] = serde_json::json!(hold);
+        }
+        value
+    }
+}
+
+fn is_face_http_path(path: &str) -> bool {
+    if !path.starts_with('/') || path.starts_with("//") {
+        return false;
+    }
+    // Allow braces for named route parameters used in sentinel probes.
+    let mut bytes = path.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let is_hex = |b: u8| b.is_ascii_hexdigit();
+            if !bytes.next().is_some_and(is_hex) || !bytes.next().is_some_and(is_hex) {
+                return false;
+            }
+        } else if !byte.is_ascii_alphanumeric() && !b"/-._~!$&'()*+,;=:@{}".contains(&byte) {
+            return false;
+        }
+    }
+    true
+}
+
+fn leaf_face_controls<'a>(
+    entry: &'a serde_json::Value,
+    leaf: &'a str,
+) -> impl Iterator<Item = FaceControl<'a>> {
+    use serde_json::Value;
+
+    entry
+        .get("face_controls")
+        .into_iter()
+        .flat_map(move |value| {
+            value.as_array().unwrap_or_else(|| {
+                panic!("carapace-face-control-invalid:{leaf}:face_controls must be an array")
+            })
+        })
+        .enumerate()
+        .map(move |(index, row)| {
+            let invalid = |reason: &str| -> ! {
+                panic!("carapace-face-control-invalid:{leaf}:face_controls[{index}] {reason}")
+            };
+            let row = row.as_object().unwrap_or_else(|| invalid("must be an object"));
+            let required = |key: &str| {
+                row.get(key)
+                    .and_then(Value::as_str)
+                    .unwrap_or_else(|| invalid(&format!("{key} must be a string")))
+            };
+
+            let face = required("face");
+            if !matches!(face, "Coronatio" | "Noesis" | "GTK") {
+                invalid("face must be Coronatio, Noesis, or GTK");
+            }
+            let id = required("id");
+            let alnum = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+            if !id.as_bytes().split_first().is_some_and(|(&first, rest)| {
+                alnum(first) && rest.iter().all(|&b| alnum(b) || b == b'-')
+            }) {
+                invalid("id must match [a-z0-9][a-z0-9-]*");
+            }
+            let method = required("method");
+            let path = required("path");
+            if face == "GTK" {
+                if method != "PLUG" {
+                    invalid("method must be PLUG for GTK");
+                }
+                if !path.strip_prefix("gtk://").is_some_and(|plug| {
+                    !plug.is_empty()
+                        && plug.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+                }) {
+                    invalid("path must be gtk:// followed by a plug id");
+                }
+            } else {
+                if !matches!(method, "GET" | "POST" | "PUT") {
+                    invalid("method must be GET, POST, or PUT for an HTTP face");
+                }
+                if !is_face_http_path(path) {
+                    invalid("path must be a face-local HTTP path");
+                }
+            }
+            let hold = match row.get("hold") {
+                None | Some(Value::Null) => None,
+                Some(value) => match value.as_str() {
+                    Some(hold @ ("power-off-never-pressed" | "pressed-after-answer")) => Some(hold),
+                    _ => invalid("hold must be null, power-off-never-pressed, or pressed-after-answer"),
+                },
+            };
+            if row.contains_key("leaf") {
+                invalid("leaf is derived from the owning namespace and must not be declared");
+            }
+            FaceControl {
+                face,
+                id,
+                method,
+                path,
+                hold,
+                leaf,
+            }
+        })
+}
+
+struct ResolvedProfile {
+    routes: Vec<String>,
+    commands: Vec<String>,
+    sclerites: Vec<String>,
+    face_controls: Vec<serde_json::Value>,
 }
 
 fn shelf_band_is_indexed(sbin: &Path, wanted: &str) -> bool {
@@ -955,18 +1089,17 @@ fn main() {
             .collect::<Vec<_>>()
             .join(",")
     ));
-    let mut resolved_profiles = BTreeMap::<
-        String,
-        (Vec<String>, Vec<String>, Vec<String>, String),
-    >::new();
+    let mut resolved_profiles = BTreeMap::new();
     for profile in profiles {
         let path = format!("schema/carapace/{profile}.json");
         println!("cargo:rerun-if-changed={path}");
-        let answers = defconfig_for_profile(profile);
+        let (answers, gui_face) = defconfig_for_profile(profile);
         let resolution = carapace::resolve(&model, &answers)
             .unwrap_or_else(|error| panic!("{profile}:carapace-resolution-failed:{error}"));
         let mut routes = BTreeSet::new();
         let mut commands = BTreeSet::new();
+        let mut face_controls = Vec::new();
+        let gtk4 = resolution.lit.contains("gtk4");
         for id in &resolution.lit {
             let feature = features
                 .get(id)
@@ -1002,7 +1135,22 @@ fn main() {
                     carapace::commands_for_leaf(entry, &resolution)
                         .unwrap_or_else(|error| panic!("{namespace}:carapace-command-resolution-failed:{error}")),
                 );
+                face_controls.extend(leaf_face_controls(entry, namespace).filter(|control| {
+                    gui_face
+                        .as_deref()
+                        .is_some_and(|face| face.eq_ignore_ascii_case(control.face))
+                        || (gtk4 && control.face == "GTK")
+                }));
             }
+        }
+        face_controls.sort_unstable_by_key(|row| (row.face, row.id, row.method, row.path));
+        for pair in face_controls.windows(2) {
+            let (previous, current) = (&pair[0], &pair[1]);
+            assert!(
+                (previous.face, previous.id) != (current.face, current.id),
+                "carapace-face-control-invalid:{}:duplicate ({}, {}) in profile {profile}; also in {}",
+                current.leaf, current.face, current.id, previous.leaf,
+            );
         }
         for mandatory in ["beam", "ruyi", "schema"] {
             assert!(
@@ -1041,10 +1189,18 @@ fn main() {
             "pub static {ident}_TREE: &str = {};\n",
             rust_string(&tree)
         ));
-        resolved_profiles.insert(profile.to_owned(), (routes, commands, sclerites, tree));
+        resolved_profiles.insert(
+            profile.to_owned(),
+            ResolvedProfile {
+                routes,
+                commands,
+                sclerites,
+                face_controls: face_controls.into_iter().map(FaceControl::into_resolved).collect(),
+            },
+        );
     }
 
-    // Publish the same sorted lists used by the generated Rust statics.
+    // Publish the same sorted rosters used by the generated Rust statics, plus face controls.
     let resolved_dir = Path::new("schema/carapace/resolved");
     println!("cargo:rerun-if-changed={}", resolved_dir.display());
     println!("cargo:rerun-if-env-changed=CADUCEUS_WRITE_RESOLVED");
@@ -1053,38 +1209,29 @@ fn main() {
         fs::create_dir_all(resolved_dir).expect("resolved carapace directory writable");
     }
     for profile in profiles {
-        let (routes, commands, sclerites, _) = &resolved_profiles[profile];
+        let resolved = &resolved_profiles[profile];
         let path = resolved_dir.join(format!("{profile}.json"));
         let fields = [
             ("schema", serde_json::json!("caduceus.carapace.resolved.v1")),
             ("profile", serde_json::json!(profile)),
-            ("routes", serde_json::json!(routes)),
-            ("commands", serde_json::json!(commands)),
-            ("sclerites", serde_json::json!(sclerites)),
+            ("routes", serde_json::json!(resolved.routes)),
+            ("commands", serde_json::json!(resolved.commands)),
+            ("sclerites", serde_json::json!(resolved.sclerites)),
+            ("face_controls", serde_json::json!(resolved.face_controls)),
         ];
+        let fields = fields.map(|(key, value)| {
+            let value = serde_json::to_string_pretty(&value).expect("resolved field serializable");
+            format!("  \"{key}\": {}", value.replace('\n', "\n  "))
+        });
+        let expected = format!("{{\n{}\n}}\n", fields.join(",\n"));
         if write_resolved {
-            let fields = fields.map(|(key, value)| {
-                let value = serde_json::to_string_pretty(&value).expect("resolved field serializable");
-                format!("  \"{key}\": {}", value.replace('\n', "\n  "))
-            });
-            fs::write(&path, format!("{{\n{}\n}}\n", fields.join(",\n")))
+            fs::write(&path, &expected)
                 .unwrap_or_else(|error| panic!("carapace-resolved-write:{profile}:{error}"));
-        } else {
-            let expected = serde_json::Value::Object(
-                fields
-                    .into_iter()
-                    .map(|(key, value)| (key.to_owned(), value))
-                    .collect(),
+        } else if fs::read(&path).ok().as_deref() != Some(expected.as_bytes()) {
+            panic!(
+                "carapace-resolved-stale:{profile}\n\
+                 Rebuild with CADUCEUS_WRITE_RESOLVED=1 to regenerate the resolved files."
             );
-            let observed = fs::read(&path)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
-            if observed.as_ref() != Some(&expected) {
-                panic!(
-                    "carapace-resolved-stale:{profile}\n\
-                     Rebuild with CADUCEUS_WRITE_RESOLVED=1 to regenerate the resolved files."
-                );
-            }
         }
     }
 
@@ -1138,7 +1285,7 @@ fn main() {
         .unwrap_or_else(|| panic!("resolved profile missing: {requested}"));
     generated.push_str(
         &active
-            .1
+            .commands
             .iter()
             .map(|command| rust_string(command))
             .collect::<Vec<_>>()
@@ -1148,7 +1295,7 @@ fn main() {
     generated.push_str("pub static ACTIVE_SCLERITES: &[&str] = &[");
     generated.push_str(
         &active
-            .2
+            .sclerites
             .iter()
             .map(|feature| rust_string(feature))
             .collect::<Vec<_>>()
@@ -1159,11 +1306,11 @@ fn main() {
 
     for feature in &feature_ids {
         let cfg = feature_cfg_ident(feature);
-        if active.2.contains(feature) {
+        if active.sclerites.contains(feature) {
             println!("cargo:rustc-cfg={cfg}");
         }
     }
-    let selected = active.0.clone();
+    let selected = active.routes.clone();
     // Refuse declaration-level route overlaps rather than let the gate and
     // Axum choose different policies for a dynamic generic path.
     fn route_overlap(a: &str, b: &str) -> bool {

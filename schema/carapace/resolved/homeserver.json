@@ -815,5 +815,79 @@
     "unbound",
     "vpn",
     "xfs"
+  ],
+  "face_controls": [
+    {
+      "face": "Coronatio",
+      "hold": "pressed-after-answer",
+      "id": "admin-reboot",
+      "leaf": "appliance/power/reboot",
+      "method": "POST",
+      "path": "/admit/admin/action/restart"
+    },
+    {
+      "face": "Coronatio",
+      "id": "admin-restart-list",
+      "leaf": "appliance/restartable",
+      "method": "GET",
+      "path": "/admit/admin/restart"
+    },
+    {
+      "face": "Coronatio",
+      "hold": "power-off-never-pressed",
+      "id": "admin-shutdown",
+      "leaf": "appliance/power/poweroff",
+      "method": "POST",
+      "path": "/admit/admin/action/shutdown"
+    },
+    {
+      "face": "Coronatio",
+      "id": "admin-view-logs",
+      "leaf": "appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit",
+      "method": "GET",
+      "path": "/admit/admin/action/view-logs"
+    },
+    {
+      "face": "Coronatio",
+      "id": "samba-file-sharing",
+      "leaf": "settings/samba/status",
+      "method": "GET",
+      "path": "/admit/admin/service/samba-file-sharing"
+    },
+    {
+      "face": "Coronatio",
+      "id": "ssh-password-authentication",
+      "leaf": "settings/ssh/status",
+      "method": "GET",
+      "path": "/admit/admin/service/ssh-password-authentication"
+    },
+    {
+      "face": "Coronatio",
+      "id": "ssh-service",
+      "leaf": "settings/ssh/status",
+      "method": "GET",
+      "path": "/admit/admin/service/ssh-service"
+    },
+    {
+      "face": "Coronatio",
+      "id": "update-interactables",
+      "leaf": "appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable",
+      "method": "GET",
+      "path": "/api/caduceus/interactables"
+    },
+    {
+      "face": "Coronatio",
+      "id": "update-modules",
+      "leaf": "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata",
+      "method": "GET",
+      "path": "/api/caduceus/update/modules"
+    },
+    {
+      "face": "Coronatio",
+      "id": "update-status",
+      "leaf": "appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence",
+      "method": "GET",
+      "path": "/api/caduceus/update/status"
+    }
   ]
 }

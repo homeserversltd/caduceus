@@ -9,5 +9,13 @@
   "http_path": "/api/v1/appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds",
   "body": "optional",
   "mutation_allowed": false,
-  "status_table": {"failed": 503}
+  "status_table": {"failed": 503},
+  "face_controls": [
+    {
+      "face": "Noesis",
+      "id": "attendance-limit",
+      "method": "GET",
+      "path": "/attendance/limit"
+    }
+  ]
 }

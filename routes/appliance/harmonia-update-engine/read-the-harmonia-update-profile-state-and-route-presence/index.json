@@ -9,5 +9,19 @@
   "http_path": "/api/v1/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence",
   "body": "optional",
   "mutation_allowed": false,
-  "status_table": {"not-ready": 200}
+  "status_table": {"not-ready": 200},
+  "face_controls": [
+    {
+      "face": "Coronatio",
+      "id": "update-status",
+      "method": "GET",
+      "path": "/api/caduceus/update/status"
+    },
+    {
+      "face": "GTK",
+      "id": "gtk-harmonia-updates",
+      "method": "PLUG",
+      "path": "gtk://harmonia_updates"
+    }
+  ]
 }
