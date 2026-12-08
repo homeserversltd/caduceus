@@ -40,6 +40,10 @@ async fn nap(
     Ok((StatusCode::OK, Json(Value::Object(answer))))
 }
 
+async fn nap_toggle(Json(body): Json<Value>) -> axum::response::Response {
+    crate::routes::memory_edition_support::nap_toggle_http(body).await
+}
+
 pub fn register(router: Router) -> Router {
-    router.route("/api/v1/local-ai/nap", axum::routing::post(nap))
+    router.route("/api/v1/local-ai/nap", axum::routing::post(nap).put(nap_toggle))
 }

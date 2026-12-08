@@ -132,3 +132,58 @@ pub async fn edition_http(body: Value) -> Response {
         Err(error) => error.into_response(),
     }
 }
+
+fn toggle_nap(body: &Value) -> Result<Value, Failure> {
+    let enabled = body.get("enabled").and_then(Value::as_bool).ok_or_else(|| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            json!({"ok": false, "signal": "invalid-nap-enabled"}),
+        )
+    })?;
+    let _guard = EDITION.try_lock().map_err(|_| {
+        (
+            StatusCode::CONFLICT,
+            json!({"ok": false, "signal": "edition-change-in-progress"}),
+        )
+    })?;
+    let (result, signal) = if enabled {
+        let current = memory()?;
+        if current["state"].as_str() != Some("on") {
+            let signal = if current["reason"].as_str() == Some("drive_required") {
+                "drive_required"
+            } else {
+                "memory-edition-off"
+            };
+            return Err((StatusCode::CONFLICT, json!({"ok": false, "signal": signal})));
+        }
+        (
+            crate::pid2::enable(NAP_ROUTINE_ENVELOPE.as_bytes()),
+            "nap-routine-enable-failed",
+        )
+    } else {
+        (crate::pid2::disable("nap"), "nap-routine-disable-failed")
+    };
+    result.map_err(|error| {
+        (StatusCode::SERVICE_UNAVAILABLE, json!({"ok": false, "signal": signal, "error": error}))
+    })?;
+
+    let mut status = crate::pid2::status("nap").map_err(|error| {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"ok": false, "signal": "nap-status-readback-failed", "error": error}),
+        )
+    })?;
+    status["ok"] = Value::Bool(true);
+    Ok(status)
+}
+
+pub async fn nap_toggle_http(body: Value) -> Response {
+    if !crate::gate::roster_allows("PUT", "local-ai/nap").unwrap_or(false) {
+        return crate::gate::api_error("local-ai/nap").into_response();
+    }
+    match crate::gate::blocking_task("local-ai/nap", move || toggle_nap(&body)).await {
+        Ok(Ok(value)) => Json(value).into_response(),
+        Ok(Err((status, value))) => (status, Json(value)).into_response(),
+        Err(error) => error.into_response(),
+    }
+}
