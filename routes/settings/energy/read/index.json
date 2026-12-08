@@ -29,7 +29,7 @@
       "face": "GTK",
       "id": "gtk-energy-power",
       "method": "PLUG",
-      "path": "gtk://energy_power"
+      "path": "gtk://energy-power"
     }
   ]
 }

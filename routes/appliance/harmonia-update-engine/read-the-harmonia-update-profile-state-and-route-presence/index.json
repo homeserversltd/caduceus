@@ -21,7 +21,7 @@
       "face": "GTK",
       "id": "gtk-harmonia-updates",
       "method": "PLUG",
-      "path": "gtk://harmonia_updates"
+      "path": "gtk://harmonia-updates"
     }
   ]
 }

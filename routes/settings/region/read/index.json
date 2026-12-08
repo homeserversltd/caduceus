@@ -23,7 +23,7 @@
       "face": "GTK",
       "id": "gtk-region-language",
       "method": "PLUG",
-      "path": "gtk://region_language"
+      "path": "gtk://region-language"
     }
   ]
 }

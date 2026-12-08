@@ -24,7 +24,7 @@
       "face": "GTK",
       "id": "gtk-about-system",
       "method": "PLUG",
-      "path": "gtk://about_system"
+      "path": "gtk://about-system"
     }
   ]
 }

@@ -591,7 +591,7 @@
       "id": "gtk-about-system",
       "leaf": "appliance/appliance-system-summary/read-the-software-and-hardware-facts-of-the-about-page-in-one-call",
       "method": "PLUG",
-      "path": "gtk://about_system"
+      "path": "gtk://about-system"
     },
     {
       "face": "GTK",
@@ -605,7 +605,7 @@
       "id": "gtk-date-time",
       "leaf": "settings/datetime/read",
       "method": "PLUG",
-      "path": "gtk://date_time"
+      "path": "gtk://date-time"
     },
     {
       "face": "GTK",
@@ -619,14 +619,14 @@
       "id": "gtk-energy-power",
       "leaf": "settings/energy/read",
       "method": "PLUG",
-      "path": "gtk://energy_power"
+      "path": "gtk://energy-power"
     },
     {
       "face": "GTK",
       "id": "gtk-harmonia-updates",
       "leaf": "appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence",
       "method": "PLUG",
-      "path": "gtk://harmonia_updates"
+      "path": "gtk://harmonia-updates"
     },
     {
       "face": "GTK",
@@ -634,13 +634,6 @@
       "leaf": "settings/input/read",
       "method": "PLUG",
       "path": "gtk://input"
-    },
-    {
-      "face": "GTK",
-      "id": "gtk-keyboard",
-      "leaf": "settings/keyboard/read",
-      "method": "PLUG",
-      "path": "gtk://keyboard"
     },
     {
       "face": "GTK",
@@ -654,7 +647,7 @@
       "id": "gtk-region-language",
       "leaf": "settings/region/read",
       "method": "PLUG",
-      "path": "gtk://region_language"
+      "path": "gtk://region-language"
     },
     {
       "face": "GTK",

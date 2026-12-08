@@ -23,7 +23,7 @@
       "face": "GTK",
       "id": "gtk-date-time",
       "method": "PLUG",
-      "path": "gtk://date_time"
+      "path": "gtk://date-time"
     }
   ]
 }
