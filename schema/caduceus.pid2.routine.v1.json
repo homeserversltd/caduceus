@@ -69,7 +69,14 @@
     {"unit": "sunshine.service", "scope": "owner"},
     {"unit": "sunshine@screen.service", "scope": "owner"},
     {"unit": "sunshine@headless.service", "scope": "owner"},
-    {"unit": "hometv-sway-session.target", "scope": "owner", "observe_only": true, "readiness": "sway-session-target"}
+    {"unit": "hometv-sway-session.target", "scope": "owner", "observe_only": true, "readiness": "sway-session-target"},
+    {"unit": "php-fpm.service", "scope": "system"},
+    {"unit": "mkdocs.service", "scope": "system"},
+    {"unit": "vaultwarden.service", "scope": "system"},
+    {"unit": "forgejo.service", "scope": "system"},
+    {"unit": "woodpecker-server.service", "scope": "system"},
+    {"unit": "woodpecker-agent.service", "scope": "system"},
+    {"unit": "yarr.service", "scope": "system"}
   ],
   "additionalProperties": true
 }
