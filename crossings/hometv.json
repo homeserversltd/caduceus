@@ -86,7 +86,6 @@
     "storage/backup/forgejo/credential",
     "storage/backup/mirror/pull",
     "storage/disk/test",
-    "storage/upload/force-permissions",
     "storage/upload/ingress",
     "storage/vault/open/unlock",
     "storage/vault/policy/read",
@@ -239,10 +238,6 @@
     ],
     [
       "upload",
-      "force-permissions"
-    ],
-    [
-      "upload",
       "ingress"
     ],
     [
@@ -296,8 +291,7 @@
     "/api/v1/update/now",
     "/api/v1/update/schedule",
     "/api/v1/update/service/status",
-    "/api/v1/update/service/toggle",
-    "/api/v1/upload/force-permissions"
+    "/api/v1/update/service/toggle"
   ],
   "administrative": {
     "bands": [

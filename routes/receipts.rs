@@ -321,9 +321,6 @@ pub fn intent_json(
     if route.starts_with("/api/dns/") || route == "/api/dns" {
         return Err("caduceus-network-dns-intent-not-found".into());
     }
-    if route == "/api/upload/force-permissions" && method == "POST" {
-        return execute_force_permissions(metadata.unwrap_or_else(|| json!({})));
-    }
     let upload = if route.contains("/api/files/upload") || route.contains("/api/upload/") {
         json!({
             "schema": "caduceus.staff.upload_intent.v1",
@@ -361,7 +358,6 @@ pub fn intent_json(
 pub fn named_actuator_json(actuator_id: &str, metadata: Value) -> Result<Value, String> {
     match actuator_id {
         "storage/upload/ingress" => execute_file_ingress(metadata),
-        "storage/upload/force-permissions" => execute_force_permissions(metadata),
         #[cfg(leaf_network_device_pin_address)]
         "network-dhcp" => dhcp::intent_json("POST", "/api/dhcp/reservations", metadata)
             .map_err(dhcp::legacy_intent_error_signal),
@@ -864,35 +860,6 @@ pub fn execute_spooled_file_ingress(
         }
     }
     Ok(decorate_ingress(staff, target, bytes))
-}
-
-fn execute_force_permissions(metadata: Value) -> Result<Value, String> {
-    let band = "storage/upload/force-permissions";
-    let mut resolved_target: Option<PathBuf> = None;
-    let result = (|| -> Result<Value, String> {
-        let destination = admitted_destination(&metadata)?;
-        resolved_target = Some(destination.clone());
-        if !destination.is_dir() { return Err("caduceus-force-permissions-directory-missing".into()); }
-        let mode = metadata.get("mode").and_then(Value::as_u64).unwrap_or(0o775);
-        let mut request = metadata;
-        let object = request.as_object_mut().ok_or_else(|| "caduceus-force-permissions-request-invalid".to_string())?;
-        object.insert("destination".into(), json!(destination));
-        object.insert("directory".into(), json!(destination));
-        object.insert("path".into(), json!(destination));
-        object.insert("mode".into(), json!(mode));
-        let mut staff = staff_wrapper_receipt(band, request, Some(&destination));
-        let ok = staff.get("ok").and_then(Value::as_bool) == Some(true) && staff.get("doorSignal").is_none();
-        let Some(object) = staff.as_object_mut() else { return Ok(staff); };
-        object.entry("success").or_insert(json!(ok));
-        object.entry("message").or_insert(json!(if ok { "Permissions updated successfully" } else { "Permissions update refused" }));
-        object.entry("accepted").or_insert(json!(ok));
-        object.entry("classification").or_insert(json!("force-permissions"));
-        object.entry("execution").or_insert(json!(if ok { "staff-snake" } else { "staff-snake-refused" }));
-        object.entry("path").or_insert(json!(destination));
-        object.entry("bandPath").or_insert(json!(band));
-        Ok(staff)
-    })();
-    Ok(result.unwrap_or_else(|signal| ingress_no_stop(band, resolved_target.as_deref(), &signal, true)))
 }
 
 #[cfg(test)]

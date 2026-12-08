@@ -2,10 +2,11 @@
 pub const NAMESPACE: &str = "portals/deploy";
 pub use crate::routes::report_links::*;
 
+use axum::http::{HeaderMap, StatusCode};
 use axum::{
     body::Body,
     extract::Json,
-    http::{header::CONTENT_TYPE, StatusCode},
+    http::header::CONTENT_TYPE,
     response::IntoResponse,
 };
 use http_body_util::BodyExt;
@@ -150,35 +151,6 @@ fn next_spool_path(root: &FsPath) -> Result<PathBuf, &'static str> {
     Ok(root.join(format!("{}-{nanos}", std::process::id())))
 }
 
-async fn staff_route(
-    actuator: &str,
-    body: serde_json::Value,
-) -> Result<
-    (axum::http::StatusCode, axum::Json<serde_json::Value>),
-    (
-        axum::http::StatusCode,
-        axum::Json<crate::gate::ApiErrorBody>,
-    ),
-> {
-    match crate::shared::policy::allows_command("staff intent") {
-        Ok(true) => {
-            let actuator = actuator.to_string();
-            let result = crate::gate::blocking_task("staff intent", move || {
-                crate::routes::staff::named_actuator_json(&actuator, body)
-            })
-            .await?;
-            result
-                .map(|v| (crate::gate::mutation_status(&v), axum::Json(v)))
-                .map_err(|e| crate::gate::api_error_signal("staff intent", &e))
-        }
-        Ok(false) => Err(crate::gate::api_error("staff intent")),
-        Err(_) => Err(crate::gate::api_error_signal(
-            "staff intent",
-            "caduceus-carapace-desync",
-        )),
-    }
-}
-
 pub(crate) async fn start_session(
     headers: HeaderMap,
     mut body: Value,
@@ -235,17 +207,19 @@ pub(crate) async fn start_session(
         let relative_parent = target_path.parent()
             .and_then(|parent| parent.strip_prefix(&root).ok())
             .ok_or_else(|| (StatusCode::BAD_REQUEST, "caduceus-file-ingress-destination-invalid".to_string()))?;
-        let mut directory = String::from("/mnt/nas");
-        for component in relative_parent.components() {
-            directory.push('/');
-            directory.push_str(&component.as_os_str().to_string_lossy());
-        }
-        if let Ok(value) = crate::shared::config::get_json("tabs.upload.data.blacklist") {
-            if let Some(entries) = value.get("value").and_then(Value::as_array) {
-                if entries.iter().filter_map(Value::as_str).any(|entry| {
-                    directory == entry || directory.starts_with(&format!("{}/", entry.trim_end_matches('/')))
-                }) {
-                    return Err((StatusCode::FORBIDDEN, "upload-path-blacklisted".to_string()));
+        if basis == UploadBasis::Open {
+            let mut directory = String::from("/mnt/nas");
+            for component in relative_parent.components() {
+                directory.push('/');
+                directory.push_str(&component.as_os_str().to_string_lossy());
+            }
+            if let Ok(value) = crate::shared::config::get_json("tabs.upload.data.blacklist") {
+                if let Some(entries) = value.get("value").and_then(Value::as_array) {
+                    if entries.iter().filter_map(Value::as_str).any(|entry| {
+                        directory == entry || directory.starts_with(&format!("{}/", entry.trim_end_matches('/')))
+                    }) {
+                        return Err((StatusCode::FORBIDDEN, "upload-path-blacklisted".to_string()));
+                    }
                 }
             }
         }
@@ -544,26 +518,7 @@ pub(crate) async fn remove_session(
     }
 }
 
-async fn force_permissions(
-    headers: HeaderMap,
-    axum::Json(mut body): axum::Json<serde_json::Value>,
-) -> axum::response::Response {
-    crate::gate::strip_administrative_flags(&mut body);
-    // This door changes ownership and modes under the ingress root; it admits
-    // only callers with current document attendance.
-    if let Err(response) = document_attendance_admitted(&headers) {
-        return response;
-    }
-    staff_route("storage/upload/force-permissions", body)
-        .await
-        .into_response()
-}
-
 /// Canonical registration seam for this leaf.
 pub fn register(router: axum::Router) -> axum::Router {
     router
-        .route(
-            "/api/v1/upload/force-permissions",
-            axum::routing::post(force_permissions),
-        )
 }
