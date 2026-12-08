@@ -1,0 +1,92 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/backup/drive/verify-legitimacy",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "description": "Read-only verification that a satellite backup drive uses the exact NAS format: a GPT partition with PARTLABEL homeserver-backup-nas (no other label is accepted on satellites), LUKS2 (crypto_LUKS) on that partition, an open dm-crypt mapper over it, an XFS filesystem on the mapper, and a read-write mount at /mnt/nas_backup. Performs no Keyman exports, carries no credentials or filesystem contents, and writes no log lines.",
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "True when verification completed without a substrate error."
+    },
+    "legit": {
+      "type": "boolean",
+      "meaning": "True if and only if every check in checks is true."
+    },
+    "box": {
+      "type": "object",
+      "meaning": "Identity of the box holding the drive.",
+      "fields": {
+        "mac": {
+          "type": "string",
+          "meaning": "Box MAC address in lower-case.",
+          "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"
+        },
+        "hostname": {
+          "type": "string",
+          "meaning": "Box hostname.",
+          "maxLength": 253,
+          "pattern": "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+        }
+      }
+    },
+    "device": {
+      "type": ["string", "null"],
+      "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])",
+      "maxLength": 133,
+      "meaning": "Whole-disk device path under /dev/, or null when unobserved."
+    },
+    "partition": {
+      "type": ["string", "null"],
+      "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])",
+      "maxLength": 133,
+      "meaning": "Backing partition path under /dev/, or null when unobserved."
+    },
+    "partlabel": {
+      "type": ["string", "null"],
+      "maxLength": 64,
+      "meaning": "Observed partition label, or null when unobserved."
+    },
+    "model": {
+      "type": ["string", "null"],
+      "meaning": "Drive model, or null when unobserved.",
+      "maxLength": 64,
+      "pattern": "^[\\x20-\\x2e\\x30-\\x7e]*$"
+    },
+    "sizeBytes": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "meaning": "Whole-disk size in bytes, or null when unobserved."
+    },
+    "checks": {
+      "type": "object",
+      "meaning": "Read-only observations of the satellite backup drive's NAS format and mount state.",
+      "fields": {
+        "partlabel": {"type": "boolean", "meaning": "The GPT partition carries PARTLABEL homeserver-backup-nas."},
+        "luks2": {"type": "boolean", "meaning": "The backing partition is LUKS2 (crypto_LUKS)."},
+        "unlocked": {"type": "boolean", "meaning": "A dm-crypt mapper is open over that partition."},
+        "xfs": {"type": "boolean", "meaning": "The filesystem on the open mapper is XFS."},
+        "mountedRw": {"type": "boolean", "meaning": "The XFS mapper is mounted read-write (rw) at /mnt/nas_backup."}
+      },
+      "required": ["partlabel", "luks2", "unlocked", "xfs", "mountedRw"]
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing verification signal; none denotes no missing signal.",
+      "enum": [
+        "none",
+        "backup-drive-absent",
+        "backup-drive-partlabel-mismatch",
+        "backup-drive-not-luks2",
+        "backup-drive-locked",
+        "backup-drive-not-xfs",
+        "backup-drive-not-mounted-rw",
+        "backup-drive-verify-unavailable"
+      ]
+    }
+  }
+}

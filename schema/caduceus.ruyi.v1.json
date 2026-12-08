@@ -403,7 +403,7 @@
     },
     "thing": {
       "type": "string",
-      "declared_names": ["stats", "update-now", "backup-drive", "backup-pull", "box-sync-push", "pin-check", "backup-enroll"],
+      "declared_names": ["stats", "update-now", "backup-drive", "backup-pull", "box-sync-push", "pin-check", "backup-enroll", "backup-drive-verify"],
       "description": "The list of things grows by addition in this seat; road.rs keeps the map. An undeclared name answers thing-undeclared."
     },
     "payload": {
