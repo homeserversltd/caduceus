@@ -1,0 +1,45 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/disk/test/status",
+  "payload": {
+    "fields": {
+      "driveId": {"type": "string", "meaning": "Optional stable drive key filter for lastTests, supplied as the drive_id query parameter."},
+      "device": {"type": "string", "meaning": "Optional last-device path filter for lastTests, supplied as the device query parameter."}
+    },
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "active": {"type": "boolean", "meaning": "Whether agathodaimon-disk-test.service is active or activating when read by GET /api/v1/storage/disk/test."},
+    "unit": {"type": "string", "const": "agathodaimon-disk-test.service", "meaning": "Systemd unit for the detached disk-test worker."},
+    "device": {"type": ["string", "null"], "meaning": "Active test device parsed from the systemd unit description, or null when inactive or not available."},
+    "mode": {"type": ["string", "null"], "meaning": "Active test mode parsed from the systemd unit description, or null when inactive or not available."},
+    "lastTests": {
+      "type": "array",
+      "meaning": "Most recent test verdicts from stats.sqlite3 disk_test_last, one row per driveId, limited to the matching rows when filters are supplied.",
+      "items": {
+        "type": "object",
+        "fields": {
+          "driveId": {"type": "string", "meaning": "Stable drive key for this verdict."},
+          "serial": {"type": ["string", "null"], "meaning": "Recorded physical drive SERIAL, or null when unavailable."},
+          "wwn": {"type": ["string", "null"], "meaning": "Recorded physical drive WWN, or null when unavailable."},
+          "uuid": {"type": ["string", "null"], "meaning": "Recorded filesystem UUID, or null when unavailable."},
+          "partuuid": {"type": ["string", "null"], "meaning": "Recorded partition UUID, or null when unavailable."},
+          "lastDevice": {"type": "string", "pattern": "^/dev/[A-Za-z0-9_][A-Za-z0-9._+-]*$", "meaning": "Recorded /dev path at the time of the test."},
+          "mode": {"type": "string", "enum": ["smart", "surface", "fsck", "quick", "full"], "meaning": "The requested primitive or preset for the last test."},
+          "primitives": {"type": "array", "items": {"type": "string", "enum": ["smart", "surface", "fsck"]}, "meaning": "The primitive checks run in the last test, in run order."},
+          "ok": {"type": "boolean", "meaning": "Whether the last test passed overall."},
+          "signal": {"type": "string", "meaning": "The last test's outcome: \"none\" on pass, or a named failure signal."},
+          "smartOk": {"type": ["boolean", "null"], "meaning": "SMART verdict: true for pass, false for failure, or null when not run or skipped."},
+          "surfaceOk": {"type": ["boolean", "null"], "meaning": "Surface check verdict: true for pass, false for failure, or null when not run or skipped."},
+          "fsckOk": {"type": ["boolean", "null"], "meaning": "Filesystem check verdict: true for pass, false for failure, or null when not run or skipped."},
+          "durationMs": {"type": "integer", "minimum": 0, "meaning": "Total elapsed time for the last test in milliseconds."},
+          "testedAt": {"type": "string", "format": "date-time", "pattern": "(?:Z|\\+00:00)$", "meaning": "Completion time of the last test as a UTC RFC3339 timestamp."}
+        },
+        "required": ["driveId", "serial", "wwn", "uuid", "partuuid", "lastDevice", "mode", "primitives", "ok", "signal", "smartOk", "surfaceOk", "fsckOk", "durationMs", "testedAt"]
+      }
+    },
+    "firstMissingSignal": {"type": "string", "meaning": "The status read's first missing signal, or none on success."}
+  }
+}
