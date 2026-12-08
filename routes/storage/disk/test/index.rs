@@ -3,29 +3,22 @@
 // The start door crosses the storage/disk/test staff band. Dry-run resolves the
 // requested identifier and returns the exact argv and JSON stdin without spawning.
 
-use axum::{extract::Json, http::StatusCode};
-use serde_json::{json, Value};
-use std::{
-    fs,
-    path::Path,
-    process::{Child, Command},
-    sync::{Mutex, OnceLock},
-    time::Duration,
+use crate::gate::ConnectionInfo;
+use crate::shared::hyalos;
+use crate::stats::{self, DiskTestLast};
+use axum::{
+    extract::{rejection::JsonRejection, ConnectInfo, Json, Query},
+    http::StatusCode,
 };
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{path::Path, process::Command, time::Duration};
 
-const RESULTS_FILE: &str = "/var/harddriveTest.txt";
-const TEST_TYPES: &[&str] = &["quick", "full"];
-
-struct ActiveTest {
-    child: Child,
-    device: String,
-    test_type: String,
-}
-
-fn active_test() -> &'static Mutex<Option<ActiveTest>> {
-    static ACTIVE: OnceLock<Mutex<Option<ActiveTest>>> = OnceLock::new();
-    ACTIVE.get_or_init(|| Mutex::new(None))
-}
+const TEST_TYPES: &[&str] = &["smart", "surface", "fsck", "quick", "full"];
+const PRIMITIVES: &[&str] = &["smart", "surface", "fsck"];
+const UNIT: &str = "agathodaimon-disk-test.service";
+const TEST_PATH: &str = "/api/v1/storage/disk/test";
+const RECORD_INTENT: &str = "storage/disk/test/record";
 
 fn test_band_payload(device: &str, test_type: &str) -> Value {
     json!({
@@ -130,7 +123,7 @@ fn find_device<'a>(nodes: &'a [Value], device: &str) -> Option<&'a Value> {
     None
 }
 
-fn preflight(device: &str) -> Result<(), String> {
+fn preflight(device: &str, test_type: &str) -> Result<(), String> {
     let output = Command::new("lsblk")
         .args(["--json", "--output", "NAME,PATH,MOUNTPOINTS"])
         .output().map_err(|_| "caduceus-hard-drive-test-preflight-unavailable".to_string())?;
@@ -143,7 +136,7 @@ fn preflight(device: &str) -> Result<(), String> {
         .ok_or_else(|| "caduceus-hard-drive-test-preflight-invalid".to_string())?;
     let node = find_device(nodes, device)
         .ok_or_else(|| "caduceus-hard-drive-test-device-not-found".to_string())?;
-    if mounted(node) {
+    if test_type != "smart" && mounted(node) {
         return Err("caduceus-hard-drive-test-device-mounted".into());
     }
     Ok(())
@@ -157,7 +150,7 @@ pub fn start_json(device: &str, test_type: &str, dry_run: bool) -> Result<Value,
         Ok(device) => device,
         Err(signal) => return Ok(native_refusal(&signal, Value::Null)),
     };
-    if let Err(signal) = preflight(&device) {
+    if let Err(signal) = preflight(&device, test_type) {
         return Ok(native_refusal(&signal, Value::Null));
     }
     let stdin_json = test_band_payload(&device, test_type);
@@ -237,65 +230,160 @@ async fn start_route(Json(payload): Json<Value>) -> (StatusCode, Json<Value>) {
     (crate::gate::mutation_status(&receipt), Json(receipt))
 }
 
-pub fn progress_json() -> Result<Value, String> {
-    let mut active = active_test()
-        .lock()
-        .map_err(|_| "caduceus-hard-drive-test-state-poisoned".to_string())?;
-    let finished = active
-        .as_mut()
-        .is_some_and(|running| running.child.try_wait().ok().flatten().is_some());
-    if finished {
-        *active = None;
-    }
-    match active.as_ref() {
-        Some(running) => Ok(json!({
-            "schema": "caduceus.hard-drive-test.progress.v1",
-            "ok": true,
-            "testing": true,
-            "device": running.device,
-            "label": null,
-            "testType": running.test_type,
-            "progress": null,
-            "firstMissingSignal": "none"
-        })),
-        None => Ok(json!({
-            "schema": "caduceus.hard-drive-test.progress.v1",
-            "ok": true,
-            "testing": false,
-            "device": null,
-            "label": null,
-            "testType": null,
-            "progress": null,
-            "firstMissingSignal": "none"
-        })),
-    }
+fn refusal(verb: &str, status: StatusCode, signal: &str) -> (StatusCode, Json<Value>) {
+    (status, Json(json!({
+        "schema": "caduceus.staff.receipt.v1",
+        "stop": {"noun": "storage/disk/test", "verb": verb},
+        "ok": false,
+        "firstMissingSignal": signal
+    })))
 }
 
-pub fn results_json() -> Result<Value, String> {
-    match fs::read_to_string(RESULTS_FILE) {
-        Ok(results) => Ok(json!({
-            "schema": "caduceus.hard-drive-test.results.v1",
-            "ok": true,
-            "success": true,
-            "message": "Test results retrieved successfully",
-            "results": results,
-            "firstMissingSignal": "none"
-        })),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(json!({
-            "schema": "caduceus.hard-drive-test.results.v1",
-            "ok": true,
-            "success": false,
-            "message": "No test results available",
-            "results": null,
-            "firstMissingSignal": "caduceus-hard-drive-test-results-unavailable"
-        })),
-        Err(err) => Err(format!(
-            "caduceus-hard-drive-test-results-read-failed:{err}"
-        )),
+fn record_verdict(payload: Value) -> (StatusCode, Json<Value>) {
+    let invalid = |signal| refusal("record", StatusCode::BAD_REQUEST, signal);
+    let Some(required) = crate::routes::leaf_schema::intent_required_payload(RECORD_INTENT) else {
+        return refusal("record", StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync");
+    };
+    if let Some(field) = required.iter().find(|field| payload.get(field.as_str()).is_none()) {
+        return refusal("record", StatusCode::BAD_REQUEST,
+            &format!("caduceus-hard-drive-test-verdict-{field}-required"));
+    }
+    let Ok(verdict) = serde_json::from_value::<DiskTestLast>(payload) else {
+        return invalid("caduceus-hard-drive-test-verdict-invalid");
+    };
+    if verdict.drive_id.trim().is_empty() || verdict.signal.trim().is_empty() {
+        return invalid("caduceus-hard-drive-test-verdict-invalid");
+    }
+    if !valid_device(&verdict.last_device) {
+        return invalid("caduceus-hard-drive-test-device-invalid");
+    }
+    if !TEST_TYPES.contains(&verdict.mode.as_str()) {
+        return invalid("caduceus-hard-drive-test-mode-invalid");
+    }
+    if verdict.primitives.is_empty() || !verdict.primitives.iter().all(|p| PRIMITIVES.contains(&p.as_str())) {
+        return invalid("caduceus-hard-drive-test-primitives-invalid");
+    }
+    if verdict.duration_ms < 0 {
+        return invalid("caduceus-hard-drive-test-duration-invalid");
+    }
+    let at = &verdict.tested_at;
+    if !matches!(at.as_bytes().get(10), Some(b'T' | b't'))
+        || !(at.ends_with('Z') || at.ends_with("+00:00"))
+        || chrono::DateTime::parse_from_rfc3339(at).is_err()
+    {
+        return invalid("caduceus-hard-drive-test-timestamp-invalid");
+    }
+    let Ok(kept_at) = stats::upsert_disk_test_last(&verdict) else {
+        return refusal("record", StatusCode::SERVICE_UNAVAILABLE, "caduceus-hard-drive-test-store-unavailable");
+    };
+
+    // Use Hyalos's projection for the local body identity and its normal
+    // storage policy. An append error or policy drop does not undo the verdict.
+    let deed_recorded = hyalos::project_json(json!({
+        "timestamp": at,
+        "organ": "sbin", "kind": "disk-test",
+        "ok": verdict.ok, "message": "disk test completed",
+        "attributes_redacted": {
+            "verb": "disk-test",
+            "target": verdict.last_device.trim_start_matches("/dev/"),
+            "duration_ms": verdict.duration_ms, "signal": verdict.signal,
+        }
+    }))
+    .and_then(|mut projection| hyalos::append_json(projection["event"].take()))
+    .is_ok_and(|receipt| receipt["stored"] == "written");
+
+    (StatusCode::OK, Json(json!({
+        "schema": "caduceus.staff.receipt.v1",
+        "stop": {"noun": "storage/disk/test", "verb": "record"},
+        "ok": true, "recorded": kept_at.is_none(), "driveId": verdict.drive_id,
+        "testedAt": kept_at.as_deref().unwrap_or(at), "deedRecorded": deed_recorded,
+        "firstMissingSignal": "none"
+    })))
+}
+
+async fn record_route(
+    ConnectInfo(peer): ConnectInfo<ConnectionInfo>,
+    payload: Result<Json<Value>, JsonRejection>,
+) -> (StatusCode, Json<Value>) {
+    // The shared gate also admits the staff socket and the listener's own
+    // LAN address. This worker door accepts only TCP loopback.
+    if !matches!(peer, ConnectionInfo::Tcp(peer) if peer.ip().to_canonical().is_loopback()) {
+        return refusal("record", StatusCode::FORBIDDEN, "caduceus-hyalos-write-local-only");
+    }
+    let Ok(Json(payload)) = payload else {
+        return refusal("record", StatusCode::BAD_REQUEST, "caduceus-hard-drive-test-verdict-invalid");
+    };
+    crate::gate::blocking_task("disk test record", move || record_verdict(payload))
+        .await
+        .unwrap_or_else(|_| refusal("record", StatusCode::INTERNAL_SERVER_ERROR, "caduceus-blocking-task-join-failed"))
+}
+
+fn unit_state() -> Result<(bool, Option<String>, Option<String>), &'static str> {
+    const UNOBSERVED: &str = "caduceus-hard-drive-test-unit-state-unavailable";
+    let output = match Command::new("systemctl")
+        .args(["show", UNIT, "--property=ActiveState", "--property=Description"])
+        .output()
+    {
+        Ok(output) if output.status.success() => output,
+        // An installation without systemctl has no unit state to join.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((false, None, None)),
+        _ => return Err(UNOBSERVED),
+    };
+    let text = String::from_utf8_lossy(&output.stdout);
+    let state = text.lines().find_map(|line| line.strip_prefix("ActiveState="))
+        .filter(|state| !state.is_empty()).ok_or(UNOBSERVED)?;
+    let active = matches!(state, "activating" | "active" | "deactivating" | "reloading");
+    if active {
+        if let Some(description) = text.lines().find_map(|line| line.strip_prefix("Description=")) {
+            let mut words = description.split_whitespace();
+            if let (Some("disk-test"), Some(device), Some(mode), None) =
+                (words.next(), words.next(), words.next(), words.next())
+            {
+                if valid_device(device) && TEST_TYPES.contains(&mode) {
+                    return Ok((true, Some(device.to_owned()), Some(mode.to_owned())));
+                }
+            }
+        }
+    }
+    Ok((active, None, None))
+}
+
+fn status_json(drive_id: Option<&str>, device: Option<&str>) -> Result<Value, String> {
+    let (active, active_device, mode) = unit_state()?;
+    let last_tests = stats::read_disk_test_last(drive_id, device)
+        .map_err(|_| "caduceus-hard-drive-test-store-unavailable")?;
+    Ok(json!({
+        "schema": "caduceus.staff.receipt.v1",
+        "stop": {"noun": "storage/disk/test", "verb": "status"},
+        "ok": true, "active": active, "unit": UNIT,
+        "device": active_device, "mode": mode, "lastTests": last_tests,
+        "firstMissingSignal": "none"
+    }))
+}
+
+#[derive(Deserialize)]
+struct StatusQuery {
+    drive_id: Option<String>,
+    device: Option<String>,
+}
+
+async fn status_route(Query(query): Query<StatusQuery>) -> (StatusCode, Json<Value>) {
+    match crate::gate::blocking_task("disk test status", move || {
+        status_json(query.drive_id.as_deref(), query.device.as_deref())
+    }).await {
+        Ok(Ok(receipt)) => (StatusCode::OK, Json(receipt)),
+        Ok(Err(signal)) => refusal("status", StatusCode::SERVICE_UNAVAILABLE, &signal),
+        Err(_) => refusal("status", StatusCode::INTERNAL_SERVER_ERROR, "caduceus-blocking-task-join-failed"),
     }
 }
 
 /// Canonical registration seam for this leaf.
 pub fn register(router: axum::Router) -> axum::Router {
-    router.route("/api/v1/storage/disk/test", axum::routing::post(start_route))
+    router
+        .route(TEST_PATH, axum::routing::post(start_route).get(status_route))
+        .route(
+            "/api/v1/storage/disk/test/record",
+            axum::routing::post(record_route)
+                .route_layer(axum::middleware::from_fn(crate::gate::hyalos_local_write_gate)),
+        )
 }

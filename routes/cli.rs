@@ -210,20 +210,11 @@ where
             }
         }
         #[cfg(leaf_storage_disk_test)]
-        [domain, object, verb] if domain == "disk" && object == "test" && verb == "progress" => {
-            match policy::allows_command("disk test progress") {
-                Ok(true) => drive_test_print(drive_test::progress_json()),
-                Ok(false) => public_action_not_allowed(),
-                Err(error) => {
-                    eprintln!("{error}");
-                    1
-                }
-            }
-        }
-        #[cfg(leaf_storage_disk_test)]
-        [domain, object, verb] if domain == "disk" && object == "test" && verb == "results" => {
-            match policy::allows_command("disk test results") {
-                Ok(true) => drive_test_print(drive_test::results_json()),
+        [domain, object, verb]
+            if domain == "disk" && object == "test" && matches!(verb.as_str(), "progress" | "results") =>
+        {
+            match policy::allows_command(&format!("disk test {verb}")) {
+                Ok(true) => drive_test_status(),
                 Ok(false) => public_action_not_allowed(),
                 Err(error) => {
                     eprintln!("{error}");
@@ -848,6 +839,23 @@ fn public_action_not_allowed() -> i32 {
 }
 
 #[cfg(leaf_storage_disk_test)]
+fn drive_test_status() -> i32 {
+    // Both read commands are aliases for the one status door on the staff socket.
+    let status = (|| {
+        let source = crate::routes::selected_declaration("storage/disk/test")?;
+        let leaf: serde_json::Value = serde_json::from_str(source).ok()?;
+        let read = leaf["operations"].as_array()?.iter()
+            .find(|operation| operation["http_method"] == "GET")?;
+        let path = read["http_path"].as_str()?;
+        Some(cli_staff::one_name("storage/disk/test/status", path, read, false))
+    })();
+    status.unwrap_or_else(|| {
+        eprintln!("caduceus-carapace-desync");
+        1
+    })
+}
+
+#[cfg(leaf_storage_disk_test)]
 fn drive_test_print(result: Result<serde_json::Value, String>) -> i32 {
     match result {
         Ok(value) => {
@@ -1161,7 +1169,7 @@ fn print_usage(args: Option<&[String]>) {
     println!("  caduceus time set-timezone <timezone>");
     println!("  caduceus disk test progress");
     println!("  caduceus disk test results");
-    println!("  caduceus disk test start <device> <quick|full|ultimate> [--dry-run]");
+    println!("  caduceus disk test start <device> <smart|surface|fsck|quick|full> [--dry-run]");
     println!("  caduceus cert status");
     println!("  caduceus cert refresh-root");
     println!("  caduceus cert ensure-root [--dry-run] [--renewal-authority AUTHORITY]");
