@@ -11,7 +11,7 @@
   "receipt": "caduceus.staff.receipt.v1",
   "administrative": true,
   "operations": [
-    {"http_method": "GET", "http_path": "/api/v1/storage/disk/test", "body": "none", "administrative": false, "mutation_allowed": false, "needs": ["nas"], "commands": []},
+    {"http_method": "GET", "http_path": "/api/v1/storage/disk/test", "body": "none", "administrative": true, "mutation_allowed": false, "needs": ["nas"], "commands": []},
     {"http_method": "POST", "http_path": "/api/v1/storage/disk/test/record", "body": "required", "administrative": false, "mutation_allowed": true, "needs": ["nas"], "commands": []}
   ]
 }

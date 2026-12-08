@@ -844,10 +844,15 @@ fn drive_test_status() -> i32 {
     let status = (|| {
         let source = crate::routes::selected_declaration("storage/disk/test")?;
         let leaf: serde_json::Value = serde_json::from_str(source).ok()?;
-        let read = leaf["operations"].as_array()?.iter()
-            .find(|operation| operation["http_method"] == "GET")?;
+        let mut read = leaf["operations"].as_array()?.iter()
+            .find(|operation| operation["http_method"] == "GET")?.clone();
+        let exousia = read["administrative"].as_bool()?;
+        if exousia {
+            // The staff socket carries the PIN envelope; the status handler reads only the query.
+            read["body"] = serde_json::Value::String("optional".into());
+        }
         let path = read["http_path"].as_str()?;
-        Some(cli_staff::one_name("storage/disk/test/status", path, read, false))
+        Some(cli_staff::one_name("storage/disk/test/status", path, &read, exousia))
     })();
     status.unwrap_or_else(|| {
         eprintln!("caduceus-carapace-desync");

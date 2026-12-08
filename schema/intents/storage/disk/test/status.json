@@ -8,7 +8,7 @@
     },
     "required": []
   },
-  "exousia": false,
+  "exousia": true,
   "mutation_allowed": false,
   "returns": {
     "active": {"type": "boolean", "meaning": "Whether agathodaimon-disk-test.service is active or activating when read by GET /api/v1/storage/disk/test."},
