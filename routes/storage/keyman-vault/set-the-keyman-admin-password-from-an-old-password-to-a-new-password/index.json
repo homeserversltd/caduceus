@@ -3,9 +3,8 @@
   "admittance": "open",
   "administrative": true,
   "flags": {},
-  "needs": [
-    "keyman"
-  ],
+  "profiles": ["homeserver", "homesi", "hometv"],
+  "needs": ["all"],
   "commands": [
     "keyman admin-password"
   ],
