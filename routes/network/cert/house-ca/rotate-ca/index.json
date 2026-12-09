@@ -1,6 +1,6 @@
 {
   "namespace": "network/cert/house-ca/rotate-ca",
-  "admittance": "open",
+  "admittance": "admitted",
   "flags": {},
   "serve": [
     {
@@ -20,5 +20,6 @@
   "http_method": "POST",
   "http_path": "/api/v1/network/cert/house-ca/rotate-ca",
   "body": "required",
-  "receipt": "caduceus.staff.receipt.v1"
+  "receipt": "caduceus.staff.receipt.v1",
+  "administrative": true
 }
