@@ -129,12 +129,18 @@ struct UnitObservation {
     first_missing_signal: Option<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct PortalObservation {
     name: String,
     units: Vec<String>,
     status: String,
     first_missing_signal: Option<String>,
+    port: Option<u16>,
+    path: Option<String>,
+    slot: Option<String>,
+    model: Option<String>,
+    role: Option<String>,
+    lan: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -989,12 +995,31 @@ fn services_guest(observation: &ServicesObservation) -> Value {
         .rows
         .iter()
         .map(|row| {
-            json!({
+            let mut entry = json!({
                 "name": row.name,
                 "units": row.units,
                 "status": row.status,
                 "firstMissingSignal": signal_value(&row.first_missing_signal)
-            })
+            });
+            if let Some(port) = row.port {
+                entry["port"] = port.into();
+            }
+            if let Some(path) = row.path.as_deref() {
+                entry["path"] = path.into();
+            }
+            if let Some(slot) = row.slot.as_deref() {
+                entry["slot"] = slot.into();
+            }
+            if let Some(model) = row.model.as_deref() {
+                entry["model"] = model.into();
+            }
+            if let Some(role) = row.role.as_deref() {
+                entry["role"] = role.into();
+            }
+            if let Some(lan) = row.lan {
+                entry["lan"] = lan.into();
+            }
+            entry
         })
         .collect::<Vec<_>>();
     json!({
@@ -1740,14 +1765,31 @@ fn collect_services() -> ServicesObservation {
                 let Some(kind) = service.get("kind").and_then(Value::as_str).filter(|s| !s.is_empty()) else { continue };
                 let Some(port) = service.get("port").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).filter(|p| *p != 0) else { continue };
                 let Some(path) = service.get("path").and_then(Value::as_str).filter(|p| p.starts_with('/') && !p.bytes().any(|b| b <= b' ' || b == 127)) else { continue };
-                observation.rows.push(socket_row(kind.to_owned(), port, path));
+                observation.rows.push(PortalObservation {
+                    port: Some(port),
+                    path: Some(path.to_owned()),
+                    ..socket_row(kind.to_owned(), port, path)
+                });
             }
         }
         for slot in ["brain", "embed", "ear"] {
             let Some(value) = document.pointer(&format!("/local_ai/slots/{slot}")) else { continue };
-            if value.get("model").and_then(Value::as_str).filter(|s| !s.is_empty()).is_none() { continue; }
+            let Some(model) = value.get("model").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+                continue;
+            };
             let Some(port) = value.get("port").and_then(Value::as_u64).and_then(|p| u16::try_from(p).ok()).filter(|p| *p != 0) else { continue };
-            observation.rows.push(socket_row(format!("{slot} model"), port, "/"));
+            observation.rows.push(PortalObservation {
+                port: Some(port),
+                slot: Some(slot.to_owned()),
+                model: Some(model.to_owned()),
+                role: value
+                    .get("role")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
+                lan: value.get("lan").and_then(Value::as_bool),
+                ..socket_row(format!("{slot} model"), port, "/")
+            });
         }
     }
     observation
@@ -1763,6 +1805,7 @@ fn socket_status_row(name: String, up: bool) -> PortalObservation {
         units: Vec::new(),
         status: if up { "up" } else { "down" }.to_owned(),
         first_missing_signal: if up { None } else { named_signal("caduceus-stats-services-socket-silent") },
+        ..PortalObservation::default()
     }
 }
 
@@ -1901,6 +1944,7 @@ fn portal_health_row(name: String, url: Option<url::Url>) -> PortalObservation {
             units: Vec::new(),
             status: "unknown".to_owned(),
             first_missing_signal: named_signal("caduceus-stats-services-health-invalid"),
+            ..PortalObservation::default()
         };
     };
     let deadline = Instant::now() + super::MODEL_LANE_TIMEOUT;
@@ -2135,6 +2179,7 @@ fn collect_portal_services(shown: &Value) -> ServicesObservation {
                 units: unit_names,
                 status: status.to_owned(),
                 first_missing_signal: signal,
+                ..PortalObservation::default()
             }
         })
         .collect::<Vec<_>>();

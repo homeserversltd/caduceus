@@ -137,7 +137,32 @@
       },
       "additionalProperties": true
     },
-    "services": {"type": "object"},
+    "services": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string"},
+              "units": {"type": "array", "items": {"type": "string"}},
+              "status": {"type": "string"},
+              "firstMissingSignal": {"type": ["string", "null"]},
+              "port": {"type": "integer"},
+              "path": {"type": "string"},
+              "slot": {"type": "string"},
+              "model": {"type": "string"},
+              "role": {"type": "string"},
+              "lan": {"type": "boolean"}
+            },
+            "required": ["name", "units", "status", "firstMissingSignal"],
+            "additionalProperties": true
+          }
+        }
+      },
+      "additionalProperties": true
+    },
     "vpn": {"type": "object"},
     "tcp": {"type": "object"},
     "disk": {"type": "object"},
