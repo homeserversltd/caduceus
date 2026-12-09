@@ -137,6 +137,8 @@
     "hermes/git-identity/set-the-git-author-name-and-email-for-hermes-and-owner",
     "hermes/kanban/beat",
     "hermes/kanban/manager",
+    "hermes/matrix/connect-hermes-to-matrix-homeserver",
+    "hermes/matrix/read-hermes-matrix-connection",
     "hermes/model/read-hermes-local-brain",
     "hermes/model/set-hermes-local-brain",
     "hermes/update/await-stillness",
@@ -402,6 +404,8 @@
     "hermes alive",
     "hermes git-identity read",
     "hermes git-identity set",
+    "hermes matrix connect",
+    "hermes matrix read",
     "hermes model read",
     "hermes model set",
     "hold",
@@ -684,6 +688,13 @@
       "leaf": "hermes/model/read-hermes-local-brain",
       "method": "GET",
       "path": "/memory/hermes-local-brain"
+    },
+    {
+      "face": "Noesis",
+      "id": "hermes-matrix",
+      "leaf": "hermes/matrix/read-hermes-matrix-connection",
+      "method": "GET",
+      "path": "/hermes-matrix"
     },
     {
       "face": "Noesis",

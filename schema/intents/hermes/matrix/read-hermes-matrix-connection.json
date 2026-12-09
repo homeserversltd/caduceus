@@ -1,0 +1,64 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "hermes/matrix/read-hermes-matrix-connection",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "True when the Matrix connection state was read."
+    },
+    "homeserver": {
+      "type": "string",
+      "meaning": "The configured Matrix homeserver URL."
+    },
+    "user_id": {
+      "type": "string",
+      "meaning": "The configured Matrix user ID for Hermes."
+    },
+    "allowed_users": {
+      "type": "string",
+      "meaning": "The configured list of allowed Matrix users."
+    },
+    "allow_all_users": {
+      "type": "boolean",
+      "meaning": "Whether Hermes is configured to allow all Matrix users."
+    },
+    "env_token_present": {
+      "type": "boolean",
+      "meaning": "Whether the Hermes environment contains a Matrix access token."
+    },
+    "vault_token_present": {
+      "type": "boolean",
+      "meaning": "Whether a Matrix access token is present in Keyman."
+    },
+    "mautrix_installed": {
+      "type": "boolean",
+      "meaning": "Whether the Hermes runtime has the mautrix dependency."
+    },
+    "gateway_connected": {
+      "type": "boolean",
+      "meaning": "Whether the Hermes gateway reports a Matrix connection."
+    },
+    "gateway_state": {
+      "type": "string",
+      "meaning": "The Hermes gateway's reported Matrix connection state."
+    },
+    "connected": {
+      "type": "boolean",
+      "meaning": "Whether the Matrix connection is established."
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "The stop's outcome signal; none on success.",
+      "enum": [
+        "none",
+        "hermes-matrix-read-failed"
+      ]
+    }
+  }
+}

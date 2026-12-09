@@ -1,0 +1,31 @@
+{
+  "namespace": "hermes/matrix/read-hermes-matrix-connection",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "hermes/matrix/read-hermes-matrix-connection"
+    }
+  ],
+  "commands": [
+    "hermes matrix read"
+  ],
+  "needs": [
+    "hermes"
+  ],
+  "profiles": [
+    "homesi"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/hermes/matrix/read-hermes-matrix-connection",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "face_controls": [
+    {
+      "face": "Noesis",
+      "id": "hermes-matrix",
+      "method": "GET",
+      "path": "/hermes-matrix"
+    }
+  ]
+}

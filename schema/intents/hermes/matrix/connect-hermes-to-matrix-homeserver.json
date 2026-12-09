@@ -1,0 +1,96 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "hermes/matrix/connect-hermes-to-matrix-homeserver",
+  "payload": {
+    "fields": {
+      "homeserver": {
+        "type": "string",
+        "meaning": "The Matrix homeserver URL to connect to."
+      },
+      "access_token": {
+        "type": "string",
+        "meaning": "Write-only Matrix access token; omit to use the token in Keyman."
+      },
+      "user_id": {
+        "type": "string",
+        "meaning": "The Matrix user ID for Hermes."
+      },
+      "allowed_users": {
+        "type": "string",
+        "meaning": "The list of allowed Matrix users to configure."
+      },
+      "allow_all_users": {
+        "type": "boolean",
+        "meaning": "Whether to allow all Matrix users."
+      },
+      "verify_homeserver": {
+        "type": "boolean",
+        "meaning": "Whether to verify the access token with the Matrix homeserver."
+      },
+      "install_runtime": {
+        "type": "boolean",
+        "meaning": "Whether to install the Matrix runtime dependency if it is missing."
+      },
+      "restart_gateway": {
+        "type": "boolean",
+        "meaning": "Whether to restart the Hermes gateway after configuration."
+      }
+    },
+    "required": []
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "True when the operation completed successfully."
+    },
+    "homeserver": {
+      "type": "string",
+      "meaning": "The Matrix homeserver URL reported by the operation."
+    },
+    "user_id": {
+      "type": "string",
+      "meaning": "The Matrix user ID reported by the operation."
+    },
+    "allowed_users": {
+      "type": "string",
+      "meaning": "The list of allowed Matrix users reported by the operation."
+    },
+    "allow_all_users": {
+      "type": "boolean",
+      "meaning": "Whether the resulting configuration allows all Matrix users."
+    },
+    "token_stored_in_vault": {
+      "type": "boolean",
+      "meaning": "Whether the operation stored the access token in Keyman."
+    },
+    "mautrix_installed": {
+      "type": "boolean",
+      "meaning": "Whether the Hermes runtime has the mautrix dependency."
+    },
+    "mutationPerformed": {
+      "type": "boolean",
+      "meaning": "Whether the operation performed a mutation."
+    },
+    "gateway_restarted": {
+      "type": "boolean",
+      "meaning": "Whether the operation restarted the Hermes gateway."
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "The stop's outcome signal; none on success.",
+      "enum": [
+        "none",
+        "hermes-matrix-input-invalid",
+        "hermes-matrix-homeserver-invalid",
+        "hermes-matrix-token-missing",
+        "hermes-matrix-whoami-failed",
+        "hermes-matrix-vault-write-failed",
+        "hermes-matrix-runtime-install-failed",
+        "hermes-matrix-env-write-failed",
+        "hermes-matrix-gateway-restart-failed"
+      ]
+    }
+  }
+}

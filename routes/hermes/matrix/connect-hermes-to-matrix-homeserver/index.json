@@ -1,0 +1,25 @@
+{
+  "namespace": "hermes/matrix/connect-hermes-to-matrix-homeserver",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "hermes/matrix/connect-hermes-to-matrix-homeserver"
+    }
+  ],
+  "commands": [
+    "hermes matrix connect"
+  ],
+  "needs": [
+    "hermes"
+  ],
+  "profiles": [
+    "homesi"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/hermes/matrix/connect-hermes-to-matrix-homeserver",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "administrative": true,
+  "mutation_allowed": true
+}
