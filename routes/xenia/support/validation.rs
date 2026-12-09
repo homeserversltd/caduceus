@@ -909,8 +909,12 @@ pub fn validate_only(body: &Value) -> Result<Candidate> {
     let row = match body.get("tabs") {
         Some(row) => row.clone(),
         None => {
+            if body.get("admin_only").is_some_and(|value| !value.is_boolean()) {
+                return Err(refuse("D", "admin_only", "declared-type-mismatch"));
+            }
+            let admin_only = body.get("admin_only").and_then(Value::as_bool).unwrap_or(true);
             translated.push("tabs-row-defaulted");
-            json!({"displayName": manifest["display"], "adminOnly": true, "order": 100,
+            json!({"displayName": manifest["display"], "adminOnly": admin_only, "order": 100,
                 "visibility": {"tab": true, "elements": {}}, "data": {}})
         }
     };
