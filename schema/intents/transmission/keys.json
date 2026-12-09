@@ -51,7 +51,7 @@
       },
       "service": {
         "type": "string",
-        "meaning": "Required for rotate (transmission) or replace (a VPN provider); ignored by status.",
+        "meaning": "Required for rotate (transmission only) or replace (pia or transmission); ignored by status.",
         "enum": ["pia", "transmission"]
       },
       "username": {
