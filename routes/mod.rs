@@ -130,8 +130,6 @@ pub mod report_sources;
 #[cfg(leaf_time)]
 #[path = "time/support/household_time.rs"]
 pub mod set_time;
-#[cfg(leaf_storage_disk_test)]
-pub use leaf_storage_disk_test as test_drive;
 #[cfg(leaf_update_module)]
 pub use leaf_update_module as update_module;
 #[cfg(leaf_update_now)]
@@ -196,8 +194,6 @@ pub use report_identity as identity;
 pub use report_links as linker;
 pub use report_profile as profile;
 pub use report_sources as source_map;
-#[cfg(leaf_storage_disk_test)]
-pub use test_drive as drive_test;
 #[cfg(leaf_network_device_whitelist)]
 pub use whitelist_device as firewall;
 #[cfg(leaf_log_write)]

@@ -81,13 +81,6 @@ struct LivenessBody {
 const CADUCEUS_BUILD_SHA: Option<&str> = option_env!("CADUCEUS_BUILD_SHA");
 
 #[derive(Deserialize)]
-pub(crate) struct HardDriveTestStartBody {
-    pub(crate) device: String,
-    pub(crate) test_type: String,
-    #[serde(default, alias = "dryRun")]
-    pub(crate) dry_run: bool,
-}
-#[derive(Deserialize)]
 pub(crate) struct ServiceToggleBody {
     pub(crate) state: String,
 }

@@ -95,7 +95,6 @@
         "agathodaimon-drive-device-form-refused",
         "agathodaimon-drive-device-identity-mismatch",
         "agathodaimon-drive-device-not-in-block-census",
-        "agathodaimon-drive-disk-test-running",
         "agathodaimon-drive-filesystem-unsupported",
         "agathodaimon-drive-label-reserved",
         "agathodaimon-drive-label-unobservable",

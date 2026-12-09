@@ -29,8 +29,6 @@ use crate::routes::update_module;
 use crate::routes::{dhcp, network_identity};
 #[cfg(leaf_appliance_name)]
 use crate::routes::dns;
-#[cfg(leaf_storage_disk_test)]
-use crate::routes::drive_test;
 use crate::routes::{
     disk, health, help, homeserver_sbin, hyalos, identity, legacy_sbin, logs,
     network, network_read, profile, receipts, serve, source_map, staff,
@@ -206,39 +204,6 @@ where
                 Err(error) => {
                     eprintln!("{error}");
                     1
-                }
-            }
-        }
-        #[cfg(leaf_storage_disk_test)]
-        [domain, object, verb]
-            if domain == "disk" && object == "test" && matches!(verb.as_str(), "progress" | "results") =>
-        {
-            match policy::allows_command(&format!("disk test {verb}")) {
-                Ok(true) => drive_test_status(),
-                Ok(false) => public_action_not_allowed(),
-                Err(error) => {
-                    eprintln!("{error}");
-                    1
-                }
-            }
-        }
-        #[cfg(leaf_storage_disk_test)]
-        [domain, object, verb, device, test_type, rest @ ..]
-            if domain == "disk" && object == "test" && verb == "start" =>
-        {
-            if rest.iter().any(|arg| arg == "--dry-run") {
-                match policy::allows_command("disk test start") {
-                    Ok(true) => drive_test_print(drive_test::start_json(device, test_type, true)),
-                    Ok(false) => public_action_not_allowed(),
-                    Err(error) => {
-                        eprintln!("{error}");
-                        1
-                    }
-                }
-            } else {
-                match require_policy("disk test start", rest) {
-                    Ok(_) => drive_test_print(drive_test::start_json(device, test_type, false)),
-                    Err(code) => code,
                 }
             }
         }
@@ -838,42 +803,6 @@ fn public_action_not_allowed() -> i32 {
     2
 }
 
-#[cfg(leaf_storage_disk_test)]
-fn drive_test_status() -> i32 {
-    // Both read commands are aliases for the one status door on the staff socket.
-    let status = (|| {
-        let source = crate::routes::selected_declaration("storage/disk/test")?;
-        let leaf: serde_json::Value = serde_json::from_str(source).ok()?;
-        let mut read = leaf["operations"].as_array()?.iter()
-            .find(|operation| operation["http_method"] == "GET")?.clone();
-        let exousia = read["administrative"].as_bool()?;
-        if exousia {
-            // The staff socket carries the PIN envelope; the status handler reads only the query.
-            read["body"] = serde_json::Value::String("optional".into());
-        }
-        let path = read["http_path"].as_str()?;
-        Some(cli_staff::one_name("storage/disk/test/status", path, &read, exousia))
-    })();
-    status.unwrap_or_else(|| {
-        eprintln!("caduceus-carapace-desync");
-        1
-    })
-}
-
-#[cfg(leaf_storage_disk_test)]
-fn drive_test_print(result: Result<serde_json::Value, String>) -> i32 {
-    match result {
-        Ok(value) => {
-            println!("{value}");
-            0
-        }
-        Err(error) => {
-            eprintln!("{error}");
-            1
-        }
-    }
-}
-
 fn read_command(read: &network_read::ReadCommand) -> i32 {
     match policy::allows_command(read.command) {
         Ok(true) => network_read::command(read),
@@ -1172,9 +1101,6 @@ fn print_usage(args: Option<&[String]>) {
     println!("  caduceus time resolve");
     println!("  caduceus time ensure-ntp");
     println!("  caduceus time set-timezone <timezone>");
-    println!("  caduceus disk test progress");
-    println!("  caduceus disk test results");
-    println!("  caduceus disk test start <device> <smart|surface|fsck|quick|full> [--dry-run]");
     println!("  caduceus cert status");
     println!("  caduceus cert refresh-root");
     println!("  caduceus cert ensure-root [--dry-run] [--renewal-authority AUTHORITY]");

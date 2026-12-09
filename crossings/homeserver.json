@@ -142,7 +142,6 @@
     "storage/nas/key/probe",
     "storage/nas/role/swap",
     "storage/nas/seat",
-    "storage/disk/test",
     "storage/nas/attach",
     "storage/nas/detach",
     "storage/nas/setup",

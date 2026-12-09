@@ -77,7 +77,6 @@
     "storage/backup/drive/status",
     "storage/backup/forgejo/credential",
     "storage/backup/mirror/pull",
-    "storage/disk/test",
     "storage/upload/ingress",
     "storage/vault/open/unlock",
     "storage/vault/policy/read",
