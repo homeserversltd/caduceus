@@ -1491,16 +1491,23 @@ fn parse_tailscale(value: &Value) -> Option<TailnetObservation> {
         })
         .unwrap_or_default();
     let tailnet = value
-        .pointer("/CurrentTailnet/Name")
+        .get("MagicDNSSuffix")
         .and_then(Value::as_str)
-        .filter(|name| !name.trim().is_empty())
         .or_else(|| {
             value
-                .get("MagicDNSSuffix")
+                .pointer("/CurrentTailnet/MagicDNSSuffix")
                 .and_then(Value::as_str)
-                .filter(|name| !name.trim().is_empty())
         })
-        .map(str::to_owned);
+        .and_then(|suffix| {
+            const TS_NET_SUFFIX: &str = ".ts.net";
+            let suffix = suffix.trim().trim_end_matches('.');
+            let label = suffix
+                .split_at_checked(suffix.len().saturating_sub(TS_NET_SUFFIX.len()))
+                .filter(|(_, ending)| ending.eq_ignore_ascii_case(TS_NET_SUFFIX))
+                .map_or(suffix, |(label, _)| label)
+                .trim();
+            (!label.is_empty() && !label.contains('@')).then(|| label.to_owned())
+        });
     let login_url = value
         .get("AuthURL")
         .and_then(Value::as_str)
