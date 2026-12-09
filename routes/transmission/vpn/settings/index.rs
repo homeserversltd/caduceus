@@ -172,8 +172,16 @@ fn response(document: &Value, seat: &Value, changed: Option<bool>) -> Result<Val
         .cloned()
         .unwrap_or_default();
     for (name, spec) in fields {
-        vpn.entry(name.clone())
-            .or_insert_with(|| default_value(spec));
+        let fallback = default_value(spec);
+        match vpn.get_mut(name) {
+            Some(existing) if existing.is_null() && !fallback.is_null() => {
+                *existing = fallback;
+            }
+            None => {
+                vpn.insert(name.clone(), fallback);
+            }
+            _ => {}
+        }
     }
     let rescan = transmission
         .and_then(|value| value.get("rescan"))
