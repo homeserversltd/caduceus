@@ -9,7 +9,7 @@
   "evolution": {
     "law": "additive-only",
     "unknown_fields_preserved": true,
-    "missing_field_semantics": "Absent configuration values use the declared null default."
+    "missing_field_semantics": "Absent configuration values use the declared field default (provider: pia, protocol: openvpn; optional overrides: null)."
   },
   "required": ["schema", "ok", "vpn", "rescan", "firstMissingSignal"],
   "fields": {
@@ -19,8 +19,8 @@
       "type": "object",
       "required": ["provider", "protocol", "region", "dip", "dns"],
       "properties": {
-        "provider": {"type": ["string", "null"], "default": null},
-        "protocol": {"type": ["string", "null"], "enum": ["openvpn", "wireguard", null], "default": null},
+        "provider": {"type": ["string", "null"], "default": "pia"},
+        "protocol": {"type": ["string", "null"], "enum": ["openvpn", "wireguard", null], "default": "openvpn"},
         "region": {"type": ["string", "null"], "default": null},
         "dip": {"type": ["boolean", "null"], "default": null},
         "dns": {"type": ["string", "null"], "enum": ["provider", null], "default": null}
