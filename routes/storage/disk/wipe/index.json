@@ -5,7 +5,7 @@
   "serve": [{"snake": "storage/disk/wipe"}],
   "commands": ["staff intent", "storage disk wipe"],
   "needs": ["all"],
-  "profiles": ["specula"],
+  "profiles": ["homeserver", "specula"],
   "http_method": "POST",
   "http_path": "/api/v1/storage/disk/wipe",
   "body": "required",
