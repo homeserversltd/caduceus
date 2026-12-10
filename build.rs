@@ -134,6 +134,14 @@ fn rust_string(value: &str) -> String {
     serde_json::to_string(value).expect("seat strings must be serializable")
 }
 
+fn valid_gpu_power_source(row: &serde_json::Value) -> bool {
+    matches!(
+        (row["source"].as_str(), row["power_source"].as_str()),
+        (Some("drm-sysfs" | "i915-rc6"), Some("drm-hwmon"))
+            | (Some("nvidia-smi"), Some("nvidia-smi"))
+    )
+}
+
 fn hardware_makers(path: &Path, profiles: &[&str]) -> serde_json::Value {
     use serde_json::Value;
 
@@ -145,7 +153,7 @@ fn hardware_makers(path: &Path, profiles: &[&str]) -> serde_json::Value {
         value.as_str().is_some_and(|s| !s.trim().is_empty() && s.trim() == s)
     }
 
-    fn valid_gpu(row: &Value) -> bool {
+    fn valid_gpu(row: &Value, discrete: bool) -> bool {
         let (Some(id), Some(vendor)) = (row["id"].as_str(), row["vendor"].as_str()) else {
             return false;
         };
@@ -157,12 +165,16 @@ fn hardware_makers(path: &Path, profiles: &[&str]) -> serde_json::Value {
         {
             return false;
         }
+        if (discrete && !valid_gpu_power_source(row)) || (!discrete && row.get("power_source").is_some()) {
+            return false;
+        }
         let fields = row.as_object().map_or(0, |row| row.len());
+        let power_fields = usize::from(discrete);
         match row["source"].as_str() {
-            Some("drm-sysfs") => fields == 5 && row["temperature_labels"]
+            Some("drm-sysfs") => fields == 5 + power_fields && row["temperature_labels"]
                 .as_array()
                 .is_some_and(|labels| !labels.is_empty() && labels.iter().all(text)),
-            Some("i915-rc6" | "nvidia-smi") => fields == 4,
+            Some("i915-rc6" | "nvidia-smi") => fields == 4 + power_fields,
             _ => false,
         }
     }
@@ -183,10 +195,10 @@ fn hardware_makers(path: &Path, profiles: &[&str]) -> serde_json::Value {
             })
         });
         assert!(identifier(maker) && row.as_object().is_some_and(|fields| fields.len() == 2)
-            && valid_sensors && valid_gpu(&row["chip_graphics"]), "invalid hardware CPU maker row: {maker}");
+            && valid_sensors && valid_gpu(&row["chip_graphics"], false), "invalid hardware CPU maker row: {maker}");
     }
     for (maker, row) in rows("card_makers") {
-        assert!(identifier(maker) && valid_gpu(row), "invalid hardware card maker row: {maker}");
+        assert!(identifier(maker) && valid_gpu(row, true), "invalid hardware card maker row: {maker}");
     }
     let appliances = rows("appliances");
     assert!(appliances.contains_key("default"), "hardware maker table requires a default appliance row");
@@ -610,6 +622,9 @@ fn main() {
         let text = fs::read_to_string(&path).expect("hardware table must be readable");
         let value: serde_json::Value = serde_json::from_str(&text).expect("hardware table must be valid JSON");
         assert_eq!(value.get("rev").and_then(serde_json::Value::as_str), Some(rev), "hardware-rev-filename-mismatch:{}", path.display());
+        let gpus = value["gpus"].as_array().expect("hardware gpus must be an array");
+        assert!(gpus.iter().all(|gpu| gpu.get("power_source").is_none() || valid_gpu_power_source(gpu)),
+            "hardware-gpu-power-source-invalid:{}", path.display());
         assert!(hardware.insert(rev.to_owned(), value).is_none(), "duplicate hardware rev");
     }
     let embedded = serde_json::Value::Object(hardware).to_string();
@@ -619,35 +634,42 @@ fn main() {
             rust_string(&embedded), rust_string(&makers.to_string())))
         .expect("hardware table output must be writable");
 
-    let power_calibration_path = "schema/power-calibration/processors.json";
-    println!("cargo:rerun-if-changed={power_calibration_path}");
-    let power_calibration_bytes = fs::read_to_string(power_calibration_path)
-        .expect("power calibration table must be readable");
-    let power_calibration: serde_json::Value = serde_json::from_str(&power_calibration_bytes)
-        .expect("power calibration table must be valid JSON");
     let valid_factor = |value: &serde_json::Value| {
         value
             .as_f64()
             .is_some_and(|factor| factor.is_finite() && (0.1..=10.0).contains(&factor))
     };
-    assert!(
-        valid_factor(&power_calibration["default"]),
-        "power calibration default must be a number in [0.1, 10.0]"
-    );
-    let processors = power_calibration["processors"]
-        .as_object()
-        .expect("power calibration processors must be an object");
-    for (processor, factor) in processors {
+    let calibration_table = |entries: &str| {
+        let path = format!("schema/power-calibration/{entries}.json");
+        println!("cargo:rerun-if-changed={path}");
+        let bytes = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
+        let table: serde_json::Value = serde_json::from_str(&bytes)
+            .unwrap_or_else(|error| panic!("{path}: {error}"));
         assert!(
-            !processor.trim().is_empty() && valid_factor(factor),
-            "invalid power calibration entry for {processor:?}: expected a non-empty name and a number in [0.1, 10.0]"
+            valid_factor(&table["default"]),
+            "{path}: default must be a number in [0.1, 10.0]"
         );
-    }
+        let rows = table[entries].as_object()
+            .unwrap_or_else(|| panic!("{path}: {entries} must be an object"));
+        for (key, factor) in rows {
+            assert!(
+                !key.trim().is_empty() && valid_factor(factor),
+                "{path}: invalid calibration entry {key:?}: expected a non-empty key and a number in [0.1, 10.0]"
+            );
+        }
+        rust_string(&bytes)
+    };
+    let cpu_calibration = calibration_table("processors");
+    let gpu_calibration = calibration_table("gpus");
+    let appliances = &makers["appliances"];
+    let appliance = appliances.get(requested.as_str()).unwrap_or(&appliances["default"]);
+    let gpu_power_enabled = appliance["gpu"] == "card";
     fs::write(
         Path::new(&out_dir).join("power_calibration_table.rs"),
         format!(
-            "pub const POWER_CALIBRATION_TABLE_JSON: &str = {};\n",
-            rust_string(&power_calibration_bytes)
+            "pub const POWER_CALIBRATION_TABLE_JSON: &str = {cpu_calibration};\n\
+             pub const GPU_POWER_CALIBRATION_TABLE_JSON: &str = {gpu_calibration};\n\
+             pub const GPU_POWER_ENABLED: bool = {gpu_power_enabled};\n"
         ),
     )
     .expect("power calibration table output must be writable");

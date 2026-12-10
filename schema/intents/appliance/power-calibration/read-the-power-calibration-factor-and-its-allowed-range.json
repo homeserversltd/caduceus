@@ -13,6 +13,20 @@
     "overridden": {"type": "boolean", "meaning": "Whether a valid stored override supplies the active factor."},
     "minimum": {"type": "number", "meaning": "Inclusive minimum factor."},
     "maximum": {"type": "number", "meaning": "Inclusive maximum factor."},
+    "gpu": {
+      "type": "object",
+      "meaning": "Discrete GPU calibration, separate from the top-level processor calibration.",
+      "fields": {
+        "factor": {"type": "number", "meaning": "Active factor: the valid GPU override, or the GPU default."},
+        "default": {"type": "number", "meaning": "Exact Rev default, then exact discrete-cards suffix default, then the table fallback."},
+        "rev": {"type": "string", "meaning": "Resolved hardware Rev, or empty when unavailable."},
+        "known": {"type": "boolean", "meaning": "Whether the Rev or discrete-cards suffix matches a GPU table entry."},
+        "overridden": {"type": "boolean", "meaning": "Whether a valid stored GPU override supplies the factor."},
+        "minimum": {"type": "number"},
+        "maximum": {"type": "number"},
+        "active": {"type": "boolean", "meaning": "The profile and Rev declare discrete GPU power, even when no sensor is readable."}
+      }
+    },
     "firstMissingSignal": {"type": "string", "meaning": "none on success, otherwise the override store read signal."}
   }
 }

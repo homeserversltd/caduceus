@@ -1,16 +1,24 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "appliance/power-calibration/reset-the-power-calibration-factor-to-the-processor-default",
-  "payload": {"fields": {}, "required": []},
+  "payload": {
+    "fields": {
+      "target": {"type": ["string", "null"], "enum": ["cpu", "gpu", null], "meaning": "Calibration to reset. Omitted or null selects cpu."}
+    },
+    "required": []
+  },
   "exousia": true,
   "mutation_allowed": true,
   "returns": {
     "ok": {"type": "boolean", "meaning": "Whether the override was cleared from the store."},
     "factor": {"type": "number", "meaning": "Active factor after reset, equal to default."},
-    "default": {"type": "number", "meaning": "Default factor for this processor, or the table fallback when unknown."},
-    "processor": {"type": "string", "meaning": "Exact processor model name, or empty when unavailable."},
-    "known": {"type": "boolean", "meaning": "Whether the processor matches an entry in the calibration table."},
-    "overridden": {"type": "boolean", "meaning": "False on success; the processor default supplies the active factor."},
+    "default": {"type": "number", "meaning": "Default factor for the selected target, or its table fallback when unknown."},
+    "processor": {"type": "string", "meaning": "For CPU resets, exact processor model name, or empty when unavailable."},
+    "known": {"type": "boolean", "meaning": "Whether the selected target matches an entry in its calibration table."},
+    "overridden": {"type": "boolean", "meaning": "False on success; the selected default supplies the active factor."},
+    "target": {"type": "string", "enum": ["gpu"], "meaning": "Present for GPU resets only; CPU replies retain their original shape."},
+    "rev": {"type": "string", "meaning": "For GPU resets, resolved hardware Rev, or empty when unavailable."},
+    "gpu": {"type": "object", "meaning": "On GPU success, the GPU calibration object from the read door: factor, default, rev, known, overridden, minimum, maximum, active."},
     "firstMissingSignal": {"type": "string", "meaning": "none on success, otherwise the override store reset signal."}
   }
 }

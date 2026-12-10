@@ -87,10 +87,32 @@ pub fn poke(block: IndicatorBlock) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+struct PowerWatts {
+    cpu_power_watts: Option<f64>,
+    gpu_power_watts: Option<f64>,
+}
+
+impl PowerWatts {
+    fn total(self) -> Option<f64> {
+        [self.cpu_power_watts, self.gpu_power_watts]
+            .into_iter()
+            .flatten()
+            .reduce(|cpu, gpu| cpu + gpu)
+    }
+
+    fn calibrated(self, cpu_factor: f64, gpu_factor: f64) -> Self {
+        Self {
+            cpu_power_watts: self.cpu_power_watts.map(|watts| watts * cpu_factor),
+            gpu_power_watts: self.gpu_power_watts.map(|watts| watts * gpu_factor),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct RawSample {
     collected_at: Instant,
-    power_watts: Option<f64>,
+    power: PowerWatts,
     json_len: usize,
     deflated: Arc<[u8]>,
 }
@@ -101,14 +123,14 @@ impl RawSample {
     }
 }
 
-fn record_raw(ts: i64, data: &str, collected_at: Instant, power_watts: Option<f64>) -> std::io::Result<()> {
+fn record_raw(ts: i64, data: &str, collected_at: Instant, power: PowerWatts) -> std::io::Result<()> {
     // Compress each point outside the lock. A limited read can decode just the
     // points it returns, and the compact allocation retains no encoder slack.
     let mut encoder = DeflateEncoder::new(Vec::new(), Compression::fast());
     encoder.write_all(data.as_bytes())?;
     let sample = RawSample {
         collected_at,
-        power_watts,
+        power,
         json_len: data.len(),
         deflated: Arc::from(encoder.finish()?),
     };
@@ -133,26 +155,81 @@ fn record_raw(ts: i64, data: &str, collected_at: Instant, power_watts: Option<f6
     Ok(())
 }
 
-fn power_averages(ts: i64, current: Option<f64>, at: Instant) -> [Option<f64>; 3] {
+fn power_averages(
+    ts: i64,
+    at: Instant,
+    current: PowerWatts,
+    cpu_factor: f64,
+    gpu_factor: f64,
+) -> [(Option<f64>, Option<f64>); 3] {
     let history = RAW_HISTORY.lock().unwrap_or_else(|p| p.into_inner());
     [5_i64, 30, 60].map(|window| {
-        let mut sum = 0.0;
+        let mut raw = 0.0;
+        let mut calibrated = 0.0;
         let mut count = 0_u64;
         // Equal timestamps are replaced by the current sample, including null.
-        for (_, sample) in history.range(ts.saturating_sub(window)..ts) {
-            if sample.is_recent(at) {
-                if let Some(watts) = sample.power_watts {
-                    sum += watts;
-                    count += 1;
-                }
+        let samples = history.range(ts.saturating_sub(window)..ts)
+            .filter_map(|(_, sample)| sample.is_recent(at).then_some(sample.power))
+            .chain(std::iter::once(current));
+        for sample in samples {
+            let scaled = sample.calibrated(cpu_factor, gpu_factor);
+            if let (Some(watts), Some(scaled)) = (sample.total(), scaled.total()) {
+                raw += watts;
+                calibrated += scaled;
+                count += 1;
             }
         }
-        if let Some(watts) = current {
-            sum += watts;
-            count += 1;
-        }
-        (count != 0).then(|| sum / count as f64)
+        let mean = |sum| (count != 0).then(|| sum / count as f64);
+        (mean(raw), mean(calibrated))
     })
+}
+
+fn project_power(value: &mut Value, hardware: Option<&Value>, ts: i64, at: Instant) -> PowerWatts {
+    let (calibration, _) = crate::shared::primitives::power_calibration_snapshot();
+    let gpu_calibration = crate::shared::primitives::gpu_power_calibration_snapshot(hardware);
+    let cpu_power_watts = value.pointer("/power/watts").and_then(Value::as_f64)
+        .filter(|watts| watts.is_finite() && *watts >= 0.0);
+    let mut gpu_devices = Vec::new();
+    let mut gpu_sources = Vec::new();
+    let mut gpu_power_watts: Option<f64> = None;
+    for row in value.pointer("/gpu/devices").and_then(Value::as_array).into_iter().flatten() {
+        let (Some(id), Some(source)) = (row["id"].as_str(), row["powerSource"].as_str()) else {
+            continue;
+        };
+        let watts = row["powerWatts"].as_f64();
+        if let Some(watts) = watts {
+            gpu_power_watts = Some(gpu_power_watts.map_or(watts, |sum| sum + watts));
+            if let Some(path) = row["powerSourcePath"].as_str() {
+                gpu_sources.push(json!({"name": format!("gpu.{id}"), "path": path}));
+            }
+        }
+        gpu_devices.push(json!({
+            "id": id,
+            "source": source,
+            "watts": watts,
+            "calibratedWatts": watts.map(|watts| watts * gpu_calibration.factor)
+        }));
+    }
+    let raw = PowerWatts { cpu_power_watts, gpu_power_watts };
+    let calibrated = raw.calibrated(calibration.factor, gpu_calibration.factor);
+    let [(raw5, calibrated5), (raw30, calibrated30), (raw60, calibrated60)] =
+        power_averages(ts, at, raw, calibration.factor, gpu_calibration.factor);
+    let power = &mut value["power"];
+    if let Some(sources) = power["sources"].as_array_mut() {
+        sources.extend(gpu_sources);
+    }
+    power["watts"] = json!(raw.total());
+    power["cpuWatts"] = json!(raw.cpu_power_watts);
+    power["gpuWatts"] = json!(raw.gpu_power_watts);
+    power["calibratedWatts"] = json!(calibrated.total());
+    power["calibratedCpuWatts"] = json!(calibrated.cpu_power_watts);
+    power["calibratedGpuWatts"] = json!(calibrated.gpu_power_watts);
+    power["calibration"] = json!(calibration);
+    power["gpuCalibration"] = json!(gpu_calibration);
+    power["gpuDevices"] = json!(gpu_devices);
+    power["averages"] = json!({"5s": raw5, "30s": raw30, "60s": raw60});
+    power["calibratedAverages"] = json!({"5s": calibrated5, "30s": calibrated30, "60s": calibrated60});
+    raw
 }
 
 fn raw_rows_in_memory() -> usize {
@@ -216,6 +293,11 @@ fn open_db_once() -> Result<Connection, String> {
              id INTEGER PRIMARY KEY CHECK(id=1),
              factor REAL NOT NULL,
              updated_at INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS gpu_power_calibration (
+             id INTEGER PRIMARY KEY CHECK(id=1),
+             factor REAL NOT NULL,
+             updated_at INTEGER NOT NULL
          );",
     )
     .map_err(|e| e.to_string())?;
@@ -228,11 +310,19 @@ fn open_db_once() -> Result<Connection, String> {
 }
 
 pub(crate) fn power_calibration_override_read() -> Result<Option<f64>, String> {
+    read_calibration_override("SELECT factor FROM power_calibration WHERE id = 1")
+}
+
+pub(crate) fn gpu_power_calibration_override_read() -> Result<Option<f64>, String> {
+    read_calibration_override("SELECT factor FROM gpu_power_calibration WHERE id = 1")
+}
+
+fn read_calibration_override(sql: &str) -> Result<Option<f64>, String> {
     use rusqlite::types::ValueRef;
 
     let db = open_db()?.lock().map_err(|e| e.to_string())?;
     let mut query = db
-        .prepare_cached("SELECT factor FROM power_calibration WHERE id = 1")
+        .prepare_cached(sql)
         .map_err(|e| e.to_string())?;
     query
         .query_row([], |row| {
@@ -248,22 +338,32 @@ pub(crate) fn power_calibration_override_read() -> Result<Option<f64>, String> {
 }
 
 pub(crate) fn power_calibration_override_set(factor: f64) -> Result<(), String> {
-    open_db()?
-        .lock()
-        .map_err(|e| e.to_string())?
-        .execute(
-            "INSERT OR REPLACE INTO power_calibration (id, factor, updated_at) VALUES (1, ?1, ?2)",
-            params![factor, now()],
-        )
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    write_calibration_override(
+        "INSERT OR REPLACE INTO power_calibration (id, factor, updated_at) VALUES (1, ?1, ?2)",
+        params![factor, now()],
+    )
+}
+
+pub(crate) fn gpu_power_calibration_override_set(factor: f64) -> Result<(), String> {
+    write_calibration_override(
+        "INSERT OR REPLACE INTO gpu_power_calibration (id, factor, updated_at) VALUES (1, ?1, ?2)",
+        params![factor, now()],
+    )
 }
 
 pub(crate) fn power_calibration_override_reset() -> Result<(), String> {
+    write_calibration_override("DELETE FROM power_calibration WHERE id = 1", [])
+}
+
+pub(crate) fn gpu_power_calibration_override_reset() -> Result<(), String> {
+    write_calibration_override("DELETE FROM gpu_power_calibration WHERE id = 1", [])
+}
+
+fn write_calibration_override(sql: &str, params: impl rusqlite::Params) -> Result<(), String> {
     open_db()?
         .lock()
         .map_err(|e| e.to_string())?
-        .execute("DELETE FROM power_calibration WHERE id = 1", [])
+        .execute(sql, params)
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
@@ -1688,7 +1788,7 @@ fn nvidia_gpu_output(output: &str) -> NvidiaGpuCache {
     for (row_index, line) in output.lines().filter(|line| !line.trim().is_empty()).enumerate() {
         let fields = line.split(',').map(str::trim).collect::<Vec<_>>();
         let uuid = fields.first().copied().filter(|value| {
-            !value.is_empty() && !value.eq_ignore_ascii_case("N/A")
+            !value.is_empty() && !value.trim_matches(['[', ']']).eq_ignore_ascii_case("N/A")
         });
         let source_for = |channel: &str| {
             let identity = uuid.map_or_else(
@@ -1789,6 +1889,13 @@ fn nvidia_gpu_output(output: &str) -> NvidiaGpuCache {
             }
             if let Some(total) = mib(5) {
                 cache.metrics.insert("memoryTotalBytes".into(), json!(total));
+            }
+            if let Some(watts) = fields.get(6)
+                .and_then(|value| value.parse::<f64>().ok())
+                .filter(|watts| watts.is_finite() && *watts >= 0.0)
+            {
+                cache.metrics.insert("powerWatts".into(), json!(watts));
+                cache.metrics.insert("powerSourcePath".into(), json!(source_for("power.draw")));
             }
         }
     }
@@ -2360,6 +2467,7 @@ impl TcpCache {
 
 fn snapshot_with_state(
     previous: Option<&Value>,
+    hardware: Option<&Value>,
     hardware_cache: &mut hardware::HardwareCache,
     process_cache: &mut ProcessCache,
     tcp_cache: &mut TcpCache,
@@ -2391,9 +2499,8 @@ fn snapshot_with_state(
         elapsed,
         self_cache,
     );
-    let hardware = config::hardware_for_profile();
     let (temperature, gpu, gpu_fans_unavailable, gpu_cache_ts) =
-        hardware::collect(hardware_cache, hardware.as_ref());
+        hardware::collect(hardware_cache, hardware);
     let temperature_ts = if hardware.is_some() { ts } else { 0 };
     let storage_temperature_ts = 0;
     let (accepted_fans, mut unavailable_fans) = if hardware.is_some() {
@@ -3086,8 +3193,10 @@ fn collect_loop(
         minute_doors.add_assign(&door_snapshot);
         let doors = door_snapshot.as_value();
         let sample_started = Instant::now();
+        let hardware = config::hardware_for_profile();
         let (mut value, self_ticks, self_rss, cpu_counters) = snapshot_with_state(
             previous.as_ref(),
+            hardware.as_ref(),
             &mut hardware_cache,
             &mut process_cache,
             &mut tcp_cache,
@@ -3126,21 +3235,7 @@ fn collect_loop(
         bucket_rss_max = bucket_rss_max.max(self_rss);
 
         let ts = value["ts"].as_i64().unwrap_or_else(now);
-        let watts = value.pointer("/power/watts").and_then(Value::as_f64);
-        let power_watts = watts.filter(|w| w.is_finite() && *w >= 0.0);
-        let averages = power_averages(ts, power_watts, sample_started);
-        let (calibration, _) = crate::shared::primitives::power_calibration_snapshot();
-        let factor = calibration.factor;
-        if let Some(power) = value.get_mut("power").and_then(Value::as_object_mut) {
-            power.insert("calibration".into(), json!(calibration));
-            power.insert("calibratedWatts".into(), json!(watts.map(|w| w * factor)));
-            power.insert("averages".into(), json!({"5s": averages[0], "30s": averages[1], "60s": averages[2]}));
-            power.insert("calibratedAverages".into(), json!({
-                "5s": averages[0].map(|w| w * factor),
-                "30s": averages[1].map(|w| w * factor),
-                "60s": averages[2].map(|w| w * factor)
-            }));
-        }
+        let power = project_power(&mut value, hardware.as_ref(), ts, sample_started);
         let data: Arc<str> = Arc::from(value.to_string());
         let persist_started = Instant::now();
         let sample_bucket = ts / 60;
@@ -3152,7 +3247,7 @@ fn collect_loop(
                 minutes.pop_first();
             }
         }
-        let raw_result = record_raw(ts, &data, sample_started, power_watts);
+        let raw_result = record_raw(ts, &data, sample_started, power);
         let persist_millis = persist_started.elapsed().as_millis().min(u64::MAX as u128) as u64;
         let persist_bin = histogram_index(Duration::from_millis(persist_millis));
         persist_histogram[persist_bin] = persist_histogram[persist_bin].saturating_add(1);
@@ -3262,6 +3357,7 @@ pub fn snapshot() -> Value {
     let mut self_cache = SelfMetricsCache::default();
     snapshot_with_state(
         None,
+        config::hardware_for_profile().as_ref(),
         &mut hardware_cache,
         &mut process_cache,
         &mut tcp_cache,

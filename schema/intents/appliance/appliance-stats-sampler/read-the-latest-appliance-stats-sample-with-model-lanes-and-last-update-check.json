@@ -34,8 +34,16 @@
     "fansUnavailable": {"type": "array", "meaning": "Unavailable fan sources, when present."},
     "power": {
       "type": "object",
-      "meaning": "Power indicator block. Existing watts, sources, ts and firstMissingSignal remain unchanged.",
+      "meaning": "Combined CPU package and Rev-declared discrete GPU power. ts and firstMissingSignal retain the RAPL observation and signal.",
       "fields": {
+        "watts": {"type": ["number", "null"], "meaning": "Sum of available cpuWatts and gpuWatts, or null when neither is available."},
+        "cpuWatts": {"type": ["number", "null"], "meaning": "CPU package RAPL watts when available."},
+        "gpuWatts": {"type": ["number", "null"], "meaning": "Sum of observed watts from discrete GPU power sources, or null when none are readable."},
+        "calibratedCpuWatts": {"type": ["number", "null"], "meaning": "cpuWatts multiplied by calibration.factor, or null."},
+        "calibratedGpuWatts": {"type": ["number", "null"], "meaning": "gpuWatts multiplied by gpuCalibration.factor, or null."},
+        "sources": {"type": "array", "meaning": "Existing RAPL sources plus a {name, path} entry per contributing GPU sensor, named gpu.<id>."},
+        "gpuDevices": {"type": "array", "meaning": "Rev-declared discrete GPU power lanes with id, source, watts and calibratedWatts. Both watt fields are null when the lane is unreadable."},
+        "gpuCalibration": {"type": "object", "meaning": "GPU calibration: factor, default, rev, known, overridden, minimum, maximum and active (there is at least one declared GPU power lane)."},
         "calibration": {
           "type": "object",
           "meaning": "Active calibration factor, processor default and identity, override state, and inclusive range.",
@@ -49,9 +57,9 @@
             "maximum": {"type": "number"}
           }
         },
-        "calibratedWatts": {"type": ["number", "null"], "meaning": "watts multiplied by calibration.factor, or null when watts is null."},
+        "calibratedWatts": {"type": ["number", "null"], "meaning": "Sum of available calibratedCpuWatts and calibratedGpuWatts, or null when neither is available."},
         "averages": {"type": "object", "meaning": "For each window 5s, 30s and 60s, the mean of finite non-negative raw watts whose sample timestamps are in [ts - window, ts], inclusive; null when none exist.", "fields": {"5s": {"type": ["number", "null"]}, "30s": {"type": ["number", "null"]}, "60s": {"type": ["number", "null"]}}},
-        "calibratedAverages": {"type": "object", "meaning": "Each average multiplied by calibration.factor, or null when that average is null.", "fields": {"5s": {"type": ["number", "null"]}, "30s": {"type": ["number", "null"]}, "60s": {"type": ["number", "null"]}}}
+        "calibratedAverages": {"type": "object", "meaning": "For each window, the mean of per-tick combined watts, applying the current CPU and GPU factors independently to each stored raw tick; null when none exist.", "fields": {"5s": {"type": ["number", "null"]}, "30s": {"type": ["number", "null"]}, "60s": {"type": ["number", "null"]}}}
       }
     },
     "tailscale": {"type": "object", "meaning": "Tailscale indicator block."},

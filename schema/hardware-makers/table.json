@@ -10,10 +10,10 @@
     }
   },
   "card_makers": {
-    "intel": {"id": "intel", "vendor": "0x8086", "source": "i915-rc6", "card_match": "vendor:0x8086"},
-    "amd": {"id": "amd", "vendor": "0x1002", "source": "drm-sysfs", "card_match": "vendor:0x1002", "temperature_labels": ["edge", "junction", "mem"]},
-    "nvidia": {"id": "nvidia", "vendor": "0x10de", "source": "nvidia-smi", "card_match": "vendor:0x10de"},
-    "nvidialegacy": {"id": "nvidia", "vendor": "0x10de", "source": "nvidia-smi", "card_match": "vendor:0x10de"}
+    "intel": {"id": "intel", "vendor": "0x8086", "source": "i915-rc6", "power_source": "drm-hwmon", "card_match": "vendor:0x8086"},
+    "amd": {"id": "amd", "vendor": "0x1002", "source": "drm-sysfs", "power_source": "drm-hwmon", "card_match": "vendor:0x1002", "temperature_labels": ["edge", "junction", "mem"]},
+    "nvidia": {"id": "nvidia", "vendor": "0x10de", "source": "nvidia-smi", "power_source": "nvidia-smi", "card_match": "vendor:0x10de"},
+    "nvidialegacy": {"id": "nvidia", "vendor": "0x10de", "source": "nvidia-smi", "power_source": "nvidia-smi", "card_match": "vendor:0x10de"}
   },
   "appliances": {
     "default": {"gpu": "card"},

@@ -121,7 +121,50 @@
     "quality": {"type": "string", "description": "partial when the hardware Rev names neither a machine row nor a valid maker declaration; omitted for either kind of known Rev."},
     "memory": {"type": "object"},
     "network": {"type": "object"},
-    "power": {"type": "object"},
+    "power": {
+      "type": "object",
+      "properties": {
+        "watts": {"type": ["number", "null"], "description": "Sum of available CPU and discrete GPU watts; null when neither is available."},
+        "cpuWatts": {"type": ["number", "null"], "description": "Raw CPU package RAPL watts."},
+        "gpuWatts": {"type": ["number", "null"], "description": "Raw watts summed across readable Rev-declared discrete GPU sensors."},
+        "calibratedWatts": {"type": ["number", "null"], "description": "Sum of available independently calibrated CPU and GPU watts."},
+        "calibratedCpuWatts": {"type": ["number", "null"], "description": "cpuWatts multiplied by calibration.factor."},
+        "calibratedGpuWatts": {"type": ["number", "null"], "description": "gpuWatts multiplied by gpuCalibration.factor."},
+        "sources": {"type": "array", "description": "RAPL sources plus one {name, path} per contributing discrete GPU sensor."},
+        "ts": {"type": "integer"},
+        "firstMissingSignal": {"type": ["string", "null"], "description": "RAPL observation signal, independent of GPU availability."},
+        "calibration": {"type": "object", "description": "Processor power calibration."},
+        "gpuCalibration": {
+          "type": "object",
+          "properties": {
+            "factor": {"type": "number"},
+            "default": {"type": "number"},
+            "rev": {"type": "string"},
+            "known": {"type": "boolean"},
+            "overridden": {"type": "boolean"},
+            "minimum": {"type": "number"},
+            "maximum": {"type": "number"},
+            "active": {"type": "boolean", "description": "At least one discrete GPU power lane was declared, regardless of readability."}
+          }
+        },
+        "gpuDevices": {
+          "type": "array",
+          "description": "One entry per declared discrete GPU power lane. Unreadable lanes have null watts and calibratedWatts.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"type": "string"},
+              "source": {"type": "string", "enum": ["drm-hwmon", "nvidia-smi"]},
+              "watts": {"type": ["number", "null"]},
+              "calibratedWatts": {"type": ["number", "null"]}
+            },
+            "required": ["id", "source", "watts", "calibratedWatts"]
+          }
+        },
+        "averages": {"type": "object", "description": "Mean of combined raw watts in trailing 5s, 30s and 60s sample-time windows."},
+        "calibratedAverages": {"type": "object", "description": "Mean of per-tick combined watts in those windows, using the current CPU and GPU factors on each tick."}
+      }
+    },
     "tailscale": {"type": "object"},
     "internet": {
       "type": "object",
@@ -254,6 +297,16 @@
   "block_shapes": {
     "power": {
       "watts": "number|null",
+      "cpuWatts": "number|null",
+      "gpuWatts": "number|null",
+      "calibratedWatts": "number|null",
+      "calibratedCpuWatts": "number|null",
+      "calibratedGpuWatts": "number|null",
+      "calibration": "object",
+      "gpuCalibration": "object",
+      "gpuDevices": "array",
+      "averages": "object",
+      "calibratedAverages": "object",
       "sources": "array",
       "ts": "integer",
       "firstMissingSignal": "string|null"

@@ -64,12 +64,34 @@ fn sysfs_fan_percent(device: &PathBuf) -> Option<f64> {
     None
 }
 
+fn record_hwmon_power(device: &std::path::Path, row: &mut serde_json::Map<String, Value>) {
+    let Ok(entries) = fs::read_dir(device.join("hwmon")) else { return };
+    let mut hwmons: Vec<_> = entries.flatten().filter_map(|entry| {
+        let name = entry.file_name();
+        let index = name.to_str()?.strip_prefix("hwmon")?.parse::<u32>().ok()?;
+        Some((index, entry.path()))
+    }).collect();
+    hwmons.sort_unstable();
+    for attribute in ["power1_average", "power1_input"] {
+        for (_, hwmon) in &hwmons {
+            let path = hwmon.join(attribute);
+            if let Ok(microwatts) = read_numeric(&path) {
+                if microwatts >= 0.0 {
+                    row.insert("powerWatts".into(), json!(microwatts / 1_000_000.0));
+                    row.insert("powerSourcePath".into(), json!(input_identity(&path)));
+                    return;
+                }
+            }
+        }
+    }
+}
+
 fn nvidia_at(pci: Option<&str>) -> Option<NvidiaGpuCache> {
     let mut command = Command::new("nvidia-smi");
     if let Some(pci) = pci {
         command.args(["-i", pci]);
     }
-    command.args(["--query-gpu=uuid,utilization.gpu,temperature.gpu,fan.speed,memory.used,memory.total", "--format=csv,noheader,nounits"])
+    command.args(["--query-gpu=uuid,utilization.gpu,temperature.gpu,fan.speed,memory.used,memory.total,power.draw", "--format=csv,noheader,nounits"])
         .stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = command.spawn().ok()?;
     let status = match crate::shared::child_wait::until(&mut child, Instant::now() + Duration::from_millis(900)).ok()? {
@@ -118,6 +140,10 @@ pub(super) fn collect(cache: &mut HardwareCache, hardware: Option<&Value>) -> (V
         let (Some(id), Some(vendor), Some(source)) = (spec.get("id").and_then(Value::as_str), spec.get("vendor").and_then(Value::as_str), spec.get("source").and_then(Value::as_str)) else { continue };
         let mut row = serde_json::Map::new();
         row.insert("id".into(), json!(id)); row.insert("vendor".into(), json!(vendor));
+        let power_source = crate::shared::primitives::declared_gpu_power_source(spec);
+        if let Some(source) = power_source {
+            row.insert("powerSource".into(), json!(source));
+        }
         // Keep the declared slots, but do not attribute readings to either
         // card when their shared vendor selector cannot distinguish them.
         if let Some(selector) = spec["card_match"].as_str().filter(|s| s.starts_with("vendor:")) {
@@ -132,6 +158,9 @@ pub(super) fn collect(cache: &mut HardwareCache, hardware: Option<&Value>) -> (V
         match source {
             "i915-rc6" => {
                 let Some(device) = sysfs_device(spec) else { devices.push(Value::Object(row)); continue };
+                if power_source == Some("drm-hwmon") {
+                    record_hwmon_power(&device, &mut row);
+                }
                 // sysfs_device returns cardN/device, not the resolved PCI path.
                 let Some(card) = device.parent() else { devices.push(Value::Object(row)); continue };
                 if let Some(rc6_ms) = clean_optional_text(&card.join("gt/gt0/rc6_residency_ms")).and_then(|value| value.parse::<u64>().ok()) {
@@ -149,6 +178,9 @@ pub(super) fn collect(cache: &mut HardwareCache, hardware: Option<&Value>) -> (V
             }
             "drm-sysfs" => {
                 let Some(device) = sysfs_device(spec) else { devices.push(Value::Object(row)); continue };
+                if power_source == Some("drm-hwmon") {
+                    record_hwmon_power(&device, &mut row);
+                }
                 for (file, key) in [("gpu_busy_percent", "utilizationPercent"), ("mem_info_vram_used", "memoryUsedBytes"), ("mem_info_vram_total", "memoryTotalBytes")] {
                     if let Some(value) = clean_optional_text(&device.join(file)).and_then(|value| value.parse::<u64>().ok()) { row.insert(key.into(), json!(value)); }
                 }
@@ -161,21 +193,26 @@ pub(super) fn collect(cache: &mut HardwareCache, hardware: Option<&Value>) -> (V
                 readings.extend(good); unavailable.extend(bad);
             }
             "nvidia-smi" => {
-                let pci = match spec["card_match"].as_str() {
-                    Some(selector) if selector.starts_with("pci:") => Some(&selector[4..]),
-                    Some(selector) if selector.strip_prefix("vendor:") == Some(vendor) => None,
+                let selector = spec["card_match"].as_str().unwrap_or_default();
+                let pci = match selector {
+                    selector if selector.starts_with("pci:") => Some(&selector[4..]),
+                    selector if selector.strip_prefix("vendor:") == Some(vendor) => None,
                     _ => {
                         devices.push(Value::Object(row));
                         continue;
                     }
                 };
-                let needs_refresh = cache.nvidia.get(id).map_or(true, |(instant, _)| instant.elapsed() >= Duration::from_secs(60));
+                let needs_refresh = cache.nvidia.get(selector).map_or(true, |(instant, _)| instant.elapsed() >= Duration::from_secs(5));
                 if needs_refresh {
                     // Record failures too, so a failed command cannot spawn at 1 Hz.
-                    cache.nvidia.insert(id.to_owned(), (Instant::now(), nvidia_at(pci)));
+                    cache.nvidia.insert(selector.to_owned(), (Instant::now(), nvidia_at(pci)));
                 }
-                if let Some((_, Some(sample))) = cache.nvidia.get(id) {
+                if let Some((_, Some(sample))) = cache.nvidia.get(selector) {
                     row.extend(sample.metrics.clone());
+                    if power_source != Some("nvidia-smi") {
+                        row.remove("powerWatts");
+                        row.remove("powerSourcePath");
+                    }
                     if let Some(reading) = sample.temperatures.first() { row.insert("temperatureCelsius".into(), json!(reading.celsius)); }
                     readings.extend(sample.temperatures.iter().cloned());
                     unavailable.extend(sample.temperature_unavailable.iter().cloned());
