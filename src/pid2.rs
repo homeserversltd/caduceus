@@ -141,6 +141,15 @@ pub fn reset_gate() -> Result<bool, String> {
 }
 
 pub fn enable(raw: &[u8]) -> Result<Value, String> {
+    register_envelope(raw, true)
+}
+
+/// Save the declared envelope without enabling a paused or new routine.
+pub fn save_envelope_preserving_enabled(raw: &[u8]) -> Result<Value, String> {
+    register_envelope(raw, false)
+}
+
+fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, String> {
     let envelope: Value = serde_json::from_slice(raw).map_err(|e| format!("pid2-invalid-json: {e}"))?;
     if envelope.get("schema").and_then(Value::as_str) != Some(SCHEMA) {
         return Err(format!("pid2-schema-desync: expected {SCHEMA}, observed {}", envelope.get("schema").unwrap_or(&Value::Null)));
@@ -163,16 +172,30 @@ pub fn enable(raw: &[u8]) -> Result<Value, String> {
     let mut db = crate::stats::open_db()?.lock().map_err(|_| "pid2-database-lock-poisoned")?;
     tables(&db)?;
     let tx=db.transaction().map_err(|e|e.to_string())?;
-    let previous:Option<Vec<u8>>=tx.query_row("SELECT envelope FROM pid2_registrations WHERE routine_id=?1",[id],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
-    let prior = previous.as_deref().map(|raw| declared::stored(raw, seat)).transpose()?;
+    let previous: Option<(bool, Vec<u8>)> = tx.query_row(
+        "SELECT enabled=1,envelope FROM pid2_registrations WHERE routine_id=?1", [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    ).optional().map_err(|e| e.to_string())?;
+    let previous_raw = previous.as_ref().map(|(_, raw)| raw.as_slice());
+    let prior = previous_raw.map(|raw| declared::stored(raw, seat)).transpose()?;
+    let enabled = activate || previous.as_ref().is_some_and(|(enabled, _)| *enabled);
     // An enabled legacy row with the same declared content is not a new registration.
     let declared_changed = prior.as_ref().is_some_and(|prior| prior != &envelope);
-    let changed=tx.execute("INSERT INTO pid2_registrations(routine_id,enabled,envelope,registered_at) VALUES(?1,1,?2,?3) ON CONFLICT(routine_id) DO UPDATE SET enabled=1,envelope=excluded.envelope,registered_at=excluded.registered_at WHERE enabled<>1 OR ?4", params![id, projected.as_bytes(), now(), declared_changed]).map_err(|e| e.to_string())?;
-    // On explicit re-enable, normalize a legacy row without changing its
-    // registration time or waking the solver for an unchanged routine.
-    if changed == 0 && previous.as_deref().is_some_and(|raw| raw != projected.as_bytes()) {
-        tx.execute("UPDATE pid2_registrations SET envelope=?2 WHERE routine_id=?1", params![id, projected.as_bytes()]).map_err(|e| e.to_string())?;
-    }
+    let changed = if activate {
+        let changed = tx.execute("INSERT INTO pid2_registrations(routine_id,enabled,envelope,registered_at) VALUES(?1,1,?2,?3) ON CONFLICT(routine_id) DO UPDATE SET enabled=1,envelope=excluded.envelope,registered_at=excluded.registered_at WHERE enabled<>1 OR ?4", params![id, projected.as_bytes(), now(), declared_changed]).map_err(|e| e.to_string())?;
+        // Normalize a legacy row without re-registering or waking the solver.
+        if changed == 0 && previous_raw.is_some_and(|raw| raw != projected.as_bytes()) {
+            tx.execute("UPDATE pid2_registrations SET envelope=?2 WHERE routine_id=?1", params![id, projected.as_bytes()]).map_err(|e| e.to_string())?;
+        }
+        changed
+    } else {
+        tx.execute(
+            "INSERT INTO pid2_registrations(routine_id,enabled,envelope,registered_at) VALUES(?1,0,?2,?3)
+             ON CONFLICT(routine_id) DO UPDATE SET envelope=excluded.envelope
+             WHERE pid2_registrations.envelope<>excluded.envelope",
+            params![id, projected.as_bytes(), now()],
+        ).map_err(|e| e.to_string())?
+    };
     let mut removed_routes=0;
     if declared_changed {
         tx.execute("DELETE FROM pid2_lines WHERE routine_id=?1 AND state<>'Observed'",[id]).map_err(|e|e.to_string())?;
@@ -196,8 +219,9 @@ pub fn enable(raw: &[u8]) -> Result<Value, String> {
     drop(process_guard);
     drop(action_guard);
     if removed_routes!=0 {let _=crate::stats::poke(crate::stats::IndicatorBlock::Vpn);}
-    if changed != 0 { events::notify_routine(id)?; solver::deed("enable",id,"success",None); }
-    Ok(json!({"ok":true,"routine_id":id,"enabled":true,"changed":changed!=0,"readback":status(id)?}))
+    if (activate && changed != 0) || (enabled && declared_changed) { events::notify_routine(id)?; }
+    if activate && changed != 0 { solver::deed("enable",id,"success",None); }
+    Ok(json!({"ok":true,"routine_id":id,"enabled":enabled,"changed":changed!=0,"readback":status(id)?}))
 }
 
 pub fn disable(id: &str) -> Result<Value, String> {

@@ -15,6 +15,62 @@ fn unavailable(signal: &str) -> Failure {
     (StatusCode::SERVICE_UNAVAILABLE, json!({"ok": false, "signal": signal}))
 }
 
+fn invalid_nap(signal: &str) -> Failure {
+    (StatusCode::UNPROCESSABLE_ENTITY, json!({"ok": false, "signal": signal}))
+}
+
+fn nap_failure(signal: &str, error: String) -> Failure {
+    (StatusCode::SERVICE_UNAVAILABLE, json!({"ok": false, "signal": signal, "error": error}))
+}
+
+fn extract_nap_filter(status: &Value) -> Value {
+    status.pointer("/registration/envelope/routine/stages/0/do/0/payload/filter")
+        .filter(|filter| filter.is_object()).cloned().unwrap_or(Value::Null)
+}
+
+fn normalize_nap_filter(raw: &Value) -> Result<Option<Value>, Failure> {
+    if raw.is_null() {
+        return Ok(None);
+    }
+    let invalid = || invalid_nap("invalid-nap-filter");
+    let fields = raw.as_object().ok_or_else(invalid)?;
+    let mut normalized = serde_json::Map::new();
+    for key in ["keep_patterns", "drop_sources", "drop_patterns"] {
+        if let Some(value) = fields.get(key).filter(|value| !value.is_null()) {
+            value.as_array().filter(|items| {
+                items.iter().all(|item| item.as_str().is_some_and(|text| !text.is_empty()))
+            }).ok_or_else(invalid)?;
+            normalized.insert(key.into(), value.clone());
+        }
+    }
+    if let Some(value) = fields.get("max_batch").filter(|value| !value.is_null()) {
+        let max_batch = value.as_u64().filter(|cap| *cap >= 1).ok_or_else(invalid)?;
+        normalized.insert("max_batch".into(), json!(max_batch));
+    }
+    Ok((!normalized.is_empty()).then_some(Value::Object(normalized)))
+}
+
+fn build_nap_routine_envelope(filter: Option<&Value>) -> Result<Vec<u8>, Failure> {
+    let mut envelope: Value = serde_json::from_str(NAP_ROUTINE_ENVELOPE)
+        .map_err(|error| nap_failure("nap-routine-envelope-invalid", error.to_string()))?;
+    let payload = envelope.pointer_mut("/routine/stages/0/do/0/payload")
+        .ok_or_else(|| unavailable("nap-routine-envelope-invalid"))?;
+    *payload = filter.map_or_else(|| json!({}), |filter| json!({"filter": filter}));
+    serde_json::to_vec(&envelope)
+        .map_err(|error| nap_failure("nap-routine-envelope-invalid", error.to_string()))
+}
+
+fn read_nap_status() -> Result<Value, Failure> {
+    crate::pid2::status("nap").map_err(|error| nap_failure("nap-status-readback-failed", error))
+}
+
+fn nap_status() -> Result<Value, Failure> {
+    let mut status = read_nap_status()?;
+    status["filter"] = extract_nap_filter(&status);
+    status["ok"] = Value::Bool(true);
+    Ok(status)
+}
+
 // Keep the staff document intact: a successful memory document has no `ok`.
 fn crossing(verb: &str, args: Value) -> Result<(bool, Value), Failure> {
     let reply = crate::gate::snake::crossing_path_with_timeout(
@@ -60,6 +116,12 @@ fn choose(body: &Value) -> Result<Value, Failure> {
     {
         return Err((StatusCode::SERVICE_UNAVAILABLE, check));
     }
+    let nap_envelope = if enable_nap {
+        let filter = extract_nap_filter(&read_nap_status()?);
+        Some(build_nap_routine_envelope(filter.is_object().then_some(&filter))?)
+    } else {
+        None
+    };
     // Update only the named leaf under the sole writer's lock, preserving the
     // entire existing declaration and every unknown sibling field.
     let (_, changed) = config::update_block_json("local_ai", |current| {
@@ -68,8 +130,8 @@ fn choose(body: &Value) -> Result<Value, Failure> {
         fields.insert("edition".into(), wanted);
         Ok(Some(local_ai))
     }).map_err(|signal| unavailable(&signal))?;
-    let (nap, signal) = if enable_nap {
-        (crate::pid2::enable(NAP_ROUTINE_ENVELOPE.as_bytes()), "nap-routine-enable-failed")
+    let (nap, signal) = if let Some(envelope) = nap_envelope {
+        (crate::pid2::enable(&envelope), "nap-routine-enable-failed")
     } else {
         // Disabling an unregistered routine already succeeds as a no-op.
         (crate::pid2::disable("nap"), "nap-routine-disable-failed")
@@ -134,19 +196,35 @@ pub async fn edition_http(body: Value) -> Response {
 }
 
 fn toggle_nap(body: &Value) -> Result<Value, Failure> {
-    let enabled = body.get("enabled").and_then(Value::as_bool).ok_or_else(|| {
-        (
-            StatusCode::UNPROCESSABLE_ENTITY,
-            json!({"ok": false, "signal": "invalid-nap-enabled"}),
-        )
-    })?;
+    let body = body.as_object()
+        .filter(|fields| fields.contains_key("enabled") || fields.contains_key("filter"))
+        .ok_or_else(|| invalid_nap("invalid-nap-request"))?;
+    let enabled = body.get("enabled")
+        .map(|value| value.as_bool().ok_or_else(|| invalid_nap("invalid-nap-enabled")))
+        .transpose()?;
+    let filter = body.get("filter").map(normalize_nap_filter).transpose()?;
     let _guard = EDITION.try_lock().map_err(|_| {
         (
             StatusCode::CONFLICT,
             json!({"ok": false, "signal": "edition-change-in-progress"}),
         )
     })?;
-    let (result, signal) = if enabled {
+    let status = read_nap_status()?;
+    let currently_enabled = status.pointer("/registration/enabled").and_then(Value::as_bool) == Some(true);
+    let filter_provided = filter.is_some();
+    let target_filter = filter.unwrap_or_else(|| {
+        let filter = extract_nap_filter(&status);
+        filter.is_object().then_some(filter)
+    });
+
+    if enabled == Some(false) {
+        if filter_provided {
+            let envelope = build_nap_routine_envelope(target_filter.as_ref())?;
+            crate::pid2::save_envelope_preserving_enabled(&envelope)
+                .map_err(|error| nap_failure("nap-routine-save-failed", error))?;
+        }
+        crate::pid2::disable("nap").map_err(|error| nap_failure("nap-routine-disable-failed", error))?;
+    } else {
         let current = memory()?;
         if current["state"].as_str() != Some("on") {
             let signal = if current["reason"].as_str() == Some("drive_required") {
@@ -156,25 +234,27 @@ fn toggle_nap(body: &Value) -> Result<Value, Failure> {
             };
             return Err((StatusCode::CONFLICT, json!({"ok": false, "signal": signal})));
         }
-        (
-            crate::pid2::enable(NAP_ROUTINE_ENVELOPE.as_bytes()),
-            "nap-routine-enable-failed",
-        )
-    } else {
-        (crate::pid2::disable("nap"), "nap-routine-disable-failed")
-    };
-    result.map_err(|error| {
-        (StatusCode::SERVICE_UNAVAILABLE, json!({"ok": false, "signal": signal, "error": error}))
-    })?;
+        let envelope = build_nap_routine_envelope(target_filter.as_ref())?;
+        if enabled == Some(true) || currently_enabled {
+            crate::pid2::enable(&envelope).map_err(|error| nap_failure("nap-routine-enable-failed", error))?;
+        } else {
+            crate::pid2::save_envelope_preserving_enabled(&envelope)
+                .map_err(|error| nap_failure("nap-routine-save-failed", error))?;
+        }
+    }
 
-    let mut status = crate::pid2::status("nap").map_err(|error| {
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            json!({"ok": false, "signal": "nap-status-readback-failed", "error": error}),
-        )
-    })?;
-    status["ok"] = Value::Bool(true);
-    Ok(status)
+    nap_status()
+}
+
+pub async fn nap_status_http() -> Response {
+    if !crate::gate::roster_allows("GET", "local-ai/nap").unwrap_or(false) {
+        return crate::gate::api_error("local-ai/nap").into_response();
+    }
+    match crate::gate::blocking_task("local-ai/nap", nap_status).await {
+        Ok(Ok(value)) => Json(value).into_response(),
+        Ok(Err((status, value))) => (status, Json(value)).into_response(),
+        Err(error) => error.into_response(),
+    }
 }
 
 pub async fn nap_toggle_http(body: Value) -> Response {
