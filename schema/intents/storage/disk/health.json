@@ -1,0 +1,43 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/disk/health",
+  "payload": {
+    "fields": {
+      "device": {"type": "string", "meaning": "Literal /dev path to observe; a partition path is resolved to its whole disk.", "pattern": "^/dev/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", "maxLength": 133}
+    },
+    "required": ["device"]
+  },
+  "exousia": true,
+  "mutation_allowed": false,
+  "returns": {
+    "device": {"type": "string", "meaning": "Accepted device path from the request."},
+    "wholeDisk": {"type": "string", "meaning": "Resolved whole-disk /dev path used for the observation."},
+    "model": {"type": ["string", "null"], "meaning": "Whole-disk model, or null when unobserved."},
+    "serial": {"type": ["string", "null"], "meaning": "Whole-disk serial number, or null when unobserved."},
+    "transport": {"type": ["string", "null"], "meaning": "Whole-disk transport, or null when unobserved."},
+    "status": {"type": "string", "enum": ["passed", "failed", "unavailable"], "meaning": "Observed SMART health result, or unavailable if it could not be read."},
+    "smartSupported": {"type": "boolean", "meaning": "Whether the drive and its transport expose SMART to this lookup."},
+    "smartPassed": {"type": ["boolean", "null"], "meaning": "SMART health pass flag, or null when unavailable."},
+    "temperatureC": {"type": ["integer", "null"], "meaning": "SMART temperature in degrees Celsius, or null when unavailable."},
+    "powerOnHours": {"type": ["integer", "null"], "meaning": "SMART power-on hours, or null when unavailable."},
+    "reallocatedSectors": {"type": ["integer", "null"], "meaning": "SMART reallocated sector count, or null when unavailable."},
+    "ioErrorCount": {"type": ["integer", "null"], "meaning": "Whole-disk I/O error count from sysfs when readable, independently of SMART; otherwise null."},
+    "summary": {"type": "string", "meaning": "Plain-language summary of the SMART result and any observed I/O errors."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First refusal or observation command failure; none for a completed lookup, including a failed SMART result or a drive that does not expose SMART.",
+      "enum": [
+        "agathodaimon-disk-request-invalid",
+        "agathodaimon-disk-device-invalid",
+        "agathodaimon-disk-device-unobservable",
+        "agathodaimon-disk-block-device-required",
+        "agathodaimon-disk-system-device-refused",
+        "agathodaimon-disk-root-required",
+        "agathodaimon-disk-command-start-refused",
+        "agathodaimon-disk-command-timeout",
+        "agathodaimon-disk-command-failed",
+        "none"
+      ]
+    }
+  }
+}
