@@ -46,7 +46,21 @@ pub(super) fn deed(verb: &str, target: &str, outcome: &str, signal: Option<&str>
 
 fn unit_entry(unit: &str) -> Result<&'static Value, String> {
     let seat = crate::routes::leaf_schema::declaration(super::SCHEMA).ok_or("pid2-schema-seat-missing")?;
-    seat.get("unit_enum").and_then(Value::as_array).and_then(|a| a.iter().find(|x| x.get("unit").and_then(Value::as_str)==Some(unit))).ok_or_else(|| "pid2-unit-not-declared".into())
+    if let Some(entry) = seat.get("unit_enum").and_then(Value::as_array)
+        .and_then(|entries| entries.iter().find(|entry| entry["unit"].as_str() == Some(unit)))
+    {
+        return Ok(entry);
+    }
+    #[cfg(any(
+        leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe,
+        leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id
+    ))]
+    if unit.strip_suffix(".service").is_some_and(crate::routes::xenia_support::store::has_blob_guest) {
+        static BLOB_GUEST: std::sync::LazyLock<Value> =
+            std::sync::LazyLock::new(|| json!({"scope": "system", "observe_only": false}));
+        return Ok(&BLOB_GUEST);
+    }
+    Err("pid2-unit-not-declared".into())
 }
 pub(super) fn unit_scope(unit: &str) -> Result<String, String> {
     unit_entry(unit)?.get("scope").and_then(Value::as_str).map(str::to_owned).ok_or_else(||"pid2-unit-scope-missing".into())
@@ -893,9 +907,8 @@ fn stage_inner(routine: &str, stage: &Value, senses: &super::events::Senses, vis
         let scope = match unit_scope(unit) { Ok(scope)=>scope, Err(reason)=>{ ordered.push(Err(("Held".into(),format!("{unit}: {reason}")))); continue; } };
         if !senses.online(&scope) { ordered.push(Err(("Held".into(),format!("{unit}: pid2-systemd-sense-unavailable")))); continue; }
         if action.get("scope").and_then(Value::as_str).is_some_and(|declared|declared!=scope) { ordered.push(Err(("Held".into(),format!("{unit}: pid2-unit-scope-mismatch")))); continue; }
-        // A repeated unit shares one attempt. The schema seat bounds the
-        // number of distinct units, so one slow unit cannot create an
-        // unbounded worker fan or delay another declared unit's attempt.
+        // A repeated unit shares one attempt. Independent units in this
+        // stage need not wait for each other's starts.
         let index=units.iter().position(|(name,existing_scope)|name==unit && existing_scope==&scope).unwrap_or_else(|| {units.push((unit.to_owned(),scope)); units.len()-1});
         ordered.push(Ok(index));
     }

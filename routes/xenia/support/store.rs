@@ -395,6 +395,15 @@ pub fn read() -> Result<House> {
             "Restore a JSON config with a tabs object.",
         ));
     }
+    Ok(House {
+        config,
+        register: read_register()?,
+    })
+}
+
+// Atomic register replacement permits a non-perturbing PID 2 lookup without
+// the paired config transaction or a launcher/runtime observation.
+fn read_register() -> Result<Value> {
     let register = match fs::read(config::path(REGISTER)) {
         Ok(bytes) => serde_json::from_slice(&bytes)
             .map_err(|e| observation("A", REGISTER, format!("register-json-invalid: {e}")))?,
@@ -423,7 +432,46 @@ pub fn read() -> Result<House> {
             ));
         }
     }
-    Ok(House { config, register })
+    Ok(register)
+}
+
+#[cfg(leaf_pid2)]
+fn blob_guest_id(entry: &Value) -> Option<&str> {
+    let source = entry.get("source")?;
+    let release = source.get("kind").is_none_or(|kind| kind.as_str() == Some("release"))
+        && source.get("release_repo").and_then(Value::as_str).is_some_and(|repo| !repo.is_empty());
+    if release && entry["kind"].as_str() == Some("cartridge-process") {
+        entry["id"].as_str()
+    } else {
+        None
+    }
+}
+
+#[cfg(leaf_pid2)]
+pub(crate) fn blob_guest_unit(entry: &Value) -> Option<String> {
+    blob_guest_id(entry).map(|id| format!("{id}.service"))
+}
+
+#[cfg(leaf_pid2)]
+pub(crate) fn has_blob_guest(id: &str) -> bool {
+    read_register().is_ok_and(|register| {
+        register["xenoi"].get(id).and_then(blob_guest_id) == Some(id)
+    })
+}
+
+#[cfg(leaf_pid2)]
+pub(crate) fn blob_guest_units() -> Result<(i64, Vec<String>)> {
+    // Wait for any in-flight install/rollback before taking a durable slot
+    // snapshot. Release this lock before PID 2 takes its own action locks.
+    let _xenia = xenia_lock()?;
+    let register = read_register()?;
+    let written_at = register["written_at"].as_i64()
+        .ok_or_else(|| observation("A", "register.written_at", "register-timestamp-invalid"))?;
+    let mut units: Vec<_> = register["xenoi"].as_object().into_iter()
+        .flat_map(|entries| entries.values().filter_map(blob_guest_unit))
+        .collect();
+    units.sort_unstable();
+    Ok((written_at, units))
 }
 
 pub fn snapshot() -> Result<House> {

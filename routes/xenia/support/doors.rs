@@ -118,6 +118,23 @@ fn finish(
     (status, Json(value))
 }
 
+#[cfg(leaf_pid2)]
+fn reconcile_pid2_guests(removed: Option<String>) {
+    // Queue before entering the blocking pool: pending reconciles must not
+    // crowd out a Xenia request the PID 2 action holder is waiting for.
+    static QUEUE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    tokio::spawn(async move {
+        let _turn = QUEUE.lock().await;
+        let _ = tokio::task::spawn_blocking(move || {
+            let result = removed.map(crate::pid2::xenia_guests::note_removed).transpose()
+                .and_then(|_| crate::pid2::sync_xenia_guests_routine());
+            if let Err(error) = result {
+                crate::pid2::xenia_guests::report_failure(&error);
+            }
+        }).await;
+    });
+}
+
 async fn mutation_or_validation(body: Body, mutate: bool) -> Reply {
     let started = Instant::now();
     let body = input(body);
@@ -140,6 +157,10 @@ async fn mutation_or_validation(body: Body, mutate: bool) -> Reply {
             Ok(json!({"entry": candidate.entry, "tabs": candidate.row, "observed": candidate.observed, "translated": candidate.translated}))
         }
     }).await.unwrap_or_else(|error| Err(observation("transaction", "worker", error.to_string())));
+    #[cfg(leaf_pid2)]
+    if mutate && result.is_ok() {
+        reconcile_pid2_guests(None);
+    }
     let verb = if mutate { "admitted" } else { "admissible" };
     finish(
         &id,
@@ -377,6 +398,10 @@ pub async fn remove(body: Body) -> Reply {
     })
     .await
     .unwrap_or_else(|error| Err(observation("transaction", "worker", error.to_string())));
+    #[cfg(leaf_pid2)]
+    if let Ok(value) = &result {
+        reconcile_pid2_guests(value.get("entry").and_then(store::blob_guest_unit));
+    }
     finish(
         &id,
         "remove",

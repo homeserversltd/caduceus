@@ -46,6 +46,9 @@ pub mod schedule;
 const SCHEMA: &str = "caduceus.pid2.routine.v1";
 const STILLNESS_ROUTINE: &str = "hermes-stillness";
 const STILLNESS_SCHEDULE: &str = "hermes-update-at-stillness";
+const XENIA_GUESTS: &str = "xenia-guests";
+static REMOVED_XENIA_UNITS: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
 
 fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
@@ -144,6 +147,60 @@ pub fn enable(raw: &[u8]) -> Result<Value, String> {
     register_envelope(raw, true)
 }
 
+#[cfg(any(
+    leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe,
+    leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id
+))]
+pub(crate) mod xenia_guests {
+    use super::*;
+
+    // The HTTP worker reports removal even if the later register snapshot
+    // already includes a re-admission of that same name.
+    pub(crate) fn note_removed(unit: String) -> Result<(), String> {
+        REMOVED_XENIA_UNITS.lock().map_err(|_| "pid2-xenia-removals-lock-poisoned")?.insert(unit);
+        Ok(())
+    }
+
+    pub(crate) fn report_failure(error: &str) {
+        let signal: String = error.split(':').next().unwrap_or_default().chars().take(80).collect();
+        solver::deed("reconcile", XENIA_GUESTS, "held", Some(&signal));
+    }
+}
+
+#[cfg(any(
+    leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe,
+    leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id
+))]
+pub fn sync_xenia_guests_routine() -> Result<(), String> {
+    static RECONCILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _reconcile = RECONCILE.lock().map_err(|_| "pid2-xenia-reconcile-lock-poisoned")?;
+    let (written_at, units) = crate::routes::xenia_support::store::blob_guest_units()
+        .map_err(|error| format!("pid2-xenia-register: {}", error.message))?;
+    if units.is_empty() {
+        // An absent registration is already disabled.
+        return disable(XENIA_GUESTS).map(|_| ());
+    }
+    // The snapshot's timestamp is stable when multiple jobs see the same input.
+    let timestamp = chrono::DateTime::from_timestamp(written_at, 0)
+        .ok_or("pid2-xenia-register-timestamp-invalid")?
+        .to_rfc3339();
+    let actions: Vec<_> = units.into_iter().map(|unit| json!({"unit": unit})).collect();
+    let envelope = json!({
+        "schema": SCHEMA,
+        "intent_id": "homeserver-xenia-guests",
+        "transition": "enable",
+        "version": "1.0.0",
+        "timestamp": timestamp,
+        "routine": {"routine_id": XENIA_GUESTS, "stages": [
+            {"line": "vault-opened", "needs": [{"kind": "await-mount", "path": "/vault"}]},
+            {"line": "guests-released", "needs": [{"kind": "await-line", "line": "vault-opened", "value": "true"}],
+             "actions": actions}
+        ]}
+    });
+    let bytes = serde_json::to_vec(&envelope).map_err(|error| error.to_string())?;
+    enable(&bytes).map(|_| ())
+}
+
 /// Save the declared envelope without enabling a paused or new routine.
 pub fn save_envelope_preserving_enabled(raw: &[u8]) -> Result<Value, String> {
     register_envelope(raw, false)
@@ -214,12 +271,30 @@ fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, String> {
         removed_routes=tx.execute("DELETE FROM pid2_route_steps WHERE routine_id=?1",[id]).map_err(|e|e.to_string())?;
         tx.execute("DELETE FROM pid2_block_removals WHERE routine_id=?1",[id]).map_err(|e|e.to_string())?;
     }
-    tx.commit().map_err(|e|e.to_string())?;
+    // A remove and re-admit can leave the same envelope. Retire that unit's
+    // old program state even then, without rearming other guests' attempts.
+    let mut removed_units = if activate && id == XENIA_GUESTS {
+        Some(REMOVED_XENIA_UNITS.lock().map_err(|_| "pid2-xenia-removals-lock-poisoned")?)
+    } else {
+        None
+    };
+    let mut retired_programs = 0;
+    if let Some(units) = &removed_units {
+        for unit in units.iter() {
+            retired_programs += tx.execute(
+                "DELETE FROM pid2_programs WHERE routine_id=?1 AND unit=?2 AND scope='system'",
+                params![id, unit],
+            ).map_err(|error| error.to_string())?;
+        }
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    if let Some(units) = removed_units.as_mut() { units.clear(); }
+    drop(removed_units);
     drop(db);
     drop(process_guard);
     drop(action_guard);
     if removed_routes!=0 {let _=crate::stats::poke(crate::stats::IndicatorBlock::Vpn);}
-    if (activate && changed != 0) || (enabled && declared_changed) { events::notify_routine(id)?; }
+    if (activate && changed != 0) || (enabled && declared_changed) || retired_programs != 0 { events::notify_routine(id)?; }
     if activate && changed != 0 { solver::deed("enable",id,"success",None); }
     Ok(json!({"ok":true,"routine_id":id,"enabled":enabled,"changed":changed!=0,"readback":status(id)?}))
 }
@@ -229,11 +304,22 @@ pub fn disable(id: &str) -> Result<Value, String> {
     let _walk=walk_lock()?;
     let action_guard=ACTION_LOCK.lock().map_err(|_|"pid2-action-lock-poisoned")?;
     let process_guard=process_action_lock()?;
-    let db = crate::stats::open_db()?.lock().map_err(|_| "pid2-database-lock-poisoned")?;
+    let mut db = crate::stats::open_db()?.lock().map_err(|_| "pid2-database-lock-poisoned")?;
     tables(&db)?;
-    let changed = db.execute("UPDATE pid2_registrations SET enabled=0 WHERE routine_id=?1 AND enabled<>0", [id]).map_err(|e| e.to_string())?;
-    let removed = db.execute("DELETE FROM pid2_route_steps WHERE routine_id=?1",[id]).map_err(|e|e.to_string())?;
-    db.execute("DELETE FROM pid2_block_removals WHERE routine_id=?1",[id]).map_err(|e|e.to_string())?;
+    let tx = db.transaction().map_err(|e| e.to_string())?;
+    let changed = tx.execute("UPDATE pid2_registrations SET enabled=0 WHERE routine_id=?1 AND enabled<>0", [id]).map_err(|e| e.to_string())?;
+    let removed = tx.execute("DELETE FROM pid2_route_steps WHERE routine_id=?1",[id]).map_err(|e|e.to_string())?;
+    tx.execute("DELETE FROM pid2_block_removals WHERE routine_id=?1",[id]).map_err(|e|e.to_string())?;
+    let mut removed_units = if id == XENIA_GUESTS {
+        let units = REMOVED_XENIA_UNITS.lock().map_err(|_| "pid2-xenia-removals-lock-poisoned")?;
+        tx.execute("DELETE FROM pid2_programs WHERE routine_id=?1", [id]).map_err(|e| e.to_string())?;
+        Some(units)
+    } else {
+        None
+    };
+    tx.commit().map_err(|e| e.to_string())?;
+    if let Some(units) = removed_units.as_mut() { units.clear(); }
+    drop(removed_units);
     drop(db);
     drop(process_guard);
     drop(action_guard);

@@ -111,7 +111,7 @@ fn unit_path(unit: &str) -> String {
     let label: String = unit.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("_{b:02x}") }).collect();
     format!("/org/freedesktop/systemd1/unit/{label}")
 }
-// The action enum is fixed; observe-unit adds enabled routine names dynamically.
+// Static units and units named by enabled routines share the same subscriptions.
 #[derive(Default)]
 struct UnitSets {
     scopes: HashMap<String,HashSet<String>>,
@@ -151,11 +151,17 @@ fn refresh_units()->Result<(),String> {
             for row in rows {
                 let (routine,raw)=row.map_err(|e|e.to_string())?;
                 let envelope:Value=match serde_json::from_slice(&raw) {Ok(value)=>value,Err(_)=>{let name:String=routine.chars().take(48).collect();eprintln!("pid2-unit-config-invalid routine_prefix={name:?} routine_bytes={} routine_md5={:x}",routine.len(),md5::compute(routine.as_bytes()));continue;}};
-                for need in envelope.pointer("/routine/stages").and_then(Value::as_array).into_iter().flatten().flat_map(|s|["needs","until"].into_iter().flat_map(move |key|s.get(key).and_then(Value::as_array).into_iter().flatten())) {
-                    if need.get("kind").and_then(Value::as_str)==Some("observe-unit") {
-                        if let Some(name)=need.get("unit").and_then(Value::as_str) {
-                            let scope=need.get("scope").and_then(Value::as_str).unwrap_or("system");
-                            if matches!(scope,"system"|"owner") {sets.entry(scope.to_owned()).or_default().insert(name.to_owned());}
+                for stage in envelope.pointer("/routine/stages").and_then(Value::as_array).into_iter().flatten() {
+                    let observed = ["needs", "until"].into_iter()
+                        .flat_map(|key| stage.get(key).and_then(Value::as_array).into_iter().flatten())
+                        .filter(|need| need["kind"].as_str() == Some("observe-unit"));
+                    let actions = stage.get("actions").and_then(Value::as_array).into_iter().flatten();
+                    for declaration in observed.chain(actions) {
+                        if let Some(name) = declaration["unit"].as_str() {
+                            let scope = declaration["scope"].as_str().unwrap_or("system");
+                            if matches!(scope, "system" | "owner") {
+                                sets.entry(scope.to_owned()).or_default().insert(name.to_owned());
+                            }
                         }
                     }
                 }
