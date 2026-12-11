@@ -404,6 +404,8 @@ pub fn read() -> Result<House> {
 // Atomic register replacement permits a non-perturbing PID 2 lookup without
 // the paired config transaction or a launcher/runtime observation.
 fn read_register() -> Result<Value> {
+    // PID 2 can read the register before the Xenia router starts up.
+    seat::startup().map_err(|error| observation("schema", "startup", error))?;
     let register = match fs::read(config::path(REGISTER)) {
         Ok(bytes) => serde_json::from_slice(&bytes)
             .map_err(|e| observation("A", REGISTER, format!("register-json-invalid: {e}")))?,
