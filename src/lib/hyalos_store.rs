@@ -598,19 +598,25 @@ pub(super) fn offer(
 ) -> StoreResult<Disposition> {
     let policy = policy()?;
     let (class, trouble) = policy.classify(event, projected)?;
-    let clean_noop = matches!(mode, OfferMode::Normal)
+    let normal_profile_success = matches!(mode, OfferMode::Normal)
         && event.organ == "harmonia"
         && matches!(event.kind.as_str(), "harmonia.run_profile" | "harmonia.run_profile.v1")
         && event.ok && !trouble
         && projected.attributes_redacted["outcome"].as_str().is_some_and(|outcome|
-            outcome.eq_ignore_ascii_case("ok") || outcome.eq_ignore_ascii_case("success"))
-        && event.attributes_redacted.get("updated_count").is_none_or(|value|
-            value.is_null() || value.as_u64() == Some(0));
-    let allowed = clean_noop || !matches!(mode, OfferMode::Normal) || class.level <= policy.body_level();
+            outcome.eq_ignore_ascii_case("ok") || outcome.eq_ignore_ascii_case("success"));
+    let fields = &event.attributes_redacted;
+    let changed_metadata = fields.get("updated").and_then(Value::as_array).is_some_and(|names| !names.is_empty())
+        || fields.get("updated_more").and_then(Value::as_u64).is_some_and(|more| more > 0);
+    let clean_noop = normal_profile_success
+        && fields.get("updated_count").and_then(Value::as_u64) == Some(0)
+        && fields.get("updated").is_none_or(|v| v.is_null() || v.as_array().is_some_and(Vec::is_empty))
+        && fields.get("updated_more").is_none_or(|v| v.is_null() || v.as_u64() == Some(0));
+    let known_changed = normal_profile_success && changed_metadata;
+    let allowed = clean_noop || known_changed || !matches!(mode, OfferMode::Normal) || class.level <= policy.body_level();
     if !allowed && trouble {
         return Ok(Disposition::Dropped); // A high-level trouble cannot be a recovery.
     }
-    let level = if matches!(mode, OfferMode::Debug) { policy.highest } else if clean_noop { 1 } else { class.level };
+    let level = if matches!(mode, OfferMode::Debug) { policy.highest } else if clean_noop || known_changed { 1 } else { class.level };
 
     let fields = &projected.attributes_redacted;
     let field = |name: &str| fields[name].as_str();
@@ -703,7 +709,7 @@ pub(super) fn offer(
         ).map_err(|_| "sqlite-trouble-check-failed")?;
         if !recovering {
             let newest = tx.query_row(
-                &format!("SELECT id, trouble = 0 AND coalesce(lower(outcome) IN ('ok', 'success'), 0) AND CASE WHEN families IS NULL THEN 1 WHEN json_valid(families) THEN coalesce(json_extract(families, '$.harmonia.updated_count'), 0) = 0 ELSE 0 END FROM deeds WHERE {PROFILE_DEEDS} ORDER BY id DESC LIMIT 1"),
+                &format!("SELECT id, trouble = 0 AND coalesce(lower(outcome) IN ('ok', 'success'), 0) AND CASE WHEN json_valid(families) THEN coalesce(json_type(families, '$.harmonia.updated_count') = 'integer' AND coalesce(json_extract(families, '$.harmonia.updated_count'), 0) = 0 AND coalesce(json_type(families, '$.harmonia.updated') IN ('null', 'array'), 1) AND coalesce(json_array_length(families, '$.harmonia.updated'), 0) = 0 AND coalesce(json_type(families, '$.harmonia.updated_more') IN ('null', 'integer'), 1) AND coalesce(json_extract(families, '$.harmonia.updated_more'), 0) = 0, 0) ELSE 0 END FROM deeds WHERE {PROFILE_DEEDS} ORDER BY id DESC LIMIT 1"),
                 [], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
             ).optional().map_err(|_| "sqlite-noop-check-failed")?;
             if let Some((id, true)) = newest {
