@@ -219,10 +219,6 @@ pub(crate) struct VaultUnlockBody {
     #[serde(default)]
     pub(crate) password: Option<String>,
 }
-#[derive(Deserialize)]
-pub(crate) struct VaultAutoBody {
-    pub(crate) enabled: bool,
-}
 pub(crate) async fn blocking_task<T, F>(
     command: &str,
     run: F,

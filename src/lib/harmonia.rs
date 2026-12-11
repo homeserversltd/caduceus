@@ -404,7 +404,7 @@ pub(crate) fn invoke_update_module_with_intent(
 
 const HARMONIA_ENGINE_LOCK: &str = "var/lib/harmonia/engine-run.lock";
 const UPDATE_NOW_HANDOFF_LOCK: &str = "run/caduceus/harmonia-update-now-launch.lock";
-const UPDATE_NOW_HISTORY: &str = "/api/v1/update/history";
+const UPDATE_NOW_HISTORY: &str = "/api/v1/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry";
 const UPDATE_NOW_HANDOFF_WAIT: Duration = Duration::from_millis(1_000);
 const UPDATE_NOW_START_WAIT: Duration = Duration::from_millis(1_800);
 const UPDATE_NOW_SYSTEMCTL_WAIT: Duration = Duration::from_millis(150);

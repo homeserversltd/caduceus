@@ -67,8 +67,8 @@
   },
   "http": {
     "read": {
-      "method": "GET",
-      "path": "/api/v1/update/history",
+      "method": "POST",
+      "path": "/api/v1/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry",
       "mutation_allowed": false,
       "description": "An unreadable history still uses this schema with ok false and an empty runs array. Gate and worker errors use caduceus.api.error.v1 instead."
     }
