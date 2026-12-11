@@ -111,8 +111,6 @@ pub use leaf_network_device_pin_address as pin_device_address;
 pub use leaf_storage_vault_unlock as open_vault;
 #[path = "log/read/support/read_logs/index.rs"]
 pub mod read_logs;
-#[cfg(leaf_log_receipts)]
-pub use leaf_log_receipts as read_receipts;
 
 #[cfg(leaf_appliance_report)]
 pub use leaf_appliance_report as report_health;
@@ -185,8 +183,6 @@ pub use pin_device_address as dhcp;
 #[cfg(leaf_local_ai_query)]
 pub use query_local_ai as local_ai;
 pub use read_logs as logs;
-#[cfg(leaf_log_receipts)]
-pub use read_receipts as receipts;
 #[cfg(leaf_appliance_report)]
 pub use report_health as health;
 pub use report_identity as identity;

@@ -6,7 +6,6 @@ pub fn show() -> i32 {
     println!("  sync-no-restart   caduceus sync now --no-restart");
     println!("  update            caduceus update now");
     println!("  update-check      caduceus update status");
-    println!("  update-status     caduceus receipts latest");
     println!("  health            caduceus health");
     println!("  disk-census       caduceus disk census");
     println!();
@@ -31,7 +30,7 @@ use crate::routes::{dhcp, network_identity};
 use crate::routes::dns;
 use crate::routes::{
     disk, health, help, homeserver_sbin, hyalos, identity, legacy_sbin, logs,
-    network, network_read, profile, receipts, serve, source_map, staff,
+    network, network_read, profile, serve, source_map, staff,
 };
 use crate::routes::{
     sync_sources as sync, toggle_harmonia_module as profile_module, update_appliance as update,
@@ -693,7 +692,6 @@ where
         [domain, verb, script_id] if domain == "homeserver-sbin" && verb == "show" => {
             homeserver_sbin::show(script_id)
         }
-        [domain, verb] if domain == "receipts" && verb == "latest" => receipts::latest(),
         [domain, verb] if domain == "update" && verb == "status" => update::status(),
         [domain, verb, rest @ ..] if domain == "update" && verb == "now" => {
             match require_policy("update now", rest) {
@@ -1162,7 +1160,6 @@ fn print_usage(args: Option<&[String]>) {
     println!("  caduceus local-ai runtime status");
     println!("  caduceus local-ai runtime update [--dry-run]");
     println!("  caduceus profile module toggle <module-id> <on|off>");
-    println!("  caduceus receipts latest");
     println!("  caduceus config path");
     println!("  caduceus config show");
     println!("  caduceus config get <dotted.path>");

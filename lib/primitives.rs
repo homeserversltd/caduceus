@@ -100,7 +100,6 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note",
     "storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage",
     "network/lan-devices/list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names",
-    "appliance/hyalos-appliance-log/list-one-page-of-the-harmonia-receipt-ledger-by-its-page-per-page-and-module",
     "appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it",
     "appliance/hyalos-appliance-log/add-one-schema-stamped-channel-event-to-the-appliance-log-by-appending-it",
     "appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample",
@@ -193,7 +192,6 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/exousia-attendance/read-exousia-posture-bound-or-unbound",
     "appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
     "appliance/exousia-attendance/read-the-pin-required-flag",
-    "appliance/hyalos-appliance-log/read-the-latest-appliance-receipt-body",
     "appliance/hyalos-appliance-log/set-the-appliance-log-level",
     "log/clear",
     "appliance/hyalos-appliance-log/read-the-appliance-log-level",
@@ -245,7 +243,6 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance_report_read",
     "appliance_stats_read",
     "bandwidth_measure_read",
-    "log_receipts_read",
     "log_reflect_mutate",
     "log_write_mutate",
     "projector_power_mutate",
@@ -343,8 +340,6 @@ enum NativeCommand {
     NasDrivesRead,
     #[cfg(leaf_network_devices)]
     LanDevicesList,
-    #[cfg(leaf_log_receipts)]
-    HyalosReceiptLedgerPage,
     #[cfg(leaf_log_reflect)]
     HyalosReflectAdd,
     #[cfg(leaf_log_write)]
@@ -476,8 +471,6 @@ enum NativeCommand {
     #[cfg(leaf_access_gate)]
     GateStatus,
     PinRequiredFlag,
-    #[cfg(leaf_log_receipts)]
-    LatestReceipt,
     SetLogLevel,
     #[cfg(leaf_log_clear)]
     LogClear,
@@ -869,8 +862,6 @@ fn command(name: &str) -> Option<NativeCommand> {
         "storage/nas/drives" => Some(NativeCommand::NasDrivesRead),
         #[cfg(leaf_network_devices)]
         "network/lan-devices/list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names" => Some(NativeCommand::LanDevicesList),
-        #[cfg(leaf_log_receipts)]
-        "appliance/hyalos-appliance-log/list-one-page-of-the-harmonia-receipt-ledger-by-its-page-per-page-and-module" => Some(NativeCommand::HyalosReceiptLedgerPage),
         #[cfg(leaf_log_reflect)]
         "appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it" => Some(NativeCommand::HyalosReflectAdd),
         #[cfg(leaf_log_write)]
@@ -1002,8 +993,6 @@ fn command(name: &str) -> Option<NativeCommand> {
         #[cfg(leaf_access_gate)]
         "appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read" => Some(NativeCommand::GateStatus),
         "appliance/exousia-attendance/read-the-pin-required-flag" => Some(NativeCommand::PinRequiredFlag),
-        #[cfg(leaf_log_receipts)]
-        "appliance/hyalos-appliance-log/read-the-latest-appliance-receipt-body" => Some(NativeCommand::LatestReceipt),
         "appliance/hyalos-appliance-log/set-the-appliance-log-level" => Some(NativeCommand::SetLogLevel),
         #[cfg(leaf_log_clear)]
         "log/clear" => Some(NativeCommand::LogClear),
@@ -1443,19 +1432,6 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         }
         #[cfg(leaf_network_devices)]
         Some(NativeCommand::LanDevicesList) => Ok(stamp_own_stop(crate::routes::leaf_network_devices::answer_json().await, "network/lan-devices", "list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names")),
-        #[cfg(leaf_log_receipts)]
-        Some(NativeCommand::HyalosReceiptLedgerPage) => {
-            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
-            let number = |value: Option<&serde_json::Value>, default| value.and_then(|v| v.as_u64().and_then(|n| usize::try_from(n).ok()).or_else(|| v.as_str().and_then(|s| s.parse().ok()))).unwrap_or(default);
-            let page = number(payload.get("page"), 1);
-            let per_page = number(payload.get("per_page").or_else(|| payload.get("perPage")), 10);
-            let module = payload.get("module").and_then(serde_json::Value::as_str).map(str::to_owned);
-            match crate::gate::blocking_task("receipts ledger", move || crate::routes::leaf_log_receipts::read_ledger_json(page, per_page, module.as_deref())).await {
-                Ok(Ok(value)) => Ok(value),
-                Ok(Err(_)) => Ok(native_error("caduceus-harmonia-ledger-unreadable", "failed")),
-                Err(error) => Ok(native_api_error(error)),
-            }
-        }
         #[cfg(leaf_log_reflect)]
         Some(NativeCommand::HyalosReflectAdd) => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
@@ -2295,14 +2271,6 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             Ok(value)
         }
         Some(NativeCommand::PinRequiredFlag) => Ok(crate::shared::attendance::pin_mode_json()),
-        #[cfg(leaf_log_receipts)]
-        Some(NativeCommand::LatestReceipt) => {
-            let mut value = crate::routes::leaf_log_receipts::read_latest_json()?;
-            if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
-                value["outcome"] = serde_json::json!("answered");
-            }
-            Ok(value)
-        }
         Some(NativeCommand::SetLogLevel) => {
             let payload = envelope.get("payload");
             if payload.and_then(|p| p.get("level")).and_then(serde_json::Value::as_i64).is_none() {
