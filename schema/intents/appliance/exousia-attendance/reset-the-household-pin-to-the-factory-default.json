@@ -1,0 +1,12 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/exousia-attendance/reset-the-household-pin-to-the-factory-default",
+  "payload": {"fields": {}, "required": []},
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the household PIN was reset to the provisioned factory default."},
+    "code": {"type": "string", "meaning": "Attendance outcome code."},
+    "firstMissingSignal": {"type": "string", "meaning": "Outcome or refusal token.", "enum": ["none", "caduceus-attendance-unavailable", "exousia-pin-default-reset-failed", "caduceus-blocking-task-join-failed"]}
+  }
+}
