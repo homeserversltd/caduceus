@@ -1,5 +1,5 @@
-//! House-first internet observation. Only the independent internet worker does IO.
-use super::{named_signal, now_ts, probe_internet, InternetObservation, INTERNET_CADENCE};
+//! Gateway-only internet observation. Only the independent internet worker does IO.
+use super::{named_signal, now_ts, InternetObservation, INTERNET_CADENCE};
 use crate::routes::leaf_schema;
 use crate::shared::{config, seat_identity};
 use serde_json::Value;
@@ -61,28 +61,6 @@ fn perspective() -> Value {
     readable_perspective().unwrap_or(Value::Null)
 }
 
-fn declared_port(perspective: &Value, gateway: Ipv4Addr) -> u16 {
-    // A remembered seat's port is used only for this current route's address.
-    let seat = perspective.get("gateway_seat");
-    let matched = seat
-        .and_then(|seat| seat.get("ipv4"))
-        .and_then(Value::as_str)
-        .and_then(|ip| ip.parse::<Ipv4Addr>().ok())
-        == Some(gateway);
-    let port = matched
-        .then(|| seat.and_then(|seat| seat.get("caduceus_port")))
-        .flatten()
-        .and_then(Value::as_u64)
-        .or_else(|| {
-            read_text("etc/appliance/config.json")
-                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-                .and_then(|value| value.pointer("/caduceus/seat_port").and_then(Value::as_u64))
-        });
-    port.and_then(|port| u16::try_from(port).ok())
-        .filter(|port| *port != 0)
-        .unwrap_or(8787)
-}
-
 fn gateway_is_local(perspective: &Value, gateway: Option<Ipv4Addr>) -> bool {
     let interfaces = seat_identity::local_ipv4_interfaces();
     if gateway.is_some_and(|gateway| interfaces.iter().any(|local| local.address == gateway)) {
@@ -131,7 +109,6 @@ pub(super) fn public_ip_house_state() -> (bool, bool) {
 }
 
 pub(super) struct Sampler {
-    runtime: Option<tokio::runtime::Runtime>,
     gateway: Option<gateway::Gateway>,
     next_role_check: Instant,
     echo_not_before: Option<Instant>,
@@ -140,10 +117,6 @@ pub(super) struct Sampler {
 impl Sampler {
     pub(super) fn new() -> Self {
         Self {
-            runtime: tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .ok(),
             gateway: None,
             next_role_check: Instant::now(),
             echo_not_before: None,
@@ -167,39 +140,7 @@ impl Sampler {
         }
         // Role changes retire evidence/listeners, never the body's echo budget.
         self.gateway = None;
-        if let Some((ip, port)) = house_seat(&perspective) {
-            if let Some(runtime) = self.runtime.as_ref() {
-                let (sample, _) = runtime.block_on(fetch_peer_stats(&ip.to_string(), port));
-                if let Some(answer) = sample.and_then(|value| gateway_answer(&value).ok()) {
-                    return answer;
-                }
-            }
-            return InternetObservation {
-                ts: now_ts(),
-                status: Some("disconnected".to_owned()),
-                source: Some("gateway"),
-                first_missing_signal: Some("caduceus-stats-internet-house-unreachable".to_owned()),
-            };
-        }
-        let signal = match (gateway, self.runtime.as_ref()) {
-            (None, _) => "caduceus-stats-internet-gateway-no-default-route".to_owned(),
-            (_, None) => "caduceus-stats-internet-gateway-runtime-unavailable".to_owned(),
-            (Some(gateway), Some(runtime)) => {
-                let port = declared_port(&perspective, gateway);
-                let (sample, signal) =
-                    runtime.block_on(fetch_peer_stats(&gateway.to_string(), port));
-                match sample.and_then(|value| gateway_answer(&value).ok()) {
-                    Some(answer) => return answer,
-                    None => format!(
-                        "caduceus-stats-internet-gateway-{}",
-                        signal.unwrap_or_else(|| "internet-unavailable".to_owned())
-                    ),
-                }
-            }
-        };
-        let mut answer = probe_internet();
-        answer.first_missing_signal = Some(signal);
-        answer
+        InternetObservation::unavailable("caduceus-stats-internet-gateway-only")
     }
 
     pub(super) fn cadence(&self) -> Duration {
@@ -210,7 +151,7 @@ impl Sampler {
 }
 
 // A one-second projection does no IO and cannot renew old evidence while the
-// worker is blocked. Gateway/stave and public-probe projections stay unchanged.
+// worker is blocked. Gateway projections stay unchanged.
 pub(super) fn project(observation: &InternetObservation) -> InternetObservation {
     let mut answer = observation.clone();
     if matches!(answer.source, Some("flows" | "isp-hop"))
@@ -229,43 +170,6 @@ pub(super) fn project(observation: &InternetObservation) -> InternetObservation 
         }
     }
     answer
-}
-
-fn gateway_answer(value: &Value) -> Result<InternetObservation, ()> {
-    let internet = value.get("internet").ok_or(())?;
-    let status = internet
-        .get("status")
-        .and_then(Value::as_str)
-        .filter(|status| matches!(*status, "connected" | "disconnected"))
-        .ok_or(())?;
-    let ts = internet.get("ts").and_then(Value::as_i64).ok_or(())?;
-    let age = now_ts().saturating_sub(ts);
-    // A relayed answer must not become a loop; an old direct answer is still
-    // an answering house, but never renews connected evidence.
-    if internet.get("source").and_then(Value::as_str) == Some("gateway") {
-        return Err(());
-    }
-    let signal = match internet.get("firstMissingSignal") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(signal)) => {
-            (!signal.trim().is_empty() && signal != "none").then(|| signal.clone())
-        }
-        _ => return Err(()),
-    };
-    let stale = !(-7..=RECENT.as_secs() as i64).contains(&age);
-    Ok(InternetObservation {
-        ts,
-        status: Some(if stale { "disconnected" } else { status }.to_owned()),
-        source: Some("gateway"),
-        first_missing_signal: if stale {
-            Some("caduceus-stats-internet-gateway-stale".to_owned())
-        } else {
-            signal.or_else(|| {
-                (status == "disconnected")
-                    .then(|| "caduceus-stats-internet-gateway-disconnected".to_owned())
-            })
-        },
-    })
 }
 
 /// Shared with the Ruyi roster: one native HTTP read, 500 ms including connect,

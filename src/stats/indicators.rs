@@ -1523,31 +1523,6 @@ fn parse_tailscale(value: &Value) -> Option<TailnetObservation> {
     })
 }
 
-fn probe_internet() -> InternetObservation {
-    const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
-    let hosts = [
-        Ipv4Addr::new(1, 1, 1, 1),
-        Ipv4Addr::new(8, 8, 8, 8),
-        Ipv4Addr::new(208, 67, 222, 222),
-    ];
-    for host in hosts {
-        if TcpStream::connect_timeout(&SocketAddr::from((host, 53)), CONNECT_TIMEOUT).is_ok() {
-            return InternetObservation {
-                ts: now_ts(),
-                status: Some("connected".to_owned()),
-                source: Some("public-probe"),
-                first_missing_signal: None,
-            };
-        }
-    }
-    InternetObservation {
-        ts: now_ts(),
-        status: Some("disconnected".to_owned()),
-        source: Some("public-probe"),
-        first_missing_signal: named_signal("caduceus-stats-internet-tcp53-unreachable"),
-    }
-}
-
 fn read_public_ip() -> PublicIpObservation {
     let response = dns_query(
         Ipv4Addr::new(208, 67, 222, 222),
