@@ -1,0 +1,14 @@
+{
+  "namespace": "xenos/test-tab",
+  "admittance": "open",
+  "profiles": ["homeserver", "test-homeserver", "specula"],
+  "needs": ["portals"],
+  "serve": [{"snake": "xenos/test-tab"}],
+  "commands": ["xenos test-tab"],
+  "http_method": "POST",
+  "http_path": "/api/v1/xenos/test-tab",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "mutation_allowed": true,
+  "exousia": false
+}

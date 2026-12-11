@@ -543,7 +543,8 @@
     "xenia/remove",
     "xenia/status",
     "xenia/status/:id",
-    "xenia/validate"
+    "xenia/validate",
+    "xenos/test-tab"
   ],
   "commands": [
     "access pin mode",
@@ -880,7 +881,8 @@
     "vault unlock",
     "vpn status",
     "xenia mutate",
-    "xenia status"
+    "xenia status",
+    "xenos test-tab"
   ],
   "sclerites": [
     "all",
