@@ -53,8 +53,18 @@ pub(crate) fn harmonia_profile_index_path() -> Result<String, String> {
     let birth: Value = serde_json::from_str(&text)
         .map_err(|err| format!("caduceus-birth-certificate-invalid: {err}"))?;
     let profile = birth
-        .get("profile")
+        .get("kernel")
+        .and_then(|kernel| kernel.get("profile"))
         .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            birth
+                .get("profile")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+        })
         .ok_or_else(|| "caduceus-birth-certificate-profile-missing".to_string())?;
     let profile = crate::profile_id::canonical_profile_id(profile);
     let mut components = Path::new(profile).components();
