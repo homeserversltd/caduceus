@@ -41,12 +41,12 @@
         "maintenance": ["freed_bytes", "rotated"],
         "arpeggio": ["stages", "failedStage"],
         "dictate": ["state", "chars"],
-        "harmonia": ["profile", "finished_at", "module_count", "updated_count", "failures", "failures_more"],
+        "harmonia": ["profile", "finished_at", "module_count", "updated_count", "updated", "updated_more", "failures", "failures_more"],
         "backup": ["added_bytes", "total_bytes"],
         "upload": ["filename", "destination", "bytes"]
       },
       "uncompared_fields": {
-        "harmonia": ["finished_at", "module_count", "updated_count"]
+        "harmonia": ["finished_at", "module_count", "updated_count", "updated", "updated_more"]
       }
     }
   }

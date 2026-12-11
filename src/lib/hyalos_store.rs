@@ -598,11 +598,19 @@ pub(super) fn offer(
 ) -> StoreResult<Disposition> {
     let policy = policy()?;
     let (class, trouble) = policy.classify(event, projected)?;
-    let allowed = !matches!(mode, OfferMode::Normal) || class.level <= policy.body_level();
+    let clean_noop = matches!(mode, OfferMode::Normal)
+        && event.organ == "harmonia"
+        && matches!(event.kind.as_str(), "harmonia.run_profile" | "harmonia.run_profile.v1")
+        && event.ok && !trouble
+        && projected.attributes_redacted["outcome"].as_str().is_some_and(|outcome|
+            outcome.eq_ignore_ascii_case("ok") || outcome.eq_ignore_ascii_case("success"))
+        && event.attributes_redacted.get("updated_count").is_none_or(|value|
+            value.is_null() || value.as_u64() == Some(0));
+    let allowed = clean_noop || !matches!(mode, OfferMode::Normal) || class.level <= policy.body_level();
     if !allowed && trouble {
         return Ok(Disposition::Dropped); // A high-level trouble cannot be a recovery.
     }
-    let level = if matches!(mode, OfferMode::Debug) { policy.highest } else { class.level };
+    let level = if matches!(mode, OfferMode::Debug) { policy.highest } else if clean_noop { 1 } else { class.level };
 
     let fields = &projected.attributes_redacted;
     let field = |name: &str| fields[name].as_str();
@@ -685,6 +693,32 @@ pub(super) fn offer(
         // sender's three projected fields happen to be identical.
         if (trouble || kind == "state") && latest == Some((trouble, true)) {
             return Ok(Disposition::Dropped);
+        }
+    }
+    if clean_noop && routine.is_some() {
+        limit_busy(&tx, deadline)?;
+        let recovering = tx.query_row(
+            "SELECT coalesce((SELECT trouble FROM deeds WHERE organ = ?1 AND verb IS ?2 AND target IS ?3 ORDER BY id DESC LIMIT 1), 0)",
+            params![organ, verb, target], |row| row.get::<_, bool>(0),
+        ).map_err(|_| "sqlite-trouble-check-failed")?;
+        if !recovering {
+            let newest = tx.query_row(
+                &format!("SELECT id, trouble = 0 AND coalesce(lower(outcome) IN ('ok', 'success'), 0) AND CASE WHEN families IS NULL THEN 1 WHEN json_valid(families) THEN coalesce(json_extract(families, '$.harmonia.updated_count'), 0) = 0 ELSE 0 END FROM deeds WHERE {PROFILE_DEEDS} ORDER BY id DESC LIMIT 1"),
+                [], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
+            ).optional().map_err(|_| "sqlite-noop-check-failed")?;
+            if let Some((id, true)) = newest {
+                limit_busy(&tx, deadline)?;
+                tx.execute(
+                    "UPDATE deeds SET at = CASE WHEN julianday(CASE WHEN substr(?1, 5, 1) = '-' THEN ?1 END) <= julianday('now', '+1 day') THEN ?1 ELSE strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END, routine = ?2, duration_ms = ?3, families = ?4, level = 1 WHERE id = ?5",
+                    params![projected.timestamp, routine, duration_ms, families, id],
+                ).map_err(|_| "sqlite-noop-update-failed")?;
+                limit_busy(&tx, deadline)?;
+                tx.commit().map_err(|_| "sqlite-commit-failed")?;
+                // Replacing a row can expose an older key's trouble again.
+                store.troubles.clear();
+                store.remember(key, false);
+                return Ok(Disposition::Written);
+            }
         }
     }
     limit_busy(&tx, deadline)?;

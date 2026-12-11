@@ -281,6 +281,23 @@ fn project_attributes(event: &ChannelEvent, run_profile: bool) -> Result<Value, 
         attributes["finished_at"] = json!(metadata_alias(source, &["finished_at"], 40));
         attributes["module_count"] = json!(source.get("module_count").and_then(Value::as_u64));
         attributes["updated_count"] = json!(source.get("updated_count").and_then(Value::as_u64));
+        if let Some(updated) = source.get("updated").and_then(Value::as_array) {
+            let mut names = Vec::new();
+            let mut omitted = source.get("updated_more").and_then(Value::as_u64).unwrap_or(0);
+            for value in updated {
+                if let Some(name) = metadata_text(Some(value), 48) {
+                    if names.len() < 32 {
+                        names.push(name);
+                    } else {
+                        omitted = omitted.saturating_add(1);
+                    }
+                }
+            }
+            attributes["updated"] = json!(names);
+            attributes["updated_more"] = json!(omitted);
+        } else if let Some(more) = source.get("updated_more").and_then(Value::as_u64) {
+            attributes["updated_more"] = json!(more);
+        }
         let (failures, failures_more) = project_failures(source);
         attributes["failures"] = json!(failures);
         if failures_more > 0 {
@@ -679,6 +696,12 @@ fn bounded_projection(event: &ChannelEvent) -> Result<ChannelEvent, String> {
         let mut failures = projected_failures(&projected);
         let mut omitted = projected_failures_more(&projected);
         while projected_size(&projected)? >= MAX_LINE_BYTES {
+            let attributes = projected.attributes_redacted.as_object_mut().expect("object");
+            if attributes.get_mut("updated").and_then(Value::as_array_mut).and_then(Vec::pop).is_some() {
+                let more = attributes.get("updated_more").and_then(Value::as_u64).unwrap_or(0);
+                attributes.insert("updated_more".into(), json!(more.saturating_add(1)));
+                continue;
+            }
             if failures.pop().is_none() {
                 return Err("hyalos-channel-event-too-large".into());
             }
