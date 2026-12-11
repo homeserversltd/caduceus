@@ -1,11 +1,8 @@
-use crate::gate::{api_error, api_error_signal, ApiErrorBody};
-use crate::shared::{config, policy};
-use axum::{http::StatusCode, Json};
+use crate::shared::config;
 use serde_json::{json, Value};
 use std::{collections::BTreeSet, fs, path::Path};
 
 pub const NAMESPACE: &str = "update/modules";
-const COMMAND: &str = "update modules list";
 
 fn valid_module_id(id: &str) -> bool {
     !id.is_empty()
@@ -77,17 +74,6 @@ pub(crate) fn modules_json() -> Result<Value, String> {
     }))
 }
 
-pub(crate) async fn route() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    match policy::allows_command(COMMAND) {
-        Ok(true) => {
-            let result = crate::gate::blocking_task(COMMAND, modules_json).await?;
-            result.map(Json).map_err(|e| api_error_signal(COMMAND, &e))
-        }
-        Ok(false) => Err(api_error(COMMAND)),
-        Err(_) => Err(api_error_signal(COMMAND, "caduceus-carapace-desync")),
-    }
-}
-
 pub fn register(router: axum::Router) -> axum::Router {
-    router.route("/api/v1/update/modules", axum::routing::get(route))
+    router
 }

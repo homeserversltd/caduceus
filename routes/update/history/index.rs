@@ -1,10 +1,7 @@
-use crate::gate::{api_error, api_error_signal, ApiErrorBody};
-use crate::shared::{config, hyalos, policy};
-use axum::{http::StatusCode, Json};
+use crate::shared::{config, hyalos};
 use serde_json::{json, Value};
 
 pub const NAMESPACE: &str = "update/history";
-const COMMAND: &str = "update history";
 const SCHEMA: &str = "caduceus.update.history.v1";
 const RUNS_LISTED: usize = 10;
 // Harmonia's one current receipt, rewritten in place each press.
@@ -120,14 +117,6 @@ pub(crate) fn history_json() -> Value {
     }
 }
 
-pub(crate) async fn route() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    match policy::allows_command(COMMAND) {
-        Ok(true) => Ok(Json(crate::gate::blocking_task(COMMAND, history_json).await?)),
-        Ok(false) => Err(api_error(COMMAND)),
-        Err(_) => Err(api_error_signal(COMMAND, "caduceus-carapace-desync")),
-    }
-}
-
 pub fn register(router: axum::Router) -> axum::Router {
-    router.route("/api/v1/update/history", axum::routing::get(route))
+    router
 }
