@@ -2,6 +2,7 @@ use crate::shared::config as paths;
 use chrono::Utc;
 use serde_json::{json, Map, Value};
 use std::ffi::CString;
+use std::collections::BTreeSet;
 use std::fs;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -39,11 +40,27 @@ pub(crate) fn carapace() -> &'static Value {
     })
 }
 
+pub(crate) fn compiled_fire_seal() -> Value {
+    crate::routes::profile_routes::WUKONG_FIRE_SEAL_JSON
+        .map(|json| serde_json::from_str(json).expect("compiled Fire Seal must be valid JSON"))
+        .unwrap_or(Value::Null)
+}
+
+pub(crate) fn configured_safe_modules() -> BTreeSet<String> {
+    read_public_file("etc/appliance/config.json").ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value.pointer("/harmonia/safe_modules").and_then(Value::as_array).cloned())
+        .unwrap_or_default().into_iter()
+        .filter_map(|value| value.as_str().map(str::to_owned))
+        .collect()
+}
+
 pub(crate) fn carapace_with_build_identity() -> Value {
     let mut value = carapace().clone();
     let object = value.as_object_mut().expect("caduceus-carapace-desync: object");
     object.insert("source_sha".into(), json!(option_env!("CADUCEUS_BUILD_SHA")));
     object.insert("build_env_sha".into(), json!(option_env!("CADUCEUS_BUILD_ENV_SHA")));
+    object.insert("fire_seal".into(), compiled_fire_seal());
     value
 }
 

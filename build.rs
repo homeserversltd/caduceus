@@ -134,6 +134,50 @@ fn rust_string(value: &str) -> String {
     serde_json::to_string(value).expect("seat strings must be serializable")
 }
 
+fn fire_seal(requested: &str) -> Option<(String, Vec<String>)> {
+    let input = env::var("CADUCEUS_WUKONG_FIRE_SEAL").ok()?;
+    let line = input.trim();
+    if line.is_empty() {
+        return None;
+    }
+    let rest = line.strip_prefix("MGLA1|").expect("Fire Seal must start with MGLA1|");
+    let mut fields = BTreeMap::new();
+    for field in rest.split('|') {
+        let (key, value) = field.split_once('=').expect("Fire Seal field must contain =");
+        assert!(!key.is_empty() && fields.insert(key, value).is_none(), "Fire Seal field invalid or duplicated");
+    }
+    let required = |key: &str| -> &str {
+        fields.get(key).copied().filter(|value| !value.is_empty())
+            .unwrap_or_else(|| panic!("Fire Seal missing {key}"))
+    };
+    let product = required("product");
+    assert_eq!(product, format!("wukong-fire-{requested}"), "Fire Seal profile mismatch");
+    let band = required("band");
+    assert!(band.len() == 64 && band.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')), "Fire Seal band invalid");
+    let ordinal_text = required("licensee").strip_prefix(&format!("{product}:"))
+        .expect("Fire Seal licensee profile mismatch");
+    assert!(!ordinal_text.is_empty() && ordinal_text.bytes().all(|b| b.is_ascii_digit()), "Fire Seal ordinal invalid");
+    let ordinal: u64 = ordinal_text.parse().expect("Fire Seal ordinal invalid");
+    assert!(ordinal > 0, "Fire Seal ordinal must be positive");
+    let issued = required("issued");
+    required("sig");
+    let mut members = Vec::new();
+    let mut found_debian = false;
+    for term in required("grant").split(',') {
+        let (name, value) = term.split_once(':').expect("Fire Seal grant term invalid");
+        assert!(!name.is_empty() && !value.is_empty(), "Fire Seal grant term invalid");
+        if name == "debian" {
+            found_debian = true;
+            break;
+        }
+        members.push(name.to_owned());
+    }
+    assert!(found_debian && !members.is_empty(), "Fire Seal requires members before debian");
+    let metadata = serde_json::json!({"line": line, "product": product, "ordinal": ordinal,
+        "band": band, "issued": issued, "syzygy_members": members});
+    Some((metadata.to_string(), members))
+}
+
 fn valid_gpu_power_source(row: &serde_json::Value) -> bool {
     matches!(
         (row["source"].as_str(), row["power_source"].as_str()),
@@ -505,6 +549,7 @@ fn main() {
         .and_then(serde_json::Value::as_str);
     println!("cargo:rerun-if-env-changed=CADUCEUS_BUILD_SHA");
     println!("cargo:rerun-if-env-changed=CADUCEUS_BUILD_ENV_SHA");
+    println!("cargo:rerun-if-env-changed=CADUCEUS_WUKONG_FIRE_SEAL");
     println!("cargo:rerun-if-env-changed=CADUCEUS_PROFILE");
     println!("cargo:rerun-if-env-changed=CADUCEUS_ROOT");
     println!("cargo:rerun-if-changed={}", birth_certificate.display());
@@ -1079,6 +1124,13 @@ fn main() {
     let mut generated = String::from("pub const ACTIVE_PROFILE: &str = ");
     generated.push_str(&rust_string(&requested));
     generated.push_str(";\n");
+    match fire_seal(&requested) {
+        Some((metadata, members)) => {
+            generated.push_str(&format!("pub const WUKONG_FIRE_SEAL_JSON: Option<&str> = Some({});\n", rust_string(&metadata)));
+            generated.push_str(&format!("pub const WUKONG_FIRE_SEAL_SYZYGY_MEMBERS: &[&str] = &[{}];\n", members.iter().map(|member| rust_string(member)).collect::<Vec<_>>().join(",")));
+        }
+        None => generated.push_str("pub const WUKONG_FIRE_SEAL_JSON: Option<&str> = None;\npub const WUKONG_FIRE_SEAL_SYZYGY_MEMBERS: &[&str] = &[];\n"),
+    }
     generated.push_str(&format!("pub const CARAPACE_JSON: &str = {};\n", rust_string(&profile_source)));
     generated.push_str(&format!(
         "pub const ACTIVE_GUI_FACE: Option<&str> = {};\n",

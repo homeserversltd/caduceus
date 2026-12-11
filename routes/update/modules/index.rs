@@ -23,6 +23,22 @@ fn read_manifest(modules_dir: &Path, id: &str) -> Option<Value> {
         .filter(Value::is_object)
 }
 
+fn manifest_repo(manifest: &Value) -> Option<String> {
+    let short = |value: &Value| {
+        value.as_str().map(str::trim).filter(|s| !s.is_empty())
+            .and_then(|s| s.rsplit('/').next())
+            .filter(|s| !s.is_empty()).map(str::to_owned)
+    };
+    manifest.get("repo").and_then(short).or_else(|| {
+        manifest.get("ladder")?.as_array()?.iter().find_map(|step| {
+            let args = step.get("args")?;
+            args.get("release_repo").and_then(short)
+                .or_else(|| args.get("component").and_then(Value::as_str).map(str::trim)
+                    .filter(|s| !s.is_empty()).map(str::to_owned))
+        })
+    })
+}
+
 pub(crate) fn modules_json() -> Result<Value, String> {
     let profile_path = config::path(&config::harmonia_profile_index_path()?);
     let text = fs::read_to_string(&profile_path)
@@ -57,8 +73,10 @@ pub(crate) fn modules_json() -> Result<Value, String> {
         .ok_or_else(|| "caduceus-agathodaimon-invalid-receipt".to_string())?;
     let disabled_ids = disabled.iter().map(|item| item.as_str().ok_or_else(|| "caduceus-agathodaimon-invalid-receipt".to_string()))
         .collect::<Result<BTreeSet<_>, _>>()?;
+    let safe_modules = config::configured_safe_modules();
     Ok(json!({
         "ok": true,
+        "fire_seal": config::compiled_fire_seal(),
         "modules": ids
             .into_iter()
             .map(|id| {
@@ -67,13 +85,28 @@ pub(crate) fn modules_json() -> Result<Value, String> {
                     .or_else(|| read_manifest(&shared_modules_dir, id));
                 let field = |key: &str| manifest.as_ref()?.get(key)?.as_str();
                 let (title, summary) = (field("title"), field("summary"));
-                json!({"id":id,"enabled":enabled,"title":title,"summary":summary})
+                let repo = manifest.as_ref().and_then(manifest_repo);
+                let in_syzygy = crate::routes::profile_routes::WUKONG_FIRE_SEAL_SYZYGY_MEMBERS.contains(&id)
+                    || safe_modules.contains(id);
+                json!({"id":id,"enabled":enabled,"title":title,"summary":summary,"repo":repo,"in_syzygy":in_syzygy})
             })
             .collect::<Vec<_>>(),
         "firstMissingSignal": "none"
     }))
 }
 
+pub(crate) async fn route() -> Result<axum::Json<Value>, (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>)> {
+    const COMMAND: &str = "update modules list";
+    match crate::shared::policy::allows_command(COMMAND) {
+        Ok(true) => {
+            let result = crate::gate::blocking_task(COMMAND, modules_json).await?;
+            result.map(axum::Json).map_err(|error| crate::gate::api_error_signal(COMMAND, &error))
+        }
+        Ok(false) => Err(crate::gate::api_error(COMMAND)),
+        Err(_) => Err(crate::gate::api_error_signal(COMMAND, "caduceus-carapace-desync")),
+    }
+}
+
 pub fn register(router: axum::Router) -> axum::Router {
-    router
+    router.route("/api/v1/update/modules", axum::routing::get(route))
 }

@@ -98,9 +98,25 @@ steps:
     when:
       - event: push
         branch: main
+    environment:
+      FORGEJO_TOKEN:
+        from_secret: FORGEJO_TOKEN
     commands:
       - |
         set -eu
+        if [ -z "$${FORGEJO_TOKEN:-}" ]; then
+          echo "build-caduceus-release: FORGEJO_TOKEN secret is empty" >&2
+          exit 1
+        fi
+        python3 - <<'PY'
+        import pathlib
+        import urllib.request
+        with urllib.request.urlopen("http://192.168.123.1:7100/v1/trust/ca-bundle", timeout=30) as response:
+            bundle = response.read()
+        if not bundle:
+            raise SystemExit("build-caduceus-release: house CA bundle is empty")
+        pathlib.Path("/tmp/house-ca.pem").write_bytes(bundle)
+        PY
         mkdir -p .release
         rustc_vv="$(rustc -Vv)"
         env_sha=$(printf '%s\n%s\n%s\n' "$rustc_vv" "$(cargo -V)" x86_64-unknown-linux-gnu | sha256sum | cut -d' ' -f1)
@@ -110,16 +126,38 @@ steps:
           exit 1
         fi
 
-        build_profile() {
+        build_profile() (
           profile="$1"
           target_dir=".release/target-$profile"
           rm -rf "$target_dir"
           mkdir -p ".release/$profile"
 
+          unset CADUCEUS_WUKONG_FIRE_SEAL
+          case "$profile" in
+            homeserver|homesi|hometv)
+              fire_seal_line="$(python3 - "$profile" <<'PY'
+        import os
+        import ssl
+        import sys
+        import urllib.request
+        profile = sys.argv[1]
+        url = f"https://git.home.arpa/api/v1/repos/HOMESERVERSLTD/wukong-staff/raw/fire/{profile}/latest.mgla?ref=main"
+        request = urllib.request.Request(url, headers={"Authorization": "token " + os.environ["FORGEJO_TOKEN"]})
+        context = ssl.create_default_context(cafile="/tmp/house-ca.pem")
+        with urllib.request.urlopen(request, context=context, timeout=30) as response:
+            line = response.read().decode("utf-8").strip()
+        if not line.startswith("MGLA1|") or "\n" in line or "\r" in line:
+            raise SystemExit("build-caduceus-release: invalid Fire Seal line")
+        print(line)
+        PY
+              )"
+              export CADUCEUS_WUKONG_FIRE_SEAL="$fire_seal_line"
+              ;;
+          esac
           CADUCEUS_PROFILE="$profile" CADUCEUS_BUILD_SHA="$CI_COMMIT_SHA" CADUCEUS_BUILD_ENV_SHA="$env_sha" \
-            CARGO_TARGET_DIR="$target_dir" cargo build --release --locked
+            CARGO_TARGET_DIR="$target_dir" env -u FORGEJO_TOKEN cargo build --release --locked
           CADUCEUS_PROFILE="$profile" CARGO_TARGET_DIR="$target_dir" \
-            cargo metadata --no-deps --format-version 1 > ".release/$profile/cargo-metadata.json"
+            env -u FORGEJO_TOKEN cargo metadata --no-deps --format-version 1 > ".release/$profile/cargo-metadata.json"
 
           binary="$target_dir/release/caduceus"
           test -f "$binary"
@@ -142,7 +180,7 @@ steps:
           printf '{\n  "schema": "estate.artifact.manifest.v1",\n  "component": "caduceus",\n  "source_sha": "%s",\n  "env_sha": "%s",\n  "rustc_version": "%s",\n  "target": "x86_64-unknown-linux-gnu",\n  "sha256": "%s",\n  "built_at": "%s",\n  "pipeline_url": "%s"\n}\n' \
             "$CI_COMMIT_SHA" "$env_sha" "$rustc_version" "$binary_sha256" "$built_at" "$CI_PIPELINE_URL" \
             > ".release/$profile/manifest.json"
-        }
+        )
 
         build_profile homeserver
         build_profile homeconsole
