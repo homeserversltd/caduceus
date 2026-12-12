@@ -129,17 +129,19 @@ pub(super) async fn pull_house() -> InternetObservation {
     let Some(block) = value.as_ref().and_then(|value| value.get("internet")) else {
         return unreachable();
     };
-    let Some(source) = block.get("source").filter(|source| source.is_null() || source.is_string())
-    else {
-        return unreachable();
-    };
     let Some(status) = block.get("status") else {
         return unreachable();
     };
+    let source = block.get("source");
+    if source.is_some_and(|source| !source.is_null() && !source.is_string())
+        || (source.is_none() && !status.is_null())
+    {
+        return unreachable();
+    }
     let Some(ts) = block.get("ts").and_then(Value::as_i64) else {
         return unreachable();
     };
-    if source.as_str() == Some("gateway") {
+    if source.and_then(Value::as_str) == Some("gateway") {
         return unreachable();
     }
     if status.is_null() {
