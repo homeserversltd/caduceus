@@ -1,0 +1,22 @@
+{
+  "namespace": "shell/login",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "shell/login"
+    }
+  ],
+  "commands": [
+    "shell login"
+  ],
+  "needs": [
+    "all"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/shell/login",
+  "body": "optional",
+  "mutation_allowed": false,
+  "deadline_seconds": 60,
+  "receipt": "caduceus.staff.receipt.v1"
+}

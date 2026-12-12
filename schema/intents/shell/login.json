@@ -1,0 +1,14 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "shell/login",
+  "payload": {"fields": {}, "required": []},
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "profile": {"type": "string", "enum": ["homeserver", "homesi", "hometv", "homeconsole", "specula"], "meaning": "Normalized appliance profile."},
+    "vault": {"type": "object", "fields": {"present": {"type": "boolean"}, "mounted": {"type": "boolean"}, "auto_decrypt_enabled": {"type": "boolean"}, "unlock_required": {"type": "boolean"}, "readable": {"type": "boolean"}}, "meaning": "Observed vault posture; unlock is required when present, not mounted and auto-decrypt is disabled."},
+    "banner": {"type": ["string", "null"], "meaning": "Product login banner, if any."},
+    "session": {"type": "object", "fields": {"mode": {"type": "string", "enum": ["tmux-default", "tmux-hermes", "plain"]}, "name": {"type": ["string", "null"]}}, "meaning": "Login session plan."},
+    "firstMissingSignal": {"type": "string", "meaning": "The first missing signal or none."}
+  }
+}
