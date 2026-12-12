@@ -1,1 +1,1 @@
-{"namespace":"network/dhcp/status","admittance":"open","flags":{},"serve":[],"commands":[],"needs":["kea"],"operations":[{"method":"GET","path":"/api/v1/network/dhcp/reservations","needs":["kea"],"commands":["network dhcp reservations list"]}]}
+{"namespace":"network/dhcp/status","admittance":"open","flags":{},"serve":[],"commands":[],"needs":["kea"]}

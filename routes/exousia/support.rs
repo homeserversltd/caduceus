@@ -3,16 +3,15 @@ use crate::gate::{
     access_attendance_admits, api_error, api_error_signal, gated_json,
     mutation_status, blocking_task, vault_attendance_admits, ApiErrorBody, VAULT_ATTENDANCE_COMMAND,
 };
-use crate::routes::{change_pin, hyalos, open_vault, staff};
-use crate::shared::{attendance, policy};
+use crate::routes::{change_pin, open_vault, staff};
+use crate::shared::policy;
 use axum::{
-    extract::{ConnectInfo, Json, OriginalUri, Path},
+    extract::{ConnectInfo, Json, Path},
     http::{HeaderMap, StatusCode},
     response::Response,
 };
 use serde::Deserialize;
 use serde_json::Value;
-use std::time::Instant;
 
 #[derive(Deserialize)]
 struct VaultSupportUnlockBody {
@@ -46,49 +45,6 @@ pub(crate) async fn pin_mode_route(
         .await?
         .map(Json)
         .map_err(|signal| api_error_signal("access pin mode", &signal))
-}
-
-pub(crate) async fn sudo_mode_read_route() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    blocking_task("access sudo mode", crate::shared::attendance::sudo_mode_json)
-        .await
-        .map(Json)
-}
-
-pub(crate) async fn sudo_mode_route(
-    headers: HeaderMap,
-    Json(body): Json<Value>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<ApiErrorBody>)> {
-    access_attendance_admits(&headers, &body, "/api/v1/access/sudo/mode")?;
-    let mut body = body;
-    crate::gate::strip_administrative_flags(&mut body);
-    let (succeeded, receipt) =
-        blocking_task("access sudo mode", move || change_pin::set_sudo_mode_json(&body))
-            .await?
-            .map_err(|signal| api_error_signal("access sudo mode", &signal))?;
-    let status = if succeeded {
-        StatusCode::OK
-    } else {
-        StatusCode::FORBIDDEN
-    };
-    Ok((status, Json(receipt)))
-}
-
-pub(crate) async fn pin_reset_default_route(
-    connect_info: Option<ConnectInfo<ConnectionInfo>>,
-    Json(body): Json<Value>,
-) -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    if !peer_is_loopback(connect_info.as_ref()) {
-        return Err(api_error_signal(
-            "access pin reset-default",
-            "caduceus-local-access-required",
-        ));
-    }
-    blocking_task("access pin reset-default", move || {
-        change_pin::reset_default_pin_json(&body)
-    })
-    .await?
-        .map(Json)
-        .map_err(|signal| api_error_signal("access pin reset-default", &signal))
 }
 
 fn peer_is_loopback(connect_info: Option<&ConnectInfo<ConnectionInfo>>) -> bool {
@@ -172,82 +128,4 @@ pub(crate) async fn vault_auto_route(
         StatusCode::OK,
         Json(open_vault::auto_decrypt_json(body.enabled)),
     ))
-}
-
-pub(crate) async fn attendance_route(
-    OriginalUri(uri): OriginalUri,
-    Json(body): Json<Value>,
-) -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    let started = Instant::now();
-    let result = match uri.path() {
-        "/api/v1/exousia/open" | "/api/v1/attendance/open" => {
-            let request_body = body.clone();
-            blocking_task("attendance", move || {
-                attendance::open_request_json(&request_body)
-            })
-            .await?
-        }
-        "/api/v1/exousia/validate" | "/api/v1/attendance/validate" => {
-            attendance::validate_json(&body)
-        }
-        "/api/v1/exousia/touch" | "/api/v1/attendance/touch" => attendance::touch_json(&body),
-        "/api/v1/exousia/change-pin"
-        | "/api/v1/access/pin/change"
-        | "/api/v1/attendance/change-pin" => {
-            let request_body = body.clone();
-            blocking_task("attendance", move || attendance::change_pin_json(&request_body))
-                .await?
-        }
-        "/api/v1/exousia/invalidate" | "/api/v1/attendance/invalidate" => {
-            attendance::invalidate_json(&body)
-        }
-        _ => Err("caduceus-attendance-route-invalid".to_string()),
-    };
-    let verb = match uri.path() {
-        "/api/v1/exousia/open" | "/api/v1/attendance/open" => "open",
-        "/api/v1/exousia/touch" | "/api/v1/attendance/touch" => "touch",
-        "/api/v1/exousia/change-pin"
-        | "/api/v1/access/pin/change"
-        | "/api/v1/attendance/change-pin" => "change-pin",
-        "/api/v1/exousia/invalidate" | "/api/v1/attendance/invalidate" => "invalidate",
-        _ => "unknown",
-    };
-    if verb != "unknown" {
-        let signal = match &result {
-            Ok(value) => value
-                .get("code")
-                .and_then(Value::as_str)
-                .unwrap_or("none")
-                .to_owned(),
-            Err(error) => error.clone(),
-        };
-        let ok = signal == "none";
-        let reflection = serde_json::json!({
-            "organ": "caduceus-attendance",
-            "kind": "admin-admission",
-            "ok": ok,
-            "level": if ok {"info"} else {"warn"},
-            "message": "attendance deed",
-            "attributes_redacted": {
-                "who": "caduceus-attendance",
-                "verb": verb,
-                "target": uri.path(),
-                "outcome": if ok {"success"} else {"failure"},
-                "duration_ms": u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-                "signal": if ok {Value::Null} else {Value::String(signal)},
-            }
-        });
-        let _ = blocking_task("hyalos reflect", move || hyalos::reflect_json(reflection)).await?;
-    }
-    match result {
-        Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => Ok(Json(value)),
-        Ok(value) => Err(api_error_signal(
-            "attendance",
-            value
-                .get("code")
-                .and_then(Value::as_str)
-                .unwrap_or("caduceus-attendance-refused"),
-        )),
-        Err(signal) => Err(api_error_signal("attendance", &signal)),
-    }
 }

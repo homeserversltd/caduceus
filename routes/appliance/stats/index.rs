@@ -1,4 +1,4 @@
-use crate::gate::{gated_body, gated_json, ApiErrorBody};
+use crate::gate::{gated_json, ApiErrorBody};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -126,24 +126,6 @@ pub(crate) fn snapshot_and_reset() -> DoorSnapshot {
     snapshot(true)
 }
 
-fn json_response(body: String) -> axum::response::Response {
-    let body = crate::shared::load_trace::enrich_json_text(body);
-    axum::response::IntoResponse::into_response((
-        [(axum::http::header::CONTENT_TYPE, "application/json")],
-        axum::body::Body::from(body),
-    ))
-}
-
-async fn current_http(
-) -> Result<axum::response::Response, (axum::http::StatusCode, axum::Json<ApiErrorBody>)> {
-    gated_body(STATS_COMMAND, || {
-        crate::stats::note_internet_demand();
-        crate::stats::current()
-    })
-    .await
-    .map(json_response)
-}
-
 pub(crate) async fn history_read(query: crate::stats::HistoryQuery) -> Result<Result<String, String>, (axum::http::StatusCode, axum::Json<ApiErrorBody>)> {
     let context = crate::shared::load_trace::current();
     let invocation = context.as_ref().map(crate::shared::load_trace::begin_invocation);
@@ -204,5 +186,4 @@ pub(super) async fn pulse_http(
 
 pub fn register(router: axum::Router) -> axum::Router {
     router
-        .route("/api/v1/appliance/stats", axum::routing::get(current_http))
 }

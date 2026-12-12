@@ -104,8 +104,4 @@ fn option_json(args: &[String], name: &str) -> Option<Value> {
 /// Canonical registration seam for this leaf.
 pub fn register(router: axum::Router) -> axum::Router {
     router
-        .route(
-            "/api/v1/log/read",
-            axum::routing::get(crate::routes::log_support::appliance_logs_read_route),
-        )
 }

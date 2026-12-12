@@ -1,4 +1,4 @@
-use axum::{body::Bytes, extract::Path, http::StatusCode, routing::{get, post}, Json, Router};
+use axum::{http::StatusCode, Json, Router};
 use serde_json::{json, Value};
 
 type Response = Result<Json<Value>, (StatusCode, Json<Value>)>;
@@ -54,7 +54,6 @@ where F: FnOnce()->Result<Value,String> + Send + 'static {
 pub(crate) async fn list_read(noun: &str, verb: &str, route: &str) -> Response {
     respond(work(crate::pid2::list).await,None,"pid2-list",noun,verb,route,None)
 }
-async fn list() -> Response { list_read("pid2","list","GET /api/v1/pid2/list").await }
 pub(crate) async fn enable_payload(payload: Value, noun: &str, verb: &str, route: &str) -> Response {
     let bytes = match serde_json::to_vec(&payload) {
         Ok(bytes) => bytes,
@@ -64,37 +63,6 @@ pub(crate) async fn enable_payload(payload: Value, noun: &str, verb: &str, route
 }
 pub(crate) async fn status_read(id: String, noun: &str, verb: &str, route: &str) -> Response {
     respond(work(move || crate::pid2::status(&id)).await,None,"pid2-status",noun,verb,route,None)
-}
-async fn status(Path(id): Path<String>) -> Response { status_read(id,"pid2","status","GET /api/v1/pid2/status/{id}").await }
-async fn command(Path(verb): Path<String>, body: Bytes) -> Response {
-    let stop_verb = match verb.as_str() {
-        "enable" => "enable", "disable" => "disable", "hold" => "hold", "release" => "release",
-        "answer" => "answer", "start" => "start", "stop" => "stop", "restart" => "restart",
-        _ => "unplaced-verb",
-    };
-    let route = "POST /api/v1/pid2/{verb}";
-    let bad_request = |signal| Err(refusal_with_status(StatusCode::BAD_REQUEST, signal, "pid2", stop_verb, route, Some(false)));
-    let value: Value = match serde_json::from_slice(&body) {
-        Ok(value) => value,
-        Err(error) => return bad_request(format!("pid2-invalid-json: {error}")),
-    };
-    if stop_verb == "unplaced-verb" {
-        return bad_request("pid2-action-unknown".into());
-    }
-    if verb == "enable" {
-        // Enable reads the routine schema, not the staff command envelope.
-        return match work(move || crate::pid2::enable(&body)).await {
-            Err(signal) if signal.starts_with("pid2-schema-desync: ")
-                || signal.starts_with("pid2-kernel-missing: ")
-                || signal == "pid2-routine-id-unavailable" => bad_request(signal),
-            result => respond(result, Some(value), "pid2-enable", "pid2", stop_verb, route, None),
-        };
-    }
-    if let Err(signal) = crate::protocol::Envelope::parse(value.clone()) {
-        return bad_request(signal);
-    }
-    let payload=value.get("payload").filter(|v|v.is_object()).unwrap_or(&value).clone();
-    command_payload(verb,payload,value,"pid2",stop_verb,route).await
 }
 pub(crate) async fn command_payload(verb: String, payload: Value, request: Value, noun: &str, stop_verb: &str, route: &str) -> Response {
     let transition=format!("pid2-{verb}");
@@ -168,7 +136,5 @@ pub(crate) async fn schedule_command_payload(verb: String, payload: Value, reque
 }
 
 pub fn register(router: Router) -> Router {
-    router.route("/api/v1/pid2/list", get(list))
-        .route("/api/v1/pid2/status/:id", get(status))
-        .route("/api/v1/pid2/:verb", post(command))
+    router
 }

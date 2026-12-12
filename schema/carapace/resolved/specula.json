@@ -674,7 +674,6 @@
     "network dns device-name create",
     "network dns device-name remove",
     "network dns drop-in apply",
-    "network dns intent",
     "network dns read",
     "network dns resolver adblock",
     "network dns resolver blocklist-update",

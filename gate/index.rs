@@ -170,35 +170,6 @@ pub(crate) async fn gated_json(
         Err(_) => Err(api_error_signal(command, "caduceus-carapace-desync")),
     }
 }
-pub(crate) async fn gated_body(
-    command: &str,
-    read: fn() -> Result<String, String>,
-) -> Result<String, (StatusCode, Json<ApiErrorBody>)> {
-    match policy::allows_command(command) {
-        Ok(true) => {
-            let context = crate::shared::load_trace::current();
-            let invocation = context
-                .as_ref()
-                .map(crate::shared::load_trace::begin_invocation);
-            let result = blocking_task(command, read).await;
-            if let (Some(context), Some(invocation)) = (context, invocation) {
-                let ok = result
-                    .as_ref()
-                    .is_ok_and(|value| crate::shared::load_trace::outcome_for_result(value));
-                crate::shared::load_trace::record_native_completion(
-                    &context, command, invocation, ok,
-                );
-            }
-            match result {
-                Ok(Ok(body)) => Ok(crate::shared::load_trace::enrich_json_text(body)),
-                Ok(Err(error)) => Err(service_unavailable(command, missing_signal(&error))),
-                Err(error) => Err(error),
-            }
-        }
-        Ok(false) => Err(api_error(command)),
-        Err(_) => Err(api_error_signal(command, "caduceus-carapace-desync")),
-    }
-}
 pub fn receipt_succeeded(value: &Value) -> bool {
     value.get("ok").and_then(Value::as_bool) == Some(true)
         && value.get("doorSignal").is_none()
@@ -1322,16 +1293,6 @@ pub(crate) fn extensions_are_local(extensions: &axum::http::Extensions) -> bool 
         }
         None => false,
     }
-}
-
-pub(crate) async fn hyalos_local_write_gate(
-    request: Request<Body>,
-    next: middleware::Next,
-) -> Response {
-    if !is_local_connection(&request) {
-        return api_error_signal("hyalos write", "caduceus-hyalos-write-local-only").into_response();
-    }
-    next.run(request).await
 }
 
 #[derive(Debug)]
