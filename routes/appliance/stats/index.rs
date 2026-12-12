@@ -136,9 +136,12 @@ fn json_response(body: String) -> axum::response::Response {
 
 async fn current_http(
 ) -> Result<axum::response::Response, (axum::http::StatusCode, axum::Json<ApiErrorBody>)> {
-    gated_body(STATS_COMMAND, crate::stats::current)
-        .await
-        .map(json_response)
+    gated_body(STATS_COMMAND, || {
+        crate::stats::note_internet_demand();
+        crate::stats::current()
+    })
+    .await
+    .map(json_response)
 }
 
 pub(crate) async fn history_read(query: crate::stats::HistoryQuery) -> Result<Result<String, String>, (axum::http::StatusCode, axum::Json<ApiErrorBody>)> {

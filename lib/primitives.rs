@@ -2141,6 +2141,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             Ok(value)
         }
         Some(NativeCommand::StatsLatest) => {
+            crate::stats::note_internet_demand();
             let result = crate::stats::current().and_then(|body| {
                 serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&body)
                     .map_err(|error| error.to_string())

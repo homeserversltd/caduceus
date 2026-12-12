@@ -42,7 +42,7 @@ const DNS_QUERY_TIMEOUT: Duration = Duration::from_secs(7);
 const DNS_MESSAGE_MAX: usize = 4096;
 
 const POKE_TAILSCALE: u32 = 1 << 0;
-const POKE_INTERNET: u32 = 1 << 1;
+pub(super) const POKE_INTERNET: u32 = 1 << 1;
 const POKE_SERVICES: u32 = 1 << 2;
 const POKE_POWER: u32 = 1 << 3;
 const POKE_VPN: u32 = 1 << 4;
@@ -733,7 +733,16 @@ impl Collector {
             let fallback = Arc::clone(&shared);
             let mut internet = internet::Sampler::new();
             match spawn_worker("caduceus-stats-internet", move || {
-                let observation = internet.observe();
+                let demand = super::INTERNET_DEMAND.swap(false, Ordering::AcqRel);
+                let observation = internet.observe(demand);
+                match super::INTERNET_ROLE.load(Ordering::Acquire) {
+                    1 => super::INTERNET_DEMAND.store(false, Ordering::Release),
+                    2 if super::INTERNET_DEMAND.load(Ordering::Acquire) => {
+                        super::INDICATOR_POKE_MASK
+                            .fetch_or(u64::from(POKE_INTERNET), Ordering::Release);
+                    }
+                    _ => {}
+                }
                 shared
                     .write()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())

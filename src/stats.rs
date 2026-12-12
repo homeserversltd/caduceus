@@ -48,6 +48,12 @@ static RAW_HISTORY: Mutex<BTreeMap<i64, RawSample>> = Mutex::new(BTreeMap::new()
 static COLLECTOR: OnceLock<Mutex<Option<(Arc<AtomicBool>, JoinHandle<Result<(), String>>)>>> =
     OnceLock::new();
 static INDICATOR_POKE_MASK: AtomicU64 = AtomicU64::new(0);
+static INTERNET_DEMAND: AtomicBool = AtomicBool::new(false);
+static INTERNET_NEXT_DEMAND: AtomicU64 = AtomicU64::new(0);
+static INTERNET_CLOCK: OnceLock<Instant> = OnceLock::new();
+// 0 = not yet classified, 1 = gateway, 2 = satellite.
+static INTERNET_ROLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+const INTERNET_DEMAND_WINDOW_MS: u64 = 15_000;
 static UPDATE_CHECK_GATE: Mutex<()> = Mutex::new(());
 static UPDATE_CHECK_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static UPDATE_CHECK_LAST_ATTEMPT: AtomicU64 = AtomicU64::new(0);
@@ -68,6 +74,43 @@ pub enum IndicatorBlock {
     Internet,
     Services,
     Vpn,
+}
+
+fn internet_clock_ms() -> u64 {
+    INTERNET_CLOCK
+        .get_or_init(Instant::now)
+        .elapsed()
+        .as_millis()
+        .min(u128::from(u64::MAX - INTERNET_DEMAND_WINDOW_MS - 1)) as u64 + 1
+}
+
+/// Enqueue only HTTP stats demand without waiting for the internet worker.
+pub fn note_internet_demand() {
+    let role = INTERNET_ROLE.load(Ordering::Acquire);
+    if role == 1 {
+        return;
+    }
+    let now = internet_clock_ms();
+    let mut next = INTERNET_NEXT_DEMAND.load(Ordering::Acquire);
+    loop {
+        if now < next {
+            return;
+        }
+        match INTERNET_NEXT_DEMAND.compare_exchange_weak(
+            next, now + INTERNET_DEMAND_WINDOW_MS, Ordering::AcqRel, Ordering::Acquire,
+        ) {
+            Ok(_) => break,
+            Err(observed) => next = observed,
+        }
+    }
+    INTERNET_DEMAND.store(true, Ordering::Release);
+    match INTERNET_ROLE.load(Ordering::Acquire) {
+        1 => INTERNET_DEMAND.store(false, Ordering::Release),
+        2 => {
+            INDICATOR_POKE_MASK.fetch_or(u64::from(indicators::POKE_INTERNET), Ordering::Release);
+        }
+        _ => {}
+    }
 }
 
 /// Request a block refresh; the stats collector consumes it on its next tick.
