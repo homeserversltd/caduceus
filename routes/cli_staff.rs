@@ -87,14 +87,7 @@ fn parse_input(bytes: Option<&[u8]>) -> Result<Value, String> {
         }
     }
 }
-fn escape_segment(value: &str) -> String {
-    let mut result = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) { result.push(byte as char); }
-        else { result.push_str(&format!("%{byte:02X}")); }
-    }
-    result
-}
+
 fn exchange(method: &str, path: &str, body: &[u8], timeout: Duration) -> Result<(u16, Vec<u8>), String> {
     let path_socket = std::env::var_os("CADUCEUS_STAFF_SOCKET")
         .unwrap_or_else(|| "/run/caduceus/staff.sock".into());
@@ -213,12 +206,12 @@ pub(crate) fn swap() -> i32 {
 pub(crate) fn pid2(args: &[String]) -> i32 {
     match args {
         [verb] if verb == "list" => output(exchange("POST", "/api/v1/appliance/caduceus-pid2-routines/list-all-routine-registrations-and-unit-programs", b"{}", Duration::from_secs(300)), "pid2", "list", &["list"]),
-        [verb, id] if verb == "status" => output(exchange("GET", &format!("/api/v1/pid2/status/{}", escape_segment(id)), &[], Duration::from_secs(300)), "pid2", "status", &["status"]),
+        [verb, id] if verb == "status" => output(exchange("POST", "/api/v1/appliance/caduceus-pid2-routines/status-one-routine-by-its-routine-id", json!({"id": id}).to_string().as_bytes(), Duration::from_secs(300)), "pid2", "status", &["status"]),
         [verb] if verb == "enable" => {
             let walked = ["pid2", "enable"];
             let raw = match input(true) { Ok(raw) => raw, Err(signal) => return input_refusal(&signal, "pid2", verb, &walked, "input-read") };
             let value = match parse_input(raw.as_deref()) { Ok(value) => value, Err(signal) => return input_refusal(&signal, "pid2", verb, &walked, "envelope-parse") };
-            mutation("/api/v1/pid2/enable", value, raw, Duration::from_secs(300), "pid2", verb, &walked)
+            mutation("/api/v1/appliance/caduceus-pid2-routines/enable-one-routine-registration-from-its-envelope", value, raw, Duration::from_secs(300), "pid2", verb, &walked)
         }
         [verb, id] if ["disable", "start", "stop", "restart", "hold", "release"].contains(&verb.as_str()) => {
             let walked = ["pid2", verb.as_str()];
@@ -231,7 +224,16 @@ pub(crate) fn pid2(args: &[String]) -> i32 {
             if !body["payload"].is_object() { return input_refusal("caduceus-cli-envelope-invalid", "pid2", verb, &walked, "envelope-parse"); }
             let field = if ["start", "stop", "restart"].contains(&verb.as_str()) { "unit" } else { "routine_id" };
             body["payload"][field] = json!(id);
-            mutation(&format!("/api/v1/pid2/{verb}"), body, None, Duration::from_secs(300), "pid2", verb, &walked)
+            let path = match verb.as_str() {
+                "disable" => "/api/v1/appliance/caduceus-pid2-routines/disable-one-routine-by-its-routine-id",
+                "hold" => "/api/v1/appliance/caduceus-pid2-routines/hold-one-routine-by-its-routine-id",
+                "release" => "/api/v1/appliance/caduceus-pid2-routines/release-one-held-routine-by-its-routine-id",
+                "start" => "/api/v1/appliance/caduceus-pid2-unit-programs/start-one-unit-by-queuing-its-run-intent-by-its-unit-name",
+                "stop" => "/api/v1/appliance/caduceus-pid2-unit-programs/stop-one-unit-by-queuing-its-stop-intent-by-its-unit-name",
+                "restart" => "/api/v1/appliance/caduceus-pid2-unit-programs/restart-one-unit-by-queuing-its-restart-intent-by-its-unit-name",
+                _ => unreachable!(),
+            };
+            mutation(path, body, None, Duration::from_secs(300), "pid2", verb, &walked)
         }
         _ => {
             // The native CLI has already resolved the verb, not the argument words.

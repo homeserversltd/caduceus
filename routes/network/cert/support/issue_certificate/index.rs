@@ -479,10 +479,11 @@ fn fetch_bundle_http(server: &str, platform: &str) -> Result<(Vec<u8>, String), 
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .map_err(|_| "caduceus-cert-trust-fetch-server-unreachable".to_string())?;
+    let body = json!({"platform": platform}).to_string();
     stream
         .write_all(
             format!(
-                "GET /api/v1/cert/bundle/download?platform={platform} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
+                "POST /api/v1/network/house-ca/read-the-house-ca-trust-bundle-for-one-platform-by-its-platform HTTP/1.0\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()
             )
             .as_bytes(),
         )
@@ -500,14 +501,18 @@ fn fetch_bundle_http(server: &str, platform: &str) -> Result<(Vec<u8>, String), 
     if !headers.starts_with("HTTP/1.1 200 ") && !headers.starts_with("HTTP/1.0 200 ") {
         return Err("caduceus-cert-trust-fetch-server-refused".into());
     }
-    let fingerprint = headers
-        .lines()
-        .filter_map(|line| line.split_once(':'))
-        .find(|(name, _)| name.eq_ignore_ascii_case("x-caduceus-ca-fingerprint"))
-        .map(|(_, value)| value.trim().to_string())
+    let receipt: Value = serde_json::from_slice(&response[separator + 4..])
+        .map_err(|_| "caduceus-cert-trust-fetch-response-invalid".to_string())?;
+    let fingerprint = receipt.get("fingerprint")
+        .and_then(Value::as_str)
+        .map(str::trim)
         .filter(|value| !value.is_empty())
+        .map(str::to_owned)
         .ok_or_else(|| "caduceus-cert-trust-fetch-fingerprint-missing".to_string())?;
-    let bytes = response[separator + 4..].to_vec();
+    let content = receipt.get("content_base64").and_then(Value::as_str)
+        .ok_or_else(|| "caduceus-cert-trust-fetch-bundle-invalid".to_string())?;
+    let bytes = STANDARD.decode(content)
+        .map_err(|_| "caduceus-cert-trust-fetch-bundle-invalid".to_string())?;
     if bytes.is_empty()
         || bytes
             .windows(b"PRIVATE KEY".len())

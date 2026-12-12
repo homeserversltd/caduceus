@@ -749,7 +749,15 @@ async fn gateway_kea_rows(
     schema: &'static str,
     budget: Duration,
 ) -> Option<Vec<KeaRow>> {
-    let mut payload = gateway_read_payload(seat, path, budget).await?;
+    let mut reply = gateway::post_json(seat, path, budget).await?;
+    if (reply["schema"] != "caduceus.network.read.v1"
+        && !leaf_schema::bound_http_reply(&reply, path))
+        || reply["ok"] != true
+        || reply["payload"]["ok"] != true
+    {
+        return None;
+    }
+    let mut payload = reply["payload"].take();
     // Older native replies shared a schema; the actuator still names the door.
     if payload["actuator"] != actuator
         || (payload["schema"] != schema && payload["schema"] != "caduceus.staff.network.dhcp.v1")
@@ -763,14 +771,14 @@ async fn gateway_kea_candidates(seat: (Ipv4Addr, u16), budget: Duration) -> Cand
     let (leases, reservations) = tokio::join!(
         gateway_kea_rows(
             seat,
-            "/api/v1/network/dhcp/leases",
+            "/api/v1/network/kea-dhcp/list-the-dhcp-leases-from-the-kea-lease-file",
             "network.dhcp.leases",
             "caduceus.network.dhcp.leases.v1",
             budget,
         ),
         gateway_kea_rows(
             seat,
-            "/api/v1/network/dhcp/reservations",
+            "/api/v1/network/kea-dhcp/list-the-dhcp-reservations-from-the-kea-configuration",
             "network.dhcp.reservations",
             "caduceus.network.dhcp.reservations.v1",
             budget,

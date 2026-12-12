@@ -67,13 +67,34 @@ pub(crate) async fn get_json(
     path: &'static str,
     budget: Duration,
 ) -> Option<Value> {
+    request_json((ip, port), path, budget, false).await
+}
+
+pub(crate) async fn post_json(
+    (ip, port): (Ipv4Addr, u16),
+    path: &'static str,
+    budget: Duration,
+) -> Option<Value> {
+    request_json((ip, port), path, budget, true).await
+}
+
+async fn request_json(
+    (ip, port): (Ipv4Addr, u16),
+    path: &'static str,
+    budget: Duration,
+    post: bool,
+) -> Option<Value> {
     if budget.is_zero() {
         return None;
     }
     timeout(budget.min(TIMEOUT), async {
         let mut stream = TcpStream::connect((ip, port)).await.ok()?;
         // HTTP/1.0 with close has no chunked response framing.
-        let request = format!("GET {path} HTTP/1.0\r\nHost: {ip}\r\nAccept: application/json\r\nConnection: close\r\n\r\n");
+        let request = if post {
+            format!("POST {path} HTTP/1.0\r\nHost: {ip}\r\nAccept: application/json\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}")
+        } else {
+            format!("GET {path} HTTP/1.0\r\nHost: {ip}\r\nAccept: application/json\r\nConnection: close\r\n\r\n")
+        };
         stream.write_all(request.as_bytes()).await.ok()?;
         let mut bytes = Vec::new();
         stream

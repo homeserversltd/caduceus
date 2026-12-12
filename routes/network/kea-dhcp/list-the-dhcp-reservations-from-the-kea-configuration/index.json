@@ -9,6 +9,5 @@
   "http_path": "/api/v1/network/kea-dhcp/list-the-dhcp-reservations-from-the-kea-configuration",
   "body": "optional",
   "mutation_allowed": false,
-  "status_table": {"not-the-gateway": 404},
-  "administrative": true
+  "status_table": {"not-the-gateway": 404}
 }

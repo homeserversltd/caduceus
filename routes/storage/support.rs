@@ -1,36 +1,12 @@
 use crate::gate::{
-    administrative_admits, api_error, api_error_signal, missing_signal, ApiErrorBody,
+    administrative_admits, api_error, api_error_signal, ApiErrorBody,
 };
-#[cfg(leaf_storage_disk_census)]
-use crate::routes::disk;
 use crate::storage_categories;
 use axum::{
     extract::Json,
     http::{HeaderMap, StatusCode},
 };
 use serde_json::Value;
-#[cfg(leaf_storage_disk_census)]
-pub(crate) async fn disk_census_route(
-    headers: HeaderMap,
-) -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    const COMMAND: &str = "disk census";
-    administrative_admits(
-        &headers,
-        &Value::Null,
-        "/api/v1/storage/disk/census",
-    )
-    .map_err(|signal| api_error_signal(COMMAND, &signal))?;
-    disk::census_json().map(Json).map_err(|err| {
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(ApiErrorBody {
-                ok: false,
-                command: COMMAND.to_string(),
-                first_missing_signal: missing_signal(&err).to_string(),
-            }),
-        )
-    })
-}
 
 pub(crate) async fn storage_categories_route(
     headers: HeaderMap,
