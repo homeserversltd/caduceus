@@ -2,7 +2,7 @@
   "schema": "caduceus.staff.v1",
   "intent": "network/kea-dhcp/list-the-dhcp-reservations-from-the-kea-configuration",
   "payload": {"fields": {}, "required": []},
-  "exousia": true,
+  "exousia": false,
   "mutation_allowed": false,
   "returns": {
     "ok": {"type": "boolean", "meaning": "Whether the reservation read succeeded."},
