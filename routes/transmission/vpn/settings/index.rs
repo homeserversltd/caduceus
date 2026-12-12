@@ -1,6 +1,6 @@
 use axum::{
-    extract::{rejection::JsonRejection, Json},
-    http::{HeaderMap, StatusCode},
+    extract::Json,
+    http::StatusCode,
     Router,
 };
 use serde_json::{json, Map, Value};
@@ -12,7 +12,6 @@ type ApiResponse = Result<(StatusCode, Json<Value>), ApiError>;
 
 const COMMAND: &str = "transmission vpn settings";
 const SCHEMA: &str = "caduceus.transmission.vpn.settings.v1";
-const HTTP_PATH: &str = "/api/v1/transmission/vpn/settings";
 const CONFIG_PATH: &str = "/etc/appliance/config.json";
 
 fn profile_admits() -> Result<(), ApiError> {
@@ -270,21 +269,6 @@ pub(crate) async fn read_settings_json() -> ApiResponse {
     Ok((StatusCode::OK, Json(output)))
 }
 
-async fn get_route() -> ApiResponse {
-    read_settings_json().await
-}
-
-async fn post_route(headers: HeaderMap, body: Result<Json<Value>, JsonRejection>) -> ApiResponse {
-    profile_admits()?;
-    let started = Instant::now();
-    let body = match body {
-        Ok(Json(body)) => body,
-        Err(_) => return Err(invalid_request(started, "request")),
-    };
-    crate::gate::access_attendance_admits(&headers, &body, HTTP_PATH)?;
-    set_settings_payload(body).await
-}
-
 pub(crate) async fn set_settings_payload(mut body: Value) -> ApiResponse {
     profile_admits()?;
     let started = Instant::now();
@@ -422,8 +406,5 @@ fn update_settings(
 }
 
 pub fn register(router: Router) -> Router {
-    router.route(
-        HTTP_PATH,
-        axum::routing::get(get_route).post(post_route),
-    )
+    router
 }

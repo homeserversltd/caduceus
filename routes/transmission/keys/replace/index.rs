@@ -1,5 +1,5 @@
 use axum::{
-    extract::{rejection::JsonRejection, Json},
+    extract::Json,
     http::StatusCode,
     Router,
 };
@@ -136,12 +136,6 @@ fn safe_receipt(crossing: &Value) -> Option<Value> {
     Some(result)
 }
 
-async fn replace_route(
-    body: Result<Json<Value>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
-    replace_named(body.map(|Json(value)| value).unwrap_or(Value::Null)).await
-}
-
 pub(crate) async fn replace_named(
     body: Value,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
@@ -181,8 +175,5 @@ pub(crate) async fn replace_named(
 }
 
 pub fn register(router: Router) -> Router {
-    router.route(
-        "/api/v1/transmission/keys/replace",
-        axum::routing::post(replace_route),
-    )
+    router
 }

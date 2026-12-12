@@ -1,0 +1,23 @@
+{
+  "namespace": "appliance/exousia-attendance/validate-the-current-exousia-attendance-without-touching-it",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "admin admittance validate"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/exousia-attendance/validate-the-current-exousia-attendance-without-touching-it"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/exousia-attendance/validate-the-current-exousia-attendance-without-touching-it",
+  "body": "required",
+  "mutation_allowed": false,
+  "status_table": {
+    "forbidden": 403
+  }
+}

@@ -185,6 +185,9 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id",
     "appliance/exousia-attendance/hold-the-current-exousia-attendance-open-by-touching-it",
     "appliance/exousia-attendance/reset-the-exousia-attendance-posture-by-ending-the-current-attendance",
+    "appliance/exousia-attendance/validate-the-current-exousia-attendance-without-touching-it",
+    "appliance/exousia-attendance/change-the-household-pin-under-the-current-exousia-attendance",
+    "appliance/exousia-attendance/reset-the-household-pin-to-the-factory-default",
     "appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required",
     "appliance/household-config/read-the-household-config-device-path-and-profile",
     "appliance/household-config/read-the-whole-public-household-config",
@@ -463,6 +466,9 @@ enum NativeCommand {
     ExousiaOpen,
     ExousiaTouch,
     ExousiaInvalidate,
+    ExousiaValidate,
+    ExousiaChangePin,
+    ExousiaResetDefaultPin,
     SetPinRequiredFlag,
     ConfigPath,
     ConfigShow,
@@ -985,6 +991,9 @@ fn command(name: &str) -> Option<NativeCommand> {
         "appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id" => Some(NativeCommand::ExousiaOpen),
         "appliance/exousia-attendance/hold-the-current-exousia-attendance-open-by-touching-it" => Some(NativeCommand::ExousiaTouch),
         "appliance/exousia-attendance/reset-the-exousia-attendance-posture-by-ending-the-current-attendance" => Some(NativeCommand::ExousiaInvalidate),
+        "appliance/exousia-attendance/validate-the-current-exousia-attendance-without-touching-it" => Some(NativeCommand::ExousiaValidate),
+        "appliance/exousia-attendance/change-the-household-pin-under-the-current-exousia-attendance" => Some(NativeCommand::ExousiaChangePin),
+        "appliance/exousia-attendance/reset-the-household-pin-to-the-factory-default" => Some(NativeCommand::ExousiaResetDefaultPin),
         "appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required" => Some(NativeCommand::SetPinRequiredFlag),
         "appliance/household-config/read-the-household-config-device-path-and-profile" => Some(NativeCommand::ConfigPath),
         "appliance/household-config/read-the-whole-public-household-config" => Some(NativeCommand::ConfigShow),
@@ -2233,6 +2242,26 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 Ok(value) if value.get("ok").and_then(serde_json::Value::as_bool) == Some(true) => Ok(value),
                 Ok(value) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": value.get("code").and_then(serde_json::Value::as_str).unwrap_or("caduceus-attendance-refused"), "outcome": "forbidden"})),
                 Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "forbidden"})),
+            }
+        }
+        Some(action @ (NativeCommand::ExousiaValidate | NativeCommand::ExousiaChangePin | NativeCommand::ExousiaResetDefaultPin)) => {
+            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
+            let result = match action {
+                NativeCommand::ExousiaValidate => crate::shared::attendance::validate_json(payload),
+                NativeCommand::ExousiaChangePin => crate::shared::attendance::change_pin_json(payload),
+                NativeCommand::ExousiaResetDefaultPin => crate::shared::attendance::reset_default_pin_json(payload),
+                _ => unreachable!(),
+            };
+            match result {
+                Ok(mut value) => {
+                    if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+                        let signal = value.get("code").and_then(serde_json::Value::as_str).unwrap_or("caduceus-attendance-refused").to_owned();
+                        value["firstMissingSignal"] = serde_json::json!(signal);
+                        value["outcome"] = serde_json::json!("forbidden");
+                    }
+                    Ok(value)
+                }
+                Err(signal) => Ok(serde_json::json!({"ok": false, "code": signal, "firstMissingSignal": signal, "outcome": "forbidden"})),
             }
         }
         Some(NativeCommand::SetPinRequiredFlag) => {

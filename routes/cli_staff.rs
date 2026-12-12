@@ -212,7 +212,7 @@ pub(crate) fn swap() -> i32 {
 #[cfg(leaf_pid2)]
 pub(crate) fn pid2(args: &[String]) -> i32 {
     match args {
-        [verb] if verb == "list" => output(exchange("GET", "/api/v1/pid2/list", &[], Duration::from_secs(300)), "pid2", "list", &["list"]),
+        [verb] if verb == "list" => output(exchange("POST", "/api/v1/appliance/caduceus-pid2-routines/list-all-routine-registrations-and-unit-programs", b"{}", Duration::from_secs(300)), "pid2", "list", &["list"]),
         [verb, id] if verb == "status" => output(exchange("GET", &format!("/api/v1/pid2/status/{}", escape_segment(id)), &[], Duration::from_secs(300)), "pid2", "status", &["status"]),
         [verb] if verb == "enable" => {
             let walked = ["pid2", "enable"];

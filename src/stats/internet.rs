@@ -252,11 +252,11 @@ pub(super) fn project(observation: &InternetObservation) -> InternetObservation 
 /// Shared with the Ruyi roster: one native HTTP read, 500 ms including connect,
 /// write, read and EOF, and at most 64 KiB. No staff crossing or roster sweep.
 pub(crate) async fn fetch_peer_stats(host: &str, port: u16) -> (Option<Value>, Option<String>) {
-    let path = "/api/v1/appliance/stats";
+    let path = "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check";
     let read = async {
         let mut stream = TcpStream::connect((host, port)).await?;
         stream.set_nodelay(true)?;
-        stream.write_all(format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\nConnection: close\r\n\r\n").as_bytes()).await?;
+        stream.write_all(format!("POST {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").as_bytes()).await?;
         let mut bytes = Vec::new();
         let mut buffer = [0u8; 4096];
         loop {

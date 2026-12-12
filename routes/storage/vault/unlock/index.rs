@@ -616,32 +616,6 @@ pub fn auto_decrypt_json(enabled: bool) -> Value {
     receipt
 }
 
-use axum::extract::Json as ExtractJson;
-use axum::http::StatusCode;
-
-async fn vault_unlock_route(
-    ExtractJson(body): ExtractJson<crate::gate::VaultUnlockBody>,
-) -> Result<(StatusCode, axum::Json<serde_json::Value>), (StatusCode, axum::Json<crate::gate::ApiErrorBody>)> {
-    let password = body.password;
-    let context = crate::shared::load_trace::current();
-    let task = tokio::spawn(async move {
-        let response = crate::gate::blocking_task("vault unlock", move || {
-            crate::shared::load_trace::with_blocking_context(context, || unlock_json(password.as_deref()))
-        })
-        .await
-        .map(|value| (StatusCode::OK, axum::Json(value)));
-        response
-    });
-    match task.await {
-        Ok(response) => response,
-        Err(error) => std::panic::resume_unwind(error.into_panic()),
-    }
-}
-
-/// Canonical registration seam for this leaf.
 pub fn register(router: axum::Router) -> axum::Router {
-    router.route(
-        "/api/v1/storage/vault/unlock",
-        axum::routing::post(vault_unlock_route),
-    )
+    router
 }

@@ -1,0 +1,23 @@
+{
+  "namespace": "appliance/exousia-attendance/reset-the-household-pin-to-the-factory-default",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "admin pin reset"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/exousia-attendance/reset-the-household-pin-to-the-factory-default"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/exousia-attendance/reset-the-household-pin-to-the-factory-default",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {
+    "forbidden": 403
+  }
+}

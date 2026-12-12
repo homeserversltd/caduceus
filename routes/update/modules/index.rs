@@ -95,18 +95,6 @@ pub(crate) fn modules_json() -> Result<Value, String> {
     }))
 }
 
-pub(crate) async fn route() -> Result<axum::Json<Value>, (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>)> {
-    const COMMAND: &str = "update modules list";
-    match crate::shared::policy::allows_command(COMMAND) {
-        Ok(true) => {
-            let result = crate::gate::blocking_task(COMMAND, modules_json).await?;
-            result.map(axum::Json).map_err(|error| crate::gate::api_error_signal(COMMAND, &error))
-        }
-        Ok(false) => Err(crate::gate::api_error(COMMAND)),
-        Err(_) => Err(crate::gate::api_error_signal(COMMAND, "caduceus-carapace-desync")),
-    }
-}
-
 pub fn register(router: axum::Router) -> axum::Router {
-    router.route("/api/v1/update/modules", axum::routing::get(route))
+    router
 }

@@ -87,60 +87,6 @@ pub fn command(args: &[String]) -> i32 {
 }
 
 
-use axum::{extract::Json, http::StatusCode, Router};
-use serde::Deserialize;
-use crate::gate::{api_error, api_error_signal, ApiErrorBody};
-use crate::shared::policy;
-use crate::routes::network_identity;
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct NetworkDeviceClaimBody {
-    mac: String,
-    ip: Option<String>,
-    #[serde(default)]
-    auto_ip: bool,
-    hostname: String,
-}
-
-async fn device_claim_route(
-    Json(body): Json<NetworkDeviceClaimBody>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<ApiErrorBody>)> {
-    const COMMAND: &str = "network device claim";
-    match policy::allows_command(COMMAND) {
-        Ok(true) => {
-            if body.ip.is_some() == body.auto_ip || body.mac.is_empty() || body.hostname.is_empty()
-            {
-                return Err(api_error_signal(
-                    COMMAND,
-                    "caduceus-network-identity-claim-arguments-invalid",
-                ));
-            }
-            let mut args = vec!["claim".to_string(), "--mac".to_string(), body.mac];
-            if let Some(ip) = body.ip {
-                if ip.is_empty() {
-                    return Err(api_error_signal(
-                        COMMAND,
-                        "caduceus-network-identity-claim-arguments-invalid",
-                    ));
-                }
-                args.extend(["--ip".to_string(), ip]);
-            } else {
-                args.push("--auto-ip".to_string());
-            }
-            args.extend(["--hostname".to_string(), body.hostname]);
-            let result = crate::gate::blocking_task(COMMAND, move || network_identity::invoke(&args))
-                .await?;
-            result
-                .map(|receipt| (crate::gate::mutation_status(&receipt), Json(receipt)))
-                .map_err(|signal| api_error_signal(COMMAND, &signal))
-        }
-        Ok(false) => Err(api_error(COMMAND)),
-        Err(_) => Err(api_error_signal(COMMAND, "caduceus-carapace-desync")),
-    }
-}
-
-/// Canonical registration seam; legacy aliases remain hoisted to the same body.
-pub fn register(router: Router) -> Router {
-    router.route("/api/v1/network/device/claim", axum::routing::post(device_claim_route))
+pub fn register(router: axum::Router) -> axum::Router {
+    router
 }

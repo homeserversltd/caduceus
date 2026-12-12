@@ -1,6 +1,4 @@
 use axum::{
-    body::Bytes,
-    extract::rejection::BytesRejection,
     extract::Json,
     http::StatusCode,
     Router,
@@ -130,17 +128,6 @@ fn safe_receipt(crossing: &Value) -> Option<Value> {
     Some(result)
 }
 
-async fn rotate_route(
-    body: Result<Bytes, BytesRejection>,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
-    let body = match body {
-        Ok(bytes) if bytes.is_empty() => json!({}),
-        Ok(bytes) => serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Bool(false)),
-        Err(_) => Value::Bool(false),
-    };
-    rotate_named(body).await
-}
-
 pub(crate) async fn rotate_named(
     body: Value,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
@@ -181,8 +168,5 @@ pub(crate) async fn rotate_named(
 }
 
 pub fn register(router: Router) -> Router {
-    router.route(
-        "/api/v1/transmission/keys/rotate",
-        axum::routing::post(rotate_route),
-    )
+    router
 }

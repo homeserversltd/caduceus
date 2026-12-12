@@ -5,8 +5,6 @@
   "serve": [{"snake": "storage/backup/forgejo/backup-b2/plan", "verb": ["forgejo", "backup-b2"]}, {"snake": "storage/backup/forgejo/backup-b2/run", "verb": ["forgejo", "backup-b2"]}],
   "commands": ["staff intent", "storage backup forgejo backup-b2"],
   "needs": ["nas"],
-  "http_method": "POST",
-  "http_path": "/api/v1/storage/backup/forgejo/backup-b2",
   "body": "required",
   "receipt": "caduceus.chord.receipt.v1",
   "administrative": true

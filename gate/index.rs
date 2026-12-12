@@ -214,11 +214,6 @@ pub(crate) fn mutation_status(value: &Value) -> StatusCode {
     }
 }
 pub(crate) const VAULT_ATTENDANCE_COMMAND: &str = "staff intent";
-#[derive(Deserialize)]
-pub(crate) struct VaultUnlockBody {
-    #[serde(default)]
-    pub(crate) password: Option<String>,
-}
 pub(crate) async fn blocking_task<T, F>(
     command: &str,
     run: F,
@@ -264,20 +259,15 @@ const NAS_ATTACH_HTTP_PATH: &str = "/api/v1/storage/nas/attach";
 const NAS_DETACH_HTTP_PATH: &str = "/api/v1/storage/nas/detach";
 const TRANSMISSION_UP_HTTP_PATH: &str = "/api/v1/transmission/up";
 const TRANSMISSION_DOWN_HTTP_PATH: &str = "/api/v1/transmission/down";
-const TRANSMISSION_KEYS_REPLACE_HTTP_PATH: &str = "/api/v1/transmission/keys/replace";
-const TRANSMISSION_KEYS_ROTATE_HTTP_PATH: &str = "/api/v1/transmission/keys/rotate";
-const TRANSMISSION_VPN_SETTINGS_HTTP_PATH: &str = "/api/v1/transmission/vpn/settings";
 const TAILSCALE_UP_HTTP_PATH: &str = "/api/v1/network/tailscale/up";
 const TAILSCALE_DOWN_HTTP_PATH: &str = "/api/v1/network/tailscale/down";
 const TAILSCALE_AUTHKEY_HTTP_PATH: &str = "/api/v1/network/tailscale/authkey";
 const TAILSCALE_TAILNET_HTTP_PATH: &str = "/api/v1/network/tailscale/tailnet";
-const STATS_ADMIN_HTTP_PATH: &str = "/api/v1/appliance/stats/admin";
 const ADMINISTRATIVE_FALLBACK_ROUTES: &[&str] = &[
     "/api/v1/storage/nas/list",
     "/api/v1/storage/backup/forgejo/skip-check",
     "/api/v1/access/pin/mode",
     "/api/v1/access/sudo/mode",
-    STATS_ADMIN_HTTP_PATH,
     "/api/v1/storage/vault/auto-decrypt",
     "/api/v1/network/notes",
     "/api/v1/network/bandwidth/measure",
@@ -293,7 +283,6 @@ const ADMINISTRATIVE_FALLBACK_ROUTES: &[&str] = &[
     "/api/v1/network/dns",
     "/api/v1/config/set",
     "/api/v1/config/patch",
-    "/api/v1/storage/disk/census",
     NAS_ATTACH_HTTP_PATH,
     NAS_DETACH_HTTP_PATH,
     "/api/v1/storage/nas/key/rekey",
@@ -305,9 +294,6 @@ const ADMINISTRATIVE_FALLBACK_ROUTES: &[&str] = &[
     "PUT /api/v1/network/dhcp/reservations/{reservation_id}",
     "DELETE /api/v1/network/dhcp/reservations/{reservation_id}",
     "POST /api/v1/network/dhcp/pool-boundary",
-    "POST /api/v1/transmission/keys/replace",
-    "POST /api/v1/transmission/keys/rotate",
-    "POST /api/v1/transmission/vpn/settings",
     "POST /api/v1/network/tailscale/up",
     "POST /api/v1/network/tailscale/down",
     "POST /api/v1/network/tailscale/authkey",
@@ -682,11 +668,7 @@ fn intent_seat_administrative(method: &str, path: &str) -> Option<bool> {
 fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool, String> {
     // Exact path precedence covers both middleware (Some(method)) and direct
     // administrative admission (None); do not widen it to a vault namespace.
-    // Unlock stays password-only despite stale external shelves; auto-decrypt
-    // remains administrative regardless of their contents.
-    if path == "/api/v1/storage/vault/unlock" {
-        return Ok(false);
-    }
+    // Auto-decrypt remains administrative regardless of their contents.
     if path == "/api/v1/storage/vault/auto-decrypt" {
         return Ok(true);
     }
@@ -700,9 +682,7 @@ fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool,
     {
         return Ok(true);
     }
-    if path == STATS_ADMIN_HTTP_PATH {
-        return Ok(true);
-    }
+
     // These NAS mutations remain attended when an older configured administrative
     // shelf replaces the fallback list and omits either newer door.
     if method.is_some_and(|method| {
@@ -715,14 +695,10 @@ fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool,
                 || path == NAS_DETACH_HTTP_PATH
                 || path == TRANSMISSION_UP_HTTP_PATH
                 || path == TRANSMISSION_DOWN_HTTP_PATH
-                || path == TRANSMISSION_KEYS_REPLACE_HTTP_PATH
-                || path == TRANSMISSION_KEYS_ROTATE_HTTP_PATH
-                || path == TRANSMISSION_VPN_SETTINGS_HTTP_PATH
                 || path == TAILSCALE_UP_HTTP_PATH
                 || path == TAILSCALE_DOWN_HTTP_PATH
                 || path == TAILSCALE_AUTHKEY_HTTP_PATH
                 || path == TAILSCALE_TAILNET_HTTP_PATH
-                || path == "/api/v1/network/device/claim"
                 || path == "/api/v1/network/device/wake"
                 || path == "/api/v1/network/device/connect"
                 || path == "/api/v1/network/device/ipv4")

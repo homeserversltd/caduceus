@@ -1,0 +1,23 @@
+{
+  "namespace": "appliance/exousia-attendance/change-the-household-pin-under-the-current-exousia-attendance",
+  "admittance": "open",
+  "flags": {},
+  "needs": [
+    "all"
+  ],
+  "commands": [
+    "admin pin change"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/exousia-attendance/change-the-household-pin-under-the-current-exousia-attendance"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/exousia-attendance/change-the-household-pin-under-the-current-exousia-attendance",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {
+    "forbidden": 403
+  }
+}
