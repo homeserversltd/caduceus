@@ -19,7 +19,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex, RwLock,
+        mpsc, Arc, Mutex, OnceLock, RwLock,
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -27,7 +27,7 @@ use std::{
 
 const POWER_DISCOVERY_TTL: Duration = Duration::from_secs(60);
 const TAILSCALE_CADENCE: Duration = Duration::from_secs(5);
-const INTERNET_CADENCE: Duration = Duration::from_secs(7);
+
 const SERVICES_CADENCE: Duration = Duration::from_secs(5);
 
 const PUBLIC_IP_TTL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -105,6 +105,34 @@ impl InternetObservation {
     }
 }
 
+// One slot serves both the collector and the StatsLatest door.
+static INTERNET_SLOT: OnceLock<RwLock<InternetObservation>> = OnceLock::new();
+
+fn internet_slot() -> &'static RwLock<InternetObservation> {
+    INTERNET_SLOT.get_or_init(|| RwLock::new(InternetObservation::unavailable(
+        "caduceus-stats-internet-not-sampled",
+    )))
+}
+
+fn store_internet(observation: InternetObservation) {
+    *internet_slot().write().unwrap_or_else(|p| p.into_inner()) = observation;
+}
+
+pub(crate) fn internet_block() -> Value {
+    let observation = internet_slot().read().unwrap_or_else(|p| p.into_inner());
+    let internet = internet::project(&observation);
+    json!({"status": internet.status, "source": internet.source, "ts": internet.ts,
+        "firstMissingSignal": signal_value(&internet.first_missing_signal)})
+}
+
+pub(crate) async fn refresh_internet() -> Value {
+    let role = super::INTERNET_ROLE.load(Ordering::Acquire);
+    if role != 1 && !(role == 0 && internet::is_gateway()) {
+        store_internet(internet::pull_house().await);
+    }
+    internet_block()
+}
+
 #[derive(Clone)]
 struct PublicIpObservation {
     ts: i64,
@@ -167,7 +195,6 @@ impl ServicesObservation {
 #[derive(Clone)]
 struct CacheSet {
     tailscale: TailnetObservation,
-    internet: InternetObservation,
     public_ip: PublicIpObservation,
     services: ServicesObservation,
     vpn: VpnObservation,
@@ -179,9 +206,7 @@ impl CacheSet {
             tailscale: TailnetObservation::unavailable(
                 "caduceus-stats-tailscale-not-sampled",
             ),
-            internet: InternetObservation::unavailable(
-                "caduceus-stats-internet-not-sampled",
-            ),
+
             public_ip: PublicIpObservation::unavailable(
                 "caduceus-stats-public-ip-not-sampled",
             ),
@@ -688,7 +713,7 @@ pub(crate) struct Collector {
     shared: Arc<RwLock<CacheSet>>,
     workers: Vec<Worker>,
     tailscale_worker: Option<Arc<WorkerControl>>,
-    internet_worker: Option<Arc<WorkerControl>>,
+    gateway: Option<internet::gateway::Gateway>,
     services_worker: Option<Arc<WorkerControl>>,
     vpn_worker: Option<Arc<WorkerControl>>,
     power: PowerCache,
@@ -699,7 +724,7 @@ impl Collector {
         let shared = Arc::new(RwLock::new(CacheSet::new()));
         let mut workers = Vec::new();
         let mut tailscale_worker = None;
-        let mut internet_worker = None;
+        let gateway;
         let mut services_worker = None;
         let mut vpn_worker = None;
 
@@ -728,40 +753,21 @@ impl Collector {
                 }
             }
         }
-        {
-            let shared = Arc::clone(&shared);
-            let fallback = Arc::clone(&shared);
-            let mut internet = internet::Sampler::new();
-            match spawn_worker("caduceus-stats-internet", move || {
-                let demand = super::INTERNET_DEMAND.swap(false, Ordering::AcqRel);
-                let observation = internet.observe(demand);
-                match super::INTERNET_ROLE.load(Ordering::Acquire) {
-                    1 => super::INTERNET_DEMAND.store(false, Ordering::Release),
-                    2 if super::INTERNET_DEMAND.load(Ordering::Acquire) => {
-                        super::INDICATOR_POKE_MASK
-                            .fetch_or(u64::from(POKE_INTERNET), Ordering::Release);
-                    }
-                    _ => {}
-                }
-                shared
-                    .write()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .internet = observation;
-                internet.cadence()
-            }) {
-                Ok(worker) => {
-                    internet_worker = Some(Arc::clone(&worker.control));
-                    workers.push(worker);
-                }
+        if internet::is_gateway() {
+            super::INTERNET_ROLE.store(1, Ordering::Release);
+            gateway = match internet::gateway::start(store_internet) {
+                Ok(gateway) => Some(gateway),
                 Err(_) => {
-                    fallback
-                        .write()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .internet = InternetObservation::unavailable(
-                        "caduceus-stats-internet-worker-unavailable",
-                    );
+                    store_internet(InternetObservation {
+                        ts: now_ts(), status: None, source: Some("netlink"),
+                        first_missing_signal: named_signal("caduceus-stats-internet-netlink-unavailable"),
+                    });
+                    None
                 }
-            }
+            };
+        } else {
+            super::INTERNET_ROLE.store(2, Ordering::Release);
+            gateway = None;
         }
         {
             let shared = Arc::clone(&shared);
@@ -859,7 +865,7 @@ impl Collector {
             shared,
             workers,
             tailscale_worker,
-            internet_worker,
+            gateway,
             services_worker,
             vpn_worker,
             power: PowerCache::default(),
@@ -872,11 +878,7 @@ impl Collector {
                 worker.wake();
             }
         }
-        if mask & POKE_INTERNET != 0 {
-            if let Some(worker) = &self.internet_worker {
-                worker.wake();
-            }
-        }
+
         if mask & POKE_SERVICES != 0 {
             if let Some(worker) = &self.services_worker {
                 worker.wake();
@@ -900,13 +902,7 @@ impl Collector {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
         let (tailscale_guest, tailscale_admin) = tailscale_blocks(&caches.tailscale, interfaces, &caches.services);
-        let internet = internet::project(&caches.internet);
-        let internet_guest = json!({
-            "status": internet.status,
-            "source": internet.source,
-            "ts": internet.ts,
-            "firstMissingSignal": signal_value(&internet.first_missing_signal)
-        });
+        let internet_guest = internet_block();
         let services_guest = services_guest(&caches.services);
         let vpn_guest = json!({
             "vpnStatus": caches.vpn.vpn_status,
@@ -953,6 +949,7 @@ impl Collector {
     }
 
     pub(crate) fn stop(&mut self) -> Result<(), String> {
+        self.gateway.take();
         for worker in &self.workers {
             worker.control.stopping.store(true, Ordering::Release);
             if let Some(thread) = worker

@@ -171,11 +171,11 @@
       "properties": {
         "source": {
           "type": ["string", "null"],
-          "enum": ["gateway", "flows", "isp-hop", "public-probe", "resolver", null],
-          "description": "Answering rung. flows witnesses a newer public-WAN reply from kernel metadata; isp-hop witnesses only the link to the route-derived ISP next hop, not reachability of a public service. Gateway answers preserve the gateway's evidence timestamp. Absent/null remains supported; resolver is accepted only for legacy peers and is no longer emitted locally."
+          "enum": ["gateway", "flows", "isp-hop", "public-probe", "resolver", "netlink", null],
+          "description": "Answering rung. netlink reports route, carrier and next-hop neighbor state, not end-to-end reachability. flows and isp-hop are legacy evidence sources. Gateway answers preserve the gateway's evidence timestamp. Absent/null and resolver remain supported for legacy peers."
         },
         "firstMissingSignal": {
-          "description": "Internet signal, including caduceus-stats-internet-gateway-only, caduceus-stats-internet-no-gateway-seat, caduceus-stats-internet-house-unreachable, caduceus-stats-internet-gateway-stale, caduceus-stats-internet-flows-dump-interrupted, caduceus-stats-internet-flows-overrun, and caduceus-stats-internet-flows-over-budget."
+          "description": "Internet signal, including caduceus-stats-internet-netlink-no-default-route, caduceus-stats-internet-netlink-carrier-down, caduceus-stats-internet-netlink-neighbor-failed, caduceus-stats-internet-netlink-unavailable, caduceus-stats-internet-gateway-only, caduceus-stats-internet-no-gateway-seat, caduceus-stats-internet-house-unreachable, caduceus-stats-internet-gateway-stale, caduceus-stats-internet-flows-dump-interrupted, caduceus-stats-internet-flows-overrun, and caduceus-stats-internet-flows-over-budget."
         }
       },
       "additionalProperties": true
@@ -319,7 +319,7 @@
     },
     "internet": {
       "status": "string|null",
-      "source": "gateway|flows|isp-hop|public-probe|resolver|null",
+      "source": "gateway|flows|isp-hop|public-probe|resolver|netlink|null",
       "ts": "integer",
       "firstMissingSignal": "string|null"
     },

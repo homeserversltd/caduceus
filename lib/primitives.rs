@@ -2150,13 +2150,21 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             Ok(value)
         }
         Some(NativeCommand::StatsLatest) => {
-            crate::stats::note_internet_demand();
+            let refresh = ["/refresh_internet", "/flags/refresh_internet", "/target/refresh_internet",
+                "/payload/refresh_internet", "/payload/flags/refresh_internet", "/payload/target/refresh_internet"]
+                .iter().any(|path| envelope.pointer(path).and_then(serde_json::Value::as_bool) == Some(true));
             let result = crate::stats::current().and_then(|body| {
                 serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&body)
                     .map_err(|error| error.to_string())
             });
             let mut value = match result {
                 Ok(mut object) => {
+                    let internet = if refresh {
+                        crate::stats::indicators::refresh_internet().await
+                    } else {
+                        crate::stats::indicators::internet_block()
+                    };
+                    object.insert("internet".to_owned(), internet);
                     object.entry("ok").or_insert(serde_json::Value::Bool(true));
                     serde_json::Value::Object(object)
                 }
