@@ -935,8 +935,12 @@ impl State {
                         .is_some_and(|state| *state & NUD_FAILED != 0)
                     {
                         neighbor_failed = true;
+                        continue;
                     }
                 }
+                // A usable path wins over any failed alternate, regardless of
+                // the order in which route and neighbor events were received.
+                return answer("connected", "");
             }
         }
         if carrier_down {

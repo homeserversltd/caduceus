@@ -133,7 +133,7 @@ pub(super) async fn pull_house() -> InternetObservation {
     else {
         return unreachable();
     };
-    let Some(status) = block.get("status").and_then(Value::as_str) else {
+    let Some(status) = block.get("status") else {
         return unreachable();
     };
     let Some(ts) = block.get("ts").and_then(Value::as_i64) else {
@@ -142,6 +142,21 @@ pub(super) async fn pull_house() -> InternetObservation {
     if source.as_str() == Some("gateway") {
         return unreachable();
     }
+    if status.is_null() {
+        return InternetObservation {
+            ts,
+            status: None,
+            source: Some("gateway"),
+            first_missing_signal: Some(block.get("firstMissingSignal")
+                .and_then(Value::as_str)
+                .filter(|signal| !signal.trim().is_empty())
+                .unwrap_or("caduceus-stats-internet-house-unreachable")
+                .to_owned()),
+        };
+    }
+    let Some(status) = status.as_str() else {
+        return unreachable();
+    };
     let (status, signal) = match status {
         "connected" if (-7..=30).contains(&now_ts().saturating_sub(ts)) => ("connected", None),
         "connected" => ("disconnected", named_signal("caduceus-stats-internet-gateway-stale")),
