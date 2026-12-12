@@ -1,1 +1,20 @@
-{"namespace":"settings/default-apps","admittance":"open","flags":{},"serve":[{"rust":"settings_default_apps_read_mutate"},{"snake":"settings/default-apps/read"},{"snake":"settings/default-apps/set"}],"commands":["settings default-apps read","settings default-apps mutate"],"needs":["desktop"]}
+{
+  "namespace": "settings/default-apps",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "rust": "settings_default_apps_read_mutate"
+    },
+    {
+      "snake": "settings/default-apps/read"
+    },
+    {
+      "snake": "settings/default-apps/set"
+    }
+  ],
+  "commands": [],
+  "needs": [
+    "desktop"
+  ]
+}

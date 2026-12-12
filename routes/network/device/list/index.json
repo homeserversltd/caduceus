@@ -1,1 +1,10 @@
-{"namespace":"network/device/list","admittance":"open","flags":{},"serve":[],"commands":["network device list"],"needs":["kea"]}
+{
+  "namespace": "network/device/list",
+  "admittance": "open",
+  "flags": {},
+  "serve": [],
+  "commands": [],
+  "needs": [
+    "kea"
+  ]
+}

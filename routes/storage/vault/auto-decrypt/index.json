@@ -1,1 +1,8 @@
-{"namespace":"storage/vault/auto-decrypt","admittance":"open","flags":{},"serve":[],"commands":["vault auto-decrypt"],"needs":[]}
+{
+  "namespace": "storage/vault/auto-decrypt",
+  "admittance": "open",
+  "flags": {},
+  "serve": [],
+  "commands": [],
+  "needs": []
+}

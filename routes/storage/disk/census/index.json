@@ -1,1 +1,10 @@
-{"namespace":"storage/disk/census","admittance":"open","flags":{},"serve":[],"commands":["disk census","disk mount"],"needs":["all"]}
+{
+  "namespace": "storage/disk/census",
+  "admittance": "open",
+  "flags": {},
+  "serve": [],
+  "commands": [],
+  "needs": [
+    "all"
+  ]
+}
