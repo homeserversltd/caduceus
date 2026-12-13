@@ -1,0 +1,17 @@
+{
+  "namespace": "network/ruyi-road-relay/unlock-the-backup-drive-of-one-ruyi-seat-by-its-mac",
+  "admittance": "open",
+  "administrative": true,
+  "exousia": true,
+  "flags": {},
+  "profiles": ["homeserver", "specula"],
+  "needs": ["all"],
+  "commands": ["staff intent"],
+  "serve": [{"rust": "network/ruyi-road-relay/unlock-the-backup-drive-of-one-ruyi-seat-by-its-mac"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/ruyi-road-relay/unlock-the-backup-drive-of-one-ruyi-seat-by-its-mac",
+  "body": "required",
+  "mutation_allowed": true,
+  "deadline_seconds": 75,
+  "status_table": {"ok": 200, "request-invalid": 400, "unauthorized": 401, "forbidden": 403, "not-found": 404, "conflict": 409, "bad-gateway": 502, "failed": 503}
+}

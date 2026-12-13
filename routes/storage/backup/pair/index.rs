@@ -749,6 +749,71 @@ fn copy_now(mac: String) -> Result<(Value, bool), Failure> {
     { let _ = inlet; Err(UNAVAILABLE) }
 }
 
+#[cfg(leaf_ruyi)]
+pub(crate) async fn drive_road_action(mac: &str, thing: &'static str) -> Value {
+    fn reply(mac: &str, hostname: Option<&str>, thing: &str, answer: Value, signal: &str) -> Value {
+        json!({"ok":signal == "none", "mac":mac, "hostname":hostname, "thing":thing,
+            "answer":answer, "firstMissingSignal":signal})
+    }
+    if !valid_mac(mac) {
+        return reply(mac, None, thing, Value::Null, "backup-drive-request-invalid");
+    }
+    let _guard = PAIR_LOCK.lock().await;
+    let key = mac.to_owned();
+    let (hostname, inlet, state) = match blocking(move || pair_row(&key)).await {
+        Ok(row) => row,
+        Err(_) => return reply(mac, None, thing, Value::Null, "backup-pair-unknown"),
+    };
+    let host = (!hostname.is_empty()).then_some(hostname.as_str());
+    if state != "accepted" { return reply(mac, host, thing, Value::Null, "backup-pair-unknown"); }
+    let Some(inlet) = inlet.filter(|s| !s.is_empty()) else {
+        return reply(mac, host, thing, Value::Null, "pin-inlet-missing");
+    };
+    struct Secret(String);
+    impl Drop for Secret {
+        fn drop(&mut self) {
+            unsafe { for b in self.0.as_bytes_mut() { std::ptr::write_volatile(b, 0); } }
+            std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    let owner = mac.to_owned();
+    let pin = match blocking(move || {
+        let mut crossing = crate::gate::snake::crossing_path_with_timeout("storage/backup/pin-inlet/export", &json!({"name":inlet}), std::time::Duration::from_secs(30)).map_err(|_| UNAVAILABLE)?;
+        let mut receipt = crossing.as_object_mut().and_then(|o| o.remove("receiptPayload")).ok_or(UNAVAILABLE)?;
+        let secret = receipt.as_object_mut().and_then(|o| o.remove("password")).and_then(|v| match v { Value::String(s) => Some(Secret(s)), _ => None }).ok_or(UNAVAILABLE)?;
+        if crossing["ok"] != true || receipt["ok"] != true || receipt["username"].as_str() != Some(owner.as_str()) || secret.0.is_empty() { return Err(UNAVAILABLE); }
+        Ok(secret)
+    }).await {
+        Ok(pin) => pin,
+        Err(_) => return reply(mac, host, thing, Value::Null, "pin-inlet-missing"),
+    };
+    let request = json!({"schema":crate::routes::leaf_schema::row_schema(),"target":mac,"thing":thing,"flags":{"inlet":{"pin":pin.0}}});
+    let result = tokio::time::timeout(std::time::Duration::from_secs(65), crate::routes::leaf_ruyi::road::post_value(request)).await;
+    let value = match result {
+        Ok(Ok((_, Json(value)))) => value,
+        _ => return reply(mac, host, thing, Value::Null, "backup-pair-box-unreachable"),
+    };
+    let entry = &value["answers"][0];
+    if entry["proven"] != true {
+        return reply(mac, host, thing, Value::Null, "backup-pair-box-unreachable");
+    }
+    let answer = entry.pointer("/answer/answers/0/answer").cloned().unwrap_or(Value::Null);
+    if !answer.is_object() { return reply(mac, host, thing, Value::Null, "road-act-failed"); }
+    let requested_signal = answer.get("firstMissingSignal").and_then(Value::as_str).unwrap_or("road-act-failed");
+    let signal = if answer["ok"] == true && requested_signal == "none" {
+        "none"
+    } else if thing == "backup-drive-unlock" && requested_signal == "backup-drive-passphrase-required" {
+        "backup-drive-passphrase-required"
+    } else if thing == "backup-drive-eject" && requested_signal == "backup-drive-eject-unavailable" {
+        "backup-drive-eject-unavailable"
+    } else if thing == "backup-drive-unlock" && requested_signal == "backup-drive-unlock-unavailable" {
+        "backup-drive-unlock-unavailable"
+    } else {
+        "road-act-failed"
+    };
+    reply(mac, host, thing, answer, signal)
+}
+
 fn basic(verb: &str, body: &Value, peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>) -> Result<(Value, bool), Failure> {
     let mac = body.get("mac").and_then(Value::as_str).unwrap_or("");
     match verb {

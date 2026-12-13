@@ -1,0 +1,17 @@
+{
+  "namespace": "storage/backup/drive/eject",
+  "admittance": "open",
+  "administrative": true,
+  "exousia": true,
+  "flags": {},
+  "profiles": ["homesi", "hometv", "homeconsole", "specula"],
+  "needs": ["all"],
+  "commands": ["storage backup drive eject"],
+  "serve": [{"snake": "storage/backup/drive/eject"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/backup/drive/eject",
+  "body": "required",
+  "mutation_allowed": true,
+  "deadline_seconds": 60,
+  "receipt": "caduceus.staff.receipt.v1"
+}

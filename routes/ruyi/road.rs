@@ -8,6 +8,78 @@ pub(crate) const BOX_SYNC_PUSH_LIMIT: Duration = Duration::from_secs(240);
 const BACKUP_DRIVE_VERIFY_STOP: &str = "storage/backup/drive/verify-legitimacy";
 const BACKUP_DRIVE_VERIFY_TIMEOUT: Duration = Duration::from_secs(30);
 
+fn drive_act(thing: &str) -> bool {
+    matches!(thing, "backup-drive-eject" | "backup-drive-unlock")
+}
+
+struct DriveRequest(Value);
+impl std::ops::Deref for DriveRequest { type Target = Value; fn deref(&self) -> &Value { &self.0 } }
+impl std::ops::DerefMut for DriveRequest { fn deref_mut(&mut self) -> &mut Value { &mut self.0 } }
+impl Drop for DriveRequest {
+    fn drop(&mut self) {
+        for path in ["/flags/inlet/pin", "/flags/exousia/pin"] {
+            if let Some(Value::String(pin)) = self.0.pointer_mut(path) {
+                unsafe { for b in pin.as_bytes_mut() { std::ptr::write_volatile(b, 0); } }
+            }
+        }
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+struct DriveBytes(Vec<u8>);
+impl Drop for DriveBytes {
+    fn drop(&mut self) {
+        for b in &mut self.0 { unsafe { std::ptr::write_volatile(b, 0); } }
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+fn receipt_safe(value: &Value, pin: &str) -> bool {
+    match value {
+        Value::String(s) => pin.is_empty() || (s != pin && (pin.len() < 4 || !s.contains(pin))),
+        Value::Array(a) => a.iter().all(|v| receipt_safe(v, pin)),
+        Value::Object(o) => o.iter().all(|(k,v)| !matches!(k.as_str(), "pin" | "password" | "passphrase") && receipt_safe(v, pin)),
+        _ => true,
+    }
+}
+
+// The PIN is used solely for this local serve. Do not retain the request bytes.
+async fn local_drive_act(thing: &str, pin: &str) -> Result<(StatusCode, Value), Failure> {
+    use tokio::net::UnixStream;
+    let path = if thing == "backup-drive-eject" {
+        "/api/v1/storage/backup/drive/eject"
+    } else {
+        "/api/v1/storage/backup/drive/unlock"
+    };
+    let body = DriveRequest(json!({"flags":{"exousia":{"pin":pin}}}));
+    let bytes = DriveBytes(serde_json::to_vec(&body.0).map_err(|_| error(StatusCode::BAD_REQUEST, "road-act-body-invalid"))?);
+    let socket = std::env::var("CADUCEUS_STAFF_SOCKET").unwrap_or_else(|_| "/run/caduceus/staff.sock".to_owned());
+    let response = timeout(Duration::from_secs(60), async {
+        let mut stream = UnixStream::connect(socket).await?;
+        let headers = format!("POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", bytes.0.len());
+        stream.write_all(headers.as_bytes()).await?;
+        stream.write_all(&bytes.0).await?;
+        let mut response = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = stream.read(&mut buf).await?;
+            if n == 0 { break; }
+            if response.len() + n > MAX_PEER_RESPONSE_BYTES { return Err(Error::new(ErrorKind::InvalidData, "response-too-large")); }
+            response.extend_from_slice(&buf[..n]);
+        }
+        Ok::<_, std::io::Error>(response)
+    }).await;
+    let response = response.map_err(|_| error(StatusCode::GATEWAY_TIMEOUT, "timeout"))?
+        .map_err(|_| error(StatusCode::BAD_GATEWAY, "road-act-failed"))?;
+    let split = response.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| error(StatusCode::BAD_GATEWAY, "road-act-failed"))?;
+    let status = std::str::from_utf8(&response[..split]).ok().and_then(|s| s.lines().next())
+        .and_then(|s| s.split_whitespace().nth(1)).and_then(|s| s.parse::<u16>().ok())
+        .and_then(|n| StatusCode::from_u16(n).ok()).ok_or_else(|| error(StatusCode::BAD_GATEWAY, "road-act-failed"))?;
+    let value: Value = serde_json::from_slice(&response[split + 4..]).map_err(|_| error(StatusCode::BAD_GATEWAY, "road-act-failed"))?;
+    if !receipt_safe(&value, pin) { return Err(error(StatusCode::BAD_GATEWAY, "road-act-failed")); }
+    Ok((status, value))
+}
+
 // Only this map selects a peer door; query parameters never supply a path.
 const GET_THINGS: &[(&str, Option<&str>, Duration)] = &[
     ("stats", None, Duration::from_millis(500)),
@@ -171,7 +243,8 @@ pub(crate) async fn post(body: Bytes) -> Result<(StatusCode, Json<Value>), Failu
     post_value(request).await
 }
 
-pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<Value>), Failure> {
+pub(crate) async fn post_value(request: Value) -> Result<(StatusCode, Json<Value>), Failure> {
+    let mut request = DriveRequest(request);
     let started = Instant::now();
     if !request.is_object() || request.get("schema").and_then(Value::as_str) != Some(row_schema()) {
         return Err(error(StatusCode::BAD_REQUEST, "road-act-body-invalid"));
@@ -187,11 +260,10 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
     let self_mac = identity.mac.as_deref().unwrap_or("unknown");
 
     if identity.mac.as_deref() == Some(target.as_str()) {
-        let pin = request.pointer_mut("/flags/exousia").and_then(Value::as_object_mut)
-            .and_then(|flags| flags.remove("pin")).unwrap_or(Value::Null);
-        crate::shared::attendance::verify_administrative_pin(pin.as_str().unwrap_or(""))
+        let pin_path = if drive_act(&thing) { "/flags/inlet" } else { "/flags/exousia" };
+        let pin = request.pointer(pin_path).and_then(|flags| flags.get("pin")).and_then(Value::as_str).unwrap_or("");
+        crate::shared::attendance::verify_administrative_pin(pin)
             .map_err(|signal| crate::gate::api_error_signal("ruyi", &signal))?;
-        drop(pin);
         let home = if thing == "backup-enroll" {
             Some(enroll_mac(request.get("payload")).ok_or_else(|| error(StatusCode::BAD_REQUEST, "payload-invalid"))?.to_owned())
         } else {
@@ -200,10 +272,10 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
             }
             None
         };
-        drop(request);
         if thing == "update-now" { return update_self(self_mac).await; }
         let hostname = crate::shared::seat_identity::local_hostname();
         let (status, value) = match thing.as_str() {
+            "backup-drive-eject" | "backup-drive-unlock" => local_drive_act(&thing, pin).await?,
             "pin-check" => (StatusCode::OK, json!({"ok":true,"verified":true})),
             #[cfg(leaf_pid2)]
             "backup-enroll" => {
@@ -269,8 +341,13 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
                 let name = if discovered {
                     seat_name.filter(|name| valid_hostname(name) && !name.eq_ignore_ascii_case("unknown")).unwrap_or(name)
                 } else { name };
-                let pin = request.pointer("/flags/exousia/pin").cloned().unwrap_or(Value::Null);
-                let mut outgoing = json!({"schema": row_schema(), "target": target, "thing": thing, "flags": {"exousia": {"pin": pin}}});
+                let pin_path = if drive_act(&thing) { "/flags/inlet/pin" } else { "/flags/exousia/pin" };
+                let pin = request.pointer(pin_path).cloned().unwrap_or(Value::Null);
+                let mut outgoing = DriveRequest(if drive_act(&thing) {
+                    json!({"schema": row_schema(), "target": target, "thing": thing, "flags": {"inlet": {"pin": pin}}})
+                } else {
+                    json!({"schema": row_schema(), "target": target, "thing": thing, "flags": {"exousia": {"pin": pin}}})
+                });
                 let act_deadline = if let Some(deadline) = box_sync_deadline {
                     // Hand off a duration, not this body's clock. Leave reply transit room.
                     let millis = deadline.saturating_duration_since(Instant::now())
@@ -280,10 +357,10 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
                     deadline
                 } else {
                     if let Some(payload) = request.get("payload") { outgoing["payload"] = payload.clone(); }
-                    Instant::now() + Duration::from_secs(5)
+                    Instant::now() + Duration::from_secs(if drive_act(&thing) { 60 } else { 5 })
                 };
-                let bytes = serde_json::to_vec(&outgoing).map_err(|_| error(StatusCode::BAD_REQUEST, "road-act-body-invalid"))?;
-                let response = timeout_at(act_deadline, post_peer(&host, port, &bytes)).await;
+                let bytes = DriveBytes(serde_json::to_vec(&outgoing.0).map_err(|_| error(StatusCode::BAD_REQUEST, "road-act-body-invalid"))?);
+                let response = timeout_at(act_deadline, post_peer(&host, port, &bytes.0)).await;
                 let (signal, value, peer_status) = match response {
                     Err(_) => (Some("timeout".to_owned()), None, None),
                     Ok(Err(_)) => (Some("unreachable".to_owned()), None, None),
@@ -295,6 +372,9 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
                         if status == Some("405") {
                             (Some("act-door-absent".to_owned()), None, peer_status)
                         } else if let Some(value) = end.and_then(|n| serde_json::from_slice::<Value>(&response[n+4..]).ok()) {
+                            if drive_act(&thing) && !receipt_safe(&value, request.pointer("/flags/inlet/pin").and_then(Value::as_str).unwrap_or("")) {
+                                return Err(error(StatusCode::BAD_GATEWAY, "road-act-failed"));
+                            }
                             let signal = value.get("firstMissingSignal").and_then(Value::as_str)
                                 .or_else(|| value.pointer("/answers/0/signal").and_then(Value::as_str))
                                 .filter(|s| !s.is_empty() && *s != "none").map(str::to_owned);
@@ -313,11 +393,11 @@ pub(crate) async fn post_value(mut request: Value) -> Result<(StatusCode, Json<V
         let valid = (1..=64).contains(&s.len())
             && s.bytes().next().is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
             && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-        let pin = request.pointer("/flags/exousia/pin").and_then(Value::as_str).unwrap_or("");
+        let pin = request.pointer(if drive_act(&thing) { "/flags/inlet/pin" } else { "/flags/exousia/pin" }).and_then(Value::as_str).unwrap_or("");
         if valid && (pin.is_empty() || !s.contains(pin)) { s } else { "peer-signal-withheld" }
     }).unwrap_or("none");
     let deed_thing = match thing.as_str() {
-        "stats" | "update-now" | "backup-drive" | "backup-drive-verify" | "backup-pull" | "pin-check" | "backup-enroll" | BOX_SYNC_PUSH_ACT => thing.as_str(),
+        "stats" | "update-now" | "backup-drive" | "backup-drive-verify" | "backup-drive-eject" | "backup-drive-unlock" | "backup-pull" | "pin-check" | "backup-enroll" | BOX_SYNC_PUSH_ACT => thing.as_str(),
         _ => "undeclared",
     };
     let deed = json!({

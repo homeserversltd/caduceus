@@ -107,6 +107,8 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin",
     "network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every",
     "network/ruyi-road-relay/verify-the-backup-drive-legitimacy-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every",
+    "network/ruyi-road-relay/eject-the-backup-drive-of-one-ruyi-seat-by-its-mac",
+    "network/ruyi-road-relay/unlock-the-backup-drive-of-one-ruyi-seat-by-its-mac",
     "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin",
     "settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config",
     "settings/transmission-vpn-settings/set-the-transmission-vpn-settings-in-the-appliance-config-atomically",
@@ -357,6 +359,10 @@ enum NativeCommand {
     RuyiRoadBackupDrive,
     #[cfg(leaf_ruyi)]
     RuyiRoadBackupDriveVerify,
+    #[cfg(all(leaf_ruyi, leaf_storage_backup_pair))]
+    RuyiRoadDriveEject,
+    #[cfg(all(leaf_ruyi, leaf_storage_backup_pair))]
+    RuyiRoadDriveUnlock,
     #[cfg(leaf_network_tailscale_authkey)]
     TailscaleAuthkey,
     #[cfg(leaf_transmission_vpn_settings)]
@@ -882,6 +888,10 @@ fn command(name: &str) -> Option<NativeCommand> {
         "network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every" => Some(NativeCommand::RuyiRoadBackupDrive),
         #[cfg(leaf_ruyi)]
         "network/ruyi-road-relay/verify-the-backup-drive-legitimacy-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every" => Some(NativeCommand::RuyiRoadBackupDriveVerify),
+        #[cfg(all(leaf_ruyi, leaf_storage_backup_pair))]
+        "network/ruyi-road-relay/eject-the-backup-drive-of-one-ruyi-seat-by-its-mac" => Some(NativeCommand::RuyiRoadDriveEject),
+        #[cfg(all(leaf_ruyi, leaf_storage_backup_pair))]
+        "network/ruyi-road-relay/unlock-the-backup-drive-of-one-ruyi-seat-by-its-mac" => Some(NativeCommand::RuyiRoadDriveUnlock),
         #[cfg(leaf_network_tailscale_authkey)]
         "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin" => Some(NativeCommand::TailscaleAuthkey),
         #[cfg(leaf_transmission_vpn_settings)]
@@ -1527,6 +1537,14 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 Err(error) => ruyi_error_response(error, name),
             };
             response_to_primitive_value(response).await
+        }
+        #[cfg(all(leaf_ruyi, leaf_storage_backup_pair))]
+        Some(NativeCommand::RuyiRoadDriveEject) | Some(NativeCommand::RuyiRoadDriveUnlock) => {
+            let mac = envelope.pointer("/payload/mac").and_then(serde_json::Value::as_str).unwrap_or("");
+            let thing = if name.ends_with("eject-the-backup-drive-of-one-ruyi-seat-by-its-mac") {
+                "backup-drive-eject"
+            } else { "backup-drive-unlock" };
+            Ok(crate::routes::leaf_storage_backup_pair::drive_road_action(mac, thing).await)
         }
         #[cfg(leaf_network_tailscale_authkey)]
         Some(NativeCommand::TailscaleAuthkey) => {
