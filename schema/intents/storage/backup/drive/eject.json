@@ -1,0 +1,42 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/backup/drive/eject",
+  "payload": {
+    "fields": {
+      "device": {
+        "type": ["string", "null"],
+        "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])",
+        "maxLength": 133,
+        "default": null,
+        "meaning": "Optional whole-disk device path under /dev/; null selects the backup drive."
+      }
+    },
+    "required": []
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "description": "Safely eject the satellite backup drive without wiping or formatting it or removing its stored key.",
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "True when the eject operation completed successfully."},
+    "ejected": {"type": "boolean", "meaning": "True when the backup drive is safely ejected."},
+    "pid2Paused": {"type": "boolean", "meaning": "Whether the backup routine was paused."},
+    "device": {"type": ["string", "null"], "meaning": "Whole-disk device path, or null when unobserved."},
+    "partition": {"type": ["string", "null"], "meaning": "Backing partition path, or null when unobserved."},
+    "mapper": {"type": ["string", "null"], "meaning": "Device mapper, or null when unobserved."},
+    "mountpoint": {"type": ["string", "null"], "meaning": "Mountpoint, /mnt/nas_backup when observed, or null when unobserved."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing eject signal; none denotes no missing signal.",
+      "enum": [
+        "none",
+        "backup-drive-absent",
+        "backup-drive-eject-busy",
+        "backup-drive-mount-busy",
+        "backup-drive-mapper-busy",
+        "backup-drive-eject-failed",
+        "backup-drive-eject-unavailable",
+        "backup-drive-request-invalid"
+      ]
+    }
+  }
+}

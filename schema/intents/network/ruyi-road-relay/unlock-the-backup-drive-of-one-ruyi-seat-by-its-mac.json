@@ -1,0 +1,24 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "network/ruyi-road-relay/unlock-the-backup-drive-of-one-ruyi-seat-by-its-mac",
+  "payload": {
+    "fields": {
+      "mac": {"type": "string", "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$", "minLength": 17, "maxLength": 17, "meaning": "Lower-case address identifying the paired box."}
+    },
+    "required": ["mac"]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the remote unlock completed successfully."},
+    "mac": {"type": "string", "meaning": "Lower-case address of the requested box."},
+    "hostname": {"type": ["string", "null"], "meaning": "Hostname of the requested box, or null when unobserved."},
+    "thing": {"type": "string", "const": "backup-drive-unlock", "meaning": "Requested road action."},
+    "answer": {"type": ["object", "null"], "meaning": "The satellite's receipt, or null when unavailable."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing remote unlock signal; none denotes no missing signal.",
+      "enum": ["none", "backup-pair-unknown", "pin-inlet-missing", "backup-pair-box-unreachable", "road-act-failed", "backup-drive-passphrase-required", "backup-drive-unlock-unavailable", "backup-drive-request-invalid"]
+    }
+  }
+}
