@@ -1,0 +1,29 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/backup/drive/sync",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "description": "Pull the paired HomeServer backup onto a legitimate satellite backup drive using the existing mirror workflow and post the completion report.",
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "True when the sync operation completed successfully."},
+    "durationMs": {"type": ["integer", "null"], "meaning": "Sync duration in milliseconds, or null when unobserved."},
+    "outcome": {"type": ["string", "null"], "meaning": "Sync outcome, or null when unobserved."},
+    "reportPosted": {"type": "boolean", "meaning": "Whether the completion report was posted to the HomeServer."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing sync signal; none denotes no missing signal.",
+      "enum": [
+        "none",
+        "backup-drive-not-legit",
+        "backup-drive-not-paired",
+        "backup-drive-sync-busy",
+        "backup-drive-sync-failed",
+        "backup-drive-sync-unavailable"
+      ]
+    }
+  }
+}

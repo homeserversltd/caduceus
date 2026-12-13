@@ -1,0 +1,33 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/vault/skeleton/verify",
+  "payload": {
+    "fields": {
+      "passphrase": {
+        "type": "string",
+        "secret": true,
+        "minLength": 1,
+        "maxBytes": 511,
+        "meaning": "Candidate skeleton passphrase; never reflected in receipts or logs."
+      }
+    },
+    "required": ["passphrase"]
+  },
+  "exousia": true,
+  "mutation_allowed": false,
+  "description": "Verify a passphrase by constant-time SHA-256 comparison against /root/key/skeleton.key, with zero leakage of key bytes, length, or digest in receipts, logs, or errors.",
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "True when the passphrase matches."},
+    "matched": {"type": "boolean", "meaning": "Whether the passphrase matches the local skeleton key."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing verification signal; none denotes no missing signal.",
+      "enum": [
+        "none",
+        "skeleton-key-mismatch",
+        "skeleton-key-unavailable",
+        "skeleton-key-request-invalid"
+      ]
+    }
+  }
+}

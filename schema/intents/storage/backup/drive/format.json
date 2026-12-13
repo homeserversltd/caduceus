@@ -1,0 +1,58 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/backup/drive/format",
+  "payload": {
+    "fields": {
+      "device": {
+        "type": "string",
+        "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])",
+        "maxLength": 133,
+        "meaning": "Required whole-disk device path under /dev/."
+      },
+      "skeletonPassphrase": {
+        "type": "string",
+        "secret": true,
+        "minLength": 1,
+        "maxBytes": 511,
+        "meaning": "Local skeleton passphrase; never reflected in receipts or logs."
+      },
+      "confirmErase": {
+        "type": "boolean",
+        "const": true,
+        "meaning": "Must be true to confirm destructive erasure."
+      }
+    },
+    "required": ["device", "skeletonPassphrase", "confirmErase"]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "description": "Format and mount a satellite backup drive only after constant-time SHA-256 verification of the local skeleton key and confirmation of erasure. Never expose passphrase or key bytes in argv, environment, logs, or receipts.",
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "True when the format operation completed successfully."},
+    "legit": {"type": "boolean", "meaning": "True when backup-drive legitimacy checks pass."},
+    "keyStored": {"type": "boolean", "meaning": "Whether the key is stored in the local vault as nas_backup."},
+    "device": {"type": ["string", "null"], "meaning": "Whole-disk device path, or null when unobserved."},
+    "partition": {"type": ["string", "null"], "meaning": "Backing partition path, or null when unobserved."},
+    "mapper": {"type": ["string", "null"], "meaning": "Open device mapper, or null when unobserved."},
+    "mountpoint": {"type": ["string", "null"], "meaning": "Mountpoint, /mnt/nas_backup on success, or null when unobserved."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing format signal; none denotes no missing signal.",
+      "enum": [
+        "none",
+        "skeleton-key-mismatch",
+        "skeleton-key-unavailable",
+        "backup-drive-format-request-invalid",
+        "backup-drive-format-refused-os-disk",
+        "backup-drive-format-refused-mounted",
+        "backup-drive-format-busy",
+        "backup-drive-format-failed",
+        "backup-drive-key-store-failed",
+        "backup-drive-open-failed",
+        "backup-drive-mount-failed",
+        "backup-drive-automount-failed",
+        "backup-drive-format-unavailable"
+      ]
+    }
+  }
+}
