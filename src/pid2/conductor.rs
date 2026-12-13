@@ -193,6 +193,15 @@ fn pull(mac: &str, inlet: Option<&str>, deadline: Instant) -> Result<(), String>
 }
 
 #[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
+pub(super) fn has_backup_drive_pairs() -> Result<bool, String> {
+    Ok(crate::routes::leaf_storage_backup_pair::conductor_pairs()?
+        .into_iter().any(|pair| pair.has_backup_drive))
+}
+
+#[cfg(not(all(leaf_storage_backup_pair, leaf_ruyi)))]
+pub(super) fn has_backup_drive_pairs() -> Result<bool, String> { Err("backup-pair-unavailable".into()) }
+
+#[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
 pub(super) fn boxes(deadline: Instant) -> Result<Option<String>, String> {
     let pairs = crate::routes::leaf_storage_backup_pair::conductor_pairs().map_err(|_| "backup-pair-unavailable".to_owned())?;
     let mut rows = Vec::with_capacity(pairs.len());

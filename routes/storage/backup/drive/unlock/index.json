@@ -1,0 +1,15 @@
+{
+  "namespace": "storage/backup/drive/unlock",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {},
+  "profiles": ["homesi", "hometv", "homeconsole"],
+  "needs": ["all"],
+  "commands": ["storage backup drive unlock"],
+  "serve": [{"snake": "storage/backup/drive/unlock"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/backup/drive/unlock",
+  "body": "required",
+  "mutation_allowed": true,
+  "receipt": "caduceus.staff.receipt.v1"
+}

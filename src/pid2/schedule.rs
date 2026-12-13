@@ -652,8 +652,15 @@ pub fn execute(id:&str) -> Result<bool,String> {
     let deadline=std::time::Instant::now() + budget;
     let export_signal=if conduct {conductor::export(deadline)} else {None};
     let crossing_band=if nas_sync {"storage/backup/nas-sync/sync"} else if forgejo {"storage/backup/forgejo/backup-b2/run"} else {&band};
+    let skip_local=if conduct {
+        let mounts=std::fs::read_to_string("/proc/self/mountinfo").map_err(|e|format!("pid2-mountinfo-unavailable: {e}"))?;
+        !mounts.lines().filter_map(|line|line.split_whitespace().nth(4)).any(|mount|mount=="/mnt/nas_backup")
+    } else {false};
     let (mut state,mut signal,exit,counts)=if forgejo && bucket.is_none() {
         ("Refused",Some("pid2-schedule-forgejo-bucket-invalid".to_owned()),None,None)
+    } else if skip_local {
+        if conductor::has_backup_drive_pairs()? {("Done",None,None,None)}
+        else {("Refused",Some("backup-target-absent".to_owned()),None,None)}
     } else {match crate::gate::snake::schedule_crossing(crossing_band,&input,if conduct {deadline.saturating_duration_since(std::time::Instant::now())} else {budget}) {
         Err(signal)=>("Failed",Some(signal),None,None),
         Ok(result)=>{
@@ -675,7 +682,10 @@ pub fn execute(id:&str) -> Result<bool,String> {
         let first=match boxes {Ok(Some(ref mac))=>Some(format!("backup-box-missed:{mac}")),_=>None}
             .or(export_signal).or_else(|| if state!="Done" {signal.clone()} else {None})
             .or_else(|| match boxes {Err(ref s)=>Some(s.clone()),_=>None});
-        if let Some(first)=first {state="Failed";signal=Some(first);} else {state="Done";signal=None;}
+        if let Some(first)=first {
+            state=if state=="Refused" && first=="backup-target-absent" {"Refused"} else {"Failed"};
+            signal=Some(first);
+        } else {state="Done";signal=None;}
     }
     let elapsed=started.elapsed().as_millis().min(i64::MAX as u128) as i64;
     let mut db=crate::stats::open_db()?.lock().map_err(|_|"pid2-database-lock-poisoned")?;let tx=db.transaction().map_err(|e|e.to_string())?;
