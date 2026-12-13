@@ -1,0 +1,15 @@
+{
+  "namespace": "storage/vault/skeleton/verify",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {},
+  "profiles": ["homeserver", "homesi", "hometv", "homeconsole", "specula"],
+  "needs": ["all"],
+  "commands": ["storage vault skeleton verify"],
+  "serve": [{"snake": "storage/vault/skeleton/verify"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/vault/skeleton/verify",
+  "body": "required",
+  "mutation_allowed": false,
+  "receipt": "caduceus.staff.receipt.v1"
+}

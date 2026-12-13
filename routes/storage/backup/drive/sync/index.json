@@ -1,0 +1,15 @@
+{
+  "namespace": "storage/backup/drive/sync",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {},
+  "profiles": ["homesi", "hometv", "homeconsole", "specula"],
+  "needs": ["all"],
+  "commands": ["storage backup drive sync"],
+  "serve": [{"snake": "storage/backup/drive/sync"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/backup/drive/sync",
+  "body": "optional",
+  "mutation_allowed": true,
+  "receipt": "caduceus.staff.receipt.v1"
+}

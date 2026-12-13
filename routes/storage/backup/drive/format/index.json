@@ -1,0 +1,15 @@
+{
+  "namespace": "storage/backup/drive/format",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {},
+  "profiles": ["homesi", "hometv", "homeconsole", "specula"],
+  "needs": ["all"],
+  "commands": ["storage backup drive format"],
+  "serve": [{"snake": "storage/backup/drive/format"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/backup/drive/format",
+  "body": "required",
+  "mutation_allowed": true,
+  "receipt": "caduceus.staff.receipt.v1"
+}
