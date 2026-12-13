@@ -1,0 +1,56 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/backup/drive/unlock",
+  "payload": {
+    "fields": {
+      "device": {
+        "type": ["string", "null"],
+        "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])",
+        "maxLength": 133,
+        "default": null,
+        "meaning": "Optional whole-disk device path under /dev/; null selects the single matching backup partition."
+      },
+      "passphrase": {
+        "type": "string",
+        "secret": true,
+        "minLength": 1,
+        "maxBytes": 511,
+        "meaning": "Optional backup-drive passphrase, never reflected in receipts or logs. When omitted, try the local vault nas_backup key (fallback nas), then the local skeleton key; if neither opens the drive, return backup-drive-passphrase-required."
+      }
+    },
+    "required": []
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "description": "Unlock and mount a satellite backup drive locally without transmitting keys between bodies. Never wipe or format the drive. Passphrase bytes must not appear in argv, environment, logs, or receipts and must be cleared from memory after use.",
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "True when the unlock operation completed successfully."},
+    "legit": {"type": "boolean", "meaning": "True when all backup-drive legitimacy checks pass."},
+    "keyStored": {"type": "boolean", "meaning": "Whether the working key is stored in the local vault as nas_backup."},
+    "device": {"type": ["string", "null"], "meaning": "Whole-disk device path, or null when unobserved."},
+    "partition": {"type": ["string", "null"], "meaning": "Backing partition path, or null when unobserved."},
+    "mapper": {"type": ["string", "null"], "meaning": "Open device mapper, or null when unobserved."},
+    "mountpoint": {"type": ["string", "null"], "meaning": "Mountpoint, /mnt/nas_backup on success, or null when unobserved."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing unlock signal; none denotes no missing signal.",
+      "enum": [
+        "none",
+        "backup-drive-absent",
+        "backup-drive-choice-required",
+        "backup-drive-partlabel-mismatch",
+        "backup-drive-not-luks2",
+        "backup-drive-passphrase-required",
+        "backup-drive-passphrase-wrong",
+        "backup-drive-key-store-failed",
+        "backup-drive-open-failed",
+        "backup-drive-not-xfs",
+        "backup-drive-mount-failed",
+        "backup-drive-automount-failed",
+        "backup-drive-not-mounted-rw",
+        "backup-drive-unlock-unavailable",
+        "backup-drive-request-invalid"
+      ]
+    }
+  }
+}
