@@ -164,6 +164,46 @@ fn strip_manager_footer(stderr: &mut String, invocation_id: &str) -> Option<(i32
 }
 
 fn harmonia_press_payload(invocation_id: &str, argv: &[String], intent_id: Option<&str>) -> Value {
+    let tail: Vec<&str> = argv.iter().skip(1).map(String::as_str).collect();
+    let mapped = match tail.as_slice() {
+        ["update", "--check"] => Some(("update-check", Value::Null, json!({}))),
+        ["update", "--apply", options @ ..] if update_receipt_options(options) => {
+            Some(("update", Value::Null, json!({"apply": true})))
+        }
+        ["update-module", profile, "--module", module, "--apply", options @ ..]
+            if update_receipt_options(options) => Some((
+                "update-module", json!({"profile_index_json": profile}),
+                json!({"module": module, "apply": true}),
+            )),
+        ["update-module", profile, "--module", module, options @ ..]
+            if update_receipt_options(options) => Some((
+                "update-module", json!({"profile_index_json": profile}),
+                json!({"module": module, "apply": false}),
+            )),
+        ["interactable", "list", "--json"] => Some(("interactable/list", Value::Null, json!({}))),
+        ["interactable", "run", id] => Some(("interactable/run", json!({"id": id}), json!({}))),
+        ["interactable", "silence", id] => Some(("interactable/silence", json!({"id": id}), json!({}))),
+        ["interactable", "unsilence", id] => Some(("interactable/unsilence", json!({"id": id}), json!({}))),
+        _ => None,
+    };
+    if let Some((transition, target, flags)) = mapped {
+        // An explicit CLI option already took precedence in the legacy staff path.
+        let cli_intent = tail.windows(2).find(|pair| pair[0] == "--intent-id").map(|pair| pair[1]);
+        let identity = cli_intent.or(intent_id).map(str::to_owned)
+            .unwrap_or_else(|| format!("caduceus-{invocation_id}"));
+        return json!({
+            "invocation_id": invocation_id,
+            "envelope": {
+                "schema": "harmonia.command.v1",
+                "intent_id": identity,
+                "transition": transition,
+                "version": "1.0.0",
+                "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                "target": target,
+                "flags": flags,
+            }
+        });
+    }
     let mut input = json!({"argv": argv, "invocation_id": invocation_id});
     if let Some(intent_id) = intent_id {
         input["intent_id"] = json!(intent_id);
@@ -275,6 +315,19 @@ pub fn invoke_body_to_json(route_key: &str, code: i32, body: &str) -> Value {
         "intent_id": intent_id,
         "firstMissingSignal": typed_string("first_missing_signal").unwrap_or(if ok { "none" } else { "caduceus-harmonia-command-failed" })
     });
+    if let Some(ref parsed) = json_fields {
+        if parsed.get("schema").and_then(Value::as_str) == Some("harmonia.receipt.v1") {
+            receipt["receiptPayload"] = parsed.get("payload")
+                .filter(|value| value.is_object() || value.is_array())
+                .unwrap_or(parsed).clone();
+            receipt["harmoniaReceipt"] = parsed.clone();
+            for key in ["envelope", "observed", "could_change_to", "attempt", "final_receipt"] {
+                receipt[key] = parsed.get(key).cloned().unwrap_or(Value::Null);
+            }
+            receipt["stamps"] = parsed.pointer("/final_receipt/stamps").cloned().unwrap_or(Value::Null);
+            return receipt;
+        }
+    }
     receipt["receiptPayload"] = json_fields.unwrap_or_else(|| Value::String(body.to_owned()));
     receipt
 }
@@ -303,6 +356,22 @@ fn invoke_argv(
                 } else {
                     result.stdout
                 };
+                // Stats reads update-check stdout directly, rather than the
+                // invoke wrapper. Keep its payload at the top while retaining
+                // the complete answered receipt beside it.
+                if route_key == "update_check" {
+                    if let Ok(parsed) = serde_json::from_str::<Value>(body.trim()) {
+                        if parsed.get("schema").and_then(Value::as_str) == Some("harmonia.receipt.v1") {
+                            if let Some(mut payload) = parsed.get("payload").and_then(Value::as_object).cloned() {
+                                if parsed.get("ok").and_then(Value::as_bool) == Some(false) {
+                                    payload.insert("ok".into(), Value::Bool(false));
+                                }
+                                payload.insert("harmoniaReceipt".into(), parsed);
+                                return (if ok { 0 } else { 1 }, Value::Object(payload).to_string());
+                            }
+                        }
+                    }
+                }
                 return (if ok { 0 } else { 1 }, body);
             }
             let body = format!(
