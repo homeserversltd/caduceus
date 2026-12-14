@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/dhcp/remove-reservation"
+      "snake": "network/kea-dhcp/remove-one-reservation-by-its-identifier"
     }
   ],
   "commands": [

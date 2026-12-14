@@ -243,10 +243,10 @@ pub fn named(command: &str) -> Option<&'static ReadCommand> {
 
 fn band_request(command: &ReadCommand) -> Result<&'static str, String> {
     match command.actuator_id {
-        "network.dhcp.status" => Ok("network/dhcp/status"),
-        "network.dhcp.statistics" => Ok("network/dhcp/statistics"),
-        "network.dhcp.health" => Ok("network/dhcp/health"),
-        "network.dhcp.boundary" => Ok("network/dhcp/boundary/show"),
+        "network.dhcp.status" => Ok("network/kea-dhcp/status-the-kea-dhcp4-server-unit-and-its-configuration-validity"),
+        "network.dhcp.statistics" => Ok("network/kea-dhcp/read-the-pool-usage-statistics-of-kea-dhcp4"),
+        "network.dhcp.health" => Ok("network/kea-dhcp/verify-the-health-of-the-kea-dhcp4-service-and-its-configuration"),
+        "network.dhcp.boundary" => Ok("network/kea-dhcp/read-the-pool-boundary-of-the-kea-dhcp4-subnet"),
         "network.identity.device_list" => Ok("network/identity/device/list"),
         "network.dns.status" => Ok("network/dns/status"),
         "network.dns.read" => Ok("network/dns/read"),

@@ -3,7 +3,7 @@
   "http_door": false,
   "admittance": "open",
   "flags": {},
-  "serve": [{"snake": "network/dhcp/update-reservation-hostname"}],
+  "serve": [{"snake": "network/kea-dhcp/set-the-hostname-of-one-reservation-by-its-identifier"}],
   "commands": ["staff intent"],
   "needs": ["kea"],
   "body": "required",

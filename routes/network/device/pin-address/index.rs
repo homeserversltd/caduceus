@@ -5,7 +5,7 @@ const ROUTE_INVALID: &str = "caduceus-dhcp-route-invalid";
 const REQUEST_INVALID: &str = "caduceus-dhcp-request-invalid";
 
 fn cross(stop: &str, input: Map<String, Value>) -> Result<Value, Value> {
-    match crate::gate::snake::crossing_path_receipt(&format!("network/dhcp/{stop}"), &Value::Object(input)) {
+    match crate::gate::snake::crossing_path_receipt(stop, &Value::Object(input)) {
         Ok(receipt) if crate::gate::receipt_succeeded(&receipt) => Ok(receipt),
         Ok(receipt) => Err(receipt),
         Err(error) => Err(Value::String(error)),
@@ -18,9 +18,10 @@ pub fn invoke(args: &[String]) -> Result<Value, Value> {
     };
     let mut input = Map::new();
     match first.as_str() {
-        "config" | "validate" if args.len() == 1 => cross(first.as_str(), Map::new()),
+        "config" if args.len() == 1 => cross("network/dhcp/config", Map::new()),
+        "validate" if args.len() == 1 => cross("network/dhcp/validate", Map::new()),
         "boundary" if args.len() == 1 || (args.len() == 2 && args[1] == "show") => {
-            cross("boundary/show", Map::new())
+            cross("network/kea-dhcp/read-the-pool-boundary-of-the-kea-dhcp4-subnet", Map::new())
         }
         "add-reservation" if args.len() >= 2 && !args[1].starts_with('-') => {
             input.insert("hw_address".into(), json!(args[1]));
@@ -37,21 +38,21 @@ pub fn invoke(args: &[String]) -> Result<Value, Value> {
                 input.insert(key.into(), json!(args[pos + 1]));
                 pos += 2;
             }
-            cross("add-reservation", input)
+            cross("network/kea-dhcp/add-one-reservation-by-its-mac-with-its-ip-and-hostname", input)
         }
         "remove-reservation" if args.len() == 2 && !args[1].starts_with('-') => {
             input.insert("identifier".into(), json!(args[1]));
-            cross("remove-reservation", input)
+            cross("network/kea-dhcp/remove-one-reservation-by-its-identifier", input)
         }
         "update-reservation-ip" if args.len() == 3 && !args[1].starts_with('-') && !args[2].starts_with('-') => {
             input.insert("identifier".into(), json!(args[1]));
             input.insert("new_ip".into(), json!(args[2]));
-            cross("update-reservation-ip", input)
+            cross("network/kea-dhcp/set-the-ip-of-one-reservation-by-its-identifier", input)
         }
         "update-pool-boundary" if args.len() == 2 => {
             let boundary: i64 = args[1].parse().map_err(|_| REQUEST_INVALID.to_string())?;
             input.insert("max_reservations".into(), json!(boundary));
-            cross("update-pool-boundary", input)
+            cross("network/kea-dhcp/set-the-max-reservations-of-the-kea-dhcp4-pool-boundary", input)
         }
         _ => Err(ROUTE_INVALID.into()),
     }
@@ -84,7 +85,7 @@ pub fn intent_json(method: &str, route: &str, metadata: Value) -> Result<Value, 
                     input.insert(target.into(), json!(value));
                 }
             }
-            "add-reservation"
+            "network/kea-dhcp/add-one-reservation-by-its-mac-with-its-ip-and-hostname"
         }
         ("POST", "/api/dhcp/pool-boundary") => {
             let value = metadata.get("max_reservations").ok_or(REQUEST_INVALID)?;
@@ -92,7 +93,7 @@ pub fn intent_json(method: &str, route: &str, metadata: Value) -> Result<Value, 
                 return Err(REQUEST_INVALID.into());
             }
             input.insert("max_reservations".into(), value.clone());
-            "update-pool-boundary"
+            "network/kea-dhcp/set-the-max-reservations-of-the-kea-dhcp4-pool-boundary"
         }
         ("PUT" | "DELETE", _) => {
             let id = route.strip_prefix("/api/dhcp/reservations/").ok_or(ROUTE_INVALID)?;
@@ -103,9 +104,9 @@ pub fn intent_json(method: &str, route: &str, metadata: Value) -> Result<Value, 
             if method == "PUT" {
                 let ip = metadata.get("ip").and_then(Value::as_str).ok_or(REQUEST_INVALID)?;
                 input.insert("new_ip".into(), json!(ip));
-                "update-reservation-ip"
+                "network/kea-dhcp/set-the-ip-of-one-reservation-by-its-identifier"
             } else {
-                "remove-reservation"
+                "network/kea-dhcp/remove-one-reservation-by-its-identifier"
             }
         }
         _ => return Err(ROUTE_INVALID.into()),

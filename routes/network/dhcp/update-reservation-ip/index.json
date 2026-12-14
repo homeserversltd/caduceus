@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/dhcp/update-reservation-ip"
+      "snake": "network/kea-dhcp/set-the-ip-of-one-reservation-by-its-identifier"
     }
   ],
   "commands": [

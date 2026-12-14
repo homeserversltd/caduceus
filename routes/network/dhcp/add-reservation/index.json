@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/dhcp/add-reservation"
+      "snake": "network/kea-dhcp/add-one-reservation-by-its-mac-with-its-ip-and-hostname"
     }
   ],
   "commands": [

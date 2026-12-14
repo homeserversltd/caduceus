@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/dhcp/boundary/show"
+      "snake": "network/kea-dhcp/read-the-pool-boundary-of-the-kea-dhcp4-subnet"
     }
   ],
   "commands": [
