@@ -47,13 +47,6 @@ fn cli_argv(path: &Path, args: &[String]) -> Vec<std::ffi::OsString> {
     command_argv(path, args, privileged)
 }
 
-pub fn crossing_argv(path: &str) -> Result<Vec<String>, String> {
-    let band = safe_band_path(path)?;
-    Ok(cli_argv(&cli_path(), &[band])
-        .iter()
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect())
-}
 pub fn safe_band_path(value: &str) -> Result<String, String> {
     let value = value.trim_matches('/');
     if value.is_empty()
@@ -766,15 +759,6 @@ fn rust_step_stamp(
         .get("caduceusReceipt")
         .cloned()
         .ok_or_else(|| "caduceus-snake-step-stamp-missing".to_string())
-}
-
-/// Execute an ordered snake/Rust serve chord against one raw envelope.
-/// Each step gets a fresh execution stamp; prior stamps never enter the next hop.
-pub async fn execute_ordered_serve(
-    route_set: &[Value],
-    base_envelope: &Value,
-) -> Result<Value, String> {
-    execute_ordered_serve_with_timeout(route_set, base_envelope, None).await
 }
 
 pub async fn execute_ordered_serve_with_timeout(

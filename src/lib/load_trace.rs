@@ -906,14 +906,3 @@ where
     state.end()
 }
 
-pub fn load_context_from_envelope(envelope: &Value) -> Option<Value> {
-    envelope.pointer("/flags/load_context").cloned()
-}
-
-pub fn preserve_context_on_result(context: &ContextHandle, result: &Result<Value, String>) {
-    if let Ok(value) = result {
-        if let Some(envelope) = value.get("envelope") {
-            merge_returned_context_from_envelope(context, envelope);
-        }
-    }
-}

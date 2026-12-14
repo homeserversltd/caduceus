@@ -550,16 +550,6 @@ fn validation_refusal(family: &str, body: &Value, signal: String, protected: boo
     MutationReply::ValidationRefusal(receipt)
 }
 
-pub(crate) async fn mutate_http(family: &'static str, body: Value) -> HttpReply {
-    let command = mutate_command(family).expect("registered settings family has a mutate command");
-    admit(&command)?;
-    let protected = protected_mutation_request(&body);
-    crate::gate::blocking_task(&command, move || mutate_answer(family, body, protected))
-        .await?
-        .map(|reply| (reply.status(), Json(reply.into_value())))
-        .map_err(|error| crate::gate::api_error_signal(&command, &error))
-}
-
 pub fn mutate_json(family: &str, body: Value) -> Result<Value, String> {
     mutate_answer(family, body, false).map(MutationReply::into_value)
 }

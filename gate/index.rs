@@ -14,7 +14,7 @@ use axum::{
 };
 use hyper::server::conn::http1;
 use hyper_util::rt::TokioIo;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -81,11 +81,6 @@ struct LivenessBody {
     build_sha: Option<&'static str>,
 }
 const CADUCEUS_BUILD_SHA: Option<&str> = option_env!("CADUCEUS_BUILD_SHA");
-
-#[derive(Deserialize)]
-pub(crate) struct ServiceToggleBody {
-    pub(crate) state: String,
-}
 
 pub(crate) fn roster_allows(method: &str, path: &str) -> Result<bool, String> {
     let name = crate::shared::config::resolved_profile()?;
@@ -240,22 +235,8 @@ const ADMINISTRATIVE_FALLBACK_ROUTES: &[&str] = &[
     "/api/v1/storage/nas/list",
     "/api/v1/storage/backup/forgejo/skip-check",
     "/api/v1/access/pin/mode",
-    "/api/v1/access/sudo/mode",
     "/api/v1/storage/vault/auto-decrypt",
-    "/api/v1/network/notes",
     "/api/v1/network/bandwidth/measure",
-    "/api/v1/network/dns/adblock",
-    "/api/v1/network/dns/blocklist/update",
-    "/api/v1/network/dns/blocklist/source/add",
-    "/api/v1/network/dns/blocklist/source/remove",
-    "/api/v1/network/dns/upstream",
-    "/api/v1/network/dns/device-name/create",
-    "/api/v1/network/dns/device-name/remove",
-    "/api/v1/network/dns/alias/create",
-    "/api/v1/network/dns/alias/remove",
-    "/api/v1/network/dns",
-    "/api/v1/config/set",
-    "/api/v1/config/patch",
     NAS_ATTACH_HTTP_PATH,
     NAS_DETACH_HTTP_PATH,
     "/api/v1/storage/nas/key/rekey",
@@ -263,10 +244,6 @@ const ADMINISTRATIVE_FALLBACK_ROUTES: &[&str] = &[
     "/api/v1/storage/categories",
     "/api/v1/storage/categories/scan",
     "POST /api/v1/network/dhcp",
-    "POST /api/v1/network/dhcp/reservations",
-    "PUT /api/v1/network/dhcp/reservations/{reservation_id}",
-    "DELETE /api/v1/network/dhcp/reservations/{reservation_id}",
-    "POST /api/v1/network/dhcp/pool-boundary",
     "POST /api/v1/network/tailscale/up",
     "POST /api/v1/network/tailscale/down",
     "POST /api/v1/network/tailscale/authkey",
@@ -839,12 +816,6 @@ fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool,
                 || path == "/api/v1/network/device/wake"
                 || path == "/api/v1/network/device/connect"
                 || path == "/api/v1/network/device/ipv4")
-    }) {
-        return Ok(true);
-    }
-    // Device notes writes remain attended even when the deployed shelf omits them.
-    if method.is_some_and(|method| {
-        method.eq_ignore_ascii_case("PUT") && path == "/api/v1/network/notes"
     }) {
         return Ok(true);
     }

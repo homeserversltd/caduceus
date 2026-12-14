@@ -22,7 +22,6 @@ const AGENT_SERVICE_DOCUMENT_TARGETS: &[(&str, &str)] = &[
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AttendanceOrigin {
     BrowserUnix,
-    DirectPin,
     AgentPin,
 }
 
@@ -136,136 +135,6 @@ pub fn set_pin_mode_json(body: &Value) -> Result<Value, String> {
     Ok(pin_mode_json())
 }
 
-pub fn sudo_mode_json() -> Value {
-    let passwordless_sudo = crate::shared::config::get_json("global.admin.passwordless_sudo")
-        .ok()
-        .and_then(|value| value.get("value").and_then(Value::as_bool))
-        .unwrap_or(false);
-    json!({
-        "schema": "caduceus.access.sudo.mode.v1",
-        "ok": true,
-        "passwordless_sudo": passwordless_sudo,
-        "firstMissingSignal": "none",
-    })
-}
-
-fn sudo_mode_refusal(mut receipt: Value, signal: &str) -> (bool, Value) {
-    receipt
-        .as_object_mut()
-        .expect("staff receipt is an object")
-        .entry("doorSignal")
-        .or_insert_with(|| json!(signal));
-    (false, receipt)
-}
-
-pub fn set_sudo_mode_json(body: &Value) -> Result<(bool, Value), String> {
-    let object = body
-        .as_object()
-        .filter(|object| object.len() == 1)
-        .ok_or_else(|| "caduceus-access-sudo-mode-invalid".to_string())?;
-    let passwordless_sudo = object
-        .get("passwordless_sudo")
-        .and_then(Value::as_bool)
-        .ok_or_else(|| "caduceus-access-sudo-mode-invalid".to_string())?;
-    crate::shared::config::patch_json(json!({
-        "global": {"admin": {"passwordless_sudo": passwordless_sudo}}
-    }))
-    .map_err(|_| "caduceus-access-sudo-mode-unavailable".to_string())?;
-
-    // Keep the local switch even when the staff band refuses; the next POST retries it.
-    let band = "appliance/sudo-passwordless";
-    let envelope = json!({
-        "schema": crate::protocol::SCHEMA_ID,
-        "intent_id": format!("caduceus-{band}"),
-        "transition": band,
-        "origin_of_intent": "near",
-        "payload": {"passwordless": passwordless_sudo},
-    });
-    let wrapper = crate::gate::snake::run(band, &envelope)?;
-    const DESYNC: &str = "caduceus-schema-desync";
-    let binding = |received: Option<&Value>| {
-        json!({"expectedStop": band, "receivedStop": received})
-    };
-    let Some(mut receipt) = wrapper
-        .get("receiptPayload")
-        .filter(|value| value.is_object())
-        .cloned()
-    else {
-        // No stop receipt to pass through. Do not echo arbitrary child stdout.
-        let refusal = json!({
-            "schema": "caduceus.staff.receipt.v1",
-            "stop": {"noun": "access/sudo", "verb": "mode"},
-            "ok": false,
-            "observed": null,
-            "could_change_to": null,
-            "attempt": {"attempted": true},
-            "final_receipt": {"ok": false, "firstMissingSignal": DESYNC},
-            "firstMissingSignal": DESYNC,
-            "sudoMode": binding(None),
-        });
-        return Ok(sudo_mode_refusal(refusal, DESYNC));
-    };
-
-    if !crate::routes::leaf_schema::bound(&receipt, band) {
-        let mismatch = binding(receipt.get("stop"));
-        receipt
-            .as_object_mut()
-            .expect("staff receipt is an object")
-            .entry("sudoMode")
-            .or_insert(mismatch);
-        return Ok(sudo_mode_refusal(receipt, DESYNC));
-    }
-    if wrapper.get("ok").and_then(Value::as_bool) != Some(true)
-        || receipt.get("ok").and_then(Value::as_bool) != Some(true)
-    {
-        let signal = wrapper
-            .get("firstMissingSignal")
-            .and_then(Value::as_str)
-            .filter(|signal| !signal.is_empty() && *signal != "none")
-            .unwrap_or("caduceus-sudo-passwordless-result-unobserved");
-        return Ok(sudo_mode_refusal(receipt, signal));
-    }
-
-    let verdict = (|| {
-        let echoed_passwordless = receipt
-            .get("passwordless")
-            .and_then(Value::as_bool)
-            .ok_or("caduceus-sudo-passwordless-switch-unobserved")?;
-        if echoed_passwordless != passwordless_sudo {
-            return Err("caduceus-sudo-passwordless-switch-mismatch");
-        }
-        let fragment_present = receipt
-            .get("fragment_present")
-            .and_then(Value::as_bool)
-            .ok_or("caduceus-sudo-passwordless-fragment-presence-unobserved")?;
-        if fragment_present != passwordless_sudo {
-            return Err("caduceus-sudo-passwordless-fragment-presence-mismatch");
-        }
-        let changed = receipt
-            .get("changed")
-            .and_then(Value::as_bool)
-            .ok_or("caduceus-sudo-passwordless-change-unobserved")?;
-        Ok(json!({
-            "passwordless_sudo": passwordless_sudo,
-            "fragment_present": fragment_present,
-            "changed": changed,
-        }))
-    })();
-    let verdict = match verdict {
-        Ok(verdict) => verdict,
-        Err(signal) => return Ok(sudo_mode_refusal(receipt, signal)),
-    };
-    let object = receipt.as_object_mut().expect("staff receipt is an object");
-    if object.contains_key("sudoMode") || object.contains_key("doorSignal") {
-        return Ok(sudo_mode_refusal(
-            receipt,
-            "caduceus-sudo-mode-projection-collision",
-        ));
-    }
-    object.insert("sudoMode".into(), verdict);
-    Ok((true, receipt))
-}
-
 const PIN_NOT_PROVISIONED: &str = "exousia-pin-not-yet-provisioned";
 const PIN_DEFAULT_RESET_FAILED: &str = "exousia-pin-default-reset-failed";
 
@@ -345,10 +214,6 @@ fn open_verified_json(body: &Value, origin: AttendanceOrigin) -> Result<Value, S
     result["documentId"] = Value::String(document_id);
     result["documentIncarnation"] = Value::String(document_incarnation);
     Ok(result)
-}
-
-pub fn open_json(body: &Value) -> Result<Value, String> {
-    open_verified_json(body, AttendanceOrigin::DirectPin)
 }
 
 fn agent_target(body: &Value) -> Result<(String, String, String, String), String> {
@@ -553,16 +418,6 @@ pub fn invalidate_json(body: &Value) -> Result<Value, String> {
     Ok(envelope(true, "none"))
 }
 
-pub fn admits(attendance: &str, document_id: &str, document_incarnation: &str) -> bool {
-    state().lock().ok().is_some_and(|mut guard| {
-        evict_expired(&mut guard.current, Instant::now());
-        guard.current.get(attendance).is_some_and(|current| {
-            current.document_id == document_id
-                && current.document_incarnation == document_incarnation
-        })
-    })
-}
-
 /// Admit an exact document target for a standalone Caduceus mutation.
 /// The attendance was already PIN-verified when opened and remains inactivity-bounded.
 pub fn admits_target(attendance: &str, document_id: &str) -> bool {
@@ -590,8 +445,3 @@ pub fn posture_json() -> Result<Value, String> {
     }))
 }
 
-pub fn reset_for_tests() {
-    if let Ok(mut guard) = state().lock() {
-        guard.current.clear();
-    }
-}
