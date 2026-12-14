@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/wake-on-lan/send"
+      "snake": "network/wake-on-lan/send-a-wake-on-lan-magic-packet-to-one-lan-device-by-its-mac-and-broadcast"
     }
   ],
   "commands": [

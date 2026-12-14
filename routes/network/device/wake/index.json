@@ -4,10 +4,10 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/wake-on-lan/send"
+      "snake": "network/wake-on-lan/send-a-wake-on-lan-magic-packet-to-one-lan-device-by-its-mac-and-broadcast"
     },
     {
-      "snake": "network/wake-on-lan/probe"
+      "snake": "network/wake-on-lan/ask-one-lan-device-by-its-ip-whether-it-answers-by-ping"
     }
   ],
   "commands": [],

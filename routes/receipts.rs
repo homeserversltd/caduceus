@@ -425,8 +425,8 @@ fn selected_fields(metadata: &Value, names: &[&str]) -> Value {
 
 pub fn wake_stop_json(metadata: Value) -> Result<Value, String> {
     let (stop, names): (&str, &[&str]) = match metadata.get("action").and_then(Value::as_str) {
-        Some("send") => ("network/wake-on-lan/send", &["mac", "broadcast"]),
-        Some("probe") => ("network/wake-on-lan/probe", &["ip"]),
+        Some("send") => ("network/wake-on-lan/send-a-wake-on-lan-magic-packet-to-one-lan-device-by-its-mac-and-broadcast", &["mac", "broadcast"]),
+        Some("probe") => ("network/wake-on-lan/ask-one-lan-device-by-its-ip-whether-it-answers-by-ping", &["ip"]),
         _ => return Err("caduceus-network-wake-action-invalid".into()),
     };
     stop_receipt(stop, selected_fields(&metadata, names))

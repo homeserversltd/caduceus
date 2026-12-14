@@ -3,7 +3,7 @@
   "http_door": false,
   "admittance": "open",
   "flags": {},
-  "serve": [{"snake": "network/neighbor/read"}],
+  "serve": [{"snake": "network/lan0-neighbor-table/list-the-ipv4-neighbors-on-lan0-from-the-kernel-neighbour-table-without-sending-packets"}],
   "commands": ["staff intent"],
   "needs": ["all"],
   "profiles": ["homeserver", "specula"],

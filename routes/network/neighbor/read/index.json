@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/neighbor/read"
+      "snake": "network/lan0-neighbor-table/list-the-ipv4-neighbors-on-lan0-from-the-kernel-neighbour-table-without-sending-packets"
     }
   ],
   "commands": [

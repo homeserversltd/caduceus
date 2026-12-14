@@ -2,7 +2,7 @@
   "namespace": "appliance/restart-listed",
   "admittance": "open",
   "flags": {},
-  "serve": [{"snake": "appliance/restart"}],
+  "serve": [{"snake": "appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name"}],
   "commands": ["staff intent"],
   "needs": ["all"],
   "profiles": ["homeserver", "homesi"],

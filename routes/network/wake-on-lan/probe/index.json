@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/wake-on-lan/probe"
+      "snake": "network/wake-on-lan/ask-one-lan-device-by-its-ip-whether-it-answers-by-ping"
     }
   ],
   "commands": [

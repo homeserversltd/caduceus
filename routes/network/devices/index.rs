@@ -15,7 +15,7 @@ fn answer() -> Value {
     let mut unavailable = Vec::new();
     let mut skipped = Vec::new();
 
-    let neighbours = crate::gate::snake::crossing_path_receipt("network/neighbor/read", &json!({}));
+    let neighbours = crate::gate::snake::crossing_path_receipt("network/lan0-neighbor-table/list-the-ipv4-neighbors-on-lan0-from-the-kernel-neighbour-table-without-sending-packets", &json!({}));
     match neighbours {
         Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true)
             && value.get("doorSignal").is_none()

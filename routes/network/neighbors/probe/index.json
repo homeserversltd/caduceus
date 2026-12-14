@@ -3,7 +3,7 @@
   "http_door": false,
   "admittance": "open",
   "flags": {},
-  "serve": [{"snake": "network/neighbor/probe"}],
+  "serve": [{"snake": "network/lan0-neighbor-table/ask-the-quiet-ipv4-neighbors-on-lan0-to-answer-unicast-arp-then-list-them"}],
   "commands": ["staff intent"],
   "needs": ["all"],
   "profiles": ["homeserver", "specula"],

@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "notify/post"
+      "snake": "appliance/household-notification-ledger/add-one-household-notification-to-the-ledger"
     }
   ],
   "commands": [

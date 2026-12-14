@@ -2,7 +2,7 @@
   "namespace": "network/identity/device/plan",
   "admittance": "open",
   "flags": {},
-  "serve": [{"snake": "network/identity/device/plan", "verb": ["device", "plan"]}],
+  "serve": [{"snake": "network/lan-device-identity/verify-whether-a-device-identity-would-take-by-its-mac-hostname-and-ip-without-writing", "verb": ["device", "plan"]}],
   "commands": ["network identity device plan"],
   "needs": ["kea", "unbound"],
   "http_method": "POST",
