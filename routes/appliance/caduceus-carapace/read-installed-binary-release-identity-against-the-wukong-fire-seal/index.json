@@ -1,0 +1,13 @@
+{
+  "namespace": "appliance/caduceus-carapace/read-installed-binary-release-identity-against-the-wukong-fire-seal",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "commands": ["carapace release-identity", "fire-seal status"],
+  "serve": [{"rust": "appliance/caduceus-carapace/read-installed-binary-release-identity-against-the-wukong-fire-seal"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/caduceus-carapace/read-installed-binary-release-identity-against-the-wukong-fire-seal",
+  "body": "optional",
+  "mutation_allowed": false,
+  "status_table": {"failure": 200}
+}

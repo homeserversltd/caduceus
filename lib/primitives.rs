@@ -128,6 +128,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "network/pjlink-projector-power/read-the-power-state-of-a-pjlink-projector-by-its-device-id",
     "network/pjlink-projector-power/set-the-power-state-of-a-pjlink-projector-to-on-or-off-by-its-device-id",
     "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity",
+    "appliance/caduceus-carapace/read-installed-binary-release-identity-against-the-wukong-fire-seal",
     "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan",
     "appliance/caduceus-schema-registry/list-every-schema-seat-id",
     "appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
@@ -382,6 +383,7 @@ enum NativeCommand {
     PjPowerRead,
     PjPowerSet,
     CarapaceRead,
+    FireSealReleaseIdentityRead,
     CarapaceTree,
     #[cfg(leaf_hermes)]
     HermesAlive,
@@ -909,6 +911,7 @@ fn command(name: &str) -> Option<NativeCommand> {
         "network/pjlink-projector-power/read-the-power-state-of-a-pjlink-projector-by-its-device-id" => Some(NativeCommand::PjPowerRead),
         "network/pjlink-projector-power/set-the-power-state-of-a-pjlink-projector-to-on-or-off-by-its-device-id" => Some(NativeCommand::PjPowerSet),
         "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity" => Some(NativeCommand::CarapaceRead),
+        "appliance/caduceus-carapace/read-installed-binary-release-identity-against-the-wukong-fire-seal" => Some(NativeCommand::FireSealReleaseIdentityRead),
         "appliance/caduceus-carapace/read-the-build-time-carapace-feature-tree-of-one-named-profile-by-its-name" => Some(NativeCommand::CarapaceTree),
         #[cfg(leaf_hermes)]
         "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan" => Some(NativeCommand::HermesAlive),
@@ -1620,6 +1623,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             }
         }
         Some(NativeCommand::CarapaceRead) => Ok(crate::shared::config::carapace_with_build_identity()),
+        Some(NativeCommand::FireSealReleaseIdentityRead) => Ok(crate::shared::release_identity::read_release_identity()),
         #[cfg(leaf_hermes)]
         Some(NativeCommand::HermesAlive) => match crate::routes::leaf_hermes::observation() {
             Ok(value) => Ok(value),

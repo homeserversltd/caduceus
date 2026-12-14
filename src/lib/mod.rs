@@ -9,6 +9,7 @@ pub mod local_ai_library;
 pub mod pjlink;
 pub mod policy;
 pub mod receipts;
+pub mod release_identity;
 pub mod seat_identity;
 pub mod settings;
 #[cfg(leaf_face_meter)]
