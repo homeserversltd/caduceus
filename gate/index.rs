@@ -1345,7 +1345,7 @@ async fn answer_client_refusal(request: Request<Body>, next: middleware::Next) -
         && (matches!(path, "/health" | "/api/v1/schema" | "/api/v1/carapace"
             | "/api/v1/log/tail" | "/api/v1/hyalos/tail")
             || path.starts_with("/api/v1/schema/")
-            || (path.starts_with("/api/v1/docs/") && path != "/api/v1/docs/seal"));
+            || (path.starts_with("/api/v1/docs/") && !matches!(path, "/api/v1/docs/seal" | "/api/v1/docs/search")));
     let command = request.extensions().get::<MatchedPath>()
         .map(|matched| matched.as_str())
         .unwrap_or(path)

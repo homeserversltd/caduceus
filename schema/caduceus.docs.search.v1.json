@@ -1,0 +1,22 @@
+{
+  "schema": "caduceus.docs.search.v1",
+  "schema_version": "1.0.0",
+  "role": "Deterministic household manual search",
+  "authority": {"owner": "caduceus", "path": "schema/caduceus.docs.search.v1.json"},
+  "fields": {
+    "schema": {"type": "string", "const": "caduceus.docs.search.v1"},
+    "ok": {"type": "boolean", "const": true},
+    "query": {"type": "string"},
+    "scope": {"type": "string", "enum": ["all", "local"]},
+    "hits": {"type": "array", "items": {"type": "object", "fields": {
+      "path": {"type": "string"}, "title": {"type": "string"},
+      "appliance": {"type": "string", "enum": ["homeserver", "homesi", "hometv", "shared"]},
+      "summary": {"type": "string"}, "read_url": {"type": "string"},
+      "disk_path": {"type": "string"}, "has_assistant_box": {"type": "boolean"}
+    }, "required": ["path", "title", "appliance", "summary", "read_url", "disk_path", "has_assistant_box"]}},
+    "doors": {"type": "array", "items": {"type": "object", "fields": {
+      "path": {"type": "string"}, "title": {"type": "string"}, "reason": {"type": "string"}
+    }, "required": ["path", "title", "reason"]}}
+  },
+  "required": ["schema", "ok", "query", "scope", "hits", "doors"]
+}

@@ -280,6 +280,8 @@ pub async fn stamp_door_answer(request: Request<Body>, next: Next) -> Response<B
 
     const MAX_ANSWER_BYTES: u64 = 8 * 1024 * 1024;
     let path = request.uri().path();
+    let docs_search = matches!(*request.method(), Method::GET | Method::HEAD)
+        && path == "/api/v1/docs/search";
     let raw = matches!(*request.method(), Method::GET | Method::HEAD)
         && (matches!(
             path,
@@ -289,8 +291,11 @@ pub async fn stamp_door_answer(request: Request<Body>, next: Next) -> Response<B
                 | "/api/v1/log/tail"
                 | "/api/v1/hyalos/tail"
         ) || path.starts_with("/api/v1/schema/")
-            || (path.starts_with("/api/v1/docs/") && path != "/api/v1/docs/seal"));
+            || (path.starts_with("/api/v1/docs/") && !matches!(path, "/api/v1/docs/seal" | "/api/v1/docs/search")));
     let response = next.run(request).await;
+    if docs_search {
+        return response;
+    }
     if response.extensions().get::<PreStampedReceipt>().is_some() {
         return response;
     }

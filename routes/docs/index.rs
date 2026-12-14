@@ -17,6 +17,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path as FsPath};
 
+mod search;
+
 const DOCS_SCHEMA_ID: &str = "caduceus.docs.seal.v1";
 const PERSPECTIVE_SCHEMA_ID: &str = "harmonia.ruyi-perspective.v1";
 const MAX_DOCUMENT_BYTES: usize = 4 * 1024 * 1024;
@@ -74,33 +76,6 @@ fn hidden_for_profile(path: &str, profile: &str) -> bool {
     matches!(first, "homeserver" | "homesi" | "hometv") && first != profile
 }
 
-fn index_line_hidden(line: &[u8], profile: &str) -> bool {
-    // llms.txt uses Markdown inline links. Examine every destination, not the
-    // line ending: titles, descriptions and additional links can follow one.
-    let mut rest = line;
-    while let Some(start) = rest.windows(2).position(|pair| pair == b"](") {
-        rest = &rest[start + 2..];
-        let destination = if rest.first() == Some(&b'<') {
-            rest = &rest[1..];
-            let end = rest.iter().position(|&byte| byte == b'>').unwrap_or(rest.len());
-            let destination = &rest[..end];
-            rest = &rest[end..];
-            destination
-        } else {
-            let end = rest.iter().position(|byte| byte.is_ascii_whitespace() || *byte == b')').unwrap_or(rest.len());
-            let destination = &rest[..end];
-            rest = &rest[end..];
-            destination
-        };
-        if let Ok(path) = std::str::from_utf8(destination) {
-            let path = path.strip_prefix("./").unwrap_or(path);
-            if hidden_for_profile(path, profile) {
-                return true;
-            }
-        }
-    }
-    false
-}
 
 fn content_type(path: &str) -> Option<&'static str> {
     let filename = path.rsplit('/').next()?;
@@ -162,12 +137,12 @@ fn open_document(page: &str) -> Result<File, &'static str> {
     Err("caduceus-docs-page-absent")
 }
 
-fn read_document(page: &str) -> Result<(Vec<u8>, &'static str), &'static str> {
+fn read_document(page: &str, all: bool) -> Result<(Vec<u8>, &'static str), &'static str> {
     if !valid_page_path(page) {
         return Err("caduceus-docs-path-invalid");
     }
     let profile = crate::shared::config::resolved_profile().unwrap_or_default();
-    if hidden_for_profile(page, &profile) {
+    if !all && hidden_for_profile(page, &profile) {
         return Err("caduceus-docs-page-absent");
     }
     let mime = content_type(page).ok_or("caduceus-docs-extension-unsupported")?;
@@ -188,19 +163,11 @@ fn read_document(page: &str) -> Result<(Vec<u8>, &'static str), &'static str> {
     if bytes.len() > MAX_DOCUMENT_BYTES {
         return Err("caduceus-docs-page-too-large");
     }
-    if page == "llms.txt" {
-        bytes = bytes
-            .split_inclusive(|&byte| byte == b'\n')
-            .filter(|line| !index_line_hidden(line, &profile))
-            .flatten()
-            .copied()
-            .collect();
-    }
     Ok((bytes, mime))
 }
 
-fn document_response(page: &str) -> Response {
-    match read_document(page) {
+fn document_response(page: &str, all: bool) -> Response {
+    match read_document(page, all) {
         Ok((bytes, mime)) => {
             let mut response = (
                 StatusCode::OK,
@@ -220,13 +187,35 @@ fn document_response(page: &str) -> Response {
     }
 }
 
-async fn llms(
+async fn search_docs(
     peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>,
+    OriginalUri(uri): OriginalUri,
 ) -> Response {
     if !peer_allowed(peer.as_ref()) {
         return not_found("caduceus-docs-peer-not-allowed");
     }
-    document_response("llms.txt")
+    let params: std::collections::HashMap<String, String> =
+        url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes()).into_owned().collect();
+    let query = params.get("q").map(|s| s.trim()).unwrap_or_default().to_owned();
+    if query.is_empty() {
+        return (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "firstMissingSignal": "caduceus-docs-search-query-required"}))).into_response();
+    }
+    let scope = params.get("scope").map(String::as_str).unwrap_or("all");
+    if !matches!(scope, "all" | "local") {
+        return (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "firstMissingSignal": "caduceus-docs-search-scope-invalid"}))).into_response();
+    }
+    let limit = match params.get("limit") {
+        Some(value) => match value.parse::<usize>() {
+            Ok(value) => value.clamp(1, 20),
+            Err(_) => return (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "firstMissingSignal": "caduceus-docs-search-limit-invalid"}))).into_response(),
+        },
+        None => 5,
+    };
+    let scope = scope.to_owned();
+    match tokio::task::spawn_blocking(move || search::search(query, scope, limit)).await {
+        Ok(response) => response,
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"ok": false, "firstMissingSignal": "caduceus-docs-search-unavailable"}))).into_response(),
+    }
 }
 
 async fn page(
@@ -248,7 +237,9 @@ async fn page(
     if raw_page != page || !valid_page_path(raw_page) || !valid_page_path(&page) {
         return not_found("caduceus-docs-path-invalid");
     }
-    document_response(&page)
+    let all = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
+        .any(|(key, value)| key == "scope" && value == "all");
+    document_response(&page, all)
 }
 
 fn open_nofollow_absolute_file(path: &FsPath) -> io::Result<File> {
@@ -429,7 +420,7 @@ pub(crate) async fn seal_for_peer(
 
 pub fn register(router: axum::Router) -> axum::Router {
     router
-        .route("/api/v1/docs/llms.txt", axum::routing::get(llms))
         .route("/api/v1/docs/seal", axum::routing::get(seal))
+        .route("/api/v1/docs/search", axum::routing::get(search_docs))
         .route("/api/v1/docs/*page", axum::routing::get(page))
 }
