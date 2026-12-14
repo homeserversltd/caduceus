@@ -17,6 +17,7 @@ use hyper_util::rt::TokioIo;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
+    collections::HashMap,
     env,
     ffi::CString,
     fs::{self, File, OpenOptions},
@@ -30,6 +31,7 @@ use std::{
         },
     },
     path::{Component, Path, PathBuf},
+    sync::OnceLock,
     time::Instant,
 };
 use tokio::{
@@ -378,6 +380,16 @@ fn administrative_profile() -> Result<String, String> {
 }
 
 fn configured_administrative_routes() -> Result<Option<Vec<String>>, String> {
+    static ROUTES: OnceLock<Option<Vec<String>>> = OnceLock::new();
+    if let Some(routes) = ROUTES.get() {
+        return Ok(routes.clone());
+    }
+    let routes = load_configured_administrative_routes()?;
+    let _ = ROUTES.set(routes.clone());
+    Ok(ROUTES.get().cloned().unwrap_or(routes))
+}
+
+fn load_configured_administrative_routes() -> Result<Option<Vec<String>>, String> {
     let profile = administrative_profile()?;
     let path = crate::shared::config::path(&format!(
         "usr/local/sbin/agathodaimon/crossings/{profile}.json"
@@ -447,6 +459,185 @@ fn route_matches(entry: &str, method: Option<&str>, path: &str) -> bool {
     }
 }
 
+fn selected_route_declarations() -> &'static HashMap<&'static str, Value> {
+    static ROUTES: OnceLock<HashMap<&'static str, Value>> = OnceLock::new();
+    ROUTES.get_or_init(|| crate::routes::SELECTED_LEAF_MODULES.iter().filter_map(|name| {
+        let source = crate::routes::selected_declaration(name)?;
+        serde_json::from_str(source).ok().map(|value| (*name, value))
+    }).collect())
+}
+
+#[derive(Default)]
+struct DeclaredHttpRouteIndex {
+    exact: HashMap<(String, String), Vec<usize>>,
+    patterns: HashMap<(String, usize, usize, String), Vec<usize>>,
+    unconstrained: HashMap<(String, usize), Vec<usize>>,
+    candidates: Vec<DeclaredHttpRouteCandidate>,
+}
+
+struct DeclaredHttpRouteCandidate {
+    path: String,
+    declaration: Value,
+}
+
+fn generic_path_parameter(segment: &str) -> bool {
+    segment
+        .strip_prefix('{')
+        .and_then(|part| part.strip_suffix('}'))
+        .is_some_and(|name| !name.is_empty())
+        || segment
+            .strip_prefix(':')
+            .is_some_and(|name| !name.is_empty())
+}
+
+fn add_declared_http_candidate(
+    index: &mut DeclaredHttpRouteIndex,
+    method: String,
+    path: &str,
+    declaration: &Value,
+) {
+    let candidate = index.candidates.len();
+    index.candidates.push(DeclaredHttpRouteCandidate {
+        path: path.to_owned(),
+        declaration: declaration.clone(),
+    });
+
+    let mut patterned = false;
+    let mut anchor: Option<(usize, &str)> = None;
+    let segment_count = path.split('/').count();
+    for (position, segment) in path.split('/').enumerate() {
+        if generic_path_parameter(segment) {
+            patterned = true;
+        } else if !segment.is_empty() {
+            // Prefer the final path-specific literal over common leading segments.
+            anchor = Some((position, segment));
+        }
+    }
+
+    if !patterned {
+        index
+            .exact
+            .entry((method, path.to_owned()))
+            .or_default()
+            .push(candidate);
+    } else if let Some((position, segment)) = anchor {
+        // Segment count plus one literal anchor narrows each pattern bucket.
+        index
+            .patterns
+            .entry((method, segment_count, position, segment.to_owned()))
+            .or_default()
+            .push(candidate);
+    } else {
+        // Literal-free patterns are bounded by method and segment count.
+        index
+            .unconstrained
+            .entry((method, segment_count))
+            .or_default()
+            .push(candidate);
+    }
+}
+
+fn declared_http_route_index() -> &'static DeclaredHttpRouteIndex {
+    static INDEX: OnceLock<DeclaredHttpRouteIndex> = OnceLock::new();
+    INDEX.get_or_init(|| {
+        let mut index = DeclaredHttpRouteIndex::default();
+        let declarations = selected_route_declarations();
+        for name in crate::routes::SELECTED_LEAF_MODULES {
+            let Some(declaration) = declarations.get(name) else {
+                continue;
+            };
+            if generic_http_declaration(declaration) {
+                let method = match declaration.get("http_method") {
+                    Some(method) => method.as_str().map(str::to_ascii_uppercase),
+                    None => Some("POST".to_owned()),
+                };
+                let path = match declaration.get("http_path") {
+                    Some(path) => path.as_str().map(str::to_owned),
+                    None => Some(format!("/api/v1/{name}")),
+                };
+                if let (Some(method), Some(path)) = (method, path) {
+                    add_declared_http_candidate(&mut index, method.clone(), &path, declaration);
+                    if method == "GET" {
+                        add_declared_http_candidate(
+                            &mut index,
+                            "HEAD".to_owned(),
+                            &path,
+                            declaration,
+                        );
+                    }
+                }
+            }
+            if let Some(operations) = declaration.get("operations").and_then(Value::as_array) {
+                for operation in operations {
+                    if operation["administrative"].as_bool() != Some(true) {
+                        continue;
+                    }
+                    let (Some(method), Some(path)) = (
+                        operation.get("method").and_then(Value::as_str),
+                        operation.get("path").and_then(Value::as_str),
+                    ) else {
+                        continue;
+                    };
+                    add_declared_http_candidate(
+                        &mut index,
+                        method.to_owned(),
+                        path,
+                        operation,
+                    );
+                }
+            }
+        }
+        index
+    })
+}
+
+fn indexed_declared_http_route(method: &str, path: &str) -> Option<Value> {
+    let index = declared_http_route_index();
+    let method_key = method.to_owned();
+    let mut best = index
+        .exact
+        .get(&(method_key.clone(), path.to_owned()))
+        .and_then(|candidates| candidates.first())
+        .copied();
+    let segments = path.split('/').collect::<Vec<_>>();
+
+    let segment_count = segments.len();
+    for (position, segment) in segments.iter().enumerate() {
+        let key = (
+            method_key.clone(),
+            segment_count,
+            position,
+            (*segment).to_owned(),
+        );
+        let Some(candidates) = index.patterns.get(&key) else {
+            continue;
+        };
+        for candidate in candidates {
+            if best.is_some_and(|best| *candidate >= best) {
+                break;
+            }
+            if generic_path_matches(&index.candidates[*candidate].path, path) {
+                best = Some(*candidate);
+                break;
+            }
+        }
+    }
+
+    let key = (method_key, segments.len());
+    if let Some(candidates) = index.unconstrained.get(&key) {
+        for candidate in candidates {
+            if best.is_some_and(|best| *candidate >= best) {
+                break;
+            }
+            if generic_path_matches(&index.candidates[*candidate].path, path) {
+                best = Some(*candidate);
+                break;
+            }
+        }
+    }
+    best.map(|candidate| index.candidates[candidate].declaration.clone())
+}
+
 fn declared_http_route(method: &str, path: &str) -> Option<Value> {
     let namespace = path.strip_prefix("/api/v1/")?;
     let method_matches = |value: &Value| {
@@ -459,11 +650,11 @@ fn declared_http_route(method: &str, path: &str) -> Option<Value> {
         "hyalos/tail" => "log/tail",
         name => name,
     });
+    let declarations = selected_route_declarations();
     while let Some(name) = candidate {
-        if let Some(declaration) = crate::routes::selected_declaration(name) {
-            let value: Value = serde_json::from_str(declaration).ok()?;
-            if generic_http_route_matches(name, &value, method, path) {
-                return Some(value);
+        if let Some(value) = declarations.get(name) {
+            if generic_http_route_matches(name, value, method, path) {
+                return Some(value.clone());
             }
             let path_matches = if name == "log/tail" {
                 value["http_path"].as_str() == Some(path)
@@ -473,8 +664,8 @@ fn declared_http_route(method: &str, path: &str) -> Option<Value> {
             } else {
                 name == namespace
             };
-            if !generic_http_declaration(&value) && path_matches && method_matches(&value) {
-                return Some(value);
+            if !generic_http_declaration(value) && path_matches && method_matches(value) {
+                return Some(value.clone());
             }
             if let Some(operations) = value.get("operations").and_then(Value::as_array) {
                 for operation in operations {
@@ -491,31 +682,9 @@ fn declared_http_route(method: &str, path: &str) -> Option<Value> {
     }
     // Generic leaves may choose an explicit path unrelated to their namespace.
     // A hand-written leaf can also declare administrative operations at sibling
-    // paths. Look only at compile-selected leaves and only at explicit admin
-    // operations here; a read on a shared path keeps its existing classification.
-    for name in crate::routes::SELECTED_LEAF_MODULES {
-        let Some(source) = crate::routes::selected_declaration(name) else { continue; };
-        let Ok(value) = serde_json::from_str::<Value>(source) else { continue; };
-        if generic_http_route_matches(name, &value, method, path) {
-            return Some(value);
-        }
-        if let Some(operation) = value
-            .get("operations")
-            .and_then(Value::as_array)
-            .and_then(|operations| {
-                operations.iter().find(|operation| {
-                    operation["administrative"].as_bool() == Some(true)
-                        && operation["method"].as_str() == Some(method)
-                        && operation["path"]
-                            .as_str()
-                            .is_some_and(|pattern| generic_path_matches(pattern, path))
-                })
-            })
-        {
-            return Some(operation.clone());
-        }
-    }
-    None
+    // paths. The prebuilt buckets preserve selected-leaf and operation order while
+    // avoiding a full scan of every selected declaration on each request.
+    indexed_declared_http_route(method, path)
 }
 
 fn generic_http_declaration(value: &Value) -> bool {
@@ -551,11 +720,10 @@ fn generic_path_matches(pattern: &str, path: &str) -> bool {
     loop {
         match (pattern_segments.next(), path_segments.next()) {
             (Some(expected), Some(actual)) => {
-                let named = expected.strip_prefix('{').and_then(|part| part.strip_suffix('}'))
-                    .is_some_and(|name| !name.is_empty())
-                    || expected.strip_prefix(':').is_some_and(|name| !name.is_empty());
-                if named {
-                    if actual.is_empty() { return false; }
+                if generic_path_parameter(expected) {
+                    if actual.is_empty() {
+                        return false;
+                    }
                 } else if expected != actual {
                     return false;
                 }
@@ -592,48 +760,46 @@ fn record_admission_refusal(method: &str, path: &str, signal: &str, started: Ins
 // Resolve only a leaf's own declared method and path, not a parent, alias,
 // operation, parameter pattern, or another method on the same path.
 fn intent_seat_administrative(method: &str, path: &str) -> Option<bool> {
+    static TABLE: OnceLock<HashMap<(String, String), Option<bool>>> = OnceLock::new();
     const FUSED: &[&str] = &[
         "local-ai/slot", "transmission/keys", "appliance/service",
         "portals/service-control", "appliance/sudo-passwordless",
     ];
-    let mut matched = None;
-    for name in crate::routes::SELECTED_LEAF_MODULES {
-        let Some(source) = crate::routes::selected_declaration(name) else { continue; };
-        let Ok(declaration) = serde_json::from_str::<Value>(source) else { continue; };
-        let declared_path = match declaration.get("http_path") {
-            Some(value) => match value.as_str() {
-                Some(path) => path.to_owned(),
-                None => continue,
-            },
-            None => format!("/api/v1/{name}"),
-        };
-        let declared_method = match declaration.get("http_method") {
-            Some(value) => value.as_str(),
-            None => crate::routes::SELECTED_UNIVERSAL_DOORS.contains(name).then_some("POST"),
-        };
-        if declaration["namespace"].as_str() != Some(*name)
-            || declared_path != path
-            || !(declared_method == Some(method)
-                || (method == "HEAD" && declared_method == Some("GET")))
-        {
-            continue;
+    let table = TABLE.get_or_init(|| {
+        let mut candidates: HashMap<(String, String), Vec<(&str, &Value)>> = HashMap::new();
+        for name in crate::routes::SELECTED_LEAF_MODULES {
+            let Some(declaration) = selected_route_declarations().get(name) else { continue; };
+            if declaration["namespace"].as_str() != Some(*name) { continue; }
+            let path = match declaration.get("http_path") {
+                Some(value) => match value.as_str() { Some(path) => path.to_owned(), None => continue },
+                None => format!("/api/v1/{name}"),
+            };
+            let method = match declaration.get("http_method") {
+                Some(value) => value.as_str(),
+                None => crate::routes::SELECTED_UNIVERSAL_DOORS.contains(name).then_some("POST"),
+            };
+            let Some(method) = method else { continue; };
+            candidates.entry((method.to_owned(), path.clone())).or_default().push((*name, declaration));
+            if method == "GET" {
+                candidates.entry(("HEAD".to_owned(), path)).or_default().push((*name, declaration));
+            }
         }
-        // Ambiguous declarations cannot name one intent.
-        if matched.is_some() { return None; }
-        matched = Some((*name, declaration));
-    }
-    let (name, declaration) = matched?;
-    let snakes: Vec<&str> = declaration["serve"].as_array().into_iter().flatten()
-        .filter_map(|step| step.get("snake").and_then(Value::as_str)).collect();
-    if snakes.len() > 1 || FUSED.contains(&name) { return None; }
-    let (seat, exousia) = if let Some(value) = crate::routes::leaf_schema::intent_exousia(name) {
-        (name, value)
-    } else {
-        let seat = *snakes.first()?;
-        (seat, crate::routes::leaf_schema::intent_exousia(seat)?)
-    };
-    if FUSED.contains(&seat) { return None; }
-    Some(exousia || declaration["administrative"].as_bool() == Some(true))
+        candidates.into_iter().map(|(key, matches)| {
+            let answer = if let [(name, declaration)] = matches.as_slice() {
+                let snakes: Vec<_> = declaration["serve"].as_array().into_iter().flatten()
+                    .filter_map(|step| step.get("snake").and_then(Value::as_str)).collect();
+                if snakes.len() > 1 || FUSED.contains(name) { None } else {
+                    let seat = crate::routes::leaf_schema::intent_exousia(name)
+                        .map(|value| (*name, value))
+                        .or_else(|| snakes.first().and_then(|seat| crate::routes::leaf_schema::intent_exousia(seat).map(|value| (*seat, value))));
+                    seat.and_then(|(seat, exousia)| (!FUSED.contains(&seat))
+                        .then_some(exousia || declaration["administrative"].as_bool() == Some(true)))
+                }
+            } else { None };
+            (key, answer)
+        }).collect()
+    });
+    table.get(&(method.to_owned(), path.to_owned())).copied().flatten()
 }
 
 fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool, String> {
@@ -1681,10 +1847,15 @@ pub async fn run_async() -> i32 {
             return 1;
         }
     };
-    if let Err(e) = audit_doors() {
-        eprintln!("caduceus-doors-audit-failed: {e}");
+    if let Err(error) = audit_doors() {
+        eprintln!("caduceus-doors-audit-failed: {error}");
         return 1;
     }
+    let app = router();
+    let _ = selected_route_declarations();
+    let _ = declared_http_route_index();
+    let _ = intent_seat_administrative("", "");
+    let _ = configured_administrative_routes();
     let addr = match crate::shared::config::declared_bind() {
         Ok(value) => value,
         Err(error) => {
@@ -1741,7 +1912,6 @@ pub async fn run_async() -> i32 {
     #[cfg(leaf_pid2)]
     let pid2_task = pid2_gate_ok.then(|| tokio::spawn(crate::pid2::events::run()));
     crate::maintenance::start();
-    let app = router();
     let (tx, rx) = watch::channel(false);
     let tcp_app = app.clone();
     let tcp_shutdown = wait_for_shutdown(rx.clone());

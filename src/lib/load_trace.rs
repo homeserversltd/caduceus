@@ -27,6 +27,9 @@ const MAX_STAMP_BYTES: usize = 2048;
 
 pub type ContextHandle = Arc<Mutex<TraceState>>;
 
+#[derive(Clone)]
+pub(crate) struct PreStampedReceipt;
+
 #[derive(Debug)]
 pub struct TraceState {
     raw: Option<Value>,
@@ -288,6 +291,9 @@ pub async fn stamp_door_answer(request: Request<Body>, next: Next) -> Response<B
         ) || path.starts_with("/api/v1/schema/")
             || (path.starts_with("/api/v1/docs/") && path != "/api/v1/docs/seal"));
     let response = next.run(request).await;
+    if response.extensions().get::<PreStampedReceipt>().is_some() {
+        return response;
+    }
     let status = response.status();
     let headers = response.headers();
     let json = headers

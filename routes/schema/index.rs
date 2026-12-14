@@ -23,12 +23,18 @@ const SHARED_SEATS: [&str; 5] = [
 struct Seat {
     bytes: String,
     declaration: Value,
+    receipt: axum::body::Bytes,
+}
+
+struct IntentSeat {
+    bytes: String,
+    exousia: Option<bool>,
+    required_payload: Option<Vec<String>>,
 }
 
 struct Registry {
     seats: BTreeMap<&'static str, Seat>,
-    // Intent seats are served as documents, not consumed by admission.
-    intents: BTreeMap<String, String>,
+    intents: BTreeMap<String, IntentSeat>,
     census: Value,
 }
 
@@ -100,6 +106,19 @@ fn arpeggio_drift(chord: Option<&Seat>) -> Value {
     json!({"walker_only": walker_only, "seat_only": seat_only})
 }
 
+fn seat(id: &str, bytes: String, declaration: Value) -> Seat {
+    let receipt = json!({
+        "schema": "caduceus.staff.receipt.v1", "ok": true, "id": id,
+        "seat": declaration,
+        "stop": {"noun": "appliance/caduceus-schema-registry", "verb": "read-one-schema-seat-by-its-id"},
+        "observed": null, "could_change_to": null, "attempt": null,
+        "final_receipt": {"ok": true, "firstMissingSignal": null}
+    });
+    let receipt = axum::body::Bytes::from(serde_json::to_vec(&receipt)
+        .expect("caduceus-schema-receipt-serialization-failed"));
+    Seat { bytes, declaration, receipt }
+}
+
 fn registry() -> Result<&'static Registry, &'static str> {
     static REGISTRY: OnceLock<Result<Registry, String>> = OnceLock::new();
     REGISTRY.get_or_init(|| {
@@ -111,7 +130,7 @@ fn registry() -> Result<&'static Registry, &'static str> {
             assert!(declaration["required"].as_array()
                 .is_some_and(|fields| fields.iter().all(|field| field.as_str().is_some())),
                 "caduceus-schema-desync: frozen kernel absent");
-            (*id, Seat { bytes: (*bytes).to_owned(), declaration })
+            (*id, seat(id, (*bytes).to_owned(), declaration))
         }).collect();
         let folder = crate::shared::config::path("opt/caduceus/source/schema");
         let mut loaded = Vec::new();
@@ -138,10 +157,17 @@ fn registry() -> Result<&'static Registry, &'static str> {
                 continue;
             }
             loaded.push(json!({"id": id, "schema_version": declaration.get("schema_version")}));
-            seats.insert(id, Seat { bytes, declaration });
+            seats.insert(id, seat(id, bytes, declaration));
         }
         let arpeggio_drift = arpeggio_drift(seats.get("caduceus.chord.v1"));
         let (intents, invalid_intents) = load_intent_seats(&folder);
+        let intents: BTreeMap<_, _> = intents.into_iter().map(|(id, bytes)| {
+            let declaration: Value = serde_json::from_str(&bytes).expect("validated intent seat is JSON");
+            let exousia = declaration.get("exousia").and_then(Value::as_bool);
+            let required_payload = declaration.pointer("/payload/required").and_then(Value::as_array)
+                .and_then(|fields| fields.iter().map(|field| field.as_str().map(str::to_owned)).collect());
+            (id, IntentSeat { bytes, exousia, required_payload })
+        }).collect();
         let census = json!({
             "folder": folder.to_string_lossy(),
             "loaded": loaded,
@@ -167,17 +193,12 @@ pub(crate) fn initialize() -> Result<&'static Value, &'static str> {
 
 /// A valid intent seat and its exousia, from the serve's registry.
 pub(crate) fn intent_exousia(intent: &str) -> Option<bool> {
-    let bytes = registry().ok()?.intents.get(&format!("intents/{intent}"))?;
-    let declaration: Value = serde_json::from_str(bytes).ok()?;
-    declaration.get("exousia")?.as_bool()
+    registry().ok()?.intents.get(&format!("intents/{intent}"))?.exousia
 }
 
 /// Required payload fields from a readable, valid intent seat, if declared.
 pub(crate) fn intent_required_payload(intent: &str) -> Option<Vec<String>> {
-    let bytes = registry().ok()?.intents.get(&format!("intents/{intent}"))?;
-    let declaration: Value = serde_json::from_str(bytes).ok()?;
-    declaration.pointer("/payload/required")?.as_array()?.iter()
-        .map(|field| field.as_str().map(str::to_owned)).collect()
+    registry().ok()?.intents.get(&format!("intents/{intent}"))?.required_payload.clone()
 }
 
 fn loaded_registry() -> &'static Registry {
@@ -186,6 +207,10 @@ fn loaded_registry() -> &'static Registry {
 
 fn seats() -> &'static BTreeMap<&'static str, Seat> {
     &loaded_registry().seats
+}
+
+pub(crate) fn read_receipt(id: &str) -> Option<axum::body::Bytes> {
+    seats().get(id).map(|seat| seat.receipt.clone())
 }
 
 /// Borrow the declaration already loaded by the startup registry.
@@ -288,7 +313,7 @@ async fn get(Path(id): Path<String>) -> Response {
 
 async fn get_intent(Path(intent): Path<String>) -> Response {
     let id = format!("intents/{intent}");
-    schema_response(loaded_registry().intents.get(&id).map(String::as_str))
+    schema_response(loaded_registry().intents.get(&id).map(|seat| seat.bytes.as_str()))
 }
 
 fn schema_response(bytes: Option<&'static str>) -> Response {

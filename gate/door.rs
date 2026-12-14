@@ -62,6 +62,59 @@ struct DoorReply {
     crossing_refused: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExecutionClass {
+    PureMemory,
+    BlockingSnake,
+    Arpeggio,
+}
+
+const PURE_MEMORY_PRIMITIVES: [&str; 3] = [
+    "appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
+    "appliance/caduceus-schema-registry/list-every-schema-seat-id",
+    "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity",
+];
+
+const CHORD_STEP_FIELDS: [&str; 6] = [
+    "settles_on", "stage_id", "arguments", "required", "depends_on", "deadline_seconds",
+];
+
+struct CompiledDoor {
+    declaration: Arc<Value>,
+    execution_class: ExecutionClass,
+    required_payload: Option<Vec<String>>,
+}
+
+fn execution_class(declaration: &Value) -> ExecutionClass {
+    let serve = declaration.get(ARPEGGIO_SERVE).and_then(Value::as_array)
+        .map(Vec::as_slice).unwrap_or(&[]);
+    let finally = declaration.get(ARPEGGIO_FINALLY).and_then(Value::as_array)
+        .map(Vec::as_slice).unwrap_or(&[]);
+    let is_arpeggio = serve.len() != 1
+        || !finally.is_empty()
+        || declaration.get(ARPEGGIO_OUROBOROS).is_some()
+        || serve.iter().chain(finally.iter()).any(|step| {
+            CHORD_STEP_FIELDS.iter().any(|field| step.get(*field).is_some())
+        });
+    if is_arpeggio {
+        return ExecutionClass::Arpeggio;
+    }
+
+    let step = &serve[0];
+    if let Some(primitive) = step.get("rust").and_then(Value::as_str) {
+        if step.get("snake").is_none()
+            && step.get("deadline_from_route").and_then(Value::as_bool) != Some(true)
+            && PURE_MEMORY_PRIMITIVES.contains(&primitive)
+            && declaration.get("mutation_allowed").and_then(Value::as_bool) == Some(false)
+        {
+            return ExecutionClass::PureMemory;
+        }
+    }
+
+    // Only the explicit immutable allowlist is safe to execute inline.
+    ExecutionClass::BlockingSnake
+}
+
 struct DeedGuard {
     declaration: Arc<Value>,
     request_id: String,
@@ -148,12 +201,16 @@ pub fn register(router: Router, source: &'static str) -> Router {
             .and_then(|limit| usize::try_from(limit).ok())
             .expect("caduceus-generic-raw-body-limit-invalid"))
     } else { None };
-    let declaration = Arc::new(declaration);
+    let compiled = Arc::new(CompiledDoor {
+        execution_class: execution_class(&declaration),
+        required_payload: crate::routes::leaf_schema::intent_required_payload(namespace),
+        declaration: Arc::new(declaration),
+    });
     let expected_method = method.clone();
     let handler = move |request: Request<Body>| {
-        let declaration = Arc::clone(&declaration);
+        let compiled = Arc::clone(&compiled);
         let expected_method = expected_method.clone();
-        async move { handle_request(request, declaration, expected_method).await }
+        async move { handle_request(request, compiled, expected_method).await }
     };
 
     let method_router = match method.as_str() {
@@ -177,9 +234,10 @@ pub fn register(router: Router, source: &'static str) -> Router {
 
 async fn handle_request(
     request: Request<Body>,
-    declaration: Arc<Value>,
+    compiled: Arc<CompiledDoor>,
     expected_method: String,
 ) -> Response {
+    let declaration = Arc::clone(&compiled.declaration);
     let started = Instant::now();
     let namespace = declaration.get("namespace").and_then(Value::as_str).unwrap_or("generic");
     let command = first_command(&declaration).unwrap_or_default();
@@ -290,11 +348,27 @@ async fn handle_request(
         && serve[0].get("settles_on").is_none()
         && !["stage_id", "arguments", "required", "depends_on", "deadline_seconds"].iter().any(|field| serve[0].get(*field).is_some());
     if plain_rust {
-        for field in crate::routes::leaf_schema::intent_required_payload(namespace).unwrap_or_default() {
-            if payload.get(&field).is_none_or(Value::is_null) {
-                return missing_field_response(namespace, method, &command, &field);
+        for field in compiled.required_payload.as_ref().into_iter().flatten() {
+            if payload.get(field).is_none_or(Value::is_null) {
+                return missing_field_response(namespace, method, &command, field);
             }
         }
+    }
+
+    if compiled.execution_class == ExecutionClass::PureMemory
+        && crate::shared::load_trace::current().is_none()
+        && payload.pointer("/flags/benchmark").and_then(Value::as_bool) != Some(true)
+    {
+        return scope_caller(caller, execute_inline_pure_memory(
+            &declaration,
+            namespace,
+            method,
+            &command,
+            &request_id,
+            payload,
+            receipt_schema.as_deref(),
+            &mut deed,
+        )).await;
     }
 
     // This independent task owns the complete invocation and deed. Dropping the
@@ -367,6 +441,95 @@ async fn handle_request(
             )
         }
     }
+}
+
+async fn execute_inline_pure_memory(
+    declaration: &Value,
+    namespace: &str,
+    method: &Method,
+    command: &str,
+    request_id: &str,
+    payload: Value,
+    receipt_schema: Option<&str>,
+    deed: &mut DeedGuard,
+) -> Response {
+    let primitive = declaration.get(ARPEGGIO_SERVE).and_then(Value::as_array)
+        .and_then(|serve| serve.first())
+        .and_then(|step| step.get("rust"))
+        .and_then(Value::as_str)
+        .expect("caduceus-pure-memory-primitive-missing");
+
+    if primitive == PURE_MEMORY_PRIMITIVES[0] {
+        if let Some(bytes) = payload.get("id").and_then(Value::as_str)
+            .and_then(crate::routes::leaf_schema::read_receipt)
+        {
+            let mut response = ([(CONTENT_TYPE, "application/json")], bytes).into_response();
+            response.extensions_mut().insert(crate::shared::load_trace::PreStampedReceipt);
+            return response;
+        }
+    }
+
+    let mut envelope = crate::gate::snake::route_envelope(namespace, &payload);
+    if let Some(object) = envelope.as_object_mut() {
+        object.insert("intent_id".into(), json!(format!("caduceus-{namespace}-{request_id}")));
+    } else {
+        return error_response(
+            StatusCode::SERVICE_UNAVAILABLE, namespace, method, command,
+            "protocol-envelope-not-object", None,
+        );
+    }
+
+    deed.attempted = true;
+    let receipt = match crate::shared::primitives::execute(primitive, &envelope).await {
+        Ok(receipt) => receipt,
+        Err(signal) => {
+            deed.record("refused", &signal, None);
+            return error_response(StatusCode::SERVICE_UNAVAILABLE, namespace, method, command, &signal, None);
+        }
+    };
+
+    if let Some(schema) = receipt_schema {
+        let valid = if schema == CHORD_RECEIPT_SCHEMA {
+            crate::routes::leaf_schema::aggregate_bound(&receipt, namespace)
+        } else {
+            crate::routes::leaf_schema::bound(&receipt, namespace)
+        };
+        if !valid {
+            return inline_witness_failure(
+                deed,
+                DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync")
+                    .with_witness(receipt, None).after_attempt(),
+            );
+        }
+    }
+
+    let body = match project_response(declaration, &receipt) {
+        Ok(body) => body,
+        Err(signal) => {
+            return inline_witness_failure(
+                deed,
+                DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal)
+                    .with_witness(receipt, None).after_attempt(),
+            );
+        }
+    };
+    let status = status_from_declaration(declaration, &receipt)
+        .unwrap_or_else(|| crate::gate::mutation_status(&receipt));
+    deed.recorded = true;
+    (status, Json(body)).into_response()
+}
+
+fn inline_witness_failure(deed: &mut DeedGuard, failure: DoorFailure) -> Response {
+    let DoorFailure { status, signal, witness, .. } = failure;
+    deed.record("refused", &signal, witness.as_ref());
+    let witness = witness.expect("caduceus-inline-refusal-witness-missing");
+    let mut response = (status, Json(witness)).into_response();
+    response.headers_mut().insert(
+        axum::http::header::HeaderName::from_static("x-caduceus-refusal"),
+        axum::http::HeaderValue::from_str(deed_signal(&signal))
+            .expect("deed signal is a valid header value"),
+    );
+    response
 }
 
 fn raw_query_payload(query: &str) -> Result<Value, DoorFailure> {
