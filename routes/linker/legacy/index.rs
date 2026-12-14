@@ -42,3 +42,7 @@ pub fn intent_json(metadata: Value) -> Result<Value, String> {
         "firstMissingSignal": "none"
     }))
 }
+
+pub fn register(router: axum::Router) -> axum::Router {
+    router
+}

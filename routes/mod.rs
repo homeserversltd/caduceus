@@ -117,7 +117,7 @@ pub use leaf_cartridges_remove as remove_cartridge;
 #[path = "appliance/report/support/report_identity/index.rs"]
 pub mod report_identity;
 #[cfg(leaf_portals_deploy)]
-#[path = "portals/deploy/support/report_links/index.rs"]
+#[path = "linker/legacy/index.rs"]
 pub mod report_links;
 #[path = "appliance/report/support/report_profile/index.rs"]
 pub mod report_profile;

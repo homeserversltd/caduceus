@@ -1,0 +1,13 @@
+{
+  "namespace": "linker/legacy",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "network/linker",
+      "verb": ["network", "linker"]
+    }
+  ],
+  "commands": [],
+  "needs": ["linker"]
+}

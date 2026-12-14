@@ -1,6 +1,5 @@
 /// Canonical C2 leaf; real handler is owned by the legacy-compatible support band.
 pub const NAMESPACE: &str = "portals/deploy";
-pub use crate::routes::report_links::*;
 
 use axum::http::{HeaderMap, StatusCode};
 use axum::{
