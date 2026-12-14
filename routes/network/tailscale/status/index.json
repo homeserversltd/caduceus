@@ -11,12 +11,11 @@
     "network tailscale status"
   ],
   "needs": [
-    "all"
+    "tailscale"
   ],
   "profiles": [
     "homeserver",
-    "specula",
-    "hometv"
+    "specula"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/tailscale/status",
