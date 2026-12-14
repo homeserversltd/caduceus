@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/cert/house-ca/rotate-ca"
+      "snake": "network/house-ca/rotate-the-house-ca-root-key-and-certificate"
     }
   ],
   "commands": [

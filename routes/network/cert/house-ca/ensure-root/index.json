@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/cert/house-ca/ensure-root"
+      "snake": "network/house-ca/converge-the-house-ca-root-to-present-and-valid"
     }
   ],
   "commands": [

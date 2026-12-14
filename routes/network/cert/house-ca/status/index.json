@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/cert/house-ca/status"
+      "snake": "network/house-ca/status-the-house-ca-root-and-leaf-certificates-and-their-validity"
     }
   ],
   "commands": [

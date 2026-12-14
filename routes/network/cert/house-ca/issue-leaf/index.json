@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/cert/house-ca/issue-leaf"
+      "snake": "network/house-ca/issue-one-leaf-certificate-for-named-subject-alternative-names"
     }
   ],
   "commands": [

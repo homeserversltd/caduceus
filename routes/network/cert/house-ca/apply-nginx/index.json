@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/cert/house-ca/apply-nginx"
+      "snake": "network/house-ca/install-the-house-ca-leaf-into-the-nginx-tls-sites-and-reload-nginx"
     }
   ],
   "commands": [

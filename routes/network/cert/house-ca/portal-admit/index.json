@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/cert/house-ca/portal-admit"
+      "snake": "network/house-ca/admit-one-homeserver-portal-by-its-name-and-address"
     }
   ],
   "commands": [

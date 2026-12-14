@@ -12,17 +12,17 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn house_ca_stop(verb: &str) -> Option<&'static str> {
     match verb {
-        "status" => Some("network/cert/house-ca/status"),
-        "ensure-root" => Some("network/cert/house-ca/ensure-root"),
-        "issue-leaf" => Some("network/cert/house-ca/issue-leaf"),
-        "sign-csr" => Some("network/cert/house-ca/sign-csr"),
-        "bundle-export" => Some("network/cert/house-ca/bundle-export"),
-        "bundle-read" => Some("network/cert/house-ca/bundle-read"),
-        "trust-install" => Some("network/cert/house-ca/trust-install"),
-        "apply-nginx" => Some("network/cert/house-ca/apply-nginx"),
-        "constituent-lock" => Some("network/cert/house-ca/constituent-lock"),
-        "portal-admit" => Some("network/cert/house-ca/portal-admit"),
-        "portal-retire" => Some("network/cert/house-ca/portal-retire"),
+        "status" => Some("network/house-ca/status-the-house-ca-root-and-leaf-certificates-and-their-validity"),
+        "ensure-root" => Some("network/house-ca/converge-the-house-ca-root-to-present-and-valid"),
+        "issue-leaf" => Some("network/house-ca/issue-one-leaf-certificate-for-named-subject-alternative-names"),
+        "sign-csr" => Some("network/house-ca/sign-one-certificate-signing-request-by-its-pem"),
+        "bundle-export" => Some("network/house-ca/export-the-house-ca-trust-bundle-for-one-platform-by-its-platform"),
+        "bundle-read" => Some("network/house-ca/read-the-house-ca-trust-bundle-for-one-platform-by-its-platform"),
+        "trust-install" => Some("network/house-ca/install-the-house-ca-trust-bundle-into-this-seats-trust-store-by-its-platform"),
+        "apply-nginx" => Some("network/house-ca/install-the-house-ca-leaf-into-the-nginx-tls-sites-and-reload-nginx"),
+        "constituent-lock" => Some("network/house-ca/hold-the-house-ca-constituent-lock-for-one-portal-by-its-name-and-lan-ip"),
+        "portal-admit" => Some("network/house-ca/admit-one-homeserver-portal-by-its-name-and-address"),
+        "portal-retire" => Some("network/house-ca/retire-one-homeserver-portal-by-its-name"),
         _ => None,
     }
 }

@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/cert/house-ca/trust-install"
+      "snake": "network/house-ca/install-the-house-ca-trust-bundle-into-this-seats-trust-store-by-its-platform"
     }
   ],
   "commands": [

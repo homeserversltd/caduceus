@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/cert/house-ca/constituent-lock"
+      "snake": "network/house-ca/hold-the-house-ca-constituent-lock-for-one-portal-by-its-name-and-lan-ip"
     }
   ],
   "commands": [

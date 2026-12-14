@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/cert/house-ca/bundle-export"
+      "snake": "network/house-ca/export-the-house-ca-trust-bundle-for-one-platform-by-its-platform"
     }
   ],
   "commands": [
