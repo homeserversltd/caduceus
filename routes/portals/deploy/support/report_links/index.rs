@@ -11,7 +11,7 @@ const OPERATIONS: &[&str] = &[
 ];
 
 pub fn invoke(request: &Value) -> Result<Value, String> {
-    crate::shared::agathodaimon::crossing_value("network", "linker", request).map_err(|receipt| {
+    crate::gate::snake::crossing_checked("network/linker", request, true).map_err(|receipt| {
         format!(
             "caduceus-linker-failed: {}",
             receipt

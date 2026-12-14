@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 const COMMAND: &str = "profile sources reseed";
 const TARGET: &str = "profile-sources";
 pub fn reseed_json() -> Result<Value, String> {
-    crate::shared::agathodaimon::crossing_value("update", "sources-reseed", &json!({})).map_err(
+    crate::gate::snake::crossing_checked("update/sources-reseed", &json!({}), false).map_err(
         |value| {
             value
                 .get("firstMissingSignal")

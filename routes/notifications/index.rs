@@ -914,7 +914,7 @@ async fn action(axum::extract::Path((id,verb)): axum::extract::Path<(String,Stri
         let state = if verb == "dismiss" { "dismissed".to_owned() } else {
             if crate::shared::policy::allows_command("notify act").ok() != Some(true) { return Err((StatusCode::FORBIDDEN,"notification-staff-forbidden")); }
             let input = json!({"id":id,"verb":verb,"fields":body.map(|b|b.0).unwrap_or_else(||json!({})),"row":row});
-            let staff = crate::gate::blocking_task("notify act", move || crate::shared::agathodaimon::crossing_value_preserving_receipt("notify","act",&input,false)).await.map_err(|_| unavailable("notification-staff-unavailable"))?.unwrap_or_else(|v|v);
+            let staff = crate::gate::blocking_task("notify act", move || crate::gate::snake::crossing_receipt_preserving("notify/act", &input, false)).await.map_err(|_| unavailable("notification-staff-unavailable"))?;
             if staff["ok"] != true { return Ok(json!({"schema":SCHEMA,"ok":false,"id":id,"state":row["state"],"staff":staff})); }
             let state = staff["state_after"].as_str().unwrap_or("pending").to_owned();
             let key = id.clone(); let next = state.clone();

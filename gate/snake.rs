@@ -1079,6 +1079,50 @@ pub fn crossing_path(path: &str, input: &Value) -> Result<Value, String> {
     }
 }
 
+pub fn crossing_checked(
+    path: &str,
+    input: &Value,
+    flatten_top_level: bool,
+) -> Result<Value, Value> {
+    let mut env = crossing_envelope(path, input);
+    if flatten_top_level {
+        if let (Some(dst), Some(src)) = (env.as_object_mut(), input.as_object()) {
+            for (k, v) in src {
+                dst.entry(k.clone()).or_insert_with(|| v.clone());
+            }
+        }
+    }
+    match execute(path, &env) {
+        Ok(v) => {
+            let exit_ok = v.get("ok").and_then(Value::as_bool) == Some(true);
+            let payload = v.get("receiptPayload").cloned().unwrap_or(v);
+            let receipt_ok = payload.get("ok").and_then(Value::as_bool) != Some(false);
+            if exit_ok && receipt_ok {
+                Ok(payload)
+            } else {
+                Err(payload)
+            }
+        }
+        Err(signal) => Err(json!({"ok": false, "firstMissingSignal": signal})),
+    }
+}
+
+pub fn crossing_receipt_preserving(
+    path: &str,
+    input: &Value,
+    flatten_top_level: bool,
+) -> Value {
+    match crossing_checked(path, input, flatten_top_level) {
+        Ok(payload) => payload,
+        Err(mut payload) => {
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert("ok".into(), json!(false));
+            }
+            payload
+        }
+    }
+}
+
 /// A stop answer past the crossing bound is answered as the crossed stop's one
 /// receipt. The signal that tripped stays the receipt's own word, unrenamed,
 /// and the dispatch it followed is recorded; the answer bytes never ride.
