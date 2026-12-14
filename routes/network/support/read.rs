@@ -248,9 +248,9 @@ fn band_request(command: &ReadCommand) -> Result<&'static str, String> {
         "network.dhcp.health" => Ok("network/kea-dhcp/verify-the-health-of-the-kea-dhcp4-service-and-its-configuration"),
         "network.dhcp.boundary" => Ok("network/kea-dhcp/read-the-pool-boundary-of-the-kea-dhcp4-subnet"),
         "network.identity.device_list" => Ok("network/identity/device/list"),
-        "network.dns.status" => Ok("network/dns/status"),
-        "network.dns.read" => Ok("network/dns/read"),
-        "network.dns.resolver.status" => Ok("network/dns/resolver/status"),
+        "network.dns.status" => Ok("network/unbound-dns-records/status-the-owned-local-dns-records-file-and-its-validation-state"),
+        "network.dns.read" => Ok("network/unbound-dns-records/list-every-local-dns-record-with-where-it-is-declared"),
+        "network.dns.resolver.status" => Ok("network/unbound-resolver/status-the-unbound-resolver-upstreams-dot-adblock-and-unit-state"),
         _ => Err(format!(
             "caduceus-network-read-band-unmapped:{}",
             command.command

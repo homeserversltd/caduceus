@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/dns/drop-in/apply"
+      "snake": "network/unbound-dns-drop-in/set-the-unbound-drop-in-file-by-its-target-and-its-drop-in-text"
     }
   ],
   "commands": [

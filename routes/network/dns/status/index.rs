@@ -80,11 +80,11 @@ fn carry_pin_marker(payload: &mut serde_json::Map<String, Value>, flags: Option<
 }
 
 pub fn status_json() -> Result<Value, String> {
-    invoke("network/dns/status", json!({}))
+    invoke("network/unbound-dns-records/status-the-owned-local-dns-records-file-and-its-validation-state", json!({}))
 }
 
 pub fn read_json() -> Result<Value, String> {
-    invoke("network/dns/read", json!({}))
+    invoke("network/unbound-dns-records/list-every-local-dns-record-with-where-it-is-declared", json!({}))
 }
 
 #[cfg(carapace_feature_unbound)]
@@ -122,17 +122,28 @@ pub fn resolver_json(action: &str, metadata: Option<Value>) -> Result<Value, Str
     };
     carry_pin_marker(&mut payload, metadata.get("flags"));
     let payload = Value::Object(payload);
-    let band = format!("network/dns/resolver/{action}");
+    let band = match action {
+        "adblock" => "network/dns/resolver/adblock",
+        "blocklist-update" => "network/unbound-dns-blocklist/converge-the-unbound-blocklist-from-its-declared-sources-now",
+        "upstream" => "network/unbound-resolver/set-the-unbound-upstream-resolvers-by-preset-or-custom-list-and-dns-over-tls",
+        _ => return Err("dns-verb-unknown".into()),
+    };
     if action == "blocklist-update" {
-        invoke_blocklist(&band, payload)
+        invoke_blocklist(band, payload)
     } else {
-        invoke(&band, payload)
+        invoke(band, payload)
     }
 }
 
 #[cfg(carapace_feature_unbound)]
 pub fn blocklist_source_json(verb: &str, payload: Value) -> Result<Value, String> {
-    invoke_blocklist(&format!("network/dns/blocklist/source/{verb}"), payload)
+    let band = match verb {
+        "add" => "network/unbound-dns-blocklist/add-one-blocklist-source-by-its-url".to_string(),
+        "remove" => "network/unbound-dns-blocklist/remove-one-blocklist-source-by-its-url".to_string(),
+        // Forward unrecognized verbs through the legacy crossing, as before.
+        _ => format!("{}/{}/{verb}", "network/dns", "blocklist/source"),
+    };
+    invoke_blocklist(&band, payload)
 }
 
 #[cfg(carapace_feature_unbound)]
@@ -150,7 +161,7 @@ pub fn intent_json(method: &str, route: &str, metadata: Value) -> Result<Value, 
         payload.insert("dry-run".into(), value.clone());
     }
     carry_pin_marker(&mut payload, metadata.get("flags"));
-    invoke("network/dns/drop-in/apply", Value::Object(payload))
+    invoke("network/unbound-dns-drop-in/set-the-unbound-drop-in-file-by-its-target-and-its-drop-in-text", Value::Object(payload))
 }
 
 /// Canonical registration seam for this leaf.

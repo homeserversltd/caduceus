@@ -69,7 +69,11 @@ pub fn device_name_json(action: &str, hostname: &str, ip: &str) -> Result<Value,
     if hostname.is_empty() || ip.is_empty() {
         return Err("caduceus-network-dns-device-name-invalid".into());
     }
-    invoke(&format!("network/dns/device-name/{action}"), json!({"hostname": hostname, "ip": ip}))
+    let band = match action {
+        "create" => "network/unbound-dns-device-name/add-one-device-name-by-its-hostname-and-ip",
+        _ => "network/unbound-dns-device-name/remove-one-device-name-by-its-hostname-and-ip",
+    };
+    invoke(band, json!({"hostname": hostname, "ip": ip}))
 }
 
 pub fn device_name_create_json(
@@ -92,7 +96,7 @@ pub fn device_name_create_json(
     if let Some(adopt) = adopt {
         payload.insert("adopt".into(), json!(adopt));
     }
-    invoke("network/dns/device-name/create", Value::Object(payload))
+    invoke("network/unbound-dns-device-name/add-one-device-name-by-its-hostname-and-ip", Value::Object(payload))
 }
 
 pub fn alias_json(action: &str, label: &str, hostname: &str) -> Result<Value, String> {
@@ -102,7 +106,11 @@ pub fn alias_json(action: &str, label: &str, hostname: &str) -> Result<Value, St
     if label.is_empty() || hostname.is_empty() {
         return Err("caduceus-network-dns-alias-invalid".into());
     }
-    invoke(&format!("network/dns/alias/{action}"), json!({"label": label, "hostname": hostname}))
+    let band = match action {
+        "create" => "network/unbound-dns-alias/add-one-alias-by-its-label-and-hostname",
+        _ => "network/unbound-dns-alias/remove-one-alias-by-its-label-and-hostname",
+    };
+    invoke(band, json!({"label": label, "hostname": hostname}))
 }
 
 /// Canonical registration seam for this leaf.

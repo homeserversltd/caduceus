@@ -600,13 +600,13 @@ pub(super) async fn enroll_sub_ca(
     // This leg binds the child IP, not a port-80 gateway proxy. Install must
     // have returned a leaf fingerprint before any DNS or face-state writes.
     let primary = portal.strip_suffix(".home.arpa").ok_or(INSTALL_FAILED)?;
-    enrollment_write("network/dns/alias/remove", json!({"label": primary, "hostname": "home"})).await?;
-    enrollment_write("network/dns/device-name/create", json!({
+    enrollment_write("network/unbound-dns-alias/remove-one-alias-by-its-label-and-hostname", json!({"label": primary, "hostname": "home"})).await?;
+    enrollment_write("network/unbound-dns-device-name/add-one-device-name-by-its-hostname-and-ip", json!({
         "hostname": primary, "ip": lan_ip, "move": true, "adopt": false,
     })).await?;
     for alias in aliases {
         let label = alias.strip_suffix(".home.arpa").ok_or(INSTALL_FAILED)?;
-        enrollment_write("network/dns/alias/create", json!({"label": label, "hostname": primary})).await?;
+        enrollment_write("network/unbound-dns-alias/add-one-alias-by-its-label-and-hostname", json!({"label": label, "hostname": primary})).await?;
     }
     enrollment_write("network/house-ca/converge-the-house-ca-state-to-one-named-transition", json!({
         "transition": {"portals": [{"fqdn": portal, "lan_ip": lan_ip, "aliases": aliases,

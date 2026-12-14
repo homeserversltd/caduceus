@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/dns/resolver/blocklist-update"
+      "snake": "network/unbound-dns-blocklist/converge-the-unbound-blocklist-from-its-declared-sources-now"
     }
   ],
   "commands": [
