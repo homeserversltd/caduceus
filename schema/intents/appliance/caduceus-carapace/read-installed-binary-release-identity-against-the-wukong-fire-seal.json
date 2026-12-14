@@ -1,0 +1,30 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/caduceus-carapace/read-installed-binary-release-identity-against-the-wukong-fire-seal",
+  "payload": {"fields": {}, "required": []},
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the release-identity read succeeded."},
+    "profile": {"type": "string", "meaning": "Active embedded carapace profile."},
+    "fire_seal_verified": {"type": "boolean", "meaning": "Whether the Wukong Fire Seal signature was verified offline."},
+    "fire_seal": {"type": ["object", "null"], "meaning": "The embedded Wukong Fire Seal, or null when absent."},
+    "all_aligned": {"type": "boolean", "meaning": "Whether all reported binaries align with the Fire Seal."},
+    "binaries": {
+      "type": "array",
+      "meaning": "Installed estate binary release identities compared with the Fire Seal.",
+      "items": {
+        "type": "object",
+        "fields": {
+          "component": {"type": "string", "meaning": "Estate component name."},
+          "path": {"type": "string", "meaning": "Installed binary path."},
+          "installed_sha": {"type": ["string", "null"], "meaning": "Installed binary release SHA, or null when unavailable."},
+          "fire_seal_sha": {"type": ["string", "null"], "meaning": "Release SHA in the Fire Seal, or null when unavailable."},
+          "aligned": {"type": "boolean", "meaning": "Whether the installed and Fire Seal release SHAs align."},
+          "status": {"type": "string", "meaning": "Release identity comparison outcome.", "enum": ["aligned", "drifted", "missing", "unmarked", "unsealed"]}
+        }
+      }
+    },
+    "firstMissingSignal": {"type": "string", "meaning": "The handler does not itself return a firstMissingSignal; the enum lists its fixed literal outcomes, of which there are none.", "enum": []}
+  }
+}
