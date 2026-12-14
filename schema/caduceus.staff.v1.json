@@ -32,6 +32,20 @@
     },
     "unknown_fields_preserved": true
   },
+  "target": {
+    "optional": true,
+    "absent": "local appliance body (primitive)",
+    "null": "explicit null is read exactly as absent: local appliance body (primitive)",
+    "fields": {
+      "body": "optional string: destination body name",
+      "mac": "optional string: destination MAC address",
+      "ip": "optional string: destination IP address",
+      "id": "optional string: destination or subject identifier",
+      "unit": "optional string: destination or subject unit",
+      "service": "optional string: destination or subject service"
+    },
+    "unknown_fields_preserved": true
+  },
   "payload": {
     "optional": true,
     "fields": "command-specific fields declared by the intent's own seat (schema/intents/<noun…>/<verb>.json) once it stands; until then, by the route template (routes/<namespace>/index.json) and the stop",
