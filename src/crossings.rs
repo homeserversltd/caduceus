@@ -1,11 +1,11 @@
 use crate::shared::config;
 use serde_json::Value;
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::sync::OnceLock;
 
-include!(concat!(env!("OUT_DIR"), "/embedded_crossings.rs"));
-
 struct Loaded {
-    raw: &'static str,
+    raw: String,
     value: Value,
     observed_profile: String,
 }
@@ -53,29 +53,84 @@ fn load_once() -> Result<Loaded, String> {
     }
 
     let profile = crate::profile_id::canonical_profile_id(profile);
-    let selected = EMBEDDED_CROSSINGS.iter().find(|(id, _)| *id == profile);
-    let (embedded_profile, raw) = match selected {
-        Some(entry) => entry,
-        None => EMBEDDED_CROSSINGS
-            .iter()
-            .find(|(id, _)| *id == "specula")
-            .ok_or_else(|| {
-                let expected = EMBEDDED_CROSSINGS
-                    .iter()
-                    .map(|(id, _)| *id)
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                invalid(
-                    "sold-declaration-missing",
-                    &format!("embedded declaration for one of [{expected}]"),
-                    profile,
-                )
-            })?,
+    let mut expected_profile = if ["homeserver", "homeconsole", "hometv", "homesi", "specula"]
+        .contains(&profile)
+    {
+        profile
+    } else {
+        "specula"
     };
-
-    let value: Value = serde_json::from_str(raw).map_err(|error| {
+    let declaration_path = |id: &str| {
+        config::path(&format!(
+            "usr/local/sbin/agathodaimon/crossings/{id}.json"
+        ))
+    };
+    let mut path = declaration_path(expected_profile);
+    let mut metadata = std::fs::symlink_metadata(&path);
+    if expected_profile != "specula"
+        && matches!(&metadata, Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+    {
+        let fallback = declaration_path("specula");
+        if let Ok(fallback_metadata) = std::fs::symlink_metadata(&fallback) {
+            expected_profile = "specula";
+            path = fallback;
+            metadata = Ok(fallback_metadata);
+        }
+    }
+    let metadata = metadata.map_err(|error| {
         invalid(
-            "embedded-declaration-json-invalid",
+            "declaration-unreadable",
+            "readable regular declaration file",
+            &format!("{}: {error}", path.display()),
+        )
+    })?;
+    if !metadata.file_type().is_file() {
+        return Err(invalid(
+            "declaration-not-regular",
+            "regular declaration file, not a symlink",
+            &path.display().to_string(),
+        ));
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(&path)
+        .map_err(|error| {
+            invalid(
+                "declaration-unreadable",
+                "readable regular declaration file",
+                &format!("{}: {error}", path.display()),
+            )
+        })?;
+    if !file
+        .metadata()
+        .map_err(|error| {
+            invalid(
+                "declaration-unreadable",
+                "readable regular declaration file",
+                &error.to_string(),
+            )
+        })?
+        .is_file()
+    {
+        return Err(invalid(
+            "declaration-not-regular",
+            "regular declaration file",
+            &path.display().to_string(),
+        ));
+    }
+    let mut raw = String::new();
+    file.read_to_string(&mut raw).map_err(|error| {
+        invalid(
+            "declaration-unreadable",
+            "readable UTF-8 declaration",
+            &format!("{}: {error}", path.display()),
+        )
+    })?;
+
+    let value: Value = serde_json::from_str(&raw).map_err(|error| {
+        invalid(
+            "declaration-json-invalid",
             "valid JSON declaration bytes",
             &error.to_string(),
         )
@@ -95,10 +150,10 @@ fn load_once() -> Result<Loaded, String> {
         .get("profile")
         .and_then(Value::as_str)
         .unwrap_or("<missing-or-not-string>");
-    if observed_profile != *embedded_profile {
+    if observed_profile != expected_profile {
         return Err(invalid(
             "profile-mismatch",
-            embedded_profile,
+            expected_profile,
             observed_profile,
         ));
     }
@@ -130,5 +185,5 @@ pub fn observed_profile() -> Result<&'static str, String> {
 }
 
 pub fn raw() -> Result<&'static str, String> {
-    Ok(loaded()?.raw)
+    Ok(loaded()?.raw.as_str())
 }
