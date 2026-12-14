@@ -148,7 +148,7 @@ pub(crate) async fn rotate_named(
     let body = if body.is_null() { json!({}) } else { body };
     let payload = rotation_payload(body).map_err(bad_request)?;
     let crossed = crate::gate::blocking_task(COMMAND, move || {
-        crate::gate::snake::crossing_path_with_timeout("transmission/keys", &payload, TIMEOUT)
+        crate::gate::snake::crossing_path_with_timeout("network/transmission-service-keys/rotate-the-transmission-daemon-login-password-to-a-newly-generated-one", &payload, TIMEOUT)
     })
     .await?;
     let crossing = crossed.map_err(|_| {

@@ -118,7 +118,7 @@ pub(crate) async fn status_named(
 
     let payload = json!({"action":"status"});
     let crossed = crate::gate::blocking_task(COMMAND, move || {
-        crate::gate::snake::crossing_path_with_timeout("transmission/keys", &payload, TIMEOUT)
+        crate::gate::snake::crossing_path_with_timeout("network/transmission-service-keys/read-which-transmission-service-keys-are-present-without-their-values", &payload, TIMEOUT)
     })
     .await?;
     let crossing = crossed.map_err(|_| {

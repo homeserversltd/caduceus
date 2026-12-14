@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::time::Duration;
 
 const COMMAND: &str = "transmission down";
-const CROSSING: &str = "transmission/down";
+const CROSSING: &str = "network/transmission-vpn-tunnel/off-the-transmission-daemon-and-verify-its-vpn-namespace-and-host-veth-are-gone";
 const TIMEOUT: Duration = Duration::from_secs(180);
 
 async fn down_route(

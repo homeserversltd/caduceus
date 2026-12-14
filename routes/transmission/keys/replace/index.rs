@@ -155,7 +155,7 @@ pub(crate) async fn replace_named(
 
     let payload = replacement_payload(body).map_err(bad_request)?;
     let crossed = crate::gate::blocking_task(COMMAND, move || {
-        crate::gate::snake::crossing_path_with_timeout("transmission/keys", &payload, TIMEOUT)
+        crate::gate::snake::crossing_path_with_timeout("network/transmission-service-keys/set-the-username-and-password-of-a-transmission-service-other-than-the-daemon", &payload, TIMEOUT)
     })
     .await?;
     let crossing = crossed.map_err(|_| {

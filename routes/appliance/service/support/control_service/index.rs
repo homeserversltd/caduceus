@@ -4,7 +4,7 @@ use std::time::Duration;
 
 // The budgets of routes/transmission/{up,down}, not the unit-band timeout.
 const TRANSMISSION_UP: (&str, Duration) = ("transmission/up", Duration::from_secs(600));
-const TRANSMISSION_DOWN: (&str, Duration) = ("transmission/down", Duration::from_secs(180));
+const TRANSMISSION_DOWN: (&str, Duration) = ("network/transmission-vpn-tunnel/off-the-transmission-daemon-and-verify-its-vpn-namespace-and-host-veth-are-gone", Duration::from_secs(180));
 const TRANSMISSION_START_NOT_ON: &str = "caduceus-transmission-start-not-on";
 
 pub fn execute_registered_service(service: &str, action: &str) -> Result<Value, String> {
