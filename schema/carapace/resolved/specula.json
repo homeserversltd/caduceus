@@ -587,6 +587,7 @@
     "cert issue-leaf",
     "cert portal-admit",
     "cert refresh-root",
+    "cert status",
     "cert trust-fetch",
     "cert trust-install",
     "config get",

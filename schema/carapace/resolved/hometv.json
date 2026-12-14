@@ -321,6 +321,7 @@
     "appliance stats read",
     "attendance limit read",
     "carapace read",
+    "cert status",
     "cert trust-fetch",
     "cert trust-install",
     "config get",

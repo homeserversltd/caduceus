@@ -544,6 +544,7 @@
     "cert portal-admit",
     "cert portal-retire",
     "cert refresh-root",
+    "cert status",
     "cert trust-fetch",
     "config get",
     "config patch",

@@ -8,7 +8,8 @@
     }
   ],
   "commands": [
-    "network cert house-ca status"
+    "network cert house-ca status",
+    "cert status"
   ],
   "needs": [
     "all"
