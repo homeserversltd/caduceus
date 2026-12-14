@@ -10,7 +10,7 @@ use tokio::{
     process::Command,
 };
 
-const STOP: &str = "keyman/secret/put";
+const STOP: &str = "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note";
 const VALUE_LIMIT: usize = 511;
 const ABOUT_LIMIT: usize = 200;
 const STDOUT_LIMIT: usize = 64 * 1024;
