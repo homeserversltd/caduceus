@@ -1,7 +1,12 @@
 use crate::shared::config;
 use serde_json::Value;
-use std::io::Read;
+use std::ffi::CString;
+use std::fs::{File, OpenOptions};
+use std::io::{self, Read};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Component, Path};
 use std::sync::OnceLock;
 
 struct Loaded {
@@ -16,6 +21,61 @@ fn invalid(reason: &str, expected: &str, observed: &str) -> String {
     format!(
         "caduceus-crossings-declaration-invalid: reason={reason}; expected={expected}; observed={observed}"
     )
+}
+
+fn open_nofollow(path: &Path) -> io::Result<File> {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+    let mut components = Vec::new();
+    for component in absolute.components() {
+        match component {
+            Component::RootDir => {}
+            Component::Normal(name) => components.push(name),
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "invalid declaration path",
+                ));
+            }
+        }
+    }
+    if components.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "empty declaration path",
+        ));
+    }
+    let root = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open("/")?;
+    let mut parent: OwnedFd = root.into();
+    for (index, component) in components.iter().enumerate() {
+        let name = CString::new(component.as_bytes())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in declaration path"))?;
+        let last = index + 1 == components.len();
+        let flags = if last {
+            libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK
+        } else {
+            libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_DIRECTORY
+        };
+        let fd = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), flags) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let opened = unsafe { OwnedFd::from_raw_fd(fd) };
+        if last {
+            return Ok(File::from(opened));
+        }
+        parent = opened;
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "empty declaration path",
+    ))
 }
 
 fn load_once() -> Result<Loaded, String> {
@@ -91,17 +151,13 @@ fn load_once() -> Result<Loaded, String> {
             &path.display().to_string(),
         ));
     }
-    let mut file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
-        .open(&path)
-        .map_err(|error| {
-            invalid(
-                "declaration-unreadable",
-                "readable regular declaration file",
-                &format!("{}: {error}", path.display()),
-            )
-        })?;
+    let mut file = open_nofollow(&path).map_err(|error| {
+        invalid(
+            "declaration-unreadable",
+            "readable regular declaration file",
+            &format!("{}: {error}", path.display()),
+        )
+    })?;
     if !file
         .metadata()
         .map_err(|error| {
