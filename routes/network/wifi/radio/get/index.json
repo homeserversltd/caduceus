@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/wifi/radio/get"
+      "snake": "network/networkmanager-wifi/read-the-wifi-radio-posture-present-and-enabled"
     }
   ],
   "commands": [

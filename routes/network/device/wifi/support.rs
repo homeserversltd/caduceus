@@ -250,7 +250,7 @@ fn build_plan(
                 .collect(),
         )),
         "connect" if command == "network device connect" => {
-            Ok(Plan::Mutation("network/wifi/device/connect", json!({
+            Ok(Plan::Mutation("network/networkmanager-device/connect-one-network-device-by-its-interface-name", json!({
                 "interface":text(o, "interface", MAX_FIELD)?
             })))
         }
@@ -276,7 +276,7 @@ fn build_plan(
             if let Some(password) = password {
                 payload["password"] = password.into();
             }
-            Ok(Plan::Mutation("network/wifi/network/connect", payload))
+            Ok(Plan::Mutation("network/networkmanager-wifi/connect-the-wifi-network-named-by-its-ssid-with-an-optional-password", payload))
         }
         "radio" if command == "network device wifi radio" => match o.get("enabled").and_then(Value::as_bool) {
             Some(enabled) => {
@@ -288,16 +288,16 @@ fn build_plan(
             }
             None => Err("wifi-enabled-required".into()),
         },
-        "disconnect" if command == "network device disconnect" || command == "network device wifi disconnect" => Ok(Plan::Mutation("network/wifi/device/disconnect", json!({
+        "disconnect" if command == "network device disconnect" || command == "network device wifi disconnect" => Ok(Plan::Mutation("network/networkmanager-device/disconnect-one-network-device-by-its-interface-name", json!({
             "interface":text(o, "interface", MAX_FIELD)?
         }))),
-        "forget" if command == "network device wifi forget" => Ok(Plan::Mutation("network/wifi/connection/forget", json!({
+        "forget" if command == "network device wifi forget" => Ok(Plan::Mutation("network/networkmanager-wifi/remove-one-saved-wifi-connection-by-its-uuid", json!({
             "uuid":text(o, "uuid", MAX_FIELD)?
         }))),
         "ipv4" if command == "network device ipv4" => {
-            ipv4_payload("network/wifi/device/ipv4/set", "interface", o)
+            ipv4_payload("network/networkmanager-device/set-the-ipv4-method-of-one-network-device-by-its-interface-name", "interface", o)
         }
-        "ipv4" if command == "network device wifi ipv4" => ipv4_payload("network/wifi/connection/ipv4/set", "uuid", o),
+        "ipv4" if command == "network device wifi ipv4" => ipv4_payload("network/networkmanager-wifi/set-the-ipv4-method-of-one-saved-wifi-connection-by-its-uuid", "uuid", o),
         _ => Err("wifi-action-invalid".into()),
     }
 }

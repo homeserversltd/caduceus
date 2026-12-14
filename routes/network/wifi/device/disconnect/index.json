@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/wifi/device/disconnect"
+      "snake": "network/networkmanager-device/disconnect-one-network-device-by-its-interface-name"
     }
   ],
   "commands": [

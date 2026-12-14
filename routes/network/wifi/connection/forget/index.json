@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/wifi/connection/forget"
+      "snake": "network/networkmanager-wifi/remove-one-saved-wifi-connection-by-its-uuid"
     }
   ],
   "commands": [

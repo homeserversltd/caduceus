@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/wifi/connection/ipv4/set"
+      "snake": "network/networkmanager-wifi/set-the-ipv4-method-of-one-saved-wifi-connection-by-its-uuid"
     }
   ],
   "commands": [

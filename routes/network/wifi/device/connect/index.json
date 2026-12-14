@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/wifi/device/connect"
+      "snake": "network/networkmanager-device/connect-one-network-device-by-its-interface-name"
     }
   ],
   "commands": [

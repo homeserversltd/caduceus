@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/wifi/network/connect"
+      "snake": "network/networkmanager-wifi/connect-the-wifi-network-named-by-its-ssid-with-an-optional-password"
     }
   ],
   "commands": [
