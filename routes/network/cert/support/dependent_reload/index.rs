@@ -298,18 +298,19 @@ fn material_applies_to_household(material: &Value) -> bool {
 pub fn after_material_lands(receipt: Value, observed_material: Value) -> Result<Value, String> {
     let dependents = declared_dependents()?;
     after_material_lands_with_runner(receipt, &dependents, observed_material, |dependent| {
-        let payload = json!({
-            "service": dependent.service,
-            "action": dependent.action,
-        });
+        if !matches!(dependent.action.as_str(), "reload" | "restart") {
+            return CommandResult::Failed;
+        }
+        let band = format!("appliance/service/{}", dependent.action);
+        let payload = json!({"service": dependent.service});
         let envelope = json!({
             "schema": crate::protocol::SCHEMA_ID,
-            "intent_id": "caduceus-appliance/service",
-            "transition": "appliance/service",
+            "intent_id": format!("caduceus-{band}"),
+            "transition": band,
             "origin_of_intent": "near",
             "payload": payload,
         });
-        match crate::gate::snake::run("appliance/service", &envelope) {
+        match crate::gate::snake::run(&band, &envelope) {
             Ok(receipt) => {
                 let payload = receipt.get("receiptPayload");
                 match payload
