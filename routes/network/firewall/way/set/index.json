@@ -2,7 +2,7 @@
   "namespace": "network/firewall/way/set",
   "admittance": "open",
   "flags": {},
-  "serve": [{"snake": "network/firewall/way/set"}],
+  "serve": [{"snake": "network/nftables-child-filter/set-the-way-of-one-filtered-child-device-by-its-mac-to-blocked-or-allowlist"}],
   "commands": ["caduceus.network.firewall.put"],
   "needs": ["firewall"],
   "http_method": "POST",

@@ -2,7 +2,7 @@
   "namespace": "network/firewall/register",
   "admittance": "open",
   "flags": {},
-  "serve": [{"snake": "network/firewall/register"}],
+  "serve": [{"snake": "network/nftables-child-filter/add-one-filtered-child-device-with-its-way-and-hostnames-by-its-mac"}],
   "commands": ["caduceus.network.firewall.put"],
   "needs": ["firewall"],
   "http_method": "POST",

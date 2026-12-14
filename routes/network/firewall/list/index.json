@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/firewall/list"
+      "snake": "network/nftables-child-filter/list-every-filtered-child-device-with-its-way-and-hostnames"
     }
   ],
   "commands": [

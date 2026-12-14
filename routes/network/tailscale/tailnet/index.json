@@ -1,1 +1,1 @@
-{"namespace":"network/tailscale/tailnet","admittance":"open","flags":{},"serve":[{"snake":"network/tailscale/tailnet"}],"commands":[{"name":"network tailscale tailnet","needs":["tailscale"]}],"needs":["tailscale"]}
+{"namespace":"network/tailscale/tailnet","admittance":"open","flags":{},"serve":[{"snake":"network/tailscaled/sync-the-appliance-config-and-nginx-sources-to-the-live-tailnet-name"}],"commands":[{"name":"network tailscale tailnet","needs":["tailscale"]}],"needs":["tailscale"]}

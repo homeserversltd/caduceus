@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/firewall/observed"
+      "snake": "network/nftables-child-filter/list-the-devices-observed-on-the-lan-with-their-child-filter-policy"
     }
   ],
   "commands": [

@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/firewall/whitelist/get"
+      "snake": "network/nftables-child-filter/read-the-hostname-whitelist-of-one-filtered-child-device-by-its-mac"
     }
   ],
   "commands": [

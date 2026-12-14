@@ -25,10 +25,10 @@ fn command(action: &str) -> String {
 
 fn stop(action: &str) -> &'static str {
     match action {
-        "up" => "network/tailscale/up",
-        "down" => "network/tailscale/down",
-        "authkey" => "network/tailscale/authkey",
-        "tailnet" => "network/tailscale/tailnet",
+        "up" => "network/tailscaled/on-the-tailscaled-link-and-offer-the-home-network-route",
+        "down" => "network/tailscaled/off-the-tailscaled-link",
+        "authkey" => "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin",
+        "tailnet" => "network/tailscaled/sync-the-appliance-config-and-nginx-sources-to-the-live-tailnet-name",
         _ => unreachable!("validated tailscale action"),
     }
 }

@@ -1,1 +1,1 @@
-{"namespace":"network/tailscale/up","admittance":"open","flags":{},"serve":[{"snake":"network/tailscale/up"}],"commands":[{"name":"network tailscale up","needs":["tailscale"]}],"needs":["tailscale"]}
+{"namespace":"network/tailscale/up","admittance":"open","flags":{},"serve":[{"snake":"network/tailscaled/on-the-tailscaled-link-and-offer-the-home-network-route"}],"commands":[{"name":"network tailscale up","needs":["tailscale"]}],"needs":["tailscale"]}

@@ -3,12 +3,12 @@ use serde_json::Value;
 
 fn firewall_stop(action: Option<&str>) -> Option<(&'static str, &'static [&'static str])> {
     match action {
-        Some("observed") => Some(("network/firewall/observed", &[])),
-        Some("list") => Some(("network/firewall/list", &[])),
-        Some("register") => Some(("network/firewall/register", &["mac"])),
-        Some("unregister") => Some(("network/firewall/unregister", &["mac"])),
-        Some("whitelist-get") => Some(("network/firewall/whitelist/get", &["mac"])),
-        Some("whitelist-set") => Some(("network/firewall/whitelist/set", &["mac", "hostnames", "revision"])),
+        Some("observed") => Some(("network/nftables-child-filter/list-the-devices-observed-on-the-lan-with-their-child-filter-policy", &[])),
+        Some("list") => Some(("network/nftables-child-filter/list-every-filtered-child-device-with-its-way-and-hostnames", &[])),
+        Some("register") => Some(("network/nftables-child-filter/add-one-filtered-child-device-with-its-way-and-hostnames-by-its-mac", &["mac"])),
+        Some("unregister") => Some(("network/nftables-child-filter/remove-one-filtered-child-device-by-its-mac", &["mac"])),
+        Some("whitelist-get") => Some(("network/nftables-child-filter/read-the-hostname-whitelist-of-one-filtered-child-device-by-its-mac", &["mac"])),
+        Some("whitelist-set") => Some(("network/nftables-child-filter/set-the-hostname-whitelist-of-one-filtered-child-device-by-its-mac-at-its-revision", &["mac", "hostnames", "revision"])),
         _ => None,
     }
 }

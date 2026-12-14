@@ -4,7 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "network/tailscale/status"
+      "snake": "network/tailscaled/status-the-tailscale-backend-state-live-tailnet-and-declared-tailnet"
     }
   ],
   "commands": [
