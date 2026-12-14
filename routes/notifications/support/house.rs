@@ -71,13 +71,47 @@ pub(super) async fn gateway_set_hidden(path: &str, hidden: bool) -> Option<(u16,
     }).await.ok().flatten()
 }
 
+struct NotificationCache {
+    generation: u64,
+    entry: Option<((Ipv4Addr, u16), std::time::Instant, Value)>,
+}
+
+static NOTIFICATION_CACHE: std::sync::Mutex<NotificationCache> = std::sync::Mutex::new(NotificationCache {
+    generation: 0,
+    entry: None,
+});
+static NOTIFICATION_FLIGHT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub(super) fn invalidate_gateway_notifications_cache() {
+    let mut cache = NOTIFICATION_CACHE.lock().unwrap_or_else(|error| error.into_inner());
+    cache.generation = cache.generation.wrapping_add(1);
+    cache.entry = None;
+}
+
 pub(super) async fn gateway_notifications() -> Option<Value> {
+    // Serialize misses, but never hold the synchronous cache lock over I/O.
+    let _flight = NOTIFICATION_FLIGHT.lock().await;
+    let target = gateway::resolve()?;
+    let generation = {
+        let cache = NOTIFICATION_CACHE.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some((cached_target, fetched_at, value)) = &cache.entry {
+            if *cached_target == target && fetched_at.elapsed() < Duration::from_secs(15) {
+                return Some(value.clone());
+            }
+        }
+        cache.generation
+    };
     let path = "/api/v1/notifications";
-    let value = gateway::get_json(gateway::resolve()?, path, gateway::TIMEOUT).await?;
+    let value = gateway::get_json(target, path, gateway::TIMEOUT).await?;
     if (value["schema"] != SCHEMA && !crate::routes::leaf_schema::bound_http_reply(&value, path))
         || !value["notifications"].is_array()
     {
         return None;
+    }
+    let mut cache = NOTIFICATION_CACHE.lock().unwrap_or_else(|error| error.into_inner());
+    // A mutation during the fetch must not resurrect the old snapshot.
+    if cache.generation == generation {
+        cache.entry = Some((target, std::time::Instant::now(), value.clone()));
     }
     Some(value)
 }

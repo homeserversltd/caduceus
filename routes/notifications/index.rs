@@ -42,6 +42,24 @@ fn gateway_profile() -> bool {
         && crate::shared::config::resolved_profile().ok().as_deref() == Some("homeserver")
 }
 
+// Invalidate on entry and exit: a list fetched while a forwarded mutation is
+// in flight must not remain cached after the mutation returns or is cancelled.
+struct SatelliteMutation(bool);
+
+impl SatelliteMutation {
+    fn begin() -> Self {
+        let satellite = !gateway_profile();
+        if satellite { house::invalidate_gateway_notifications_cache(); }
+        Self(satellite)
+    }
+}
+
+impl Drop for SatelliteMutation {
+    fn drop(&mut self) {
+        if self.0 { house::invalidate_gateway_notifications_cache(); }
+    }
+}
+
 // Reuse the roster's actual live-probe route, not another interpretation of its
 // stored announcements, nor an HTTP call to a pinned copy of ourselves.
 // This is a semantic projection reader, not a second Ruyi schema. Serde skips
@@ -558,6 +576,7 @@ async fn mutate(
     body: Result<Json<Value>, JsonRejection>,
     dismiss: bool,
 ) -> Response {
+    let _cache_invalidation = SatelliteMutation::begin();
     let started = Instant::now();
     let verb = if dismiss { "dismiss" } else { "accept" };
     let deed_id = id.clone();
@@ -714,6 +733,7 @@ async fn accept(
     headers: HeaderMap,
     body: Result<Json<Value>, JsonRejection>,
 ) -> Response {
+    let _cache_invalidation = SatelliteMutation::begin();
     if !gateway_profile() { return refusal((StatusCode::FORBIDDEN, if id.starts_with("link-up:") { "link-up-accept-on-homeserver" } else { "notification-act-on-homeserver" })); }
     if let Err(error) = admin(&headers) { return refusal(error); }
     let key = id.clone();
@@ -750,6 +770,7 @@ pub(crate) async fn act_named(id: String, verb: String, headers: HeaderMap, fiel
 }
 
 async fn set_hidden(id: String, hidden: bool, path: &str) -> Response {
+    let _cache_invalidation = SatelliteMutation::begin();
     if !gateway_profile() {
         return match house::gateway_set_hidden(path, hidden).await {
             Some((status, value)) => (StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE), Json(value)).into_response(),
@@ -795,6 +816,7 @@ async fn receive_post(
     peer: Option<axum::extract::ConnectInfo<crate::gate::ConnectionInfo>>,
     bytes: axum::body::Bytes,
 ) -> Response {
+    let _cache_invalidation = SatelliteMutation::begin();
     let started = Instant::now();
     let clearing = serde_json::from_slice::<Value>(&bytes).ok().is_some_and(|value| value["clear"] == true);
     let verb = if clearing { if forward { "forward-clear" } else { "clear" } } else if forward { "forward" } else { "post" };
@@ -901,6 +923,7 @@ fn update_check_envelope_off_runtime(envelope: Value, verb: &str) -> bool {
 }
 
 async fn action(axum::extract::Path((id,verb)): axum::extract::Path<(String,String)>, headers: HeaderMap, body: Option<Json<Value>>) -> Response {
+    let _cache_invalidation = SatelliteMutation::begin();
     if !gateway_profile() { return refusal((StatusCode::FORBIDDEN, if verb == "accept" && id.starts_with("link-up:") {"link-up-accept-on-homeserver"} else {"notification-act-on-homeserver"})); }
     if let Err(error) = admin(&headers) { return refusal(error); }
     let Ok(_permit) = MUTATIONS.try_acquire() else { return refusal(unavailable("link-up-busy")); };
