@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::sync::{Mutex, Once, OnceLock};
+use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 
 const BACKSTOP: Duration = Duration::from_secs(60);
@@ -18,45 +18,60 @@ struct State {
     generation: u64,
     // A hydrated snapshot or a failed pass has no fresh generation.
     fresh_generation: Option<u64>,
+    degraded: bool,
 }
 static STATE: Mutex<State> = Mutex::new(State {
     latest: None,
     generation: 0,
     fresh_generation: None,
+    degraded: false,
 });
-static EVENT_FD: OnceLock<OwnedFd> = OnceLock::new();
+
+struct EventFdState {
+    fd: Option<OwnedFd>,
+    retry_at: Option<Instant>,
+    backoff: Duration,
+}
+static EVENT_FD: Mutex<EventFdState> = Mutex::new(EventFdState {
+    fd: None,
+    retry_at: None,
+    backoff: RETRY_MIN,
+});
 static START: Once = Once::new();
 
 pub(crate) fn current() -> Result<Value, String> {
     let state = STATE.lock().map_err(|_| UNAVAILABLE.to_owned())?;
     let mut value = state.latest.clone().ok_or(UNAVAILABLE)?;
-    value["stale"] = Value::Bool(state.fresh_generation != Some(state.generation));
+    value["stale"] = Value::Bool(
+        state.degraded || state.fresh_generation != Some(state.generation),
+    );
     Ok(value)
 }
 
 /// Called only after a dispatched disk action succeeds. No I/O or lazy startup.
 pub(crate) fn request_refresh() {
+    // Lock order is STATE, then EVENT_FD. The collector never holds EVENT_FD
+    // while acquiring STATE, and poll owns a duplicate rather than this fd.
     let mut state = STATE.lock().unwrap_or_else(|error| error.into_inner());
     state.generation = state.generation.wrapping_add(1);
-    if let Some(event_fd) = EVENT_FD.get() {
-        if let Err(error) = signal_event_fd(event_fd.as_raw_fd()) {
-            eprintln!("{UNAVAILABLE}: refresh wake: {error}");
+    let mut event = EVENT_FD.lock().unwrap_or_else(|error| error.into_inner());
+    match event.fd.as_ref() {
+        Some(fd) => {
+            if let Err(error) = signal_event_fd(fd.as_raw_fd()) {
+                event.fd = None;
+                schedule_eventfd_retry(&mut event, Instant::now());
+                state.degraded = true;
+                eprintln!("{UNAVAILABLE}: refresh wake: {error}");
+            }
         }
+        None => state.degraded = true,
     }
 }
 
 pub(super) fn start() {
     START.call_once(|| {
-        let raw = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
-        if raw < 0 {
-            eprintln!("{UNAVAILABLE}: eventfd: {}", io::Error::last_os_error());
-            return;
-        }
-        let event_fd = unsafe { OwnedFd::from_raw_fd(raw) };
-        if EVENT_FD.set(event_fd).is_err() {
-            eprintln!("{UNAVAILABLE}: eventfd already initialized");
-            return;
-        }
+        // Eventfd creation belongs to the persistent collector loop so a
+        // startup failure cannot permanently disable collection.
         if let Err(error) = std::thread::Builder::new()
             .name("caduceus-disk-census".into())
             .spawn(collect_loop)
@@ -76,6 +91,16 @@ fn open() -> Result<&'static Mutex<Connection>, String> {
             "CREATE TABLE IF NOT EXISTS disk_census_devices (
             device TEXT NOT NULL, mount TEXT NOT NULL, position INTEGER NOT NULL,
             row TEXT NOT NULL, PRIMARY KEY(device,mount));
+         CREATE TABLE IF NOT EXISTS disk_census_block_devices (
+            major INTEGER NOT NULL, minor INTEGER NOT NULL, row TEXT NOT NULL,
+            PRIMARY KEY(major,minor));
+         CREATE TABLE IF NOT EXISTS disk_census_mounts (
+            mount_ns TEXT NOT NULL, mount_id INTEGER NOT NULL, row TEXT NOT NULL,
+            PRIMARY KEY(mount_ns,mount_id));
+         CREATE TABLE IF NOT EXISTS disk_census_relationships (
+            parent_major INTEGER NOT NULL, parent_minor INTEGER NOT NULL,
+            child_major INTEGER NOT NULL, child_minor INTEGER NOT NULL, kind TEXT NOT NULL,
+            PRIMARY KEY(parent_major,parent_minor,child_major,child_minor));
          CREATE TABLE IF NOT EXISTS disk_census_snapshot (
             id INTEGER PRIMARY KEY CHECK(id=1), envelope TEXT NOT NULL);",
         )
@@ -102,170 +127,394 @@ fn hydrate(database: &Mutex<Connection>) -> Result<Option<Value>, String> {
     let Some(envelope) = envelope else {
         return Ok(None);
     };
-    let mut value: Value = serde_json::from_str(&envelope).map_err(|error| error.to_string())?;
-    let devices = {
-        let mut statement = tx
-            .prepare("SELECT row FROM disk_census_devices ORDER BY position")
-            .map_err(|error| error.to_string())?;
-        let rows = statement
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(|error| error.to_string())?;
-        rows.map(|row| {
-            let row = row.map_err(|error| error.to_string())?;
-            serde_json::from_str::<Value>(&row).map_err(|error| error.to_string())
-        })
-        .collect::<Result<Vec<_>, String>>()?
-    };
-    let fields = value.as_object_mut().ok_or(UNAVAILABLE)?;
-    // Existing rows without a recorded observation time still carry their devices.
-    fields.entry("observedAt").or_insert(Value::Null);
-    fields.insert("devices".into(), Value::Array(devices));
+    let value = hydrate_envelope(&tx, &envelope)?;
     tx.commit().map_err(|error| error.to_string())?;
     Ok(Some(value))
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct StoredDevice {
-    device: String,
-    mount: String,
-    position: i64,
-    row: String,
+fn hydrate_envelope(tx: &rusqlite::Transaction<'_>, envelope: &str) -> Result<Value, String> {
+    let mut value: Value = serde_json::from_str(envelope).map_err(|error| error.to_string())?;
+    if !value.is_object() {
+        return Err(UNAVAILABLE.to_owned());
+    }
+    // Older snapshots kept devices only in disk_census_devices and omitted
+    // the normalized arrays introduced by this format.
+    if value.get("devices").and_then(Value::as_array).is_none() {
+        value["devices"] = Value::Array(read_legacy_devices(tx)?);
+    }
+    if value.get("blockDevices").and_then(Value::as_array).is_none() {
+        value["blockDevices"] = Value::Array(read_block_device_rows(tx)?);
+    }
+    if value.get("mounts").and_then(Value::as_array).is_none() {
+        value["mounts"] = Value::Array(read_mount_rows(tx)?);
+    }
+    if value.get("relationships").and_then(Value::as_array).is_none() {
+        value["relationships"] = Value::Array(read_relationship_rows(tx)?);
+    }
+    value
+        .as_object_mut()
+        .ok_or(UNAVAILABLE)?
+        .entry("observedAt")
+        .or_insert(Value::Null);
+    Ok(value)
 }
 
-impl StoredDevice {
-    fn key(&self) -> (String, String) {
-        (self.device.clone(), self.mount.clone())
+fn read_legacy_devices(tx: &rusqlite::Transaction<'_>) -> Result<Vec<Value>, String> {
+    let mut statement = tx
+        .prepare("SELECT row FROM disk_census_devices ORDER BY position")
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|error| error.to_string())?;
+    rows.map(|row| {
+        let row = row.map_err(|error| error.to_string())?;
+        serde_json::from_str::<Value>(&row).map_err(|error| error.to_string())
+    })
+    .collect()
+}
+
+fn read_block_device_rows(tx: &rusqlite::Transaction<'_>) -> Result<Vec<Value>, String> {
+    let mut statement = tx
+        .prepare("SELECT row FROM disk_census_block_devices ORDER BY major,minor")
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|error| error.to_string())?;
+    rows.map(|row| {
+        let row = row.map_err(|error| error.to_string())?;
+        serde_json::from_str::<Value>(&row).map_err(|error| error.to_string())
+    })
+    .collect()
+}
+
+fn read_mount_rows(tx: &rusqlite::Transaction<'_>) -> Result<Vec<Value>, String> {
+    let mut statement = tx
+        .prepare("SELECT row FROM disk_census_mounts ORDER BY mount_ns,mount_id")
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .map_err(|error| error.to_string())?;
+    rows.map(|row| {
+        let row = row.map_err(|error| error.to_string())?;
+        serde_json::from_str::<Value>(&row).map_err(|error| error.to_string())
+    })
+    .collect()
+}
+
+fn read_relationship_rows(tx: &rusqlite::Transaction<'_>) -> Result<Vec<Value>, String> {
+    let mut statement = tx
+        .prepare(
+            "SELECT parent_major,parent_minor,child_major,child_minor,kind
+             FROM disk_census_relationships
+             ORDER BY parent_major,parent_minor,child_major,child_minor",
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })
+        .map_err(|error| error.to_string())?;
+    rows.map(|row| {
+        let (parent_major, parent_minor, child_major, child_minor, kind) =
+            row.map_err(|error| error.to_string())?;
+        Ok(serde_json::json!({
+            "parentMajor": parent_major,
+            "parentMinor": parent_minor,
+            "childMajor": child_major,
+            "childMinor": child_minor,
+            "kind": kind
+        }))
+    })
+    .collect()
+}
+
+type BlockDeviceMap = BTreeMap<(i64, i64), String>;
+type MountMap = BTreeMap<(String, i64), String>;
+type RelationshipKey = (i64, i64, i64, i64);
+type RelationshipMap = BTreeMap<RelationshipKey, String>;
+
+fn required_i64(row: &Value, field: &str) -> Result<i64, String> {
+    row.get(field)
+        .and_then(Value::as_i64)
+        .ok_or_else(|| format!("{UNAVAILABLE}: invalid {field}"))
+}
+
+fn required_string(row: &Value, field: &str) -> Result<String, String> {
+    row.get(field)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{UNAVAILABLE}: invalid {field}"))
+}
+
+fn array_field<'a>(value: &'a Value, field: &str) -> Result<&'a [Value], String> {
+    match value.get(field) {
+        Some(Value::Array(rows)) => Ok(rows),
+        None => Ok(&[]),
+        _ => Err(format!("{UNAVAILABLE}: invalid {field}")),
     }
 }
 
-fn desired_devices(value: &Value) -> Result<BTreeMap<(String, String), StoredDevice>, String> {
-    let devices = value["devices"].as_array().ok_or(UNAVAILABLE)?;
-    let mut desired = BTreeMap::new();
-    for (position, row) in devices.iter().enumerate() {
-        // JSON-encoded identity preserves null, delimiters and mount whitespace.
-        let device = serde_json::json!([
-            row.get("name").cloned().unwrap_or(Value::Null),
-            row.get("partition").cloned().unwrap_or(Value::Null)
-        ])
-        .to_string();
-        let mount = row
-            .get("mountpoint")
-            .cloned()
-            .unwrap_or(Value::Null)
-            .to_string();
-        let record = StoredDevice {
-            device: device.clone(),
-            mount: mount.clone(),
-            position: i64::try_from(position).map_err(|_| UNAVAILABLE.to_owned())?,
-            row: row.to_string(),
-        };
-        if desired.insert((device, mount), record).is_some() {
-            return Err("caduceus-disk-census-duplicate-device-identity".into());
+fn complete_envelope(value: &Value) -> Result<Value, String> {
+    let mut value = value.clone();
+    let fields = value.as_object_mut().ok_or(UNAVAILABLE)?;
+    if !fields.get("devices").is_some_and(Value::is_array) {
+        return Err(format!("{UNAVAILABLE}: invalid devices"));
+    }
+    for field in ["blockDevices", "mounts", "relationships"] {
+        if !fields.contains_key(field) {
+            fields.insert(field.into(), Value::Array(Vec::new()));
+        } else if !fields.get(field).is_some_and(Value::is_array) {
+            return Err(format!("{UNAVAILABLE}: invalid {field}"));
+        }
+    }
+    Ok(value)
+}
+
+fn desired_block_devices(value: &Value) -> Result<BlockDeviceMap, String> {
+    let mut desired = BlockDeviceMap::new();
+    for row in array_field(value, "blockDevices")? {
+        let key = (required_i64(row, "major")?, required_i64(row, "minor")?);
+        if desired.insert(key, row.to_string()).is_some() {
+            return Err("caduceus-disk-census-duplicate-block-device-identity".into());
         }
     }
     Ok(desired)
 }
 
-fn persist(database: &Mutex<Connection>, value: &Value, repair_snapshot: bool) -> Result<(), String> {
-    let desired = desired_devices(value)?;
-    let mut envelope = value.clone();
-    envelope
+fn desired_mounts(value: &Value) -> Result<MountMap, String> {
+    let mut desired = MountMap::new();
+    for row in array_field(value, "mounts")? {
+        let key = (
+            required_string(row, "mountNs")?,
+            required_i64(row, "mountId")?,
+        );
+        if desired.insert(key, row.to_string()).is_some() {
+            return Err("caduceus-disk-census-duplicate-mount-identity".into());
+        }
+    }
+    Ok(desired)
+}
+
+fn desired_relationships(value: &Value) -> Result<RelationshipMap, String> {
+    let mut desired = RelationshipMap::new();
+    for row in array_field(value, "relationships")? {
+        let key = (
+            required_i64(row, "parentMajor")?,
+            required_i64(row, "parentMinor")?,
+            required_i64(row, "childMajor")?,
+            required_i64(row, "childMinor")?,
+        );
+        if desired.insert(key, required_string(row, "kind")?).is_some() {
+            return Err("caduceus-disk-census-duplicate-relationship-identity".into());
+        }
+    }
+    Ok(desired)
+}
+
+fn read_block_device_map(tx: &rusqlite::Transaction<'_>) -> Result<BlockDeviceMap, String> {
+    let mut statement = tx
+        .prepare("SELECT major,minor,row FROM disk_census_block_devices")
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((
+                (row.get::<_, i64>(0)?, row.get::<_, i64>(1)?),
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(|error| error.to_string())?;
+    rows.collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())
+}
+
+fn read_mount_map(tx: &rusqlite::Transaction<'_>) -> Result<MountMap, String> {
+    let mut statement = tx
+        .prepare("SELECT mount_ns,mount_id,row FROM disk_census_mounts")
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((
+                (row.get::<_, String>(0)?, row.get::<_, i64>(1)?),
+                row.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(|error| error.to_string())?;
+    rows.collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())
+}
+
+fn read_relationship_map(tx: &rusqlite::Transaction<'_>) -> Result<RelationshipMap, String> {
+    let mut statement = tx
+        .prepare(
+            "SELECT parent_major,parent_minor,child_major,child_minor,kind
+             FROM disk_census_relationships",
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((
+                (
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?,
+                ),
+                row.get::<_, String>(4)?,
+            ))
+        })
+        .map_err(|error| error.to_string())?;
+    rows.collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())
+}
+
+fn without_observed_at(value: &Value) -> Result<Value, String> {
+    let mut value = value.clone();
+    value
         .as_object_mut()
         .ok_or(UNAVAILABLE)?
-        .remove("devices");
-    let envelope = envelope.to_string();
+        .remove("observedAt");
+    Ok(value)
+}
 
+fn schedule_eventfd_retry(event: &mut EventFdState, now: Instant) {
+    event.retry_at = Some(now + event.backoff);
+    event.backoff = event.backoff.saturating_mul(2).min(RETRY_MAX);
+}
+
+fn persist(database: &Mutex<Connection>, value: &Value) -> Result<(), String> {
+    let value = complete_envelope(value)?;
+    let desired_block_devices = desired_block_devices(&value)?;
+    let desired_mounts = desired_mounts(&value)?;
+    let desired_relationships = desired_relationships(&value)?;
+    let comparable = without_observed_at(&value)?;
     let mut connection = database
         .lock()
         .map_err(|_| "stats database lock poisoned".to_string())?;
     let tx = connection
         .transaction()
         .map_err(|error| error.to_string())?;
-    let previous = {
-        let mut statement = tx
-            .prepare("SELECT device,mount,position,row FROM disk_census_devices")
-            .map_err(|error| error.to_string())?;
-        let rows = statement
-            .query_map([], |row| {
-                Ok(StoredDevice {
-                    device: row.get(0)?,
-                    mount: row.get(1)?,
-                    position: row.get(2)?,
-                    row: row.get(3)?,
-                })
-            })
-            .map_err(|error| error.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|error| error.to_string())?
-            .into_iter()
-            .map(|record| (record.key(), record))
-            .collect::<BTreeMap<_, _>>()
-    };
-    let snapshot_exists: bool = tx
+
+    let previous_envelope: Option<String> = tx
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM disk_census_snapshot WHERE id=1)",
+            "SELECT envelope FROM disk_census_snapshot WHERE id=1",
             [],
             |row| row.get(0),
         )
+        .optional()
         .map_err(|error| error.to_string())?;
-    let devices_changed = previous.len() != desired.len()
-        || desired
-            .iter()
-            .any(|(key, record)| previous.get(key) != Some(record));
+    let previous_value = previous_envelope
+        .as_deref()
+        .map(serde_json::from_str::<Value>)
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let snapshot_unchanged = previous_value
+        .as_ref()
+        .map(without_observed_at)
+        .transpose()?
+        .as_ref()
+        == Some(&comparable);
 
-    // A quiet collection refreshes the held RAM value and its observedAt, but
-    // does not rewrite device rows or the persisted envelope/timestamp.
-    if !devices_changed && snapshot_exists && !repair_snapshot {
+    let previous_block_devices = read_block_device_map(&tx)?;
+    let previous_mounts = read_mount_map(&tx)?;
+    let previous_relationships = read_relationship_map(&tx)?;
+    let rows_unchanged = previous_block_devices == desired_block_devices
+        && previous_mounts == desired_mounts
+        && previous_relationships == desired_relationships;
+
+    // observedAt changes on every collection; all four arrays and the rest of
+    // the envelope must remain equal before a pass can avoid database writes.
+    if snapshot_unchanged && rows_unchanged {
         return tx.commit().map_err(|error| error.to_string());
     }
 
-    for (key, record) in &previous {
-        if !desired.contains_key(key) {
+    for (key, _) in &previous_block_devices {
+        if !desired_block_devices.contains_key(key) {
             tx.execute(
-                "DELETE FROM disk_census_devices WHERE device=?1 AND mount=?2",
-                params![record.device, record.mount],
+                "DELETE FROM disk_census_block_devices WHERE major=?1 AND minor=?2",
+                params![key.0, key.1],
             )
             .map_err(|error| error.to_string())?;
         }
     }
-    for (key, record) in &desired {
-        if previous.get(key) != Some(record) {
+    for (key, row) in &desired_block_devices {
+        if previous_block_devices.get(key) != Some(row) {
             tx.execute(
-                "INSERT INTO disk_census_devices(device,mount,position,row) VALUES(?1,?2,?3,?4)
-                 ON CONFLICT(device,mount) DO UPDATE SET position=excluded.position,row=excluded.row",
-                params![record.device, record.mount, record.position, record.row],
+                "INSERT INTO disk_census_block_devices(major,minor,row) VALUES(?1,?2,?3)
+                 ON CONFLICT(major,minor) DO UPDATE SET row=excluded.row",
+                params![key.0, key.1, row],
             )
             .map_err(|error| error.to_string())?;
         }
     }
-    tx.execute(
-        "INSERT INTO disk_census_snapshot(id,envelope) VALUES(1,?1)
-         ON CONFLICT(id) DO UPDATE SET envelope=excluded.envelope",
-        [envelope],
-    )
-    .map_err(|error| error.to_string())?;
+    for (key, _) in &previous_mounts {
+        if !desired_mounts.contains_key(key) {
+            tx.execute(
+                "DELETE FROM disk_census_mounts WHERE mount_ns=?1 AND mount_id=?2",
+                params![key.0, key.1],
+            )
+            .map_err(|error| error.to_string())?;
+        }
+    }
+    for (key, row) in &desired_mounts {
+        if previous_mounts.get(key) != Some(row) {
+            tx.execute(
+                "INSERT INTO disk_census_mounts(mount_ns,mount_id,row) VALUES(?1,?2,?3)
+                 ON CONFLICT(mount_ns,mount_id) DO UPDATE SET row=excluded.row",
+                params![key.0, key.1, row],
+            )
+            .map_err(|error| error.to_string())?;
+        }
+    }
+    for (key, _) in &previous_relationships {
+        if !desired_relationships.contains_key(key) {
+            tx.execute(
+                "DELETE FROM disk_census_relationships
+                 WHERE parent_major=?1 AND parent_minor=?2 AND child_major=?3 AND child_minor=?4",
+                params![key.0, key.1, key.2, key.3],
+            )
+            .map_err(|error| error.to_string())?;
+        }
+    }
+    for (key, kind) in &desired_relationships {
+        if previous_relationships.get(key) != Some(kind) {
+            tx.execute(
+                "INSERT INTO disk_census_relationships
+                 (parent_major,parent_minor,child_major,child_minor,kind) VALUES(?1,?2,?3,?4,?5)
+                 ON CONFLICT(parent_major,parent_minor,child_major,child_minor)
+                 DO UPDATE SET kind=excluded.kind",
+                params![key.0, key.1, key.2, key.3, kind],
+            )
+            .map_err(|error| error.to_string())?;
+        }
+    }
+    if !snapshot_unchanged {
+        tx.execute(
+            "INSERT INTO disk_census_snapshot(id,envelope) VALUES(1,?1)
+             ON CONFLICT(id) DO UPDATE SET envelope=excluded.envelope",
+            [value.to_string()],
+        )
+        .map_err(|error| error.to_string())?;
+    }
     tx.commit().map_err(|error| error.to_string())
 }
 
 fn collect_loop() {
-    let Some(event_fd) = EVENT_FD.get().map(|fd| fd.as_raw_fd()) else {
-        eprintln!("{UNAVAILABLE}: eventfd unavailable");
-        return;
-    };
     let mut watchers = Watchers::new();
     let mut database = None;
     let mut hydrated = false;
-    let mut last_persisted_devices: Option<Value> = None;
 
     loop {
         watchers.ensure();
-        let generation = match generation_snapshot(event_fd) {
-            Ok(generation) => generation,
-            Err(error) => {
-                eprintln!("{UNAVAILABLE}: eventfd read: {error}");
-                return;
-            }
-        };
+        ensure_eventfd();
+        sync_degraded(watchers.healthy());
+        let generation = generation_snapshot();
+
         if database.is_none() {
             match open() {
                 Ok(db) => database = Some(db),
@@ -277,7 +526,6 @@ fn collect_loop() {
                 hydrated = true;
                 match hydrate(db) {
                     Ok(Some(snapshot)) => {
-                        last_persisted_devices = snapshot.get("devices").cloned();
                         let mut state = STATE.lock().unwrap_or_else(|error| error.into_inner());
                         // Hydration never satisfies a refresh, even one requested during startup.
                         state.latest = Some(snapshot);
@@ -287,16 +535,16 @@ fn collect_loop() {
                 }
             }
         }
-        let result = crate::routes::disk::collect_json().map(|mut value| {
+        let result = crate::routes::disk::collect_json().and_then(|mut value| {
             value["observedAt"] = Value::String(
                 chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
             );
-            if last_persisted_devices.as_ref() != Some(&value["devices"]) {
-                if let Some(db) = database {
-                    match persist(db, &value, true) {
-                        Ok(()) => last_persisted_devices = Some(value["devices"].clone()),
-                        Err(error) => eprintln!("{UNAVAILABLE}: persistence: {error}"),
-                    }
+            complete_envelope(&value)
+        });
+        let result = result.map(|value| {
+            if let Some(db) = database {
+                if let Err(error) = persist(db, &value) {
+                    eprintln!("{UNAVAILABLE}: persistence: {error}");
                 }
             }
             value
@@ -319,22 +567,95 @@ fn collect_loop() {
         }
 
         let backstop = Instant::now() + BACKSTOP;
-        match wait_for_activity(event_fd, &mut watchers, backstop) {
-            Ok(WaitOutcome::Refresh | WaitOutcome::Backstop) => {}
-            Err(error) => {
-                eprintln!("{UNAVAILABLE}: collector wait: {error}");
-                return;
-            }
+        match wait_for_activity(&mut watchers, backstop, generation) {
+            WaitOutcome::Refresh | WaitOutcome::Backstop => {}
         }
     }
 }
 
-fn generation_snapshot(event_fd: RawFd) -> Result<u64, String> {
-    // request_refresh increments the generation and writes under this same
-    // lock, so draining before reading the generation cannot lose its wake.
-    let state = STATE.lock().unwrap_or_else(|error| error.into_inner());
-    drain_eventfd(event_fd).map_err(|error| error.to_string())?;
-    Ok(state.generation)
+fn create_eventfd() -> io::Result<OwnedFd> {
+    let raw = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
+    if raw < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(unsafe { OwnedFd::from_raw_fd(raw) })
+}
+
+fn ensure_eventfd() {
+    let now = Instant::now();
+    let mut event = EVENT_FD.lock().unwrap_or_else(|error| error.into_inner());
+    if event.fd.is_some() || event.retry_at.is_some_and(|retry_at| now < retry_at) {
+        return;
+    }
+    match create_eventfd() {
+        Ok(fd) => {
+            event.fd = Some(fd);
+            event.retry_at = None;
+        }
+        Err(error) => {
+            schedule_eventfd_retry(&mut event, now);
+            eprintln!("{UNAVAILABLE}: eventfd create: {error}");
+        }
+    }
+}
+
+fn eventfd_retry_at() -> Option<Instant> {
+    EVENT_FD
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .retry_at
+}
+
+fn sync_degraded(watchers_ready: bool) {
+    let mut state = STATE.lock().unwrap_or_else(|error| error.into_inner());
+    let event = EVENT_FD.lock().unwrap_or_else(|error| error.into_inner());
+    let degraded = event.fd.is_none() || !watchers_ready;
+    if state.degraded != degraded {
+        state.degraded = degraded;
+        state.generation = state.generation.wrapping_add(1);
+    }
+}
+
+fn generation_snapshot() -> u64 {
+    // request_refresh increments the generation and writes under STATE then
+    // EVENT_FD. Draining under those same locks cannot lose a concurrent wake.
+    let mut state = STATE.lock().unwrap_or_else(|error| error.into_inner());
+    let mut event = EVENT_FD.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some(fd) = event.fd.as_ref() {
+        if let Err(error) = drain_eventfd(fd.as_raw_fd()) {
+            event.fd = None;
+            schedule_eventfd_retry(&mut event, Instant::now());
+            state.degraded = true;
+            eprintln!("{UNAVAILABLE}: eventfd read: {error}");
+        }
+    }
+    state.generation
+}
+
+fn duplicate_eventfd() -> io::Result<Option<OwnedFd>> {
+    let event = EVENT_FD.lock().unwrap_or_else(|error| error.into_inner());
+    let Some(fd) = event.fd.as_ref() else {
+        return Ok(None);
+    };
+    let duplicate = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
+    if duplicate < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(Some(unsafe { OwnedFd::from_raw_fd(duplicate) }))
+}
+
+fn fail_eventfd(error: io::Error) {
+    // Keep the global lock order used by request_refresh and generation_snapshot.
+    let mut state = STATE.lock().unwrap_or_else(|error| error.into_inner());
+    let mut event = EVENT_FD.lock().unwrap_or_else(|error| error.into_inner());
+    if event.fd.take().is_some() {
+        schedule_eventfd_retry(&mut event, Instant::now());
+    }
+    if !state.degraded {
+        state.degraded = true;
+        state.generation = state.generation.wrapping_add(1);
+    }
+    eprintln!("{UNAVAILABLE}: eventfd failure: {error}");
 }
 
 fn signal_event_fd(event_fd: RawFd) -> io::Result<()> {
@@ -414,7 +735,6 @@ impl Watchers {
             match uevent_socket() {
                 Ok(socket) => {
                     self.uevent = Some(socket);
-                    self.uevent_backoff = RETRY_MIN;
                 }
                 Err(error) => self.fail_uevent(error),
             }
@@ -423,7 +743,6 @@ impl Watchers {
             match open_mountinfo() {
                 Ok(file) => {
                     self.mountinfo = Some(file);
-                    self.mountinfo_backoff = RETRY_MIN;
                 }
                 Err(error) => self.fail_mountinfo(error),
             }
@@ -442,6 +761,10 @@ impl Watchers {
         eprintln!("{UNAVAILABLE}: mountinfo watch: {error}");
         self.mountinfo_retry_at = Instant::now() + self.mountinfo_backoff;
         self.mountinfo_backoff = self.mountinfo_backoff.saturating_mul(2).min(RETRY_MAX);
+    }
+
+    fn healthy(&self) -> bool {
+        self.uevent.is_some() && self.mountinfo.is_some()
     }
 
     fn next_retry_at(&self) -> Option<Instant> {
@@ -522,31 +845,56 @@ enum WaitOutcome {
     Backstop,
 }
 
+fn generation_changed(generation: u64) -> bool {
+    STATE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .generation
+        != generation
+}
+
 fn wait_for_activity(
-    event_fd: RawFd,
     watchers: &mut Watchers,
     backstop: Instant,
-) -> io::Result<WaitOutcome> {
+    generation: u64,
+) -> WaitOutcome {
     loop {
         watchers.ensure();
+        ensure_eventfd();
+        sync_degraded(watchers.healthy());
+        if generation_changed(generation) {
+            return WaitOutcome::Refresh;
+        }
+
         let now = Instant::now();
         if now >= backstop {
-            return Ok(WaitOutcome::Backstop);
+            return WaitOutcome::Backstop;
         }
-        let deadline = watchers
-            .next_retry_at()
-            .map_or(backstop, |retry| retry.min(backstop));
+        let mut deadline = watchers.next_retry_at().map_or(backstop, |retry| retry.min(backstop));
+        if let Some(retry) = eventfd_retry_at() {
+            deadline = deadline.min(retry);
+        }
         let remaining = deadline.saturating_duration_since(now);
         let timeout_ms = remaining
             .as_millis()
             .saturating_add(1)
             .min(i32::MAX as u128) as i32;
 
+        let event_poll_fd = match duplicate_eventfd() {
+            Ok(fd) => fd,
+            Err(error) => {
+                fail_eventfd(error);
+                return WaitOutcome::Refresh;
+            }
+        };
         let mut descriptors = Vec::with_capacity(3);
-        descriptors.push(libc::pollfd {
-            fd: event_fd,
-            events: libc::POLLIN,
-            revents: 0,
+        let event_index = event_poll_fd.as_ref().map(|fd| {
+            descriptors.push(libc::pollfd {
+                fd: fd.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            });
+            descriptors.len() - 1
         });
         let uevent_index = watchers.uevent.as_ref().map(|socket| {
             descriptors.push(libc::pollfd {
@@ -576,23 +924,41 @@ fn wait_for_activity(
             if error.kind() == io::ErrorKind::Interrupted {
                 continue;
             }
-            return Err(error);
+            fail_eventfd(error);
+            return WaitOutcome::Refresh;
         }
         if ready == 0 {
+            if event_poll_fd.is_some() {
+                let mut event = EVENT_FD.lock().unwrap_or_else(|error| error.into_inner());
+                if event.fd.is_some() { event.backoff = RETRY_MIN; }
+            }
+            if watchers.uevent.is_some() { watchers.uevent_backoff = RETRY_MIN; }
+            if watchers.mountinfo.is_some() { watchers.mountinfo_backoff = RETRY_MIN; }
             continue;
         }
 
-        let event_revents = descriptors[0].revents;
-        if event_revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
-            return Err(io::Error::other("eventfd poll reported failure"));
-        }
         let mut refresh = false;
-        if event_revents & libc::POLLIN != 0 {
-            drain_eventfd(event_fd)?;
-            refresh = true;
+        let mut kernel_change = false;
+        if let Some(index) = event_index {
+            let revents = descriptors[index].revents;
+            if revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+                fail_eventfd(io::Error::other("eventfd poll reported failure"));
+                refresh = true;
+            } else if revents & libc::POLLIN != 0 {
+                let fd = event_poll_fd
+                    .as_ref()
+                    .expect("event poll descriptor is owned through poll")
+                    .as_raw_fd();
+                match drain_eventfd(fd) {
+                    Ok(()) => refresh = true,
+                    Err(error) => {
+                        fail_eventfd(error);
+                        refresh = true;
+                    }
+                }
+            }
         }
 
-        let mut kernel_change = false;
         if let Some(index) = uevent_index {
             let revents = descriptors[index].revents;
             if revents & (libc::POLLIN | libc::POLLPRI) != 0 {
@@ -619,20 +985,26 @@ fn wait_for_activity(
         }
         if let Some(index) = mountinfo_index {
             let revents = descriptors[index].revents;
-            // procfs reports POLLERR together with POLLPRI for a mount change;
-            // a successful reread clears that notification, it is not a failure.
-            if revents & (libc::POLLPRI | libc::POLLERR) != 0 {
+            let has_pri = revents & libc::POLLPRI != 0;
+            let invalid = revents & (libc::POLLHUP | libc::POLLNVAL) != 0;
+            let standalone_error = revents & libc::POLLERR != 0 && !has_pri;
+
+            // procfs reports POLLERR with POLLPRI for a mount change. Drain
+            // the notification first; only standalone ERR is a watch failure.
+            if has_pri {
                 kernel_change = true;
-                let result = watchers.mountinfo.as_mut().map(drain_mountinfo);
-                if let Some(Err(error)) = result {
+                if let Some(Err(error)) = watchers.mountinfo.as_mut().map(drain_mountinfo) {
                     watchers.fail_mountinfo(error);
                 }
             }
-            if revents & (libc::POLLHUP | libc::POLLNVAL) != 0
-                && watchers.mountinfo.is_some()
-            {
+            if (standalone_error || invalid) && watchers.mountinfo.is_some() {
                 kernel_change = true;
-                watchers.fail_mountinfo(io::Error::other("mountinfo poll reported failure"));
+                let reason = if invalid {
+                    "mountinfo poll reported HUP/NVAL"
+                } else {
+                    "mountinfo poll reported standalone ERR"
+                };
+                watchers.fail_mountinfo(io::Error::other(reason));
             }
         }
         if kernel_change {
@@ -640,8 +1012,9 @@ fn wait_for_activity(
             note_refresh_generation();
             refresh = true;
         }
-        if refresh {
-            return Ok(WaitOutcome::Refresh);
+        sync_degraded(watchers.healthy());
+        if refresh || generation_changed(generation) {
+            return WaitOutcome::Refresh;
         }
     }
 }

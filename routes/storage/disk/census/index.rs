@@ -4,8 +4,9 @@
 
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::CString;
+use std::ffi::{CString, OsStr};
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::Path;
 
@@ -61,21 +62,96 @@ fn unescape(input: &str, udev: bool) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+fn unescape_octal_bytes(input: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(input.len());
+    let mut i = 0;
+    while i < input.len() {
+        if input[i] == b'\\' && i + 3 < input.len()
+            && input[i + 1..i + 4].iter().all(|byte| (b'0'..=b'7').contains(byte))
+        {
+            let byte = ((input[i + 1] - b'0') as u16) * 64
+                + ((input[i + 2] - b'0') as u16) * 8
+                + (input[i + 3] - b'0') as u16;
+            if byte <= u8::MAX as u16 {
+                out.push(byte as u8);
+                i += 4;
+                continue;
+            }
+        }
+        out.push(input[i]);
+        i += 1;
+    }
+    out
+}
+
+fn parse_decimal(bytes: &[u8]) -> Option<u64> {
+    if bytes.is_empty() {
+        return None;
+    }
+    bytes.iter().try_fold(0u64, |value, byte| {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value.checked_mul(10)?.checked_add((*byte - b'0') as u64)
+    })
+}
+
+fn parse_device_number(bytes: &[u8]) -> Option<(u32, u32)> {
+    let separator = bytes.iter().position(|byte| *byte == b':')?;
+    if bytes[separator + 1..].contains(&b':') {
+        return None;
+    }
+    let major = parse_decimal(&bytes[..separator])?;
+    let minor = parse_decimal(&bytes[separator + 1..])?;
+    if major > u32::MAX as u64 || minor > u32::MAX as u64 {
+        return None;
+    }
+    Some((major as u32, minor as u32))
+}
+
 struct Mount {
-    device: String,
-    path: String,
+    mount_ns: Vec<u8>,
+    mount_id: u64,
+    parent_mount_id: u64,
+    major: u32,
+    minor: u32,
+    target: Vec<u8>,
 }
 
 fn read_mounts() -> Result<Vec<Mount>, String> {
-    let text = fs::read_to_string("/proc/self/mountinfo")
+    let bytes = fs::read("/proc/self/mountinfo")
         .map_err(|e| format!("caduceus-disk-census-mountinfo:{e}"))?;
+    let mount_ns = fs::read_link("/proc/self/ns/mnt")
+        .ok()
+        .map(|path| path.as_os_str().as_bytes().to_vec())
+        .filter(|path| !path.is_empty())
+        .unwrap_or_else(|| b"unknown".to_vec());
     let mut mounts = Vec::new();
-    for line in text.lines() {
-        let fields: Vec<_> = line.split_whitespace().collect();
-        if fields.len() < 6 || !line.contains(" - ") {
+    for line in bytes.split(|byte| *byte == b'\n').filter(|line| !line.is_empty()) {
+        let fields: Vec<_> = line
+            .split(|byte| byte.is_ascii_whitespace())
+            .filter(|field| !field.is_empty())
+            .collect();
+        let separator = fields.iter().position(|field| *field == b"-");
+        if fields.len() < 10
+            || separator.map_or(true, |index| index < 6 || fields.len() <= index + 2)
+        {
             return Err("caduceus-disk-census-mountinfo-invalid".into());
         }
-        mounts.push(Mount { device: fields[2].into(), path: unescape(fields[4], false) });
+        let mount_id = parse_decimal(fields[0])
+            .ok_or_else(|| "caduceus-disk-census-mountinfo-invalid".to_string())?;
+        let parent_mount_id = parse_decimal(fields[1])
+            .ok_or_else(|| "caduceus-disk-census-mountinfo-invalid".to_string())?;
+        let (major, minor) = parse_device_number(fields[2])
+            .ok_or_else(|| "caduceus-disk-census-mountinfo-invalid".to_string())?;
+        mounts.push(Mount {
+            mount_ns: mount_ns.clone(),
+            mount_id,
+            parent_mount_id,
+            major,
+            minor,
+            target: unescape_octal_bytes(fields[4]),
+        });
     }
     Ok(mounts)
 }
@@ -97,36 +173,58 @@ fn property(props: &BTreeMap<String, String>, names: &[&str]) -> Option<String> 
 }
 
 fn transport(path: &Path, props: &BTreeMap<String, String>) -> Option<String> {
-    let resolved = fs::canonicalize(path).ok().map(|p| p.to_string_lossy().to_lowercase());
+    let resolved = fs::canonicalize(path)
+        .ok()
+        .map(|p| p.as_os_str().as_bytes().to_ascii_lowercase());
     // Udev can identify the ATA drive behind a USB bridge as ID_BUS=ata;
     // lsblk's transport describes the attachment, which is USB in that case.
-    if resolved.as_deref().is_some_and(|p| p.split('/').any(|part| part.starts_with("usb"))) {
+    if resolved.as_deref().is_some_and(|p| {
+        p.split(|byte| *byte == b'/').any(|part| part.starts_with(b"usb"))
+    }) {
         return Some("usb".into());
     }
     if let Some(bus) = property(props, &["ID_BUS"]) {
         return Some(if bus == "ata" { "sata".into() } else { bus });
     }
     let path = resolved?;
-    for (needle, name) in [("nvme", "nvme"), ("usb", "usb"), ("ata", "sata"),
-                           ("virtio", "virtio"), ("mmc", "mmc"), ("scsi", "scsi")] {
-        if path.contains(needle) { return Some(name.into()); }
+    for (needle, name) in [
+        (&b"nvme"[..], "nvme"),
+        (&b"usb"[..], "usb"),
+        (&b"ata"[..], "sata"),
+        (&b"virtio"[..], "virtio"),
+        (&b"mmc"[..], "mmc"),
+        (&b"scsi"[..], "scsi"),
+    ] {
+        if path.windows(needle.len()).any(|part| part == needle) { return Some(name.into()); }
     }
     None
 }
 
 struct Block {
-    kname: String,
-    device: String,
+    kname: Vec<u8>,
+    major: u32,
+    minor: u32,
+    swap: bool,
     value: Value,
-    parents: Vec<String>,
+    parents: Vec<Parent>,
 }
 
-fn make_tree(index: usize, blocks: &[Block], ancestors: &mut BTreeSet<usize>, parent: Option<&str>) -> Value {
+struct Parent {
+    kname: Vec<u8>,
+    kind: &'static str,
+}
+
+fn make_tree(
+    index: usize,
+    blocks: &[Block],
+    ancestors: &mut BTreeSet<usize>,
+    parent: Option<&[u8]>,
+) -> Value {
     let mut value = blocks[index].value.clone();
-    value["pkname"] = json!(parent);
+    value["pkname"] = json!(parent.map(|name| String::from_utf8_lossy(name).into_owned()));
     if !ancestors.insert(index) { return value; }
     let children: Vec<_> = blocks.iter().enumerate()
-        .filter(|(_, b)| b.parents.iter().any(|p| p == &blocks[index].kname))
+        .filter(|(_, b)| b.parents.iter().any(|p| p.kname == blocks[index].kname))
         .filter(|(i, _)| !ancestors.contains(i))
         .map(|(i, _)| make_tree(i, blocks, &mut ancestors.clone(), Some(&blocks[index].kname)))
         .collect();
@@ -135,23 +233,29 @@ fn make_tree(index: usize, blocks: &[Block], ancestors: &mut BTreeSet<usize>, pa
     value
 }
 
-/// Collector/explicit CLI observation, never called by the HTTP read path.
-fn block_devices(mounts: &[Mount]) -> Result<Vec<Value>, String> {
-    let swaps = fs::read_to_string("/proc/swaps")
+fn read_blocks(mounts: &[Mount]) -> Result<Vec<Block>, String> {
+    let swaps = fs::read("/proc/swaps")
         .map_err(|e| format!("caduceus-disk-census-swaps:{e}"))?;
     let mut swap_devices = BTreeSet::new();
-    let mut swap_names = BTreeSet::new();
-    for line in swaps.lines().skip(1) {
-        if let Some(path) = line.split_whitespace().next() {
-            let path = unescape(path, false);
-            if let Ok(meta) = fs::metadata(&path) {
+    let mut swap_names: BTreeSet<Vec<u8>> = BTreeSet::new();
+    for line in swaps.split(|byte| *byte == b'\n').skip(1) {
+        let fields: Vec<_> = line
+            .split(|byte| byte.is_ascii_whitespace())
+            .filter(|field| !field.is_empty())
+            .collect();
+        if let Some(path) = fields.first() {
+            let path_bytes = unescape_octal_bytes(path);
+            let path = Path::new(OsStr::from_bytes(&path_bytes));
+            if let Ok(meta) = fs::metadata(path) {
                 if meta.file_type().is_block_device() {
                     let dev = meta.rdev();
-                    swap_devices.insert(format!("{}:{}", libc::major(dev), libc::minor(dev)));
+                    swap_devices.insert((libc::major(dev) as u32, libc::minor(dev) as u32));
                 }
             }
-            if let Ok(resolved) = fs::canonicalize(&path) {
-                if let Some(name) = resolved.file_name().and_then(|s| s.to_str()) { swap_names.insert(name.to_owned()); }
+            if let Ok(resolved) = fs::canonicalize(path) {
+                if let Some(name) = resolved.file_name() {
+                    swap_names.insert(name.as_bytes().to_vec());
+                }
             }
         }
     }
@@ -161,49 +265,129 @@ fn block_devices(mounts: &[Mount]) -> Result<Vec<Value>, String> {
     for entry in entries {
         let entry = entry.map_err(|e| format!("caduceus-disk-census-sysfs:{e}"))?;
         let path = entry.path();
-        let kname = entry.file_name().to_string_lossy().into_owned();
+        let kname = entry.file_name().as_bytes().to_vec();
+        // Hot-unplug may remove a sysfs entry between read_dir and this read.
+        // Skip that vanished device, as the previous projection did.
         let Some(device) = read_trim(path.join("dev")) else { continue; };
-        let Some(size) = read_trim(path.join("size")).and_then(|s| s.parse::<u64>().ok()).and_then(|s| s.checked_mul(512)) else { continue; };
+        let Some((major, minor)) = parse_device_number(device.as_bytes()) else { continue; };
+        let size = read_trim(path.join("size"))
+            .and_then(|s| s.parse::<u64>().ok())
+            .and_then(|s| s.checked_mul(512));
         let props = udev_properties(&device);
         let partition = path.join("partition").exists();
-        let dm = kname.starts_with("dm-");
+        let dm = kname.starts_with(b"dm-");
         let kind = if dm {
             let uuid = read_trim(path.join("dm/uuid")).unwrap_or_default();
             if uuid.starts_with("CRYPT-") { "crypt" } else if uuid.starts_with("LVM-") { "lvm" } else { "dm" }
         } else if partition { "part" } else if path.join("loop").exists() { "loop" }
         else if read_trim(path.join("device/type")).as_deref() == Some("5") { "rom" } else { "disk" };
-        let name = if dm { read_trim(path.join("dm/name")).unwrap_or_else(|| kname.clone()) } else { kname.clone() };
+        let kname_json = String::from_utf8_lossy(&kname).into_owned();
+        let name = if dm {
+            read_trim(path.join("dm/name")).unwrap_or_else(|| kname_json.clone())
+        } else {
+            kname_json.clone()
+        };
         let mut parents = Vec::new();
         if partition {
-            if let Some(parent) = fs::canonicalize(&path).ok().and_then(|p| p.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned())) { parents.push(parent); }
+            if let Some(parent) = fs::canonicalize(&path)
+                .ok()
+                .and_then(|p| p.parent().and_then(|p| p.file_name()).map(|n| n.as_bytes().to_vec()))
+            {
+                parents.push(Parent { kname: parent, kind: "partition" });
+            }
         }
         if let Ok(slaves) = fs::read_dir(path.join("slaves")) {
-            parents.extend(slaves.flatten().map(|s| s.file_name().to_string_lossy().into_owned()));
+            parents.extend(slaves.flatten().map(|slave| Parent {
+                kname: slave.file_name().as_bytes().to_vec(),
+                kind: "slave",
+            }));
         }
-        parents.sort(); parents.dedup();
-        let mut points: Vec<String> = mounts.iter().filter(|m| m.device == device).map(|m| m.path.clone()).collect();
+        parents.sort_by(|a, b| a.kname.cmp(&b.kname).then_with(|| a.kind.cmp(&b.kind)));
+        parents.dedup_by(|a, b| a.kname == b.kname && a.kind == b.kind);
+        let mut points: Vec<String> = mounts
+            .iter()
+            .filter(|mount| mount.major == major && mount.minor == minor)
+            .map(|mount| String::from_utf8_lossy(&mount.target).into_owned())
+            .collect();
         // lsblk reports the most recently mounted target first.
         points.reverse();
-        if swap_devices.contains(&device) || swap_names.contains(&kname) { points.push("[SWAP]".into()); }
+        let swap = swap_devices.contains(&(major, minor)) || swap_names.contains(&kname);
+        if swap { points.push("[SWAP]".into()); }
         let model = property(&props, &["ID_MODEL_ENC", "ID_MODEL"]).or_else(|| read_trim(path.join("device/model")));
         let serial = property(&props, &["ID_SERIAL_SHORT", "ID_SERIAL"]).or_else(|| read_trim(path.join("device/serial")));
         let value = json!({
-            "name": name, "kname": kname, "pkname": null, "type": kind, "size": size,
+            "name": name, "kname": kname_json, "pkname": null, "type": kind, "size": size,
             "fstype": property(&props, &["ID_FS_TYPE"]),
             "label": property(&props, &["ID_FS_LABEL_ENC", "ID_FS_LABEL"]),
             "partlabel": property(&props, &["ID_PART_ENTRY_NAME"]), "mountpoints": points,
             "model": model, "tran": transport(&path, &props), "serial": serial
         });
-        blocks.push(Block { kname, device, value, parents });
+        blocks.push(Block { kname, major, minor, swap, value, parents });
     }
-    blocks.sort_by_key(|b| {
-        let mut p = b.device.split(':').filter_map(|n| n.parse::<u64>().ok());
-        (p.next().unwrap_or(u64::MAX), p.next().unwrap_or(u64::MAX), b.kname.clone())
+    blocks.sort_by(|a, b| {
+        (a.major, a.minor, &a.kname).cmp(&(b.major, b.minor, &b.kname))
     });
-    let names: BTreeSet<_> = blocks.iter().map(|b| b.kname.as_str()).collect();
-    Ok(blocks.iter().enumerate()
-        .filter(|(_, b)| !b.parents.iter().any(|p| names.contains(p.as_str())))
-        .map(|(i, _)| make_tree(i, &blocks, &mut BTreeSet::new(), None)).collect())
+    Ok(blocks)
+}
+
+/// Collector/explicit CLI observation, never called by the HTTP read path.
+fn block_devices(mounts: &[Mount]) -> Result<Vec<Value>, String> {
+    let blocks = read_blocks(mounts)?;
+    Ok(block_tree(&blocks))
+}
+
+fn block_tree(blocks: &[Block]) -> Vec<Value> {
+    let names: BTreeSet<Vec<u8>> = blocks.iter().map(|block| block.kname.clone()).collect();
+    blocks.iter().enumerate()
+        .filter(|(_, block)| !block.parents.iter().any(|parent| names.contains(&parent.kname)))
+        .map(|(index, _)| make_tree(index, blocks, &mut BTreeSet::new(), None))
+        .collect()
+}
+
+fn flat_block_devices(blocks: &[Block]) -> Vec<Value> {
+    blocks.iter().map(|block| {
+        let mut value = Map::new();
+        value.insert("major".into(), json!(block.major));
+        value.insert("minor".into(), json!(block.minor));
+        for (destination, source) in [
+            ("kname", "kname"),
+            ("name", "name"),
+            ("type", "type"),
+            ("fstype", "fstype"),
+            ("label", "label"),
+            ("partlabel", "partlabel"),
+            ("model", "model"),
+            ("serial", "serial"),
+        ] {
+            value.insert(
+                destination.into(),
+                block.value.get(source).cloned().unwrap_or(Value::Null),
+            );
+        }
+        value.insert("sizeBytes".into(), block.value.get("size").cloned().unwrap_or(Value::Null));
+        value.insert("transport".into(), block.value.get("tran").cloned().unwrap_or(Value::Null));
+        value.insert("swap".into(), json!(block.swap));
+        Value::Object(value)
+    }).collect()
+}
+
+fn block_relationships(blocks: &[Block]) -> Vec<Value> {
+    let identities: BTreeMap<_, _> = blocks
+        .iter()
+        .map(|block| (block.kname.clone(), (block.major, block.minor)))
+        .collect();
+    blocks.iter().flat_map(|child| {
+        child.parents.iter().filter_map(|parent| {
+            let (parent_major, parent_minor) = identities.get(&parent.kname)?;
+            Some(json!({
+                "parentMajor": parent_major,
+                "parentMinor": parent_minor,
+                "childMajor": child.major,
+                "childMinor": child.minor,
+                "kind": parent.kind
+            }))
+        })
+    }).collect()
 }
 
 // Adoption needs the real PARTLABEL and its own mount, not the projected
@@ -228,14 +412,20 @@ pub(crate) fn mounted_role_disk(partlabel: &str) -> Result<Option<String>, Strin
 
 pub(crate) fn collect_json() -> Result<Value, String> {
     let mounts = read_mounts()?;
-    let devices = block_devices(&mounts)?;
-    let space = space_usage(&mounts);
+    let blocks = read_blocks(&mounts)?;
+    let devices = block_tree(&blocks);
+    let block_devices = flat_block_devices(&blocks);
+    let relationships = block_relationships(&blocks);
+    let (mount_rows, space) = space_usage(&mounts);
     let census = project_devices(&devices, &space);
     Ok(json!({
         "schema": "caduceus.disk.census.v1",
         "ok": true,
         "readOnly": true,
         "devices": census,
+        "blockDevices": block_devices,
+        "mounts": mount_rows,
+        "relationships": relationships,
         "firstMissingSignal": "none"
     }))
 }
@@ -474,21 +664,59 @@ fn receipt(
     Value::Object(value)
 }
 
-fn space_usage(mounts: &[Mount]) -> BTreeMap<String, Value> {
-    let mut usage = BTreeMap::new();
-    for mount in mounts {
-        let Ok(path) = CString::new(mount.path.as_bytes()) else { continue; };
-        let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-        if unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) } != 0 { continue; }
-        let stat = unsafe { stat.assume_init() };
-        let unit = stat.f_frsize as u64;
-        let Some(size) = (stat.f_blocks as u64).checked_mul(unit) else { continue; };
-        let Some(used) = (stat.f_blocks as u64).saturating_sub(stat.f_bfree as u64).checked_mul(unit) else { continue; };
-        let Some(available) = (stat.f_bavail as u64).checked_mul(unit) else { continue; };
-        if size == 0 { continue; }
-        usage.insert(mount.path.clone(), json!({ "sizeBytes": size, "usedBytes": used, "availableBytes": available }));
+fn stat_space(target: &[u8]) -> Option<Value> {
+    let path = CString::new(target).ok()?;
+    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    if unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) } != 0 {
+        return None;
     }
-    usage
+    let stat = unsafe { stat.assume_init() };
+    let unit = stat.f_frsize as u64;
+    let size = (stat.f_blocks as u64).checked_mul(unit)?;
+    let used = (stat.f_blocks as u64)
+        .saturating_sub(stat.f_bfree as u64)
+        .checked_mul(unit)?;
+    let available = (stat.f_bavail as u64).checked_mul(unit)?;
+    if size == 0 {
+        return None;
+    }
+    Some(json!({ "sizeBytes": size, "usedBytes": used, "availableBytes": available }))
+}
+
+fn space_usage(mounts: &[Mount]) -> (Vec<Value>, BTreeMap<String, Value>) {
+    let mut mount_rows = Vec::with_capacity(mounts.len());
+    let mut projection: BTreeMap<String, (Vec<u8>, Option<Value>)> = BTreeMap::new();
+    let mut ambiguous = BTreeSet::new();
+    for mount in mounts {
+        let space = stat_space(&mount.target);
+        let target = String::from_utf8_lossy(&mount.target).into_owned();
+        mount_rows.push(json!({
+            "mountNs": String::from_utf8_lossy(&mount.mount_ns).into_owned(),
+            "mountId": mount.mount_id,
+            "parentMountId": mount.parent_mount_id,
+            "major": mount.major,
+            "minor": mount.minor,
+            "target": target.clone(),
+            "space": space.clone().unwrap_or(Value::Null)
+        }));
+
+        if ambiguous.contains(&target) {
+            continue;
+        }
+        if let Some((known_target, _)) = projection.get(&target) {
+            if known_target != &mount.target {
+                projection.remove(&target);
+                ambiguous.insert(target);
+            }
+        } else {
+            projection.insert(target, (mount.target.clone(), space));
+        }
+    }
+    let usage = projection
+        .into_iter()
+        .filter_map(|(target, (_, space))| space.map(|space| (target, space)))
+        .collect();
+    (mount_rows, usage)
 }
 
 fn mountpoints(entry: &Value) -> Vec<String> {
