@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::sync::{Condvar, Mutex, Once};
 use std::time::{Duration, Instant};
 
-const CADENCE: Duration = Duration::from_secs(60);
+const CADENCE: Duration = Duration::from_secs(300);
 const MAX_AGE: Duration = Duration::from_secs(30);
 const DEADLINE: Duration = Duration::from_secs(45);
 const UNAVAILABLE: &str = "caduceus-nas-drives-unavailable";
@@ -27,6 +27,17 @@ pub(crate) struct NasDriveStat {
     read_errors: Option<u64>,
     #[serde(skip)]
     observed_at: String,
+}
+
+// Observation time is freshness metadata, not part of the persisted drive state.
+fn same_drive_state(a: &[NasDriveStat], b: &[NasDriveStat]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| {
+        a.role == b.role && a.partlabel == b.partlabel && a.present == b.present
+            && a.mounted == b.mounted && a.mountpoint == b.mountpoint && a.model == b.model
+            && a.size_bytes == b.size_bytes && a.transport == b.transport
+            && a.used_bytes == b.used_bytes && a.free_bytes == b.free_bytes
+            && a.health == b.health && a.read_errors == b.read_errors
+    })
 }
 
 #[derive(Clone)]
@@ -162,6 +173,7 @@ fn persist(db: &Mutex<Connection>, drives: &[NasDriveStat]) -> Result<(), String
 fn collect_loop() {
     let mut database = None;
     let mut hydrated = false;
+    let mut last_persisted: Option<Vec<NasDriveStat>> = None;
     loop {
         let generation = {
             let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -174,6 +186,7 @@ fn collect_loop() {
             if !hydrated {
                 hydrated = true;
                 if let Ok(Some(snapshot)) = hydrate(db) {
+                    last_persisted = Some(snapshot.drives.clone());
                     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
                     if state.generation == generation && state.snapshot.is_none() { state.snapshot = Some(snapshot); WAKE.notify_all(); }
                 }
@@ -181,7 +194,10 @@ fn collect_loop() {
             let mut drives = collect()?;
             let observed_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
             for drive in &mut drives { drive.observed_at.clone_from(&observed_at); }
-            persist(db, &drives)?;
+            if !last_persisted.as_deref().is_some_and(|previous| same_drive_state(previous, &drives)) {
+                persist(db, &drives)?;
+                last_persisted = Some(drives.clone());
+            }
             Ok::<_, String>(Snapshot { drives, observed_at, live_at: Some(Instant::now()) })
         })();
         let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
