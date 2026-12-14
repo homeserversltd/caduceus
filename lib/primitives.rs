@@ -541,8 +541,6 @@ mod power_calibration_table {
     include!(concat!(env!("OUT_DIR"), "/power_calibration_table.rs"));
 }
 
-// Both inclusions of this file use the cache in shared::primitives.
-#[allow(dead_code)]
 pub(crate) fn processor_power_calibration_default() -> (&'static str, f64, bool) {
     use std::sync::OnceLock;
 

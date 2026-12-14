@@ -1513,6 +1513,7 @@ fn main() {
         "pub const SELECTED_DISCOVERY: &[&str] = &[{}];\n",
         selected
             .iter()
+            .filter(|n| !matches!(http_registration(n), HttpRegistration::Disabled))
             .map(|n| rust_string(&format!("/api/v1/{n}")).to_string())
             .collect::<Vec<_>>()
             .join(",")
