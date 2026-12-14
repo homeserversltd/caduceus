@@ -7,7 +7,7 @@ use std::{
     fs,
     io::{self, Read},
     net::Ipv4Addr,
-    time::Duration,
+    time::{Duration, Instant},
 };
 #[path = "internet/gateway.rs"]
 pub(super) mod gateway;
@@ -20,6 +20,18 @@ use tokio::{
 const PEER_TIMEOUT: Duration = Duration::from_millis(500);
 const PEER_MAX: usize = 64 * 1024;
 const RECENT: Duration = Duration::from_secs(30);
+const HOUSE_TTL: Duration = Duration::from_secs(15);
+const HOUSE_RETRY: Duration = Duration::from_secs(5);
+
+struct HouseCache {
+    seat: (Ipv4Addr, u16),
+    observed_at: Instant,
+    ttl: Duration,
+    observation: InternetObservation,
+}
+
+// The gate protects the entry and stays held during the bounded peer read.
+static HOUSE_CACHE: tokio::sync::Mutex<Option<HouseCache>> = tokio::sync::Mutex::const_new(None);
 
 fn read_text(relative: &str) -> Option<String> {
     let file = fs::File::open(config::path(relative)).ok()?;
@@ -111,10 +123,35 @@ pub(super) fn is_gateway() -> bool {
 }
 
 pub(super) async fn pull_house() -> InternetObservation {
-    let perspective = perspective();
-    let Some((host, port)) = house_seat(&perspective) else {
+    let mut cache = HOUSE_CACHE.lock().await;
+    // Read the seat after entering the gate, so waiting callers use current Ruyi.
+    let Some(seat) = house_seat(&perspective()) else {
+        *cache = None;
         return InternetObservation::unavailable("caduceus-stats-internet-no-gateway-seat");
     };
+    if let Some(entry) = cache.as_ref() {
+        if entry.seat == seat && entry.observed_at.elapsed() < entry.ttl {
+            return entry.observation.clone();
+        }
+    }
+    let observation = pull_house_from(seat.0, seat.1).await;
+    let ttl = if observation.first_missing_signal.as_deref()
+        == Some("caduceus-stats-internet-house-unreachable")
+    {
+        HOUSE_RETRY
+    } else {
+        HOUSE_TTL
+    };
+    *cache = Some(HouseCache {
+        seat,
+        observed_at: Instant::now(),
+        ttl,
+        observation: observation.clone(),
+    });
+    observation
+}
+
+async fn pull_house_from(host: Ipv4Addr, port: u16) -> InternetObservation {
     let unreachable = || InternetObservation {
         ts: now_ts(),
         status: Some("disconnected".to_owned()),
