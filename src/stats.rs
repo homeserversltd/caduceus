@@ -2599,8 +2599,8 @@ fn sql_value(value: Option<f64>) -> Value {
 // second raw queue nor the raw hour to retain an already sampled bucket.
 #[derive(Default)]
 struct MinuteAggregate {
-    sums: [f64; 18],
-    counts: [u64; 18],
+    sums: [f64; 22],
+    counts: [u64; 22],
     rss_max: Option<f64>,
     tick_max: Option<f64>,
     samples: u64,
@@ -2608,18 +2608,19 @@ struct MinuteAggregate {
 
 impl MinuteAggregate {
     fn record(&mut self, value: &Value) {
-        const PATHS: [&str; 18] = [
+        const PATHS: [&str; 22] = [
             "/load/one", "/load/five", "/load/fifteen", "/temperature/celsius",
             "/gpu/utilizationPercent", "/gpu/temperatureCelsius", "/memory/usedBytes",
             "/memory/usedBytesSwap", "/network/throughput/rxBytesPerSecond",
             "/network/throughput/txBytesPerSecond", "/disk/throughput/readBytesPerSecond",
             "/disk/throughput/writeBytesPerSecond", "/self/rssBytes", "/self/tickMillis",
             "/cpu/usagePercent", "/pressure/io/someAvg10", "/pressure/io/fullAvg10",
-            "/power/watts",
+            "/power/watts", "/gpu/memoryUsedBytes", "/gpu/memoryTotalBytes",
+            "/gpu/powerWatts", "/gpu/fanPercent",
         ];
         self.samples += 1;
         for (index, path) in PATHS.iter().enumerate() {
-            if let Some(number) = value.pointer(path).and_then(Value::as_f64) {
+            if let Some(number) = value.pointer(path).and_then(Value::as_f64).filter(|number| number.is_finite()) {
                 self.sums[index] += number;
                 self.counts[index] += 1;
                 if index == 12 {
@@ -2661,6 +2662,10 @@ impl MinuteAggregate {
                 "ioPressureSomeAvg10": mean(15),
                 "ioPressureFullAvg10": mean(16),
                 "powerWatts": mean(17),
+                "gpuMemoryUsedBytes": mean(18),
+                "gpuMemoryTotalBytes": mean(19),
+                "gpuPowerWatts": mean(20),
+                "gpuFanPercent": mean(21),
             },
         });
         if partial {
@@ -3564,7 +3569,7 @@ pub fn history_with_query(query: HistoryQuery) -> Result<String, String> {
         "[]".to_owned()
     };
     Ok(format!(
-        "{{\"schema\":\"caduceus.appliance.stats.history.v1\",\"retention\":{{\"rawSeconds\":{RAW_RETENTION_SECONDS},\"rawMaxPoints\":{RAW_RETENTION_SECONDS},\"minuteSeconds\":{MINUTE_RETENTION_SECONDS},\"minuteMaxPoints\":{minute_points},\"selfSeconds\":{MINUTE_RETENTION_SECONDS},\"selfMaxPoints\":{minute_points}}},\"consolidation\":{{\"raw\":\"memory-backed one-second samples\",\"minute\":{{\"averages\":[\"load.one\",\"load.five\",\"load.fifteen\",\"temperature.celsius\",\"gpu.utilizationPercent\",\"gpu.temperatureCelsius\",\"memory.usedBytes\",\"memory.usedBytesSwap\",\"network.throughput\",\"disk.throughput\",\"self.rssBytes\",\"self.tickMillis\",\"cpu.usagePercent\",\"pressure.io.someAvg10\",\"pressure.io.fullAvg10\",\"power.watts\"]}}}},\"window\":{{\"tier\":{},\"since\":{},\"until\":{},\"limit\":{}}},\"tiers\":{{\"raw\":{},\"minute\":{},\"self\":{}}}}}",
+        "{{\"schema\":\"caduceus.appliance.stats.history.v1\",\"retention\":{{\"rawSeconds\":{RAW_RETENTION_SECONDS},\"rawMaxPoints\":{RAW_RETENTION_SECONDS},\"minuteSeconds\":{MINUTE_RETENTION_SECONDS},\"minuteMaxPoints\":{minute_points},\"selfSeconds\":{MINUTE_RETENTION_SECONDS},\"selfMaxPoints\":{minute_points}}},\"consolidation\":{{\"raw\":\"memory-backed one-second samples\",\"minute\":{{\"averages\":[\"load.one\",\"load.five\",\"load.fifteen\",\"temperature.celsius\",\"gpu.utilizationPercent\",\"gpu.temperatureCelsius\",\"gpu.memoryUsedBytes\",\"gpu.memoryTotalBytes\",\"gpu.powerWatts\",\"gpu.fanPercent\",\"memory.usedBytes\",\"memory.usedBytesSwap\",\"network.throughput\",\"disk.throughput\",\"self.rssBytes\",\"self.tickMillis\",\"cpu.usagePercent\",\"pressure.io.someAvg10\",\"pressure.io.fullAvg10\",\"power.watts\"]}}}},\"window\":{{\"tier\":{},\"since\":{},\"until\":{},\"limit\":{}}},\"tiers\":{{\"raw\":{},\"minute\":{},\"self\":{}}}}}",
         serde_json::to_string(tier).unwrap_or_else(|_| "\"both\"".to_owned()),
         since,
         until,
