@@ -167,6 +167,29 @@
       ],
       "description": "Optional fire-seal projection; unknown additive fields are preserved by readers"
     },
+    "release_identity": {
+      "type": ["object", "null"],
+      "fields": {
+        "fire_seal_verified": {"type": "boolean"},
+        "all_aligned": {"type": "boolean"},
+        "profile": {"type": "string"},
+        "binaries": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "fields": {
+              "component": {"type": "string"},
+              "status": {"type": "string"}
+            },
+            "required": ["component", "status"]
+          }
+        }
+      },
+      "required": ["fire_seal_verified", "all_aligned", "binaries"],
+      "optional": ["profile"],
+      "description": "Optional announced release identity; unknown additive fields are preserved. Discovered-only staves omit it."
+    },
     "last_seen": {
       "type": "integer",
       "description": "Unix acceptance time written by the seat"
@@ -542,6 +565,7 @@
     "syzygy_sha": "string|null",
     "stamp_sha": "string|null",
     "fire_seal": "object|null",
+    "release_identity": "object|null",
     "last_seen": "integer",
     "last_update": "object|null",
     "perspective": "object|null",
@@ -573,6 +597,7 @@
     "syzygy_sha",
     "stamp_sha",
     "fire_seal",
+    "release_identity",
     "last_seen",
     "perspective",
     "perspectives",
@@ -631,6 +656,7 @@
         "syzygy_sha",
         "stamp_sha",
         "fire_seal",
+        "release_identity",
         "rustc_version",
         "harmonia_rustc_version",
         "rustc_installed",
@@ -709,6 +735,7 @@
         "syzygy_sha",
         "stamp_sha",
         "fire_seal",
+        "release_identity",
         "last_seen",
         "last_update",
         "discovered_via",

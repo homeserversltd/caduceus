@@ -90,6 +90,8 @@ pub(crate) struct RuyiRow {
     // Keep the complete seal projection; unknown additive fields cross unchanged.
     #[serde(default)]
     fire_seal: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    release_identity: Option<Value>,
     #[serde(default)]
     last_seen: u64,
     last_update: RuyiLastUpdate,
@@ -132,6 +134,8 @@ struct DiscoveredRuyiRow {
     syzygy_sha: Option<String>,
     stamp_sha: Option<String>,
     fire_seal: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    release_identity: Option<Value>,
     last_seen: u64,
     last_update: Option<RuyiLastUpdate>,
     discovered_via: String,
@@ -224,6 +228,23 @@ fn valid_fire_seal(value: &Value) -> bool {
         return false;
     };
     valid_hex(band, 64) && chrono::DateTime::parse_from_rfc3339(issued).is_ok()
+}
+
+fn valid_release_identity(value: &Value) -> bool {
+    let Some(identity) = value.as_object() else {
+        return false;
+    };
+    identity.get("fire_seal_verified").is_some_and(Value::is_boolean)
+        && identity.get("all_aligned").is_some_and(Value::is_boolean)
+        && identity.get("profile").map_or(true, Value::is_string)
+        && identity.get("binaries").and_then(Value::as_array).is_some_and(|binaries| {
+            binaries.len() <= 16 && binaries.iter().all(|binary| {
+                binary.as_object().is_some_and(|binary| {
+                    binary.get("component").is_some_and(Value::is_string)
+                        && binary.get("status").is_some_and(Value::is_string)
+                })
+            })
+        })
 }
 
 fn valid_hostname(value: &str) -> bool {
@@ -329,6 +350,7 @@ fn valid_row(row: &RuyiRow, path_mac: &str) -> bool {
             .as_deref()
             .map_or(true, |sha| valid_hex(sha, 64))
         && row.fire_seal.as_ref().map_or(true, valid_fire_seal)
+        && row.release_identity.as_ref().map_or(true, valid_release_identity)
         && valid_bounded_text(&row.last_update.run_id)
 }
 
@@ -924,7 +946,7 @@ async fn probe_candidate(
     } else {
         (None, None)
     };
-    Some(DiscoveredRuyiRow { schema: row_schema().to_owned(), mac: candidate.mac, hostname, canonical_name, ipv4: ipv4.to_string(), ipv4_source: source.to_owned(), profile, gui_face, caduceus_sha, env_sha, rustc_version, harmonia_sha: None, syzygy_sha, stamp_sha, fire_seal: None, last_seen: server_now(), last_update: None, discovered_via: "lease-sweep".to_owned(), stats: include_stats.then_some(stats), stats_signal })
+    Some(DiscoveredRuyiRow { schema: row_schema().to_owned(), mac: candidate.mac, hostname, canonical_name, ipv4: ipv4.to_string(), ipv4_source: source.to_owned(), profile, gui_face, caduceus_sha, env_sha, rustc_version, harmonia_sha: None, syzygy_sha, stamp_sha, fire_seal: None, release_identity: None, last_seen: server_now(), last_update: None, discovered_via: "lease-sweep".to_owned(), stats: include_stats.then_some(stats), stats_signal })
 }
 
 fn response_json_200(response: &[u8]) -> Option<Value> {
