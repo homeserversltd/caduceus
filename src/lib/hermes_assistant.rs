@@ -36,8 +36,10 @@ struct Kanban {
 struct Row { fingerprint: String, at: i64, model: Model, kanban: Kanban }
 
 fn hermes_present() -> bool {
-    std::env::var_os("CADUCEUS_HERMES_HOME")
-        .map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/home/hermes/.hermes")).is_dir()
+    match std::env::var_os("CADUCEUS_HERMES_HOME") {
+        Some(path) => PathBuf::from(path).is_dir(),
+        None => crate::gate::roster_allows("GET", "hermes/assistant/status").unwrap_or(false),
+    }
 }
 fn row(initialize: bool) -> Result<Option<Row>, String> {
     let connection = if initialize { stats::open_db()? } else {
