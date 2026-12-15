@@ -5,7 +5,7 @@
   "serve": [{"snake": "storage/disk/health"}],
   "commands": ["storage disk health"],
   "needs": ["all"],
-  "profiles": ["homeserver", "specula"],
+  "profiles": ["homeserver", "homesi", "specula"],
   "http_method": "POST",
   "http_path": "/api/v1/storage/disk/health",
   "body": "optional",
