@@ -1,1 +1,1 @@
-{"http_door":false,"namespace":"display/projector/scan","admittance":"open","flags":{},"serve":[{"rust":"projector_scan_mutate"}],"commands":["pjlink scan"],"needs":["all"]}
+{"http_door":false,"namespace":"display/projector/scan","admittance":"open","flags":{},"serve":[],"commands":["pjlink scan"],"needs":["all"]}

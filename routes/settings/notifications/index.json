@@ -4,9 +4,6 @@
   "flags": {},
   "serve": [
     {
-      "rust": "settings_notifications_read_mutate"
-    },
-    {
       "snake": "settings/notifications/read"
     },
     {

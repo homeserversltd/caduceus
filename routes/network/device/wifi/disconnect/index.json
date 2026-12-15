@@ -1,1 +1,1 @@
-{"namespace":"network/device/wifi/disconnect","http_door":false,"admittance":"open","flags":{},"serve":[{"rust":"network_wifi_disconnect_mutate"},{"snake":"network/networkmanager-device/disconnect-one-network-device-by-its-interface-name"}],"commands":[],"needs":["nmcli"]}
+{"namespace":"network/device/wifi/disconnect","http_door":false,"admittance":"open","flags":{},"serve":[{"snake":"network/networkmanager-device/disconnect-one-network-device-by-its-interface-name"}],"commands":[],"needs":["nmcli"]}

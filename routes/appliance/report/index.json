@@ -4,9 +4,6 @@
   "flags": {},
   "serve": [
     {
-      "rust": "appliance_report_read"
-    },
-    {
       "snake": "appliance/journal-vacuum"
     },
     {

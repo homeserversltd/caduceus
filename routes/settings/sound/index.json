@@ -4,9 +4,6 @@
   "flags": {},
   "serve": [
     {
-      "rust": "settings_sound_read_mutate"
-    },
-    {
       "snake": "settings/sound/read"
     },
     {

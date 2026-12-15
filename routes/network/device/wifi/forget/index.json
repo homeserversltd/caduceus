@@ -1,1 +1,1 @@
-{"namespace":"network/device/wifi/forget","http_door":false,"admittance":"open","flags":{},"serve":[{"rust":"network_wifi_forget_mutate"},{"snake":"network/networkmanager-wifi/remove-one-saved-wifi-connection-by-its-uuid"}],"commands":[],"needs":["nmcli"]}
+{"namespace":"network/device/wifi/forget","http_door":false,"admittance":"open","flags":{},"serve":[{"snake":"network/networkmanager-wifi/remove-one-saved-wifi-connection-by-its-uuid"}],"commands":[],"needs":["nmcli"]}

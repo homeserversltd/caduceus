@@ -4,13 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "rust": "network_device_claim_witness"
-    },
-    {
       "snake": "network/identity/claim"
-    },
-    {
-      "rust": "network_device_claim_public_shape"
     }
   ],
   "commands": [],

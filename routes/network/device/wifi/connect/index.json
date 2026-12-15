@@ -1,1 +1,1 @@
-{"namespace":"network/device/wifi/connect","http_door":false,"admittance":"open","flags":{},"serve":[{"rust":"network_wifi_connect_mutate"},{"snake":"network/networkmanager-wifi/connect-the-wifi-network-named-by-its-ssid-with-an-optional-password"}],"commands":[],"needs":["nmcli"]}
+{"namespace":"network/device/wifi/connect","http_door":false,"admittance":"open","flags":{},"serve":[{"snake":"network/networkmanager-wifi/connect-the-wifi-network-named-by-its-ssid-with-an-optional-password"}],"commands":[],"needs":["nmcli"]}

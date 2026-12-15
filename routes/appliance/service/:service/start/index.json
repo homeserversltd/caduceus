@@ -1,1 +1,1 @@
-{"namespace":"appliance/service/:service/start","admittance":"admitted","flags":{},"serve":[{"rust":"appliance_service_control"},{"snake":"appliance/service/start","verb":["service","start"]}],"commands":[],"needs":["nas"]}
+{"namespace":"appliance/service/:service/start","admittance":"admitted","flags":{},"serve":[{"snake":"appliance/service/start","verb":["service","start"]}],"commands":[],"needs":["nas"]}

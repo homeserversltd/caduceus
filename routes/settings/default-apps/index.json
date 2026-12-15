@@ -4,9 +4,6 @@
   "flags": {},
   "serve": [
     {
-      "rust": "settings_default_apps_read_mutate"
-    },
-    {
       "snake": "settings/default-apps/read"
     },
     {

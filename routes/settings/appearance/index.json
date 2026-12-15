@@ -4,9 +4,6 @@
   "flags": {},
   "serve": [
     {
-      "rust": "settings_appearance_read_mutate"
-    },
-    {
       "snake": "settings/appearance/read"
     },
     {

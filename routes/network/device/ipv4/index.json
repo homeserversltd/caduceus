@@ -1,1 +1,1 @@
-{"namespace":"network/device/ipv4","http_door":false,"admittance":"open","flags":{},"serve":[{"rust":"network_device_ipv4_mutate"},{"snake":"network/networkmanager-device/set-the-ipv4-method-of-one-network-device-by-its-interface-name"}],"commands":[],"needs":["nmcli"]}
+{"namespace":"network/device/ipv4","http_door":false,"admittance":"open","flags":{},"serve":[{"snake":"network/networkmanager-device/set-the-ipv4-method-of-one-network-device-by-its-interface-name"}],"commands":[],"needs":["nmcli"]}

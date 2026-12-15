@@ -1,1 +1,1 @@
-{"namespace":"network/device/wifi/ipv4","http_door":false,"admittance":"open","flags":{},"serve":[{"rust":"network_wifi_ipv4_mutate"},{"snake":"network/networkmanager-wifi/set-the-ipv4-method-of-one-saved-wifi-connection-by-its-uuid"}],"commands":[],"needs":["nmcli"]}
+{"namespace":"network/device/wifi/ipv4","http_door":false,"admittance":"open","flags":{},"serve":[{"snake":"network/networkmanager-wifi/set-the-ipv4-method-of-one-saved-wifi-connection-by-its-uuid"}],"commands":[],"needs":["nmcli"]}
