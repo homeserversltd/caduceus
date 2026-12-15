@@ -1,1 +1,1 @@
-{"namespace":"xenia/remove","admittance":"open","flags":{},"serve":[],"commands":[{"name":"xenia mutate","needs":["nas"]}],"needs":["nas"]}
+{"http_door":false,"namespace":"xenia/remove","admittance":"open","flags":{},"serve":[],"commands":[{"name":"xenia mutate","needs":["nas"]}],"needs":["nas"]}

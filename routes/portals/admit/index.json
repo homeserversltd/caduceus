@@ -1,1 +1,1 @@
-{"namespace":"portals/admit","admittance":"open","flags":{},"serve":[],"commands":[],"needs":[]}
+{"http_door":false,"namespace":"portals/admit","admittance":"open","flags":{},"serve":[],"commands":[],"needs":[]}

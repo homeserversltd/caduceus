@@ -7,12 +7,10 @@ pub mod profile_routes {
 #[path = "thyrsus/support.rs"]
 pub(crate) mod thyrsus_support;
 include!(concat!(env!("OUT_DIR"), "/selected_leaves.rs"));
-#[cfg(leaf_cartridges_admit)]
-pub use leaf_cartridges_admit as admit_cartridge;
 #[cfg(leaf_network_device_annotate)]
 pub use leaf_network_device_annotate as annotate_device;
 #[cfg(leaf_portals_admit)]
-pub use leaf_portals_admit as admit_portal;
+pub use crate::routes::issue_certificate as admit_portal;
 #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
 #[path = "cartridges/support/cartridges_shared.rs"]
 pub mod cartridges_shared;
@@ -28,7 +26,7 @@ pub mod cartridges_shared;
 #[path = "xenia/support/index.rs"]
 pub mod xenia_support;
 #[cfg(leaf_exousia_change_pin)]
-pub use leaf_exousia_change_pin as change_pin;
+pub use crate::shared::attendance as change_pin;
 #[cfg(leaf_network_device_claim)]
 pub use leaf_network_device_claim as claim_device_identity;
 #[cfg(leaf_settings_appearance)]
@@ -39,8 +37,6 @@ pub use leaf_settings_datetime as change_datetime;
 pub use leaf_settings_default_apps as change_default_apps;
 #[cfg(leaf_settings_display)]
 pub use leaf_settings_display as change_display;
-#[cfg(leaf_settings_input)]
-pub use leaf_settings_input as change_input;
 #[cfg(leaf_settings_notifications)]
 pub use leaf_settings_notifications as change_notifications;
 #[cfg(leaf_settings_sound)]
@@ -93,8 +89,6 @@ pub use leaf_appliance_name as name_device;
 pub use leaf_cartridges_list as list_cartridges;
 #[cfg(leaf_network_bandwidth_measure)]
 pub use leaf_network_bandwidth_measure as measure_bandwidth;
-#[cfg(leaf_network_device_list)]
-pub use leaf_network_device_list as list_network_devices;
 #[cfg(leaf_network_tailnet)]
 pub use leaf_network_tailnet as manage_tailnet;
 #[cfg(leaf_network_vpn)]
@@ -112,8 +106,6 @@ pub mod read_logs;
 
 #[cfg(leaf_appliance_report)]
 pub use leaf_appliance_report as report_health;
-#[cfg(leaf_cartridges_remove)]
-pub use leaf_cartridges_remove as remove_cartridge;
 #[path = "appliance/report/support/report_identity/index.rs"]
 pub mod report_identity;
 #[cfg(leaf_portals_deploy)]

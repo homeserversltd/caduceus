@@ -1,4 +1,5 @@
 {
+  "http_door": false,
   "namespace": "exousia/change-pin",
   "admittance": "open",
   "flags": {},

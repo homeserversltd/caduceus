@@ -1,1 +1,1 @@
-{"namespace":"config","admittance":"open","flags":{},"serve":[],"commands":["config path","config show","config get","config set","config patch"],"needs":["all"]}
+{"http_door":false,"namespace":"config","admittance":"open","flags":{},"serve":[],"commands":["config path","config show","config get","config set","config patch"],"needs":["all"]}
