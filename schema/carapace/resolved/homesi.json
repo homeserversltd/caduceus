@@ -135,6 +135,7 @@
     "face/volume",
     "face/workspace",
     "hermes",
+    "hermes/assistant/status",
     "hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner",
     "hermes/git-identity/set-the-git-author-name-and-email-for-hermes-and-owner",
     "hermes/kanban/beat",

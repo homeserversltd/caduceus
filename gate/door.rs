@@ -676,15 +676,23 @@ async fn dispatch(
     }
     deed.attempted = true;
     let (mut receipt, crossed_stop, crossing_refused) = if is_chord {
-        let receipt = crate::gate::snake::execute_native_chord(
+        let result = crate::gate::snake::execute_native_chord(
             namespace, serve, finally, &envelope, chord_receipt_schema.expect("chord schema selected"), deadline,
-        ).await.map_err(|signal| DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal).after_attempt())?;
+        ).await;
+        if namespace == "hermes/kanban/manager" && payload.get("position").is_some_and(|v| !v.is_null()) {
+            crate::shared::hermes_assistant::refresh_now();
+        }
+        let receipt = result.map_err(|signal| DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal).after_attempt())?;
         (receipt, None, false)
     } else {
         let bounded_timeout = deadline.min(MAX_CROSSING_DEADLINE);
-        let crossing = crate::gate::snake::execute_ordered_serve_with_timeout(
+        let result = crate::gate::snake::execute_ordered_serve_with_timeout(
             serve, &envelope, Some(bounded_timeout),
-        ).await.map_err(|signal| DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal).after_attempt())?;
+        ).await;
+        if namespace == "hermes/model/set-hermes-local-brain" {
+            crate::shared::hermes_assistant::refresh_now();
+        }
+        let crossing = result.map_err(|signal| DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal).after_attempt())?;
         let crossing_ok = crossing.get("ok").and_then(Value::as_bool) == Some(true);
         let crossed_stop = crossing.get("crossedStop").and_then(Value::as_str).map(ToOwned::to_owned);
         let receipt = crossing.get("receiptPayload").cloned().ok_or_else(|| {

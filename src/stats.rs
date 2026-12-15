@@ -255,6 +255,10 @@ pub(crate) fn open_db() -> Result<&'static Mutex<Connection>, String> {
     }
 }
 
+pub(crate) fn existing_db() -> Option<&'static Mutex<Connection>> {
+    DATABASE.get().and_then(|result| result.as_ref().ok())
+}
+
 fn open_db_once() -> Result<Connection, String> {
     let path = db_path();
     if let Some(parent) = path.parent() {
@@ -289,6 +293,8 @@ fn open_db_once() -> Result<Connection, String> {
     c.execute_batch("CREATE TABLE IF NOT EXISTS harmonia_check (id INTEGER PRIMARY KEY CHECK(id=1), checked_at INTEGER NOT NULL, answer TEXT NOT NULL);")
         .map_err(|e| e.to_string())?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS local_ai_library (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, facts TEXT NOT NULL, answer TEXT NOT NULL, updated_at INTEGER NOT NULL);")
+        .map_err(|e| e.to_string())?;
+    c.execute_batch("CREATE TABLE IF NOT EXISTS hermes_assistant (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, updated_at INTEGER NOT NULL, model_ok INTEGER NOT NULL, use_local_brain INTEGER, provider TEXT, model TEXT, base_url TEXT, auth_present INTEGER, saved_config_present INTEGER, brain_slot_model TEXT, model_signal TEXT, kanban_ok INTEGER NOT NULL, kanban_position TEXT, dispatch_in_gateway INTEGER, routine_enabled INTEGER, kanban_signal TEXT);")
         .map_err(|e| e.to_string())?;
     c.execute_batch(
         "CREATE TABLE IF NOT EXISTS power_calibration (
@@ -3122,6 +3128,7 @@ fn collect_loop(
         let indicator_pokes = INDICATOR_POKE_MASK.swap(0, Ordering::AcqRel) as u32;
         pulse_update_check();
         crate::shared::local_ai_library::warm_once();
+        crate::shared::hermes_assistant::warm_once();
         if indicator_pokes != 0 {
             indicators.wake(indicator_pokes);
         }
@@ -3409,7 +3416,7 @@ pub fn current() -> Result<String, String> {
         row.as_ref().map(|(checked_at, answer)| json!({"checked_at": checked_at, "answer": answer}))))
         .unwrap_or(Value::Null);
     if let Some(end) = sample.rfind('}') {
-        sample.insert_str(end, &format!(",\"update\":{update},\"local_ai_library\":{}", crate::shared::local_ai_library::sample()));
+        sample.insert_str(end, &format!(",\"update\":{update},\"local_ai_library\":{},\"hermes_assistant\":{}", crate::shared::local_ai_library::sample(), crate::shared::hermes_assistant::sample()));
     }
     Ok(sample)
 }

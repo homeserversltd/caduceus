@@ -1,0 +1,12 @@
+{
+  "namespace": "hermes/assistant/status",
+  "admittance": "open",
+  "flags": {},
+  "http_method": "GET",
+  "administrative": false,
+  "mutation_allowed": false,
+  "profiles": ["homesi"],
+  "needs": ["hermes"],
+  "serve": [],
+  "commands": []
+}
