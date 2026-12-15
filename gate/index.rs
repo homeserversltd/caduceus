@@ -96,8 +96,7 @@ pub(crate) fn roster_allows(method: &str, path: &str) -> Result<bool, String> {
                     matches!(
                         action,
                         "status" | "start" | "stop" | "restart" | "enable" | "disable"
-                    ) && (path.starts_with("/api/v1/service/")
-                        || path.starts_with("/api/v1/appliance/service/"))
+                    ) && path.starts_with("/api/v1/appliance/service/")
                         && path.ends_with(&format!("/{action}"))
                 }))
     }))

@@ -8,8 +8,4 @@ pub fn register(router: axum::Router) -> axum::Router {
             "/api/v1/appliance/service/:service/disable",
             axum::routing::post(crate::routes::appliance_support::registered_service_disable_route),
         )
-        .route(
-            "/api/v1/service/:service/disable",
-            axum::routing::post(crate::routes::appliance_support::registered_service_disable_route),
-        )
 }
