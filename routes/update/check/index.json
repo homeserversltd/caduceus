@@ -1,1 +1,1 @@
-{"namespace":"update/check","admittance":"open","flags":{},"serve":[],"commands":["update check"],"needs":["all"]}
+{"http_door":false,"namespace":"update/check","admittance":"open","flags":{},"serve":[],"commands":["update check"],"needs":["all"]}

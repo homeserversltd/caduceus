@@ -1,4 +1,5 @@
 {
+  "http_door": false,
   "namespace": "settings/shortcuts",
   "admittance": "open",
   "flags": {},

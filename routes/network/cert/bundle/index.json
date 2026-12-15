@@ -1,4 +1,5 @@
 {
+  "http_door": false,
   "namespace": "network/cert/bundle",
   "admittance": "open",
   "flags": {},

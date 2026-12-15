@@ -1,1 +1,1 @@
-{"namespace":"interactables/:id/run","admittance":"open","flags":{},"serve":[],"commands":["interactable run"],"needs":["all"]}
+{"http_door":false,"namespace":"interactables/:id/run","admittance":"open","flags":{},"serve":[],"commands":["interactable run"],"needs":["all"]}

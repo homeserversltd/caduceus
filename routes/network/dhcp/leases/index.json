@@ -1,1 +1,1 @@
-{"namespace":"network/dhcp/leases","admittance":"open","flags":{},"serve":[],"commands":["network dhcp leases"],"needs":["kea"]}
+{"http_door":false,"namespace":"network/dhcp/leases","admittance":"open","flags":{},"serve":[],"commands":["network dhcp leases"],"needs":["kea"]}

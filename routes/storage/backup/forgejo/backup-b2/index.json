@@ -1,4 +1,5 @@
 {
+  "http_door": false,
   "namespace": "storage/backup/forgejo/backup-b2",
   "admittance": "open",
   "flags": {},

@@ -1,1 +1,1 @@
-{"namespace":"exousia/validate","admittance":"open","flags":{},"serve":[{"snake":"exousia/verify","verb":["exousia","verify"]}],"commands":["admin admittance validate"],"needs":["all"]}
+{"http_door":false,"namespace":"exousia/validate","admittance":"open","flags":{},"serve":[{"snake":"exousia/verify","verb":["exousia","verify"]}],"commands":["admin admittance validate"],"needs":["all"]}

@@ -1,1 +1,1 @@
-{"namespace":"log/tail","admittance":"open","flags":{},"serve":[],"commands":["hyalos tail"],"needs":["all"],"administrative":true}
+{"http_door":false,"namespace":"log/tail","admittance":"open","flags":{},"serve":[],"commands":["hyalos tail"],"needs":["all"],"administrative":true}
