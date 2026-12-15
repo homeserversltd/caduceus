@@ -95,12 +95,16 @@ fn update_timer_name() -> Result<String, String> {
         .ok_or_else(|| "caduceus-update-timer-missing".to_string())
 }
 
-const UPDATE_SERVICE_BAND: &str = "update/service";
-
 pub(crate) fn service_bound(value: &Value) -> bool {
     value.get("schema").and_then(Value::as_str) == Some("caduceus.staff.receipt.v1")
-        && value.pointer("/stop/noun").and_then(Value::as_str) == Some("update")
-        && value.pointer("/stop/verb").and_then(Value::as_str) == Some("service")
+        && matches!(
+            (
+                value.pointer("/stop/noun").and_then(Value::as_str),
+                value.pointer("/stop/verb").and_then(Value::as_str),
+            ),
+            (Some("update"), Some("service"))
+                | (Some("update/service"), Some("status" | "on" | "off" | "toggle"))
+        )
 }
 
 pub(crate) fn service_native(action: &str, signal: &str, attempted: bool, step: &str) -> Value {
@@ -121,7 +125,7 @@ pub(crate) fn service_native(action: &str, signal: &str, attempted: bool, step: 
 
 fn update_service_receipt(action: &str) -> (Value, bool) {
     match crate::gate::snake::crossing_path_with_timeout(
-        UPDATE_SERVICE_BAND, &json!({"action": action}), std::time::Duration::from_secs(30),
+        &format!("update/service/{action}"), &json!({}), std::time::Duration::from_secs(30),
     ) {
         Ok(walked) => match walked.get("receiptPayload") {
             Some(receipt) if receipt.is_object() => (receipt.clone(), true),
@@ -186,6 +190,11 @@ fn timer_state(receipt: &Value) -> Option<String> {
         .get("output")
         .and_then(Value::as_str)
         .and_then(active_state_from_output)
+        .or_else(|| {
+            receipt.get("active").and_then(Value::as_bool).map(|active| {
+                if active { "active" } else { "inactive" }.to_string()
+            })
+        })
 }
 
 pub fn service_status_json() -> Result<Value, String> {
@@ -236,8 +245,8 @@ pub fn service_toggle_json(state: &str, rest: &[String]) -> Result<Value, String
             "attempt": {"attempted": false, "step": "dry-run"},
             "final_receipt": {"ok": true, "firstMissingSignal": "none"},
             "could_change_to": {
-                "band": UPDATE_SERVICE_BAND,
-                "stdinPayload": {"action": state}
+                "band": format!("update/service/{state}"),
+                "stdinPayload": {}
             }
         }));
     }
