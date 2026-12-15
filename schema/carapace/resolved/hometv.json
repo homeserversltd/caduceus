@@ -120,6 +120,7 @@
     "face/launcher-cache",
     "face/meter",
     "face/screenshot",
+    "face/settings-relaunch",
     "face/volume",
     "face/workspace",
     "interactables",
