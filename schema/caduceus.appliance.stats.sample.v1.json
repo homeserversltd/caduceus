@@ -168,6 +168,7 @@
     "tailscale": {"type": "object"},
     "internet": {
       "type": "object",
+      "description": "A non-sovereign status indicates a locally connected route outside the HomeServer gateway seat, not end-to-end internet reachability.",
       "properties": {
         "source": {
           "type": ["string", "null"],

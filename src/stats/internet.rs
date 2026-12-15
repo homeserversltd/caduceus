@@ -124,10 +124,23 @@ pub(super) fn is_gateway() -> bool {
 
 pub(super) async fn pull_house() -> InternetObservation {
     let mut cache = HOUSE_CACHE.lock().await;
-    // Read the seat after entering the gate, so waiting callers use current Ruyi.
-    let Some(seat) = house_seat(&perspective()) else {
+    // Check the current route before accepting a cached house observation.
+    let gateway = default_gateway();
+    let seat = house_seat(&perspective());
+    let Some(seat) = seat.filter(|seat| gateway == Some(seat.0)) else {
         *cache = None;
-        return InternetObservation::unavailable("caduceus-stats-internet-no-gateway-seat");
+        let mut observation = tokio::task::spawn_blocking(gateway::snapshot_once)
+            .await
+            .unwrap_or_else(|_| InternetObservation {
+                ts: now_ts(),
+                status: None,
+                source: Some("netlink"),
+                first_missing_signal: named_signal("caduceus-stats-internet-netlink-unavailable"),
+            });
+        if observation.status.as_deref() == Some("connected") {
+            observation.status = Some("non-sovereign".to_owned());
+        }
+        return observation;
     };
     if let Some(entry) = cache.as_ref() {
         if entry.seat == seat && entry.observed_at.elapsed() < entry.ttl {

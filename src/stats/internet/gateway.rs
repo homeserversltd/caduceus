@@ -74,6 +74,7 @@ const MAX_TRACKED_ROWS: usize = 65_536;
 const RECONNECT_MIN: Duration = Duration::from_millis(250);
 const RECONNECT_MAX: Duration = Duration::from_secs(30);
 const UNAVAILABLE_SIGNAL: &str = "caduceus-stats-internet-netlink-unavailable";
+const SNAPSHOT_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Owns the worker's cancellation descriptor and joins the worker on drop.
 pub(in crate::stats::indicators) struct Gateway {
@@ -139,7 +140,7 @@ fn worker_loop(publish: impl Fn(InternetObservation), cancel: OwnedFd) {
         if cancel_requested(&cancel).unwrap_or(true) {
             return;
         }
-        match connect_and_seed(&cancel) {
+        match connect_and_seed(&cancel, None) {
             Ok(None) => return,
             Err(_) => {
                 publish(unavailable());
@@ -182,6 +183,36 @@ fn unavailable() -> InternetObservation {
         status: None,
         source: Some("netlink"),
         first_missing_signal: named_signal(UNAVAILABLE_SIGNAL),
+    }
+}
+
+/// Seed once on demand; no subscriber survives the returned observation.
+pub(super) fn snapshot_once() -> InternetObservation {
+    let deadline = Instant::now() + SNAPSHOT_TIMEOUT;
+    let raw = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
+    if raw < 0 {
+        return unavailable();
+    }
+    let cancel = unsafe { OwnedFd::from_raw_fd(raw) };
+    match connect_and_seed(&cancel, Some(deadline)) {
+        Ok(Some((socket, state))) => {
+            let observation = state.observation();
+            drop(socket);
+            if check_deadline(Some(deadline)).is_ok() {
+                observation
+            } else {
+                unavailable()
+            }
+        }
+        _ => unavailable(),
+    }
+}
+
+fn check_deadline(deadline: Option<Instant>) -> io::Result<()> {
+    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+        Err(io::Error::new(io::ErrorKind::TimedOut, "rtnetlink snapshot deadline"))
+    } else {
+        Ok(())
     }
 }
 
@@ -236,7 +267,7 @@ fn cancel_requested(cancel: &OwnedFd) -> io::Result<bool> {
 }
 
 /// Poll has no healthy-path timeout. The eventfd is always checked first.
-fn wait_for_socket(socket: &OwnedFd, cancel: &OwnedFd) -> io::Result<bool> {
+fn wait_for_socket(socket: &OwnedFd, cancel: &OwnedFd, deadline: Option<Instant>) -> io::Result<bool> {
     let mut descriptors = [
         libc::pollfd {
             fd: cancel.as_raw_fd(),
@@ -250,13 +281,24 @@ fn wait_for_socket(socket: &OwnedFd, cancel: &OwnedFd) -> io::Result<bool> {
         },
     ];
     loop {
-        let result = unsafe { libc::poll(descriptors.as_mut_ptr(), descriptors.len() as _, -1) };
+        check_deadline(deadline)?;
+        let timeout = deadline.map_or(-1, |end| {
+            end.saturating_duration_since(Instant::now())
+                .as_millis()
+                .saturating_add(1)
+                .min(i32::MAX as u128) as i32
+        });
+        let result = unsafe { libc::poll(descriptors.as_mut_ptr(), descriptors.len() as _, timeout) };
         if result < 0 {
             let error = io::Error::last_os_error();
             if error.kind() == io::ErrorKind::Interrupted {
                 continue;
             }
             return Err(error);
+        }
+        check_deadline(deadline)?;
+        if result == 0 {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "rtnetlink snapshot deadline"));
         }
         if descriptors[0].revents != 0 {
             return Ok(false);
@@ -504,7 +546,8 @@ fn parse_done(message: Message<'_>) -> io::Result<()> {
     Ok(())
 }
 
-fn connect_and_seed(cancel: &OwnedFd) -> io::Result<Option<(OwnedFd, State)>> {
+fn connect_and_seed(cancel: &OwnedFd, deadline: Option<Instant>) -> io::Result<Option<(OwnedFd, State)>> {
+    check_deadline(deadline)?;
     let socket = route_socket()?;
     let mut state = State::default();
     let mut pending = VecDeque::<Vec<u8>>::new();
@@ -513,6 +556,7 @@ fn connect_and_seed(cancel: &OwnedFd) -> io::Result<Option<(OwnedFd, State)>> {
     // Subscription is already active here. Each query waits for its own DONE
     // before the next begins, so replies cannot be confused across dump kinds.
     for (index, request) in DUMPS.iter().copied().enumerate() {
+        check_deadline(deadline)?;
         if cancel_requested(cancel)? {
             return Ok(None);
         }
@@ -520,7 +564,7 @@ fn connect_and_seed(cancel: &OwnedFd) -> io::Result<Option<(OwnedFd, State)>> {
         send_dump(&socket, request, sequence)?;
         let mut complete = false;
         while !complete {
-            if !wait_for_socket(&socket, cancel)? {
+            if !wait_for_socket(&socket, cancel, deadline)? {
                 return Ok(None);
             }
             let Some(datagram) = receive_datagram(&socket)? else {
@@ -531,6 +575,7 @@ fn connect_and_seed(cancel: &OwnedFd) -> io::Result<Option<(OwnedFd, State)>> {
             }
             let mut done_in_packet = false;
             visit_datagram(&datagram, |message| {
+                check_deadline(deadline)?;
                 if message.kind == NLMSG_NOOP {
                     return Ok(());
                 }
@@ -593,9 +638,11 @@ fn connect_and_seed(cancel: &OwnedFd) -> io::Result<Option<(OwnedFd, State)>> {
     // both queues retain kernel receive order, delete/new races resolve to the
     // latest event; loss or an ambiguous delete forces a fresh connection.
     while let Some(raw) = pending.pop_front() {
+        check_deadline(deadline)?;
         apply_notification(&mut state, &raw)?;
     }
     loop {
+        check_deadline(deadline)?;
         if cancel_requested(cancel)? {
             return Ok(None);
         }
@@ -603,6 +650,7 @@ fn connect_and_seed(cancel: &OwnedFd) -> io::Result<Option<(OwnedFd, State)>> {
             break;
         };
         visit_datagram(&datagram, |message| {
+            check_deadline(deadline)?;
             if message.kind == NLMSG_NOOP {
                 return Ok(());
             }
@@ -675,7 +723,7 @@ fn watch_session(
     publish: &dyn Fn(InternetObservation),
 ) -> io::Result<bool> {
     loop {
-        if !wait_for_socket(socket, cancel)? {
+        if !wait_for_socket(socket, cancel, None)? {
             return Ok(false);
         }
         let mut changed = false;
