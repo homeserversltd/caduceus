@@ -1,0 +1,45 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "hermes/assistant/status",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "True when the cached Hermes assistant status was read."
+    },
+    "rev": {
+      "type": "integer",
+      "meaning": "The revision of the cached assistant status."
+    },
+    "as_of": {
+      "type": ["integer", "null"],
+      "meaning": "When the cached assistant status was updated, or null when unavailable."
+    },
+    "refreshing": {
+      "type": "boolean",
+      "meaning": "Whether a background refresh is in progress."
+    },
+    "model": {
+      "type": ["object", "null"],
+      "meaning": "Cached Hermes local brain facts: ok, use_local_brain, provider, model, base_url, auth_present, saved_config_present, brain_slot_model, and signal; null when unavailable."
+    },
+    "kanban": {
+      "type": ["object", "null"],
+      "meaning": "Cached Hermes kanban manager facts: ok, position, dispatch_in_gateway, routine_enabled, and signal; null when unavailable."
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "The status outcome signal; none on success.",
+      "enum": [
+        "none",
+        "caduceus-stats-store-unavailable",
+        "hermes-assistant-status-unavailable"
+      ]
+    }
+  }
+}
