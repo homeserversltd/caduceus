@@ -1133,6 +1133,14 @@ async fn administrative_route_gate(mut request: Request<Body>, next: middleware:
         return next.run(request).await;
     }
 
+    if matches!(request_connection(&request), Some(ConnectionInfo::Unix { uid: 0, .. })) {
+        request.headers_mut().insert(
+            INTERNAL_ADMIN_GATE_HEADER,
+            axum::http::HeaderValue::from_static("1"),
+        );
+        return next.run(request).await;
+    }
+
     let started = Instant::now();
     let (mut parts, body) = request.into_parts();
     let bytes = match to_bytes(body, ADMINISTRATIVE_REQUEST_BODY_MAX_BYTES).await {

@@ -1,0 +1,22 @@
+{
+  "namespace": "matrix/converge-the-homeserver-matrix-and-cinny-substrate",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "matrix/matrix-converge"
+    }
+  ],
+  "commands": [],
+  "needs": [],
+  "profiles": [
+    "homeserver"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/matrix/converge-the-homeserver-matrix-and-cinny-substrate",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "administrative": true,
+  "mutation_allowed": true,
+  "deadline_seconds": 1800
+}

@@ -1,0 +1,24 @@
+{
+  "namespace": "network/unbound-dns-blocklist/verify-the-unbound-blocklist-currentness",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "network/unbound-dns-blocklist/verify-the-unbound-blocklist-currentness"
+    }
+  ],
+  "commands": [],
+  "profiles": [
+    "homeserver"
+  ],
+  "needs": [
+    "unbound"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/unbound-dns-blocklist/verify-the-unbound-blocklist-currentness",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "administrative": false,
+  "mutation_allowed": false,
+  "deadline_seconds": 60
+}
