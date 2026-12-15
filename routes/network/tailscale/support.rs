@@ -291,6 +291,7 @@ fn safe_receipt(crossing: &Value, action: &str, secret: Option<&str>) -> Option<
     }
     let mut answer = receipt.clone();
     let fields = answer.as_object_mut()?;
+    fields.insert("stop".to_string(), json!({"noun": "network/tailscale", "verb": action}));
     if crate::routes::leaf_schema::accepts(SCHEMA, &projected) {
         fields.entry("face").or_insert(projected);
     }

@@ -111,11 +111,17 @@ async fn firewall_invoke_http(
     command: &str,
     intent: Value,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let observed = intent.get("action").and_then(Value::as_str) == Some("observed");
     let result = crate::gate::blocking_task(command, move || firewall::invoke(intent))
         .await
         .map_err(|(status, Json(body))| (status, Json(serde_json::json!(body))))?;
     result
-        .map(Json)
+        .map(|mut value| {
+            if observed && value.get("schema").and_then(Value::as_str) == Some("caduceus.staff.receipt.v1") {
+                value["stop"] = serde_json::json!({"noun": "network/firewall", "verb": "observed"});
+            }
+            Json(value)
+        })
         .map_err(|value| (firewall_status(&value), Json(value)))
 }
 

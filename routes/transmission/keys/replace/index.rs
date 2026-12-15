@@ -112,7 +112,7 @@ fn safe_signal(value: Option<&Value>, ok: bool) -> String {
 
 fn safe_receipt(crossing: &Value) -> Option<Value> {
     let receipt = crossing.get("receiptPayload")?;
-    if !crate::routes::leaf_schema::bound(receipt, "transmission/keys") {
+    if !crate::routes::leaf_schema::bound(receipt, "network/transmission-service-keys/set-the-username-and-password-of-a-transmission-service-other-than-the-daemon") {
         return None;
     }
     let crossing_ok = crossing.get("ok").and_then(Value::as_bool) == Some(true);

@@ -46,7 +46,7 @@ async fn down_route(
                 out.insert("steps".into(), Value::Array(rows.clone()));
             }
         }
-    } else if !crate::routes::leaf_schema::bound(&receipt, "transmission/down") {
+    } else if !crate::routes::leaf_schema::bound(&receipt, CROSSING) {
         // A receipt answers whole with the door's verdict beside, which
         // mutation_status reads as 503; an answer that is not an object is no
         // receipt, so the door keeps naming the desync itself.
@@ -58,6 +58,8 @@ async fn down_route(
         };
         out.entry("doorSignal")
             .or_insert_with(|| Value::String("caduceus-schema-desync".into()));
+    } else {
+        receipt["stop"] = serde_json::json!({"noun": "transmission", "verb": "down"});
     }
 
     Ok((crate::gate::mutation_status(&receipt), Json(receipt)))
