@@ -1,5 +1,5 @@
 //! Last explicit SMART observation. Reads never initialize the statistics store.
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::params;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -39,8 +39,12 @@ pub(crate) fn record(receipt: &Value) -> Option<String> {
 }
 
 pub(crate) fn lookup_all() -> BTreeMap<String, Value> {
+    // Never lazily open a WAL database on a read: even a SQLite read-only
+    // connection can create a missing -shm file during recovery. The sampler
+    // opens the shared connection outside the request path.
+    let Some(database) = super::existing_db() else { return BTreeMap::new(); };
+    let Ok(db) = database.lock() else { return BTreeMap::new(); };
     let read = || -> rusqlite::Result<BTreeMap<String, Value>> {
-        let db = Connection::open_with_flags(super::db_path(), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         let mut stmt = db.prepare("SELECT drive_key,status,smart_supported,smart_passed,temperature_c,power_on_hours,reallocated_sectors,io_error_count,summary,checked_at,whole_disk FROM disk_health_last ORDER BY checked_at, drive_key")?;
         let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(10)?, json!({
             "status": row.get::<_, String>(1)?, "smartSupported": row.get::<_, bool>(2)?,
@@ -53,7 +57,7 @@ pub(crate) fn lookup_all() -> BTreeMap<String, Value> {
         let mut by_disk = BTreeMap::new();
         for row in rows {
             let (drive_key, disk, value) = row?;
-            by_disk.insert(format!("dev:{disk}"), value.clone());
+            by_disk.insert(format!("disk:{disk}"), value.clone());
             by_key.insert(drive_key, value);
         }
         for (disk, value) in by_disk {
@@ -65,8 +69,10 @@ pub(crate) fn lookup_all() -> BTreeMap<String, Value> {
 }
 
 pub(crate) fn from_map<'a>(rows: &'a BTreeMap<String, Value>, serial: Option<&str>, whole_disk: Option<&str>) -> Option<&'a Value> {
-    key(serial, None).and_then(|k| rows.get(&k))
+    let serial_key = key(serial, None);
+    serial_key.as_ref().and_then(|k| rows.get(k))
         .or_else(|| key(None, whole_disk).and_then(|k| rows.get(&k)))
+        .or_else(|| serial_key.is_none().then(|| whole_disk.and_then(|d| rows.get(&format!("disk:{d}")))).flatten())
 }
 
 pub(crate) fn lookup(serial: Option<&str>, whole_disk: Option<&str>) -> Option<Value> {
