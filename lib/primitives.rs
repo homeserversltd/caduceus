@@ -1419,7 +1419,10 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 if !crate::routes::leaf_schema::bound(&receipt, "storage/disk/health") {
                     return Err("caduceus-staff-invalid-receipt".into());
                 }
-                if crossed["ok"].as_bool() == Some(true) && receipt["ok"].as_bool() == Some(true) {
+                if crossed["ok"].as_bool() != Some(true) {
+                    return Err("caduceus-agathodaimon-refused".to_string());
+                }
+                if receipt["ok"].as_bool() == Some(true) {
                     receipt["checkedAt"] = serde_json::json!(crate::stats::disk_health::record(&receipt));
                 }
                 Ok(receipt)

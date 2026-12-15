@@ -55,6 +55,7 @@ pub(crate) fn read_card() -> Value {
         Some(receipt)
     }).unwrap_or_else(unavailable);
     card["lastCopy"] = last_copy().unwrap_or(Value::Null);
+    card["health"] = json!("unknown");
     card["healthCheckedAt"] = Value::Null;
     if card["present"].as_bool() == Some(true) {
         let mut serial = card["serial"].as_str().map(str::to_owned);
