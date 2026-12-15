@@ -23,6 +23,7 @@
     "reallocatedSectors": {"type": ["integer", "null"], "meaning": "SMART reallocated sector count, or null when unavailable."},
     "ioErrorCount": {"type": ["integer", "null"], "meaning": "Whole-disk I/O error count from sysfs when readable, independently of SMART; otherwise null."},
     "summary": {"type": "string", "meaning": "Plain-language summary of the SMART result and any observed I/O errors."},
+    "checkedAt": {"type": ["string", "null"], "format": "date-time", "meaning": "UTC RFC3339 timestamp when this health check was recorded in stats.sqlite3, or null."},
     "firstMissingSignal": {
       "type": "string",
       "meaning": "First refusal or observation command failure; none for a completed lookup, including a failed SMART result or a drive that does not expose SMART.",

@@ -49,6 +49,9 @@
       "type": "boolean",
       "meaning": "A partition labelled homeserver-backup-nas is attached and mounted at /mnt/nas_backup."
     },
+    "serial": {"type": ["string", "null"], "maxLength": 128, "meaning": "Whole-disk serial number, or null when unobserved."},
+    "wholeDisk": {"type": ["string", "null"], "maxLength": 133, "meaning": "Whole-disk /dev path, or null when unobserved."},
+    "healthCheckedAt": {"type": ["string", "null"], "format": "date-time", "meaning": "UTC RFC3339 timestamp of the cached SMART health check joined by the Caduceus door, or null."},
     "model": {
       "type": ["string", "null"],
       "meaning": "Drive model, or null when unobserved.",

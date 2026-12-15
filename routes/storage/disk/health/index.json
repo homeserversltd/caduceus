@@ -2,7 +2,7 @@
   "namespace": "storage/disk/health",
   "admittance": "open",
   "flags": {},
-  "serve": [{"snake": "storage/disk/health"}],
+  "serve": [{"rust": "storage_disk_health_cached"}],
   "commands": ["storage disk health"],
   "needs": ["all"],
   "profiles": ["homeserver", "homesi", "specula"],

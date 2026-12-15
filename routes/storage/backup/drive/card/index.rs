@@ -38,7 +38,7 @@ fn unavailable() -> Value {
     json!({"schema": DECLARATION["receipt"], "stop": {"noun": "storage/backup/drive", "verb": "card"},
         "ok": false, "box": null, "present": false, "model": null, "sizeBytes": null,
         "usedBytes": null, "freeBytes": null, "health": "unknown", "readErrors": null,
-        "transport": null, "lastCopy": null, "firstMissingSignal": "backup-drive-card-unavailable",
+        "transport": null, "lastCopy": null, "healthCheckedAt": null, "firstMissingSignal": "backup-drive-card-unavailable",
         "observed": null, "could_change_to": null, "attempt": {"attempted": true},
         "final_receipt": {"ok": false, "firstMissingSignal": "backup-drive-card-unavailable"}})
 }
@@ -55,6 +55,24 @@ pub(crate) fn read_card() -> Value {
         Some(receipt)
     }).unwrap_or_else(unavailable);
     card["lastCopy"] = last_copy().unwrap_or(Value::Null);
+    card["healthCheckedAt"] = Value::Null;
+    if card["present"].as_bool() == Some(true) {
+        let mut serial = card["serial"].as_str().map(str::to_owned);
+        let mut disk = card["wholeDisk"].as_str().map(str::to_owned);
+        #[cfg(leaf_storage_disk_census)]
+        if serial.is_none() && disk.is_none() {
+            if let Ok(census) = crate::stats::disk_census::current() {
+                if let Some(device) = census["devices"].as_array().and_then(|devices| devices.iter().find(|d| d["mountpoint"].as_str() == Some("/mnt/nas_backup"))) {
+                    serial = device["serial"].as_str().map(str::to_owned);
+                    disk = device["name"].as_str().map(|name| format!("/dev/{name}"));
+                }
+            }
+        }
+        if let Some(health) = crate::stats::disk_health::lookup(serial.as_deref(), disk.as_deref()) {
+            card["health"] = json!(match health["status"].as_str() { Some("passed") => "passed", Some("failed") => "failed", _ => "unknown" });
+            card["healthCheckedAt"] = health["checkedAt"].clone();
+        }
+    }
     card
 }
 

@@ -92,6 +92,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "storage/keyman-vault/status-the-keyman-vault-key-state",
     "storage/backup/ledger",
     "storage_backup_drive_card_read",
+    "storage_disk_health_cached",
     "storage/nas/prefire",
     "storage/nas/drives",
     "storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
@@ -325,6 +326,8 @@ enum NativeCommand {
     BackupLedger,
     #[cfg(leaf_storage_backup_drive_card)]
     BackupDriveCardRead,
+    #[cfg(leaf_storage_disk_health)]
+    DiskHealthCached,
     #[cfg(leaf_storage_nas_prefire)]
     NasPrefire,
     #[cfg(leaf_keyman_create_key)]
@@ -853,6 +856,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "storage/backup/ledger" => Some(NativeCommand::BackupLedger),
         #[cfg(leaf_storage_backup_drive_card)]
         "storage_backup_drive_card_read" => Some(NativeCommand::BackupDriveCardRead),
+        #[cfg(leaf_storage_disk_health)]
+        "storage_disk_health_cached" => Some(NativeCommand::DiskHealthCached),
         #[cfg(leaf_storage_nas_prefire)]
         "storage/nas/prefire" => Some(NativeCommand::NasPrefire),
         #[cfg(leaf_keyman_create_key)]
@@ -1404,6 +1409,22 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             "storage backup drive card",
             crate::routes::leaf_storage_backup_drive_card::read_card,
         ).await.map_err(|_| "caduceus-native-task-failed".to_owned()),
+        #[cfg(leaf_storage_disk_health)]
+        Some(NativeCommand::DiskHealthCached) => {
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            crate::gate::blocking_task("storage disk health", move || -> Result<serde_json::Value, String> {
+                let crossed = crate::gate::snake::crossing_path_with_timeout("storage/disk/health", &payload, std::time::Duration::from_secs(60))?;
+                let mut receipt = crossed.get("receiptPayload").cloned().filter(serde_json::Value::is_object)
+                    .ok_or_else(|| "caduceus-staff-invalid-receipt".to_string())?;
+                if !crate::routes::leaf_schema::bound(&receipt, "storage/disk/health") {
+                    return Err("caduceus-staff-invalid-receipt".into());
+                }
+                if crossed["ok"].as_bool() == Some(true) && receipt["ok"].as_bool() == Some(true) {
+                    receipt["checkedAt"] = serde_json::json!(crate::stats::disk_health::record(&receipt));
+                }
+                Ok(receipt)
+            }).await.map_err(|_| "caduceus-native-task-failed".to_owned())?
+        }
         #[cfg(leaf_storage_nas_prefire)]
         Some(NativeCommand::NasPrefire) => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);

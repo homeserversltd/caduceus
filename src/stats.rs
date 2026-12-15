@@ -26,6 +26,8 @@ use std::{
 pub(crate) mod disk_census;
 #[path = "nas_drives.rs"]
 pub(crate) mod nas_drives;
+#[path = "disk_health.rs"]
+pub(crate) mod disk_health;
 
 const RAW_RETENTION_SECONDS: i64 = 3600;
 const MINUTE_RETENTION_SECONDS: i64 = 604_800;
