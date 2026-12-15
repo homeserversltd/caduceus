@@ -1,0 +1,44 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "matrix/converge-the-homeserver-matrix-and-cinny-substrate",
+  "payload": {
+    "fields": {
+      "args": {
+        "type": "array",
+        "items": {"type": "string"},
+        "meaning": "Optional front-door arguments; [\"--check\"] requests a check."
+      }
+    },
+    "required": []
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the request succeeded."},
+    "checked": {"type": "boolean", "meaning": "Whether the substrate was checked."},
+    "changed": {"type": "boolean", "meaning": "Whether the substrate changed."},
+    "planned": {"type": "boolean", "meaning": "Whether changes were planned."},
+    "outcome": {
+      "type": "string",
+      "meaning": "Matrix and Cinny substrate result.",
+      "enum": ["current", "stale", "applied", "failed"]
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "The first missing signal; none names an unblocked result. The envelope reader names missing kernel fields in seat order, and the front door names an escaped stop exception.",
+      "enum": [
+        "invalid JSON",
+        "JSON object required",
+        "foreign envelope schema",
+        "missing envelope kernel keys: timestamp",
+        "matrix-floor-missing:agora-web-client",
+        "agathodaimon-stop-raised",
+        "none"
+      ]
+    },
+    "observed": {"type": ["array", "null"], "meaning": "Observations made by the stop, or null when unavailable.", "items": {"type": "object"}},
+    "could_change_to": {"type": ["array", "null"], "meaning": "Possible target state, or null when unavailable.", "items": {"type": "string"}},
+    "attempt": {"type": ["object", "null"], "meaning": "The attempted steps and their outcomes, or null when unavailable."},
+    "final_receipt": {"type": "object", "meaning": "The final result or stamped stop outcome."}
+  }
+}

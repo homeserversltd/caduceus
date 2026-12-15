@@ -89,7 +89,7 @@
             },
             "existing_http_policy": true,
             "attendance": true,
-            "peer_credentials": "observational/audit-only; not admission"
+            "peer_credentials": "SO_PEERCRED uid == 0 admits local root to administrative routes over /run/caduceus/staff.sock without PIN material; non-root Unix peers and TCP callers remain subject to Exousia/attendance"
           },
           "lifecycle": {
             "parent_directory": {
