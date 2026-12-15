@@ -332,6 +332,8 @@
     "storage/disk/census",
     "storage/disk/health",
     "storage/disk/wipe",
+    "storage/drive/add",
+    "storage/drive/remove",
     "storage/keyman-vault/delete-a-user-managed-key-from-the-keyman-vault-and-secrets-register",
     "storage/keyman-vault/list-the-user-managed-keys-in-the-secrets-register",
     "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note",
