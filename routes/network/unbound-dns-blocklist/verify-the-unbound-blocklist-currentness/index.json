@@ -7,7 +7,9 @@
       "snake": "network/unbound-dns-blocklist/verify-the-unbound-blocklist-currentness"
     }
   ],
-  "commands": [],
+  "commands": [
+    "staff intent"
+  ],
   "profiles": [
     "homeserver"
   ],

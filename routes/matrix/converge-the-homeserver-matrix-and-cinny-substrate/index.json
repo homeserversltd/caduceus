@@ -7,7 +7,9 @@
       "snake": "matrix/matrix-converge"
     }
   ],
-  "commands": [],
+  "commands": [
+    "staff intent"
+  ],
   "needs": [],
   "profiles": [
     "homeserver"
