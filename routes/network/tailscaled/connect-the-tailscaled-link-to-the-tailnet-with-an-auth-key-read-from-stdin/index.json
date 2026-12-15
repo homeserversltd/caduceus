@@ -4,6 +4,7 @@
   "administrative": true,
   "flags": {},
   "needs": ["tailscale"],
+  "profiles": ["homeserver", "specula"],
   "commands": ["network tailscale authkey"],
   "serve": [{"rust": "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin"}],
   "http_method": "POST",
