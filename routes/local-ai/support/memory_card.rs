@@ -57,6 +57,8 @@ fn role(slot: &str) -> Option<&'static str> {
         "embed" => Some("embedding"),
         "ear" => Some("speech-to-text"),
         "rerank" => Some("reranking"),
+        "eye" => Some("vision"),
+        "mouth" => Some("text-to-speech"),
         _ => None,
     }
 }
@@ -331,12 +333,16 @@ fn swap(slot: &str, body: &Value) -> Result<Value, Failure> {
             ));
         }
         let blocks = candidate_blocks(save, current, body)?;
-        if slot == "ear" {
+        if matches!(slot, "ear" | "eye") {
             mmproj = save.get("mmproj").cloned().unwrap_or(Value::Null);
             if !valid_file(&mmproj) {
                 return Err(failure(
                     StatusCode::UNPROCESSABLE_ENTITY,
-                    "Speech save has no paired projector on the shelf",
+                    if slot == "eye" {
+                        "Vision save has no paired projector on the shelf"
+                    } else {
+                        "Speech save has no paired projector on the shelf"
+                    },
                 ));
             }
         }
@@ -365,8 +371,8 @@ fn swap(slot: &str, body: &Value) -> Result<Value, Failure> {
     // The lever's compare-before-restore token also preserves outside changes.
     let mut tokens = Vec::new();
     let mut updates = vec![(format!("local_ai.slots.{slot}.model"), model.clone())];
-    if slot == "ear" {
-        updates.push(("local_ai.slots.ear.mmproj".into(), mmproj));
+    if matches!(slot, "ear" | "eye") {
+        updates.push((format!("local_ai.slots.{slot}.mmproj"), mmproj));
     }
     updates.extend(
         settings

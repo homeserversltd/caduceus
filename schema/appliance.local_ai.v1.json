@@ -248,6 +248,114 @@
             "lan"
           ],
           "unknown_fields_preserved": true
+        },
+        "eye": {
+          "type": "object",
+          "fields": {
+            "role": {
+              "type": "string",
+              "const": "vision"
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 255,
+              "description": "One file name on shelf; null empties the slot and stops its process."
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "ctx": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "lan": {
+              "type": "boolean"
+            },
+            "mmproj": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 255,
+              "description": "Paired projector file on shelf, or null when empty."
+            },
+            "flash_attn": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
+            "cache_type_k": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "cache_type_v": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "batch": {"type": ["integer", "null"], "minimum": 1},
+            "ubatch": {"type": ["integer", "null"], "minimum": 1},
+            "parallel": {"type": ["integer", "null"], "minimum": 1},
+            "alias": {"type": ["string", "null"], "maxLength": 128},
+            "pooling": {"type": ["string", "null"], "enum": ["none", "mean", "cls", "last", "rank", null]},
+            "reasoning": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
+            "reasoning_budget": {"type": ["integer", "null"], "minimum": -1},
+            "cache_ram": {"type": ["integer", "null"], "minimum": 0},
+            "ui": {"type": ["boolean", "null"]},
+            "host": {"type": ["string", "null"], "maxLength": 45, "format": "ipv4"}
+          },
+          "required": [
+            "role",
+            "model",
+            "port",
+            "ctx",
+            "lan"
+          ],
+          "unknown_fields_preserved": true
+        },
+        "mouth": {
+          "type": "object",
+          "fields": {
+            "role": {
+              "type": "string",
+              "const": "text-to-speech"
+            },
+            "model": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "maxLength": 255,
+              "description": "One file name on shelf; null empties the slot and stops its process."
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "ctx": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "lan": {
+              "type": "boolean"
+            },
+            "flash_attn": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
+            "cache_type_k": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "cache_type_v": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "batch": {"type": ["integer", "null"], "minimum": 1},
+            "ubatch": {"type": ["integer", "null"], "minimum": 1},
+            "parallel": {"type": ["integer", "null"], "minimum": 1},
+            "alias": {"type": ["string", "null"], "maxLength": 128},
+            "pooling": {"type": ["string", "null"], "enum": ["none", "mean", "cls", "last", "rank", null]},
+            "reasoning": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
+            "reasoning_budget": {"type": ["integer", "null"], "minimum": -1},
+            "cache_ram": {"type": ["integer", "null"], "minimum": 0},
+            "ui": {"type": ["boolean", "null"]},
+            "host": {"type": ["string", "null"], "maxLength": 45, "format": "ipv4"}
+          },
+          "required": [
+            "role",
+            "model",
+            "port",
+            "ctx",
+            "lan"
+          ],
+          "unknown_fields_preserved": true
         }
       },
       "required": [
@@ -264,9 +372,9 @@
       "shelf",
       "slots"
     ],
-    "ROUTINE": "Fixed roles brain=text-to-text, embed=embedding, ear=speech-to-text; a null model is an empty stopped slot.",
+    "ROUTINE": "Fixed roles brain=text-to-text, embed=embedding, ear=speech-to-text, rerank=reranking, eye=vision, mouth=text-to-speech; a null model is an empty stopped slot.",
     "TARGET": "/etc/appliance/config.json local_ai",
-    "FLAGS": "Optional mmproj on ear and optional EngineFlags per slot. Missing or null EngineFlags select primitive behavior; unknown fields are preserved."
+    "FLAGS": "Optional mmproj on ear and eye and optional EngineFlags per slot. Missing or null EngineFlags select primitive behavior; unknown fields are preserved."
   },
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF."
 }
