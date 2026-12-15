@@ -356,15 +356,19 @@ fn invoke_argv(
                 } else {
                     result.stdout
                 };
-                // Stats reads update-check stdout directly, rather than the
-                // invoke wrapper. Keep its payload at the top while retaining
-                // the complete answered receipt beside it.
-                if route_key == "update_check" {
+                // Direct-stdout consumers need the payload at the top while
+                // retaining the complete answered receipt beside it.
+                if matches!(route_key, "update_check" | "interactable_list" | "interactable_silence" | "interactable_unsilence") {
                     if let Ok(parsed) = serde_json::from_str::<Value>(body.trim()) {
                         if parsed.get("schema").and_then(Value::as_str) == Some("harmonia.receipt.v1") {
-                            if let Some(mut payload) = parsed.get("payload").and_then(Value::as_object).cloned() {
-                                if parsed.get("ok").and_then(Value::as_bool) == Some(false) {
+                            if let Some(mut payload) = parsed.get("payload").and_then(Value::as_object)
+                                .or_else(|| parsed.get("observed").and_then(Value::as_object)).cloned() {
+                                let receipt_ok = parsed.get("ok").and_then(Value::as_bool);
+                                let final_ok = parsed.pointer("/final_receipt/ok").and_then(Value::as_bool);
+                                if receipt_ok == Some(false) || final_ok == Some(false) {
                                     payload.insert("ok".into(), Value::Bool(false));
+                                } else if !payload.contains_key("ok") && (receipt_ok == Some(true) || final_ok == Some(true)) {
+                                    payload.insert("ok".into(), Value::Bool(true));
                                 }
                                 payload.insert("harmoniaReceipt".into(), parsed);
                                 return (if ok { 0 } else { 1 }, Value::Object(payload).to_string());
