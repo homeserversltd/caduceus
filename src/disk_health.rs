@@ -45,34 +45,21 @@ pub(crate) fn lookup_all() -> BTreeMap<String, Value> {
     let Some(database) = super::existing_db() else { return BTreeMap::new(); };
     let Ok(db) = database.lock() else { return BTreeMap::new(); };
     let read = || -> rusqlite::Result<BTreeMap<String, Value>> {
-        let mut stmt = db.prepare("SELECT drive_key,status,smart_supported,smart_passed,temperature_c,power_on_hours,reallocated_sectors,io_error_count,summary,checked_at,whole_disk FROM disk_health_last ORDER BY checked_at, drive_key")?;
-        let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(10)?, json!({
+        let mut stmt = db.prepare("SELECT drive_key,status,smart_supported,smart_passed,temperature_c,power_on_hours,reallocated_sectors,io_error_count,summary,checked_at FROM disk_health_last")?;
+        let rows = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, json!({
             "status": row.get::<_, String>(1)?, "smartSupported": row.get::<_, bool>(2)?,
             "smartPassed": row.get::<_, Option<bool>>(3)?, "temperatureC": row.get::<_, Option<i64>>(4)?,
             "powerOnHours": row.get::<_, Option<i64>>(5)?, "reallocatedSectors": row.get::<_, Option<i64>>(6)?,
             "ioErrorCount": row.get::<_, Option<i64>>(7)?, "summary": row.get::<_, String>(8)?,
             "checkedAt": row.get::<_, String>(9)?
         }))))?;
-        let mut by_key = BTreeMap::new();
-        let mut by_disk = BTreeMap::new();
-        for row in rows {
-            let (drive_key, disk, value) = row?;
-            by_disk.insert(format!("disk:{disk}"), value.clone());
-            by_key.insert(drive_key, value);
-        }
-        for (disk, value) in by_disk {
-            by_key.entry(disk).or_insert(value);
-        }
-        Ok(by_key)
+        rows.collect()
     };
     read().unwrap_or_default()
 }
 
 pub(crate) fn from_map<'a>(rows: &'a BTreeMap<String, Value>, serial: Option<&str>, whole_disk: Option<&str>) -> Option<&'a Value> {
-    let serial_key = key(serial, None);
-    serial_key.as_ref().and_then(|k| rows.get(k))
-        .or_else(|| key(None, whole_disk).and_then(|k| rows.get(&k)))
-        .or_else(|| serial_key.is_none().then(|| whole_disk.and_then(|d| rows.get(&format!("disk:{d}")))).flatten())
+    key(serial, whole_disk).and_then(|k| rows.get(&k))
 }
 
 pub(crate) fn lookup(serial: Option<&str>, whole_disk: Option<&str>) -> Option<Value> {

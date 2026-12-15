@@ -1420,6 +1420,9 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     return Err("caduceus-staff-invalid-receipt".into());
                 }
                 if crossed["ok"].as_bool() != Some(true) {
+                    if receipt["ok"].as_bool() == Some(false) {
+                        return Ok(receipt);
+                    }
                     return Err("caduceus-agathodaimon-refused".to_string());
                 }
                 if receipt["ok"].as_bool() == Some(true) {
