@@ -1,0 +1,30 @@
+{
+  "namespace": "network/bluetooth-radio/read-the-bluetooth-radio-posture-present-and-enabled",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "network/bluetooth-radio/read-the-bluetooth-radio-posture-present-and-enabled"
+    }
+  ],
+  "commands": [],
+  "needs": [
+    "all"
+  ],
+  "profiles": [
+    "homesi"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/bluetooth-radio/read-the-bluetooth-radio-posture-present-and-enabled",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "mutation_allowed": false,
+  "face_controls": [
+    {
+      "face": "Noesis",
+      "id": "bluetooth-radio",
+      "method": "GET",
+      "path": "/bluetooth/radio"
+    }
+  ]
+}

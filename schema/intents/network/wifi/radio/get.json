@@ -56,6 +56,17 @@
         }
       }
     },
+    "ethernet_connected": {
+      "type": "boolean",
+      "meaning": "Whether a non-virtual Ethernet interface is connected."
+    },
+    "ethernet_devices": {
+      "type": "array",
+      "meaning": "Connected non-virtual Ethernet interface names.",
+      "items": {
+        "type": "string"
+      }
+    },
     "firstMissingSignal": {
       "type": "string",
       "meaning": "The stop's outcome token; none when no signal is missing.",

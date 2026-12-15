@@ -170,6 +170,9 @@
     "log/tail",
     "log/write",
     "network/bandwidth/measure",
+    "network/bluetooth-radio/read-the-bluetooth-radio-posture-present-and-enabled",
+    "network/bluetooth-radio/set-the-bluetooth-radio-off",
+    "network/bluetooth-radio/set-the-bluetooth-radio-on",
     "network/cert/house-ca/status",
     "network/cert/house-ca/trust-install",
     "network/cert/status",
@@ -679,6 +682,13 @@
       "leaf": "appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds",
       "method": "GET",
       "path": "/attendance/limit"
+    },
+    {
+      "face": "Noesis",
+      "id": "bluetooth-radio",
+      "leaf": "network/bluetooth-radio/read-the-bluetooth-radio-posture-present-and-enabled",
+      "method": "GET",
+      "path": "/bluetooth/radio"
     },
     {
       "face": "Noesis",

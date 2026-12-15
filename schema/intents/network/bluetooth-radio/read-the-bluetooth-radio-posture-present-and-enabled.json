@@ -1,0 +1,68 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "network/bluetooth-radio/read-the-bluetooth-radio-posture-present-and-enabled",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "action": {
+      "type": "string",
+      "meaning": "Operation named by this stop."
+    },
+    "completed": {
+      "type": "boolean",
+      "meaning": "True when the operation completed without a refusal."
+    },
+    "present": {
+      "type": "boolean",
+      "meaning": "Whether a Bluetooth radio was observed."
+    },
+    "enabled": {
+      "type": "boolean",
+      "meaning": "Whether the Bluetooth radio is enabled."
+    },
+    "device": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Bluetooth radio device name, or null if none was observed."
+    },
+    "radios": {
+      "type": "array",
+      "meaning": "Per-radio Bluetooth rfkill posture.",
+      "items": {
+        "type": "object",
+        "fields": {
+          "device": {
+            "type": "string",
+            "meaning": "Bluetooth radio device name."
+          },
+          "rfkill": {
+            "type": "string",
+            "meaning": "The rfkill node for this radio."
+          },
+          "enabled": {
+            "type": "boolean",
+            "meaning": "Whether the radio is enabled."
+          },
+          "soft_blocked": {
+            "type": "boolean",
+            "meaning": "Whether the radio is software blocked."
+          },
+          "hard_blocked": {
+            "type": "boolean",
+            "meaning": "Whether the radio is hardware blocked."
+          }
+        }
+      }
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "The stop's outcome token; none when no signal is missing."
+    }
+  }
+}
