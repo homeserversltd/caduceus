@@ -2167,6 +2167,21 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             let refresh = ["/refresh_internet", "/flags/refresh_internet", "/target/refresh_internet",
                 "/payload/refresh_internet", "/payload/flags/refresh_internet", "/payload/target/refresh_internet"]
                 .iter().any(|path| envelope.pointer(path).and_then(serde_json::Value::as_bool) == Some(true));
+            let internet_only = ["/internet_only", "/flags/internet_only", "/target/internet_only",
+                "/payload/internet_only", "/payload/flags/internet_only", "/payload/target/internet_only",
+                // The HTTP route wraps a raw payload in its own payload envelope.
+                "/payload/payload/internet_only", "/payload/payload/flags/internet_only", "/payload/payload/target/internet_only"]
+                .iter().any(|path| envelope.pointer(path).and_then(serde_json::Value::as_bool) == Some(true));
+            if internet_only {
+                let internet = if refresh {
+                    crate::stats::indicators::refresh_internet().await
+                } else {
+                    crate::stats::indicators::internet_block()
+                };
+                let mut value = serde_json::json!({"ok": true, "internet": internet});
+                crate::shared::load_trace::enrich_json(&mut value);
+                return Ok(value);
+            }
             let result = crate::stats::current().and_then(|body| {
                 serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&body)
                     .map_err(|error| error.to_string())

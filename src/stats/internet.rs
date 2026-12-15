@@ -18,7 +18,7 @@ use tokio::{
 };
 
 const PEER_TIMEOUT: Duration = Duration::from_millis(500);
-const PEER_MAX: usize = 64 * 1024;
+const PEER_MAX: usize = 256 * 1024;
 const RECENT: Duration = Duration::from_secs(30);
 const HOUSE_TTL: Duration = Duration::from_secs(15);
 const HOUSE_RETRY: Duration = Duration::from_secs(5);
@@ -135,9 +135,12 @@ pub(super) async fn pull_house() -> InternetObservation {
         }
     }
     let observation = pull_house_from(seat.0, seat.1).await;
-    let ttl = if observation.first_missing_signal.as_deref()
-        == Some("caduceus-stats-internet-house-unreachable")
-    {
+    let ttl = if matches!(observation.first_missing_signal.as_deref(),
+        Some("caduceus-stats-internet-house-unreachable"
+            | "caduceus-stats-internet-house-timeout"
+            | "caduceus-stats-internet-house-too-large"
+            | "caduceus-stats-internet-house-malformed"
+            | "caduceus-stats-internet-house-refused")) {
         HOUSE_RETRY
     } else {
         HOUSE_TTL
@@ -162,7 +165,19 @@ async fn pull_house_from(host: Ipv4Addr, port: u16) -> InternetObservation {
     if !host.is_private() && !host.is_link_local() {
         return unreachable();
     }
-    let (value, _) = fetch_peer_stats(&host.to_string(), port).await;
+    let (value, reason) = fetch_peer_stats(&host.to_string(), port).await;
+    if value.is_none() {
+        let signal = match reason.as_deref() {
+            Some("timeout") => "caduceus-stats-internet-house-timeout",
+            Some("too-large") => "caduceus-stats-internet-house-too-large",
+            Some("malformed") => "caduceus-stats-internet-house-malformed",
+            Some(reason) if reason.starts_with("refused-") => "caduceus-stats-internet-house-refused",
+            _ => "caduceus-stats-internet-house-unreachable",
+        };
+        let mut observation = unreachable();
+        observation.first_missing_signal = named_signal(signal);
+        return observation;
+    }
     let Some(block) = value.as_ref().and_then(|value| value.get("internet")) else {
         return unreachable();
     };
@@ -243,13 +258,14 @@ pub(super) fn project(observation: &InternetObservation) -> InternetObservation 
 }
 
 /// Shared with the Ruyi roster: one native HTTP read, 500 ms including connect,
-/// write, read and EOF, and at most 64 KiB. No staff crossing or roster sweep.
+/// write, read and EOF, and at most 256 KiB. No staff crossing or roster sweep.
 pub(crate) async fn fetch_peer_stats(host: &str, port: u16) -> (Option<Value>, Option<String>) {
     let path = "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check";
     let read = async {
         let mut stream = TcpStream::connect((host, port)).await?;
         stream.set_nodelay(true)?;
-        stream.write_all(format!("POST {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").as_bytes()).await?;
+        let body = r#"{"internet_only":true}"#;
+        stream.write_all(format!("POST {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await?;
         let mut bytes = Vec::new();
         let mut buffer = [0u8; 4096];
         loop {
