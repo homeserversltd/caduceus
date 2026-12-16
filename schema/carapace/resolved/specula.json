@@ -970,6 +970,13 @@
     },
     {
       "face": "GTK",
+      "id": "gtk-rebis",
+      "leaf": "network/rebis/status",
+      "method": "PLUG",
+      "path": "gtk://rebis"
+    },
+    {
+      "face": "GTK",
       "id": "gtk-region-language",
       "leaf": "settings/region/read",
       "method": "PLUG",
