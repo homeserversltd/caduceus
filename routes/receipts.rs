@@ -769,12 +769,31 @@ fn staff_wrapper_receipt(band: &str, metadata: Value, target: Option<&Path>) -> 
     receipt
 }
 
+fn upload_clobber_enabled() -> bool {
+    crate::shared::config::get_json("tabs.upload.data.clobber")
+        .ok()
+        .and_then(|value| value.get("value").and_then(Value::as_bool))
+        .unwrap_or(false)
+}
+
 fn decorate_ingress(mut receipt: Value, target: &Path, bytes: u64) -> Value {
     if !receipt.is_object() { return receipt; }
+    // staff_wrapper_receipt returns the stop's stdout receipt itself.
+    let actual_target = receipt.get("target").and_then(Value::as_str)
+        .map(PathBuf::from).unwrap_or_else(|| target.to_path_buf());
+    let filename = receipt.get("filename").and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| actual_target.file_name().map(|name| name.to_string_lossy().into_owned()));
+    let requested_filename = receipt.get("requestedFilename").and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| target.file_name().map(|name| name.to_string_lossy().into_owned()));
+    let renamed = receipt.get("renamed").and_then(Value::as_bool).unwrap_or(false);
+    let replaced = receipt.get("replaced").and_then(Value::as_bool).unwrap_or(false);
+    let clobber = receipt.get("clobber").and_then(Value::as_bool).unwrap_or(false);
     let ok = receipt.get("ok").and_then(Value::as_bool) == Some(true)
         && receipt.get("doorSignal").is_none();
     if ok {
-        if let Err(error) = file_ingress_reflection(target, bytes) {
+        if let Err(error) = file_ingress_reflection(&actual_target, bytes) {
             // Hyalos itself reports store failures; only diagnose a rejected deed here.
             let signal = error.split_ascii_whitespace().next().unwrap_or("unknown");
             let _ = writeln!(std::io::stderr().lock(), "hyalos-upload-deed-failed: {signal:.96}");
@@ -784,7 +803,12 @@ fn decorate_ingress(mut receipt: Value, target: &Path, bytes: u64) -> Value {
     object.entry("classification").or_insert(json!("file-ingress"));
     object.entry("accepted").or_insert(json!(ok));
     object.entry("execution").or_insert(json!(if ok { "staff-snake" } else { "staff-snake-refused" }));
-    object.entry("path").or_insert(json!(target));
+    object.insert("path".into(), json!(actual_target));
+    object.insert("filename".into(), json!(filename));
+    object.insert("requestedFilename".into(), json!(requested_filename));
+    object.insert("renamed".into(), json!(renamed));
+    object.insert("replaced".into(), json!(replaced));
+    object.insert("clobber".into(), json!(clobber));
     object.entry("bytes").or_insert(json!(bytes));
     // Keep the standing field without reporting the deed's disposition to the caller.
     object.entry("hyalos").or_insert(Value::Null);
@@ -851,6 +875,9 @@ pub fn execute_spooled_file_ingress(
     object.insert("path".into(), json!(target));
     object.insert("targetPath".into(), json!(target));
     object.insert("mode".into(), json!(mode));
+    if object.get("clobber").and_then(Value::as_bool).is_none() {
+        object.insert("clobber".into(), json!(upload_clobber_enabled()));
+    }
     if let Some(uid) = supplied_uid { object.insert("uid".into(), json!(uid)); }
     if let Some(gid) = supplied_gid { object.insert("gid".into(), json!(gid)); }
     let mut staff = staff_wrapper_receipt(band, metadata, Some(target));
