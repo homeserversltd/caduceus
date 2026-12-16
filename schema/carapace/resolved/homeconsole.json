@@ -241,6 +241,7 @@
     "storage/nas-ingress-upload-session/start-a-chunked-upload-session-for-a-named-filename-total-size-and-target-directory",
     "storage/upload/ingress",
     "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it",
+    "storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off",
     "storage/vault/auto-decrypt",
     "storage/vault/open/unlock",
     "storage/vault/policy/read",
@@ -426,6 +427,7 @@
     "update service toggle",
     "update sources-reseed",
     "update status",
+    "vault auto-unlock",
     "vault unlock",
     "vpn status"
   ],

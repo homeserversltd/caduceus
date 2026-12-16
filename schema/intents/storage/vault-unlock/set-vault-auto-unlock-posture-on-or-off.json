@@ -1,0 +1,18 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off",
+  "payload": {
+    "fields": {
+      "enabled": {"type": "boolean", "meaning": "Whether to unlock the vault automatically."},
+      "passphrase": {"type": "string", "secret": true, "meaning": "Current vault passphrase, required when disabling."}
+    },
+    "required": ["enabled"]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "success": {"type": "boolean"},
+    "message": {"type": "string"},
+    "auto_unlock": {"type": "boolean"}
+  }
+}

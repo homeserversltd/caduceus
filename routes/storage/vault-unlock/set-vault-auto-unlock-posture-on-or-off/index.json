@@ -1,0 +1,15 @@
+{
+  "namespace": "storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["all"],
+  "profiles": ["homeserver", "homesi", "hometv", "homeconsole", "specula"],
+  "commands": ["vault auto-unlock"],
+  "serve": [{"rust": "storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off",
+  "body": "required",
+  "receipt": "caduceus.staff.receipt.v1",
+  "administrative": true,
+  "mutation_allowed": true
+}

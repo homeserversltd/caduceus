@@ -25,6 +25,8 @@ struct VaultSupportUnlockBody {
 struct VaultSupportAutoBody {
     enabled: bool,
     #[serde(default)]
+    passphrase: Option<String>,
+    #[serde(default)]
     flags: Option<Value>,
 }
 
@@ -126,6 +128,6 @@ pub(crate) async fn vault_auto_route(
     )?;
     Ok((
         StatusCode::OK,
-        Json(open_vault::auto_decrypt_json(body.enabled)),
+        Json(open_vault::auto_decrypt_json(body.enabled, body.passphrase.as_deref())),
     ))
 }

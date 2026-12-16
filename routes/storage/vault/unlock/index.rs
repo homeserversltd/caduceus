@@ -472,7 +472,7 @@ pub fn unlock_json(password: Option<&str>) -> Value {
         }
     }
 }
-pub fn auto_decrypt_json(enabled: bool) -> Value {
+pub fn auto_decrypt_json(enabled: bool, passphrase: Option<&str>) -> Value {
     let no_stop = |signal: &str, observed: Value, attempted: bool, mut words: Value| {
         words["schema"] = json!("caduceus.staff.receipt.v1");
         words["ok"] = json!(false);
@@ -520,6 +520,32 @@ pub fn auto_decrypt_json(enabled: bool) -> Value {
                 "auto_decrypt_enabled": auto_enabled(&cfg),
             }),
         );
+    }
+    if !enabled {
+        let Some(phrase) = passphrase.filter(|phrase| !phrase.is_empty()) else {
+            return no_stop(
+                "vault-auto-decrypt-passphrase-required",
+                json!({"mounted": true}),
+                false,
+                json!({"success": false, "message": "Enter your current vault password to disable automatic unlock.", "auto_decrypt_enabled": auto_enabled(&cfg)}),
+            );
+        };
+        let verified = crate::gate::snake::crossing_path_receipt(
+            "storage/vault/skeleton/verify", &json!({"passphrase": phrase}),
+        ).ok().is_some_and(|receipt| {
+            receipt.get("ok").and_then(Value::as_bool) == Some(true)
+                && receipt.get("matched").and_then(Value::as_bool) == Some(true)
+                && receipt.get("doorSignal").is_none()
+                && crate::routes::leaf_schema::bound(&receipt, "storage/vault/skeleton/verify")
+        });
+        if !verified {
+            return no_stop(
+                "vault-auto-decrypt-passphrase-invalid",
+                json!({"mounted": true}),
+                false,
+                json!({"success": false, "message": "The current vault password was not accepted.", "auto_decrypt_enabled": auto_enabled(&cfg)}),
+            );
+        }
     }
     if let Err(error) = read_policy(&cfg) {
         log_internal("auto-decrypt", "vault-policy-invalid");

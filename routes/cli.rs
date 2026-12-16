@@ -39,6 +39,8 @@ use crate::shared::config;
 use crate::shared::policy;
 #[path = "cli_staff.rs"]
 pub(crate) mod cli_staff;
+#[path = "cli_vault.rs"]
+mod cli_vault;
 #[cfg(any(
     leaf_settings_appearance,
     leaf_settings_datetime,
@@ -58,6 +60,13 @@ where
     S: Into<String>,
 {
     let args: Vec<String> = args.into_iter().map(Into::into).collect();
+    if args.first().is_some_and(|arg| arg == "vault") {
+        if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+            println!("caduceus vault status\ncaduceus vault unlock\ncaduceus vault auto-unlock on\ncaduceus vault auto-unlock off");
+            return 0;
+        }
+        return cli_vault::run(&args[1..]);
+    }
     if let Some(help_at) = args.iter().position(|arg| arg == "--help" || arg == "-h") {
         if help_at == 0 {
             print_help();
@@ -1092,6 +1101,10 @@ fn print_usage(args: Option<&[String]>) {
     println!("  caduceus profile show");
     println!("  caduceus profile sources reseed");
     println!("  caduceus health");
+    println!("  caduceus vault status");
+    println!("  caduceus vault unlock");
+    println!("  caduceus vault auto-unlock on");
+    println!("  caduceus vault auto-unlock off");
     println!("  caduceus logs read [--offset N] [--limit N] (Hyalos database)");
     println!("  caduceus storage categories scan");
     println!("  caduceus disk census");

@@ -136,6 +136,7 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server",
     "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server-for-the-local-engine",
     "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it",
+    "storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off",
     "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status",
     "appliance/xenia-guest-register/status-one-guest-xenos-runtime-census-by-its-id",
     "appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id",
@@ -360,6 +361,8 @@ enum NativeCommand {
     HouseCaTrustFetchLocal,
     #[cfg(leaf_storage_vault_unlock)]
     VaultUnlockOpen,
+    #[cfg(leaf_storage_vault_unlock)]
+    VaultAutoUnlock,
     #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
     XeniaList,
     #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
@@ -890,6 +893,8 @@ fn command(name: &str) -> Option<NativeCommand> {
         "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server-for-the-local-engine" => Some(NativeCommand::HouseCaTrustFetchLocal),
         #[cfg(leaf_storage_vault_unlock)]
         "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it" => Some(NativeCommand::VaultUnlockOpen),
+        #[cfg(leaf_storage_vault_unlock)]
+        "storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off" => Some(NativeCommand::VaultAutoUnlock),
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
         "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status" => Some(NativeCommand::XeniaList),
         #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
@@ -1629,6 +1634,20 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         Some(NativeCommand::HouseCaTrustFetch) => execute_house_ca_trust_fetch(envelope).await,
         #[cfg(leaf_network_cert_trust)]
         Some(NativeCommand::HouseCaTrustFetchLocal) => execute_house_ca_trust_fetch(envelope).await,
+        #[cfg(leaf_storage_vault_unlock)]
+        Some(NativeCommand::VaultAutoUnlock) => {
+            let Some(enabled) = envelope.pointer("/payload/enabled").and_then(serde_json::Value::as_bool) else {
+                return Ok(native_error("vault-auto-decrypt-enabled-required", "request-invalid"));
+            };
+            let passphrase = envelope.pointer("/payload/passphrase").and_then(serde_json::Value::as_str).map(str::to_owned);
+            crate::gate::blocking_task("vault auto-unlock", move || {
+                let mut receipt = crate::routes::open_vault::auto_decrypt_json(enabled, passphrase.as_deref());
+                if let Some(object) = receipt.as_object_mut() {
+                    object.insert("stop".into(), serde_json::json!({"noun": "storage/vault-unlock", "verb": "set-vault-auto-unlock-posture-on-or-off"}));
+                }
+                receipt
+            }).await.map_err(|_| "vault-auto-decrypt-unavailable".to_string())
+        },
         #[cfg(leaf_storage_vault_unlock)]
         Some(NativeCommand::VaultUnlockOpen) => {
             let password = envelope.pointer("/payload/password")
