@@ -11,7 +11,7 @@
   "profiles": ["homesi"],
   "needs": ["hermes"],
   "serve": [
-    {"snake": "hermes/kanban/beat", "verb": ["hermes", "kanban", "beat"]}
+    {"snake": "hermes/kanban/beat", "verb": ["kanban", "beat"]}
   ],
   "commands": ["staff intent"],
   "receipt": "caduceus.staff.receipt.v1",

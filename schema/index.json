@@ -21,6 +21,7 @@
     "caduceus.ruyi.v1": {"file": "schema/caduceus.ruyi.v1.json", "schema_version": "1.8.0"},
     "caduceus.ruyi.stream.v1": {"file": "schema/caduceus.ruyi.stream.v1.json", "schema_version": "1.0.0"},
     "caduceus.docs.seal.v1": {"file": "schema/caduceus.docs.seal.v1.json", "schema_version": "1.0.0"},
+    "caduceus.docs.search.v1": {"file": "schema/caduceus.docs.search.v1.json", "schema_version": "1.0.0"},
     "caduceus.hermes.alive.v1": {"file": "schema/caduceus.hermes.alive.v1.json", "schema_version": "1.0.0"},
     "caduceus.portals.v2": {"file": "schema/caduceus.portals.v2.json", "schema_version": "1.2.0"},
     "caduceus.appliance.secrets.v1": {"file": "schema/caduceus.appliance.secrets.v1.json", "schema_version": "1.0.0"},
@@ -81,12 +82,12 @@
     "caduceus.transmission.vpn.settings.v1": {"file": "schema/caduceus.transmission.vpn.settings.v1.json", "schema_version": "1.0.0"},
     "appliance.crossings.v1": {"file": "schema/appliance.crossings.v1.json", "schema_version": "1.0.0"},
     "caduceus.staff.v1": {"file": "schema/caduceus.staff.v1.json", "schema_version": null},
-    "intents/": {"folder": "schema/intents", "note": "one seat per intent, walked at start by both snakes", "schema_version": null},
     "caduceus.agathodaimon.crossings.v1": {"file": "schema/caduceus.agathodaimon.crossings.v1.json", "schema_version": null},
     "caduceus.notifications.v1": {"file": "schema/caduceus.notifications.v1.json", "schema_version": "1.3.0"},
     "caduceus.thyrsus.admit.v1": {"file": "schema/caduceus.thyrsus.admit.v1.json", "schema_version": "1.0.0"},
     "caduceus.thyrsus.forge-token.v1": {"file": "schema/caduceus.thyrsus.forge-token.v1.json", "schema_version": "1.0.0"},
     "caduceus.thyrsus.forge.v1": {"file": "schema/caduceus.thyrsus.forge.v1.json", "schema_version": "1.0.0"},
     "caduceus.thyrsus.propose.v1": {"file": "schema/caduceus.thyrsus.propose.v1.json", "schema_version": "1.0.0"}
-  }
+  },
+  "intent_seats": {"folder": "schema/intents", "note": "one seat per intent, walked at start by both snakes", "schema_version": null}
 }

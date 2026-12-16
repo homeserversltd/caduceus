@@ -15,6 +15,7 @@
   ],
   "profiles": [
     "homeserver",
+    "hometv",
     "specula"
   ],
   "http_method": "POST",
