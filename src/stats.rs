@@ -298,6 +298,8 @@ fn open_db_once() -> Result<Connection, String> {
         .map_err(|e| e.to_string())?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS hermes_assistant (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, updated_at INTEGER NOT NULL, model_ok INTEGER NOT NULL, use_local_brain INTEGER, provider TEXT, model TEXT, base_url TEXT, auth_present INTEGER, saved_config_present INTEGER, brain_slot_model TEXT, model_signal TEXT, kanban_ok INTEGER NOT NULL, kanban_position TEXT, dispatch_in_gateway INTEGER, routine_enabled INTEGER, kanban_signal TEXT);")
         .map_err(|e| e.to_string())?;
+    c.execute_batch("CREATE TABLE IF NOT EXISTS harmonia_posture (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, updated_at INTEGER NOT NULL, waiting_count_ok INTEGER NOT NULL, waiting_count INTEGER, service_ok INTEGER NOT NULL, service_enabled INTEGER, timer_state TEXT, module_mode_ok INTEGER NOT NULL, schedule_ok INTEGER NOT NULL, schedule_calendar TEXT); CREATE TABLE IF NOT EXISTS harmonia_posture_safe_modules (module_id TEXT PRIMARY KEY);")
+        .map_err(|e| e.to_string())?;
     c.execute_batch(
         "CREATE TABLE IF NOT EXISTS power_calibration (
              id INTEGER PRIMARY KEY CHECK(id=1),
@@ -3131,6 +3133,7 @@ fn collect_loop(
         pulse_update_check();
         crate::shared::local_ai_library::warm_once();
         crate::shared::hermes_assistant::warm_once();
+        crate::shared::harmonia_posture::warm_once();
         if indicator_pokes != 0 {
             indicators.wake(indicator_pokes);
         }

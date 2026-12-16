@@ -1,0 +1,12 @@
+{
+  "namespace": "update/posture",
+  "admittance": "open",
+  "flags": {},
+  "http_method": "GET",
+  "http_path": "/api/v1/update/posture",
+  "administrative": false,
+  "mutation_allowed": false,
+  "needs": ["all"],
+  "serve": [],
+  "commands": ["update posture"]
+}

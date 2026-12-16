@@ -2107,6 +2107,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 _ => unreachable!(),
             };
             let (code, body) = crate::shared::harmonia::invoke(route, &[id.to_owned()], false);
+            crate::shared::harmonia_posture::refresh_now();
             if matches!(act, NativeCommand::InteractableRun) {
                 let mut value = crate::shared::harmonia::invoke_body_to_json(route, code, &body);
                 if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {

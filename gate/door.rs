@@ -679,6 +679,9 @@ async fn dispatch(
         let result = crate::gate::snake::execute_native_chord(
             namespace, serve, finally, &envelope, chord_receipt_schema.expect("chord schema selected"), deadline,
         ).await;
+        if matches!(namespace, "update/module-mode" | "update/schedule") && payload.as_object().is_some_and(|v| !v.is_empty()) {
+            crate::shared::harmonia_posture::refresh_now();
+        }
         if namespace == "hermes/kanban/manager" && payload.get("position").is_some_and(|v| !v.is_null()) {
             crate::shared::hermes_assistant::refresh_now();
         }
@@ -689,6 +692,9 @@ async fn dispatch(
         let result = crate::gate::snake::execute_ordered_serve_with_timeout(
             serve, &envelope, Some(bounded_timeout),
         ).await;
+        if matches!(namespace, "update/module-mode" | "update/schedule") && payload.as_object().is_some_and(|v| !v.is_empty()) {
+            crate::shared::harmonia_posture::refresh_now();
+        }
         if namespace == "hermes/model/set-hermes-local-brain" {
             crate::shared::hermes_assistant::refresh_now();
         }

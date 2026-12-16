@@ -3,6 +3,7 @@ pub mod command;
 pub mod child_wait;
 pub mod config;
 pub mod harmonia;
+pub mod harmonia_posture;
 pub mod hermes_assistant;
 pub mod hyalos;
 pub mod load_trace;

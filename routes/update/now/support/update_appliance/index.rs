@@ -67,6 +67,7 @@ pub fn invoke_now_json(rest: &[String]) -> Value {
         &receipt_body,
         u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
     );
+    crate::shared::harmonia_posture::refresh_now();
     response
 }
 
@@ -252,6 +253,7 @@ pub fn service_toggle_json(state: &str, rest: &[String]) -> Result<Value, String
     }
 
     let (mut response, crossed) = update_service_receipt(state);
+    crate::shared::harmonia_posture::refresh_now();
     if !crossed { return Ok(response); }
     let enabled = enabled_state(&response);
     let timer = timer_state(&response);
