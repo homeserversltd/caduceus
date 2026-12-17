@@ -178,7 +178,7 @@ async fn pull_house_from(host: Ipv4Addr, port: u16) -> InternetObservation {
     if !host.is_private() && !host.is_link_local() {
         return unreachable();
     }
-    let (value, reason) = fetch_peer_stats(&host.to_string(), port).await;
+    let (value, reason) = fetch_peer_internet(&host.to_string(), port).await;
     if value.is_none() {
         let signal = match reason.as_deref() {
             Some("timeout") => "caduceus-stats-internet-house-timeout",
@@ -273,11 +273,22 @@ pub(super) fn project(observation: &InternetObservation) -> InternetObservation 
 /// Shared with the Ruyi roster: one native HTTP read, 500 ms including connect,
 /// write, read and EOF, and at most 256 KiB. No staff crossing or roster sweep.
 pub(crate) async fn fetch_peer_stats(host: &str, port: u16) -> (Option<Value>, Option<String>) {
+    fetch_peer_stats_with_body(host, port, "{}").await
+}
+
+async fn fetch_peer_internet(host: &str, port: u16) -> (Option<Value>, Option<String>) {
+    fetch_peer_stats_with_body(host, port, r#"{"internet_only":true}"#).await
+}
+
+async fn fetch_peer_stats_with_body(
+    host: &str,
+    port: u16,
+    body: &str,
+) -> (Option<Value>, Option<String>) {
     let path = "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check";
     let read = async {
         let mut stream = TcpStream::connect((host, port)).await?;
         stream.set_nodelay(true)?;
-        let body = r#"{"internet_only":true}"#;
         stream.write_all(format!("POST {path} HTTP/1.1\r\nHost: {host}\r\nAccept: application/json\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await?;
         let mut bytes = Vec::new();
         let mut buffer = [0u8; 4096];
