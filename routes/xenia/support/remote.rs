@@ -10,44 +10,102 @@ const LIMIT: usize = 1024 * 1024;
 
 fn forgejo_credentials() -> Result<(String, String)> {
     let missing = || observation("F", "forge.credential", "forge-credential-unavailable");
-    let payload =
-        crate::gate::snake::crossing_path("storage/backup/forgejo/credential", &json!({}))
-            .map_err(|_| missing())?;
-    if let Some(fields) = payload.as_object() {
-        if fields.get("ok").and_then(Value::as_bool) != Some(true) {
+    let cli = crate::gate::snake::cli_path();
+    let mut command = if std::env::var_os("CADUCEUS_AGATHODAIMON_CLI").is_some() {
+        Command::new(&cli)
+    } else {
+        let mut command = Command::new("/usr/bin/sudo");
+        command.arg("-n").arg(&cli);
+        command
+    };
+    let mut child = command
+        .args(["storage", "backup", "forgejo", "credential"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| missing())?;
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(missing());
+    };
+    use std::os::fd::AsRawFd;
+    let fd = stdout.as_raw_fd();
+    // Nonblocking reads let the deadline also bound a pipe held by a descendant.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(missing());
+    }
+    let reader = std::thread::Builder::new().spawn(move || {
+        let mut bytes = Vec::with_capacity(64 * 1024 + 1);
+        let mut bounded = stdout.take(64 * 1024 + 1);
+        let complete = loop {
+            match bounded.read_to_end(&mut bytes) {
+                Ok(_) => break true,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() { break false; }
+                    let millis = remaining.as_millis().saturating_add(1).min(i32::MAX as u128) as i32;
+                    let mut pollfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+                    let ready = unsafe { libc::poll(&mut pollfd, 1, millis) };
+                    if ready == 0 { break false; }
+                    if ready < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                        break false;
+                    }
+                }
+                Err(_) => break false,
+            }
+        };
+        (bytes, complete)
+    });
+    let reader = match reader {
+        Ok(reader) => reader,
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
             return Err(missing());
         }
-        let field = |key: &str| {
-            fields
-                .get(key)
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty())
-                .ok_or_else(|| missing())
-        };
-        let (username, password) = (field("username")?, field("password")?);
-        return Ok((username.to_owned(), password.to_owned()));
-    }
-    let text = payload.as_str().ok_or_else(|| missing())?;
-    let mut username = None;
-    let mut password = None;
-    for line in text.lines() {
-        let Some((key, value)) = line.split_once('=') else {
-            return Err(missing());
-        };
-        match key {
-            "username" if username.is_none() && !value.is_empty() => {
-                username = Some(value.to_owned());
-            }
-            "password" if password.is_none() && !value.is_empty() => {
-                password = Some(value.to_owned());
-            }
-            _ => return Err(missing()),
+    };
+    let status = match crate::shared::child_wait::until(&mut child, deadline) {
+        Ok(Some(status)) => Some(status),
+        _ => {
+            let _ = child.kill();
+            let _ = child.wait();
+            None
         }
+    };
+    let (mut bytes, complete) = reader.join().map_err(|_| missing())?;
+    let result = (|| {
+        if !complete || bytes.len() > 64 * 1024 || !status.is_some_and(|status| status.success()) {
+            return Err(missing());
+        }
+        let text = std::str::from_utf8(&bytes).map_err(|_| missing())?;
+        let mut username = None;
+        let mut password = None;
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                return Err(missing());
+            };
+            match key {
+                "username" if username.is_none() && !value.is_empty() => username = Some(value),
+                "password" if password.is_none() && !value.is_empty() => password = Some(value),
+                _ => return Err(missing()),
+            }
+        }
+        match (username, password) {
+            (Some(username), Some(password)) => Ok((username.to_owned(), password.to_owned())),
+            _ => Err(missing()),
+        }
+    })();
+    for byte in &mut bytes {
+        unsafe { std::ptr::write_volatile(byte, 0) };
     }
-    match (username, password) {
-        (Some(username), Some(password)) => Ok((username, password)),
-        _ => Err(missing()),
-    }
+    result
 }
 
 /// Only release metadata and the two evidence assets enter this HTTPS reader.
