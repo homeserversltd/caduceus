@@ -108,9 +108,6 @@ pub mod read_logs;
 pub use leaf_appliance_report as report_health;
 #[path = "appliance/report/support/report_identity/index.rs"]
 pub mod report_identity;
-#[cfg(leaf_portals_deploy)]
-#[path = "linker/legacy/index.rs"]
-pub mod report_links;
 #[path = "appliance/report/support/report_profile/index.rs"]
 pub mod report_profile;
 #[path = "appliance/report/support/report_sources/index.rs"]
@@ -176,8 +173,6 @@ pub use read_logs as logs;
 #[cfg(leaf_appliance_report)]
 pub use report_health as health;
 pub use report_identity as identity;
-#[cfg(leaf_portals_deploy)]
-pub use report_links as linker;
 pub use report_profile as profile;
 pub use report_sources as source_map;
 #[cfg(leaf_network_device_whitelist)]

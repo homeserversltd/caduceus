@@ -5,8 +5,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-#[cfg(leaf_portals_deploy)]
-use crate::routes::linker;
 #[cfg(leaf_network_device_pin_address)]
 use crate::routes::dhcp;
 #[cfg(all(leaf_network_dns_status, carapace_feature_unbound))]
@@ -357,58 +355,8 @@ pub fn intent_json(
 
 pub fn named_actuator_json(actuator_id: &str, metadata: Value) -> Result<Value, String> {
     match actuator_id {
-        "storage/upload/ingress" => execute_file_ingress(metadata),
-        #[cfg(leaf_network_device_pin_address)]
-        "network-dhcp" => dhcp::intent_json("POST", "/api/dhcp/reservations", metadata)
-            .map_err(dhcp::legacy_intent_error_signal),
-        #[cfg(not(leaf_network_device_pin_address))]
-        "network-dhcp" => Err("caduceus-network-dhcp-actuator-not-found".into()),
-        #[cfg(leaf_portals_deploy)]
-        "linker" => linker::intent_json(metadata),
-        "backblaze-b2-recover" => staff_actuator_receipt(
-            "backblaze-b2-recover",
-            "storage/backup/backblaze-recover",
-            metadata,
-        ),
-        "backblaze-bucket-add" => staff_actuator_receipt("backblaze-bucket-add", "storage/backup/backblaze/bucket-add", metadata),
-        "backblaze-bucket-credentials" => staff_actuator_receipt("backblaze-bucket-credentials", "storage/backup/backblaze/bucket-credentials", metadata),
-        "backblaze-bucket-verify" => staff_actuator_receipt("backblaze-bucket-verify", "storage/backup/backblaze/bucket-verify", metadata),
-        "backblaze-bucket-remove" => staff_actuator_receipt("backblaze-bucket-remove", "storage/backup/backblaze/bucket-remove", metadata),
-        "backblaze-bucket-items" => {
-            let band = match metadata.get("op").and_then(Value::as_str) {
-                Some("add") => "storage/backup/backblaze/bucket-items/add",
-                Some("remove") => "storage/backup/backblaze/bucket-items/remove",
-                _ => return Err("operation-invalid".into()),
-            };
-            bucket_items_stop_json(band, metadata)
-        },
-        "backblaze-bucket-save" => staff_actuator_receipt("backblaze-bucket-save", "storage/backup/backblaze/bucket-save", metadata),
-        "backblaze-bucket-run" => staff_actuator_receipt("backblaze-bucket-run", "storage/backup/backblaze/bucket-run", metadata),
         "backblaze-status" => staff_actuator_receipt("backblaze-status", "storage/backup/backblaze/status", metadata),
         "backblaze-snapshots" => staff_actuator_receipt("backblaze-snapshots", "storage/backup/backblaze/snapshots", metadata),
-        "backblaze-forgejo-b2-push" => staff_actuator_receipt(
-            "backblaze-forgejo-b2-push",
-            "storage/backup/forgejo/backup-b2",
-            metadata,
-        ),
-        "backblaze-config" => staff_actuator_receipt(
-            "backblaze-config",
-            "storage/backup/backblaze-config",
-            metadata,
-        ),
-        "calibre-helper-daemon" => {
-            staff_actuator_receipt("calibre-helper-daemon", "portals/calibre", metadata)
-        }
-        "calibre-watch" => staff_actuator_receipt("calibre-watch", "portals/calibre", metadata),
-        "service-control-doors" => {
-            staff_actuator_receipt("service-control-doors", "portals/service-control", metadata)
-        }
-        "disk-doors" => staff_actuator_receipt("disk-doors", "storage/disk/wipe", metadata),
-
-        #[cfg(leaf_pid2)]
-        "nas-sync" => crate::pid2::schedule::face(&metadata),
-        #[cfg(not(leaf_pid2))]
-        "nas-sync" => Err("caduceus-pid2-leaf-unavailable".into()),
         _ => Err("caduceus-staff-actuator-unmapped".to_string()),
     }
 }
@@ -446,10 +394,6 @@ pub fn stop_receipt(stop: &str, fields: Value) -> Result<Value, String> {
         receipt["doorSignal"] = json!(signal);
     }
     Ok(receipt)
-}
-
-pub fn bucket_items_stop_json(band: &str, metadata: Value) -> Result<Value, String> {
-    staff_actuator_receipt("backblaze-bucket-items", band, metadata)
 }
 
 pub fn disk_wipe_payload(metadata: &Value, require_action: bool) -> Result<Value, String> {

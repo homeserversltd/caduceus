@@ -161,7 +161,6 @@
     "linker/delete",
     "linker/deploy",
     "linker/hardlink-scan",
-    "linker/legacy",
     "linker/mkdir",
     "linker/rename",
     "local-ai/query",
