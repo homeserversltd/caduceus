@@ -396,6 +396,46 @@
   },
   {
    "organ": "keyman",
+   "kind": ["admission-refusal"],
+   "row": {
+    "kind": "access",
+    "level": 1
+   }
+  },
+  {
+   "organ": "keyman",
+   "bad": true,
+   "row": {
+    "kind": "fault",
+    "level": 1
+   }
+  },
+  {
+   "organ": "keyman",
+   "verb": ["export"],
+   "row": {
+    "kind": "access",
+    "level": 3
+   }
+  },
+  {
+   "organ": "keyman",
+   "verb": ["newkey", "delete", "crypto-create", "rotate-suite", "create-key", "update-key", "admin-password", "update-luks", "update-transmission"],
+   "row": {
+    "kind": "change",
+    "level": 1
+   }
+  },
+  {
+   "organ": "keyman",
+   "verb": ["key-status"],
+   "row": {
+    "kind": "step",
+    "level": 5
+   }
+  },
+  {
+   "organ": "keyman",
    "row": {
     "kind": "change",
     "level": 1

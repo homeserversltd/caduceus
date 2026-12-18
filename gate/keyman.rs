@@ -141,6 +141,41 @@ trait LowerOrDigit { fn is_ascii_lowercase_or_digit(&self) -> bool; }
 impl LowerOrDigit for u8 { fn is_ascii_lowercase_or_digit(&self) -> bool { self.is_ascii_lowercase() || self.is_ascii_digit() } }
 
 pub fn execute(verb: &str, payload: &Value, timeout: Duration) -> Result<Value, String> {
+    let started = Instant::now();
+    let planned = payload.get("planned").and_then(Value::as_bool) == Some(true);
+    let result = execute_inner(verb, payload, timeout);
+    if !planned && matches!(verb, "create-key" | "update-key" | "admin-password") {
+        let mut secrets = HashSet::new();
+        collect_secrets(payload, &mut secrets);
+        let non_secret_target = match verb {
+            "create-key" => payload.get("target").and_then(Value::as_str)
+                .filter(|s| matches!(*s, "vault" | "external" | "both"))
+                .unwrap_or("vault"),
+            "update-key" => payload.get("device").and_then(Value::as_str)
+                .filter(|s| device_valid(s) && !secrets.iter().any(|secret| s.contains(secret)))
+                .unwrap_or("device"),
+            _ => "admin-password",
+        };
+        let receipt = result.as_ref().ok();
+        let ok = receipt.and_then(|r| r.get("ok")).and_then(Value::as_bool).unwrap_or(false);
+        let signal = receipt.and_then(|r| r.get("firstMissingSignal")).and_then(Value::as_str)
+            .filter(|s| valid_signal(s))
+            .unwrap_or(if ok { "none" } else { "keyman-crown-command-failed" });
+        let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
+            "organ": "keyman", "kind": verb, "ok": ok,
+            "level": if ok { "info" } else { "error" },
+            "message": "keyman custody operation",
+            "attributes_redacted": {
+                "who": "keyman", "verb": verb, "target": non_secret_target,
+                "outcome": if ok { "ok" } else { "failed" }, "signal": signal,
+                "duration_ms": started.elapsed().as_millis() as u64,
+            }
+        }));
+    }
+    result
+}
+
+fn execute_inner(verb: &str, payload: &Value, timeout: Duration) -> Result<Value, String> {
     let (args, document, planned) = match plan(verb, payload) {
         Ok(p) => p,
         Err(()) => return Ok(finish(verb, failure(verb,"keyman-field-invalid",false,Value::Null,json!(false),false), payload,None)),
