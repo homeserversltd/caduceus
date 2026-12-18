@@ -1,6 +1,6 @@
 # PID-2 screen routine
 
-Register this routine with `caduceus enable` on standard input or with an attended `POST /api/v1/pid2/enable` request. Registrations persist across boots; runtime state clears when the boot ID changes.
+Register this routine with `caduceus enable` on standard input or with an attended `POST /api/v1/appliance/caduceus-pid2-routines/enable-one-routine-registration-from-its-envelope` request. Registrations persist across boots; runtime state clears when the boot ID changes.
 
 ```json
 {
@@ -36,4 +36,4 @@ Register this routine with `caduceus enable` on standard input or with an attend
 
 The routine uses the active state of `hometv-sway-session.target` as its Sway readiness signal. It observes that target without starting it. If the target is inactive or its state is unavailable, the routine waits rather than starting Sunshine.
 
-The PID-2 HTTP read doors are `GET /api/v1/pid2/list` and `GET /api/v1/pid2/status/<routine-or-unit>`. Mutations use `POST /api/v1/pid2/<verb>` with a Caduceus request envelope and require administrative authorization. `enable` receives the routine envelope itself. For `disable`, `hold`, `release`, `start`, `stop`, `restart`, and `answer`, `payload` carries the target or answer. The CLI exposes `enable`, `disable`, `hold`, `release`, `start`, `stop`, `restart`, `status`, and `list` on HomeSI and HomeServer. A successful queue receipt is not evidence that a unit is running: readback reports the row and the separately observed staff state.
+The PID-2 HTTP read doors use POST: `/api/v1/appliance/caduceus-pid2-routines/list-all-routine-registrations-and-unit-programs` and `/api/v1/appliance/caduceus-pid2-routines/status-one-routine-by-its-routine-id`. Administrative POST mutations use the individual routes under `/api/v1/appliance/caduceus-pid2-routines/` for routine registration, disable, hold, release and answers, and `/api/v1/appliance/caduceus-pid2-unit-programs/` for unit start, stop and restart. The CLI exposes `enable`, `disable`, `hold`, `release`, `start`, `stop`, `restart`, `status`, and `list` on HomeSI and HomeServer. A successful queue receipt is not evidence that a unit is running: readback reports the row and the separately observed staff state.

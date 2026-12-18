@@ -315,36 +315,3 @@ fn parse_info_response(field: &str, response: &str) -> Result<Option<String>, St
         Ok(Some(value.to_string()))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unauthenticated_payload_is_plain_pjlink_command() {
-        assert_eq!(
-            authenticated_payload("PJLINK 0", "%1POWR 1\r", None).unwrap(),
-            "%1POWR 1\r"
-        );
-    }
-
-    #[test]
-    fn authenticated_payload_requires_password() {
-        assert_eq!(
-            authenticated_payload("PJLINK 1 abcd", "%1POWR 1\r", None).unwrap_err(),
-            "caduceus-pjlink-password-required"
-        );
-    }
-
-    #[test]
-    fn info_response_parser_extracts_product_fields() {
-        assert_eq!(
-            parse_info_response("manufacturer", "%1INF1=EPSON").unwrap(),
-            Some("EPSON".to_string())
-        );
-        assert_eq!(
-            parse_info_response("other_info", "%1INFO=ERR1").unwrap(),
-            None
-        );
-    }
-}

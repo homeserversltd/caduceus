@@ -1,4 +1,3 @@
-use crate::gate::ConnectionInfo;
 use crate::gate::{
     access_attendance_admits, api_error, api_error_signal, gated_json,
     mutation_status, blocking_task, vault_attendance_admits, ApiErrorBody, VAULT_ATTENDANCE_COMMAND,
@@ -6,7 +5,7 @@ use crate::gate::{
 use crate::routes::{change_pin, open_vault, staff};
 use crate::shared::policy;
 use axum::{
-    extract::{ConnectInfo, Json, Path},
+    extract::{Json, Path},
     http::{HeaderMap, StatusCode},
     response::Response,
 };
@@ -47,35 +46,6 @@ pub(crate) async fn pin_mode_route(
         .await?
         .map(Json)
         .map_err(|signal| api_error_signal("access pin mode", &signal))
-}
-
-fn peer_is_loopback(connect_info: Option<&ConnectInfo<ConnectionInfo>>) -> bool {
-    matches!(
-        connect_info,
-        Some(ConnectInfo(ConnectionInfo::Tcp(addr))) if addr.ip().is_loopback()
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::peer_is_loopback;
-    use crate::gate::ConnectionInfo;
-    use axum::extract::ConnectInfo;
-    use std::net::SocketAddr;
-
-    #[test]
-    fn peer_is_loopback_accepts_only_loopback_tcp_peers() {
-        assert!(peer_is_loopback(Some(&ConnectInfo(ConnectionInfo::Tcp(
-            "127.0.0.1:43210".parse::<SocketAddr>().unwrap(),
-        )))));
-        assert!(peer_is_loopback(Some(&ConnectInfo(ConnectionInfo::Tcp(
-            "[::1]:43210".parse::<SocketAddr>().unwrap(),
-        )))));
-        assert!(!peer_is_loopback(Some(&ConnectInfo(ConnectionInfo::Tcp(
-            "192.168.1.50:43210".parse::<SocketAddr>().unwrap(),
-        )))));
-        assert!(!peer_is_loopback(None));
-    }
 }
 
 pub(crate) async fn vault_status_route() -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {

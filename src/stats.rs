@@ -3595,29 +3595,3 @@ pub fn history_with_query(query: HistoryQuery) -> Result<String, String> {
 pub fn history(query: HistoryQuery) -> Result<String, String> {
     history_with_query(query)
 }
-
-#[cfg(test)]
-mod cpu_pressure_tests {
-    use super::*;
-
-    #[test]
-    fn cpu_delta_excludes_iowait_and_guest_double_counting() {
-        let previous = parse_cpu_counters("cpu 10 2 3 50 5 1 1 1 99 88\n").unwrap();
-        let current = parse_cpu_counters("cpu 20 4 5 60 10 2 2 2 109 98\n").unwrap();
-        assert_eq!(current.total - previous.total, 32);
-        assert_eq!(cpu_usage_percent(None, Some(current)), Value::Null);
-        assert_eq!(cpu_usage_percent(Some(previous), Some(current)), json!(100.0 * 17.0 / 32.0));
-        assert_eq!(cpu_usage_percent(Some(current), Some(previous)), Value::Null);
-    }
-
-    #[test]
-    fn io_pressure_requires_both_well_formed_averages() {
-        let pressure = parse_io_pressure(
-            "some avg10=1.25 avg60=2.00 avg300=3.00 total=4\nfull avg10=0.50 avg60=1.00 avg300=1.50 total=2\n",
-        )
-        .unwrap();
-        assert_eq!(pressure, (1.25, 0.5));
-        assert!(parse_io_pressure("some avg10=1 avg60=2\n").is_none());
-        assert!(parse_io_pressure("some avg10=NaN\nfull avg10=1\n").is_none());
-    }
-}

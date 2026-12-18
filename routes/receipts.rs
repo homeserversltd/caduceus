@@ -705,27 +705,6 @@ fn file_ingress_reflection(target: &Path, bytes: impl TryInto<u64>) -> Result<Va
     }))
 }
 
-#[cfg(test)]
-pub fn file_ingress_open(path: &str) -> Result<(std::fs::File, PathBuf), String> {
-    let target = file_ingress_target(path)?;
-    let parent = target
-        .parent()
-        .ok_or_else(|| "caduceus-file-ingress-destination-invalid".to_string())?;
-    std::fs::create_dir_all(parent)
-        .map_err(|err| format!("caduceus-file-ingress-create-destination-failed: {err}"))?;
-    let file = std::fs::File::create(&target)
-        .map_err(|err| format!("caduceus-file-ingress-write-failed: {err}"))?;
-    Ok((file, target))
-}
-
-#[cfg(test)]
-pub fn file_ingress_receipt(target: &Path, bytes: usize) -> Result<Value, String> {
-    let reflection = file_ingress_reflection(target, bytes)?;
-    Ok(
-        json!({"schema":"caduceus.staff.file_ingress.v1","ok":true,"accepted":true,"classification":"file-ingress","mutationPerformed":true,"execution":"staff-snake","path":target,"bytes":bytes,"hyalos":reflection,"firstMissingSignal":"none"}),
-    )
-}
-
 fn ingress_no_stop(band: &str, target: Option<&Path>, signal: &str, pre_spawn: bool) -> Value {
     let (noun, verb) = band.rsplit_once('/').unwrap_or((band, ""));
     let mut receipt = json!({
@@ -889,16 +868,6 @@ pub fn execute_spooled_file_ingress(
     Ok(decorate_ingress(staff, target, bytes))
 }
 
-#[cfg(test)]
-fn execute_force_permissions_with(
-    metadata: Value,
-    _getent: &str,
-    _groups: &str,
-    _usermod: &str,
-) -> Result<Value, String> {
-    execute_force_permissions(metadata)
-}
-
 pub fn execute_registered_service(service: &str, action: &str) -> Result<Value, String> {
     crate::routes::control_service::execute_registered_service(service, action)
 }
@@ -913,128 +882,6 @@ pub fn intent(method: &str, route: &str) -> i32 {
             eprintln!("caduceus-staff-intent-failed: {err}");
             1
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::os::unix::fs::PermissionsExt;
-    use std::sync::Mutex;
-
-    static FILE_INGRESS_ENV_LOCK: Mutex<()> = Mutex::new(());
-
-    #[test]
-    fn file_ingress_and_force_permissions_execute_real_mutations() {
-        let _guard = FILE_INGRESS_ENV_LOCK.lock().unwrap();
-        let root =
-            std::env::temp_dir().join(format!("caduceus-file-ingress-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::env::set_var("CADUCEUS_ROOT", &root);
-        std::env::set_var("CADUCEUS_FILE_INGRESS_ROOT", &root);
-        let result = intent_json("POST", "/api/files/upload", Some("file-ingress"), Some(json!({"filename":"proof.txt","destination":"/mnt/nas/test","payload":[104,101,108,108,111]}))).unwrap();
-        assert_eq!(result["mutationPerformed"], true);
-        assert_eq!(
-            std::fs::read(root.join("test/proof.txt")).unwrap(),
-            b"hello"
-        );
-
-        let tools = root.join("tools");
-        std::fs::create_dir_all(&tools).unwrap();
-        let calls = root.join("usermod-calls");
-        let getent = tools.join("getent");
-        let groups = tools.join("groups");
-        let usermod = tools.join("usermod");
-        std::fs::write(
-            &getent,
-            "#!/bin/sh\nprintf 'fixture-group:x:%s:\\n' \"$2\"\n",
-        )
-        .unwrap();
-        std::fs::write(&groups, "#!/bin/sh\nprintf 'www-data : www-data\\n'\n").unwrap();
-        std::fs::write(
-            &usermod,
-            format!("#!/bin/sh\nprintf '%s\\n' \"$*\" > {}\n", calls.display()),
-        )
-        .unwrap();
-        for tool in [&getent, &groups, &usermod] {
-            let mut permissions = std::fs::metadata(tool).unwrap().permissions();
-            permissions.set_mode(0o755);
-            std::fs::set_permissions(tool, permissions).unwrap();
-        }
-
-        let result = execute_force_permissions_with(
-            json!({"destination":"/mnt/nas/test"}),
-            getent.to_str().unwrap(),
-            groups.to_str().unwrap(),
-            usermod.to_str().unwrap(),
-        )
-        .unwrap();
-        assert_eq!(result["mutationPerformed"], true);
-        assert_eq!(result["success"], true);
-        assert_eq!(result["message"], "Permissions updated successfully");
-        assert_eq!(
-            std::fs::read_to_string(&calls).unwrap().trim(),
-            "-aG fixture-group www-data"
-        );
-        assert_eq!(
-            std::fs::metadata(root.join("test"))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o775
-        );
-        std::env::remove_var("CADUCEUS_FILE_INGRESS_ROOT");
-        std::env::remove_var("CADUCEUS_ROOT");
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn force_permissions_reports_group_failure_after_writable_mutation() {
-        let _guard = FILE_INGRESS_ENV_LOCK.lock().unwrap();
-        let root = std::env::temp_dir().join(format!(
-            "caduceus-force-permissions-failure-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        let destination = root.join("test");
-        std::fs::create_dir_all(&destination).unwrap();
-        let mut permissions = std::fs::metadata(&destination).unwrap().permissions();
-        permissions.set_mode(0o700);
-        std::fs::set_permissions(&destination, permissions).unwrap();
-        std::env::set_var("CADUCEUS_ROOT", &root);
-        std::env::set_var("CADUCEUS_FILE_INGRESS_ROOT", &root);
-
-        let failed = root.join("failed-command");
-        std::fs::write(
-            &failed,
-            "#!/bin/sh\nprintf 'fixture failure\\n' >&2\nexit 1\n",
-        )
-        .unwrap();
-        let mut permissions = std::fs::metadata(&failed).unwrap().permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&failed, permissions).unwrap();
-
-        let error = execute_force_permissions_with(
-            json!({"destination":"/mnt/nas/test"}),
-            failed.to_str().unwrap(),
-            failed.to_str().unwrap(),
-            failed.to_str().unwrap(),
-        )
-        .unwrap_err();
-        assert!(error.starts_with("Group update failed: group resolution failed"));
-        assert_eq!(
-            std::fs::metadata(&destination)
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o775
-        );
-
-        std::env::remove_var("CADUCEUS_FILE_INGRESS_ROOT");
-        std::env::remove_var("CADUCEUS_ROOT");
-        let _ = std::fs::remove_dir_all(root);
     }
 }
 

@@ -1,6 +1,6 @@
 # PID-2 schedule
 
-Register this envelope with `caduceus schedule register` on standard input, or the administrative `POST /api/v1/pid2/schedule/register` door. Registration alone does not run a sync.
+Register this envelope with `caduceus schedule register` on standard input, or the administrative `POST /api/v1/appliance/caduceus-pid2-schedules/set-one-schedule-row-by-its-schedule-id-from-a-stdin-envelope` door. Registration alone does not run a sync.
 
 ```json
 {
