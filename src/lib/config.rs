@@ -431,7 +431,69 @@ fn remove_legacy_household_config_receipts() -> Result<(), String> {
     Ok(())
 }
 
-fn write_household_config_receipt(op: &str, run_id: &str, duration_ms: u64) {
+fn sensitive_config_path(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    ["pin", "password", "passwd", "token", "secret", "key", "credential", "auth"]
+        .iter()
+        .any(|word| path.contains(word))
+}
+
+fn config_value_summary(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::Null => Some("null".into()),
+        Value::Bool(value) => Some(value.to_string()),
+        Value::Number(value) => Some(value.to_string()),
+        Value::String(value) if value.chars().count() <= 32 => Some(value.clone()),
+        Value::String(_) => Some("<string>".into()),
+        Value::Object(_) => Some("<object>".into()),
+        Value::Array(_) => Some("<array>".into()),
+    }
+}
+
+fn household_config_details(
+    op: &str,
+    duration_ms: u64,
+    target: &str,
+    keys_touched: &[String],
+    before: &Value,
+    after: &Value,
+) -> Value {
+    let path = if op == "patch" {
+        (keys_touched.len() == 1).then(|| keys_touched[0].as_str())
+    } else {
+        Some(target)
+    };
+    let receipt_target = path.unwrap_or("household-config");
+    let mut details = json!({
+        "who": "caduceus", "verb": op, "target": receipt_target,
+        "outcome": "success", "duration_ms": duration_ms, "signal": "none"
+    });
+    if op == "patch" {
+        let keys = keys_touched.iter().take(4).map(String::as_str).collect::<Vec<_>>().join(",");
+        details["keys"] = json!(keys.chars().take(64).collect::<String>());
+    }
+    if let Some(path) = path {
+        details["path"] = json!(path.chars().take(96).collect::<String>());
+        let sensitive = sensitive_config_path(path)
+            || keys_touched.iter().any(|key| sensitive_config_path(key));
+        if sensitive {
+            details["from"] = json!("redacted");
+            details["to"] = json!("redacted");
+        } else {
+            let old = if op == "patch" { before.get(path) } else { get_dotted(before, path) };
+            let new = if op == "patch" { after.get(path) } else { get_dotted(after, path) };
+            if let Some(value) = config_value_summary(old) {
+                details["from"] = json!(value);
+            }
+            if let Some(value) = config_value_summary(new) {
+                details["to"] = json!(value);
+            }
+        }
+    }
+    details
+}
+
+fn write_household_config_receipt(op: &str, run_id: &str, details: Value) {
     let _ = remove_legacy_household_config_receipts();
     if let Err(error) = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
         "organ": "caduceus",
@@ -440,14 +502,7 @@ fn write_household_config_receipt(op: &str, run_id: &str, duration_ms: u64) {
         "ok": true,
         "level": "info",
         "message": "household configuration changed",
-        "attributes_redacted": {
-            "who": "caduceus",
-            "verb": op,
-            "target": "household-config",
-            "outcome": "success",
-            "duration_ms": duration_ms,
-            "signal": "none"
-        }
+        "attributes_redacted": details
     })) {
         let signal = error.split(':').next().unwrap_or("hyalos-reflection-failed");
         let _ = writeln!(
@@ -709,6 +764,9 @@ fn mutate_with_rollback(
             "caduceus-household-config-write-failed".to_string()
         }
     })?;
+    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let details = household_config_details(op, duration_ms, target, &keys_touched, &before, &document);
+    write_household_config_receipt(op, &stamp, details);
     let receipt = json!({
         "schema": "caduceus.household-config.mutation.v1",
         "ok": true,
@@ -719,8 +777,6 @@ fn mutate_with_rollback(
         "keysTouched": keys_touched,
         "firstMissingSignal": "none",
     });
-    let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    write_household_config_receipt(op, &stamp, duration_ms);
     Ok(receipt)
 }
 

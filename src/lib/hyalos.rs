@@ -37,6 +37,24 @@ fn metadata_alias(value: &Value, names: &[&str], limit: usize) -> Option<String>
         .find_map(|name| metadata_text(value.get(*name), limit))
 }
 
+// Cap serialized bytes as well as characters, including JSON escapes.
+fn bounded_config_text(value: Option<&Value>, limit: usize, byte_limit: usize) -> Option<String> {
+    let text = value?.as_str()?;
+    let mut output = String::new();
+    let mut bytes = 0;
+    for ch in text.chars().take(limit) {
+        let width = match ch {
+            '\0'..='\x1f' => 6,
+            '"' | '\\' => 2,
+            _ => ch.len_utf8(),
+        };
+        if bytes + width > byte_limit { break; }
+        bytes += width;
+        output.push(ch);
+    }
+    Some(output)
+}
+
 fn safe_id(value: Option<String>) -> Option<String> {
     value.filter(|text| {
         text.len() <= 64
@@ -127,6 +145,13 @@ fn project_attributes(event: &ChannelEvent, run_profile: bool) -> Result<Value, 
     if event.organ == "caduceus" && event.kind == "caduceus.maintenance" {
         attributes["freed_bytes"] = json!(source.get("freed_bytes").and_then(Value::as_u64));
         attributes["rotated"] = json!(source.get("rotated").and_then(Value::as_bool));
+    }
+    if event.organ == "caduceus" && event.kind == "household-config" {
+        for (key, limit, byte_limit) in [("path", 96, 96), ("from", 40, 240), ("to", 40, 240), ("keys", 96, 96)] {
+            if let Some(text) = bounded_config_text(source.get(key), limit, byte_limit) {
+                attributes[key] = json!(text);
+            }
+        }
     }
     if event.organ == "sbin"
         && matches!(

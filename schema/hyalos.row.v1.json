@@ -37,6 +37,7 @@
       "type": ["object", "null"],
       "description": "Stored as one nullable JSON object. Only the following bounded, already projected attributes are copied into named families.",
       "projected_fields": {
+        "config": ["path", "from", "to", "keys"],
         "diagnostic": ["first_missing_field"],
         "maintenance": ["freed_bytes", "rotated"],
         "arpeggio": ["stages", "failedStage"],

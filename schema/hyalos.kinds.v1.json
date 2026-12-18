@@ -263,6 +263,8 @@
    "organ": "caduceus",
    "verb": [
     "set",
+    "patch",
+    "restore",
     "admit",
     "remove"
    ],
