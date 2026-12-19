@@ -29,7 +29,7 @@ use crate::routes::{dhcp, network_identity};
 #[cfg(leaf_appliance_name)]
 use crate::routes::dns;
 use crate::routes::{
-    disk, health, help, homeserver_sbin, hyalos, identity, legacy_sbin, logs,
+    disk, health, help, hyalos, identity, logs,
     network, network_read, profile, serve, source_map, staff,
 };
 use crate::routes::{
@@ -522,8 +522,6 @@ where
         }
         [domain] if domain == "serve" => serve::run(),
         [domain, rest @ ..] if domain == "hyalos" => hyalos::command(rest),
-        [domain, verb] if domain == "legacy-sbin" && verb == "list" => legacy_sbin::list(),
-        [domain, verb] if domain == "homeserver-sbin" && verb == "list" => homeserver_sbin::list(),
         [domain, verb] if domain == "network" && verb == "status" => network::status(),
         [domain, object, rest @ ..]
             if domain == "network" && object == "dhcp" && !rest.is_empty() =>
@@ -689,18 +687,6 @@ where
             }
         }
         [domain, verb] if domain == "staff" && verb == "crossings" => staff::crossings(),
-        [domain, verb, method, route, rest @ ..] if domain == "staff" && verb == "intent" => {
-            match require_policy("staff intent", rest) {
-                Ok(_) => staff::intent(method, route),
-                Err(code) => code,
-            }
-        }
-        [domain, verb, script_id] if domain == "legacy-sbin" && verb == "show" => {
-            legacy_sbin::show(script_id)
-        }
-        [domain, verb, script_id] if domain == "homeserver-sbin" && verb == "show" => {
-            homeserver_sbin::show(script_id)
-        }
         [domain, verb] if domain == "update" && verb == "status" => update::status(),
         [domain, verb, rest @ ..] if domain == "update" && verb == "now" => {
             match require_policy("update now", rest) {
@@ -1125,10 +1111,6 @@ fn print_usage(args: Option<&[String]>) {
         "  caduceus cert portal-admit <portal> <lan-ip> [<upstream>] [options] (templates and notes: GET /api/v1/schema/hestia.portal.v1)"
     );
     println!("  caduceus cert portal-retire [--dry-run] <portal> <owner-mac>");
-    println!("  caduceus legacy-sbin list");
-    println!("  caduceus legacy-sbin show <script-id>");
-    println!("  caduceus homeserver-sbin list");
-    println!("  caduceus homeserver-sbin show <script-id>");
     println!("  caduceus network status");
     println!("  caduceus network dhcp status");
     println!("  caduceus network dhcp leases");
@@ -1139,7 +1121,6 @@ fn print_usage(args: Option<&[String]>) {
     println!("  caduceus network dhcp health");
     println!("  caduceus network dns status|read");
     println!("  caduceus network dns resolver status");
-    println!("  caduceus network dns intent POST /api/dns/unbound/drop-in --metadata-json <json>");
     println!("  caduceus network dns device-name <create|remove> --hostname <name> --ip <ip>");
     println!("  caduceus network dns alias <create|remove> --label <label> --hostname <name>");
     println!("  caduceus network device list");
@@ -1156,7 +1137,6 @@ fn print_usage(args: Option<&[String]>) {
     println!("  caduceus staff status");
     println!("  caduceus staff actuators");
     println!("  caduceus staff crossings");
-    println!("  caduceus staff intent <method> <route>");
     println!("  caduceus hyalos reflect <organ> <kind> <message> [--payload JSON] [--debug]");
     println!("  caduceus hyalos append <event-json>");
     println!("  caduceus hyalos clear [--kind K --verb V]");

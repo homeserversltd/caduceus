@@ -54,8 +54,6 @@ pub mod control_projector;
 pub use leaf_network_dns_status as control_resolver;
 #[path = "appliance/service/support/control_service/index.rs"]
 pub mod control_service;
-#[path = "discovery.rs"]
-pub mod discovery;
 #[path = "appliance/support.rs"]
 pub(crate) mod appliance_support;
 #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
@@ -179,29 +177,6 @@ pub use report_sources as source_map;
 pub use whitelist_device as firewall;
 #[cfg(leaf_log_write)]
 pub use write_appliance_log as hyalos;
-
-pub mod legacy_sbin {
-    pub use crate::routes::discovery::{
-        legacy_sbin_list_json as list_json, legacy_sbin_show_json as show_json,
-    };
-    pub fn list() -> i32 {
-        crate::routes::discovery::cli("legacy-sbin", None)
-    }
-    pub fn show(id: &str) -> i32 {
-        crate::routes::discovery::cli("legacy-sbin", Some(id))
-    }
-}
-pub mod homeserver_sbin {
-    pub use crate::routes::discovery::{
-        homeserver_sbin_list_json as list_json, homeserver_sbin_show_json as show_json,
-    };
-    pub fn list() -> i32 {
-        crate::routes::discovery::cli("homeserver-sbin", None)
-    }
-    pub fn show(id: &str) -> i32 {
-        crate::routes::discovery::cli("homeserver-sbin", Some(id))
-    }
-}
 
 // Small CLI compatibility adapters retained at the leaf boundary.
 

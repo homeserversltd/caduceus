@@ -116,10 +116,6 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "network/transmission-service-keys/read-which-transmission-service-keys-are-present-without-their-values",
     "network/transmission-service-keys/set-the-username-and-password-of-a-transmission-service-other-than-the-daemon",
     "network/transmission-service-keys/rotate-the-transmission-daemon-login-password-to-a-newly-generated-one",
-    "appliance/legacy-sbin-discovery/list-the-legacy-sbin-discovery-projection-entries",
-    "appliance/legacy-sbin-discovery/read-the-legacy-sbin-discovery-projection-entry-for-one-id-by-its-id",
-    "appliance/homeserver-sbin-discovery/list-the-homeserver-sbin-discovery-projection-entries",
-    "appliance/homeserver-sbin-discovery/read-the-homeserver-sbin-discovery-projection-entry-for-one-id-by-its-id",
     "network/pjlink-projector-device/list-the-pjlink-projectors-declared-in-the-carapace-profile",
     "network/pjlink-projector-device/verify-the-product-identity-of-a-pjlink-projector-over-the-wire-by-its-device-id",
     "network/pjlink-projector-catalog/list-the-known-projector-products-in-the-catalog-store",
@@ -336,10 +332,6 @@ enum NativeCommand {
     TransmissionKeysReplace,
     #[cfg(leaf_transmission_keys_rotate)]
     TransmissionKeysRotate,
-    LegacyList,
-    LegacyRead,
-    HomeserverList,
-    HomeserverRead,
     PjDevices,
     PjScan,
     PjProducts,
@@ -868,10 +860,6 @@ fn command(name: &str) -> Option<NativeCommand> {
         "network/transmission-service-keys/set-the-username-and-password-of-a-transmission-service-other-than-the-daemon" => Some(NativeCommand::TransmissionKeysReplace),
         #[cfg(leaf_transmission_keys_rotate)]
         "network/transmission-service-keys/rotate-the-transmission-daemon-login-password-to-a-newly-generated-one" => Some(NativeCommand::TransmissionKeysRotate),
-        "appliance/legacy-sbin-discovery/list-the-legacy-sbin-discovery-projection-entries" => Some(NativeCommand::LegacyList),
-        "appliance/legacy-sbin-discovery/read-the-legacy-sbin-discovery-projection-entry-for-one-id-by-its-id" => Some(NativeCommand::LegacyRead),
-        "appliance/homeserver-sbin-discovery/list-the-homeserver-sbin-discovery-projection-entries" => Some(NativeCommand::HomeserverList),
-        "appliance/homeserver-sbin-discovery/read-the-homeserver-sbin-discovery-projection-entry-for-one-id-by-its-id" => Some(NativeCommand::HomeserverRead),
         "network/pjlink-projector-device/list-the-pjlink-projectors-declared-in-the-carapace-profile" => Some(NativeCommand::PjDevices),
         "network/pjlink-projector-device/verify-the-product-identity-of-a-pjlink-projector-over-the-wire-by-its-device-id" => Some(NativeCommand::PjScan),
         "network/pjlink-projector-catalog/list-the-known-projector-products-in-the-catalog-store" => Some(NativeCommand::PjProducts),
@@ -1583,19 +1571,14 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             };
             response_to_primitive_value(response).await
         }
-        Some(action @ (NativeCommand::LegacyList | NativeCommand::LegacyRead | NativeCommand::HomeserverList | NativeCommand::HomeserverRead | NativeCommand::PjDevices | NativeCommand::PjScan | NativeCommand::PjProducts | NativeCommand::PjAdd | NativeCommand::PjRemove | NativeCommand::PjImport | NativeCommand::PjPowerRead | NativeCommand::PjPowerSet)) => {
+        Some(action @ (NativeCommand::PjDevices | NativeCommand::PjScan | NativeCommand::PjProducts | NativeCommand::PjAdd | NativeCommand::PjRemove | NativeCommand::PjImport | NativeCommand::PjPowerRead | NativeCommand::PjPowerSet)) => {
             let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
-            let id = payload.get("id").and_then(serde_json::Value::as_str).unwrap_or("");
             let device_id = payload.get("deviceId").and_then(serde_json::Value::as_str).unwrap_or("");
             let entry_id = payload.get("entry_id").and_then(serde_json::Value::as_str).unwrap_or("");
             let state = payload.get("state").and_then(serde_json::Value::as_str).unwrap_or("");
             let dry_run = payload.get("dryRun").and_then(serde_json::Value::as_bool).unwrap_or(false);
             let from_profile = payload.get("fromProfile").and_then(serde_json::Value::as_bool).unwrap_or(false);
             let result = match action {
-                NativeCommand::LegacyList => crate::routes::discovery::legacy_sbin_list_json(),
-                NativeCommand::LegacyRead => crate::routes::discovery::legacy_sbin_show_json(id),
-                NativeCommand::HomeserverList => crate::routes::discovery::homeserver_sbin_list_json(),
-                NativeCommand::HomeserverRead => crate::routes::discovery::homeserver_sbin_show_json(id),
                 NativeCommand::PjDevices => crate::routes::control_projector::devices_json(),
                 NativeCommand::PjScan => crate::routes::control_projector::scan_product_json(device_id, dry_run),
                 NativeCommand::PjProducts => crate::routes::control_projector::known_products_json(),

@@ -218,9 +218,6 @@ pub(crate) fn document_attendance_admits(
 
 const ADMINISTRATIVE_PROFILE_MAX_BYTES: usize = 16 * 1024;
 const ADMINISTRATIVE_ROUTES_MAX_BYTES: usize = 64 * 1024;
-const KEYMAN_ADMIN_PASSWORD_HTTP_PATH: &str = "/api/v1/keyman/admin-password";
-const KEYMAN_CREATE_KEY_HTTP_PATH: &str = "/api/v1/keyman/create-key";
-const KEYMAN_UPDATE_KEY_HTTP_PATH: &str = "/api/v1/keyman/update-key";
 const NAS_SETUP_HTTP_PATH: &str = "/api/v1/storage/nas/setup";
 const NAS_ATTACH_HTTP_PATH: &str = "/api/v1/storage/nas/attach";
 const NAS_DETACH_HTTP_PATH: &str = "/api/v1/storage/nas/detach";
@@ -234,15 +231,12 @@ const ADMINISTRATIVE_FALLBACK_ROUTES: &[&str] = &[
     "/api/v1/storage/nas/list",
     "/api/v1/storage/backup/forgejo/skip-check",
     "/api/v1/access/pin/mode",
-    "/api/v1/storage/vault/auto-decrypt",
-    "/api/v1/network/bandwidth/measure",
     NAS_ATTACH_HTTP_PATH,
     NAS_DETACH_HTTP_PATH,
     "/api/v1/storage/nas/key/rekey",
     "/api/v1/storage/backup/forgejo/nas-restore",
     "/api/v1/storage/categories",
     "/api/v1/storage/categories/scan",
-    "POST /api/v1/network/dhcp",
     "POST /api/v1/network/tailscale/up",
     "POST /api/v1/network/tailscale/down",
     "POST /api/v1/network/tailscale/authkey",
@@ -779,12 +773,6 @@ fn intent_seat_administrative(method: &str, path: &str) -> Option<bool> {
 }
 
 fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool, String> {
-    // Exact path precedence covers both middleware (Some(method)) and direct
-    // administrative admission (None); do not widen it to a vault namespace.
-    // Auto-decrypt remains administrative regardless of their contents.
-    if path == "/api/v1/storage/vault/auto-decrypt" {
-        return Ok(true);
-    }
     if let Some(answer) = method.and_then(|method| intent_seat_administrative(method, path)) {
         return Ok(answer);
     }
@@ -800,10 +788,7 @@ fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool,
     // shelf replaces the fallback list and omits either newer door.
     if method.is_some_and(|method| {
         method.eq_ignore_ascii_case("POST")
-            && (path == KEYMAN_ADMIN_PASSWORD_HTTP_PATH
-                || path == KEYMAN_CREATE_KEY_HTTP_PATH
-                || path == KEYMAN_UPDATE_KEY_HTTP_PATH
-                || path == NAS_SETUP_HTTP_PATH
+            && (path == NAS_SETUP_HTTP_PATH
                 || path == NAS_ATTACH_HTTP_PATH
                 || path == NAS_DETACH_HTTP_PATH
                 || path == TRANSMISSION_UP_HTTP_PATH
@@ -811,10 +796,7 @@ fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool,
                 || path == TAILSCALE_UP_HTTP_PATH
                 || path == TAILSCALE_DOWN_HTTP_PATH
                 || path == TAILSCALE_AUTHKEY_HTTP_PATH
-                || path == TAILSCALE_TAILNET_HTTP_PATH
-                || path == "/api/v1/network/device/wake"
-                || path == "/api/v1/network/device/connect"
-                || path == "/api/v1/network/device/ipv4")
+                || path == TAILSCALE_TAILNET_HTTP_PATH)
     }) {
         return Ok(true);
     }

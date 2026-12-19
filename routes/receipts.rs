@@ -1,14 +1,10 @@
 use serde_json::{json, Value};
 use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-#[cfg(leaf_network_device_pin_address)]
-use crate::routes::dhcp;
-#[cfg(all(leaf_network_dns_status, carapace_feature_unbound))]
-use crate::routes::dns_control;
 use crate::shared::hyalos;
 
 pub fn status_json() -> Result<Value, String> {
@@ -266,93 +262,6 @@ pub fn crossings() -> i32 {
     }
 }
 
-pub fn intent_json(
-    method: &str,
-    route: &str,
-    classification: Option<&str>,
-    metadata: Option<Value>,
-) -> Result<Value, String> {
-    if route == "/api/files/upload"
-        && method == "POST"
-        && metadata
-            .as_ref()
-            .and_then(|value| value.get("payload"))
-            .and_then(Value::as_array)
-            .is_some()
-    {
-        return execute_file_ingress(metadata.unwrap_or_else(|| json!({})));
-    }
-    let declaration = crate::crossings::declaration()?;
-    let actuator_count = declaration
-        .get("bands")
-        .and_then(Value::as_array)
-        .map(Vec::len)
-        .unwrap_or(0);
-    let mut privileged = method != "GET" && method != "HEAD" && method != "OPTIONS";
-    if route.contains("/admin/")
-        || route.contains("/status/vpn")
-        || route.contains("/status/tailscale")
-        || route.contains("/upload/")
-        || route.contains("/service/control")
-    {
-        privileged = true;
-    }
-    let class = classification.unwrap_or(if privileged {
-        "privileged-mutation"
-    } else {
-        "readback"
-    });
-    #[cfg(leaf_network_device_pin_address)]
-    if route.starts_with("/api/dhcp/") || route == "/api/dhcp" {
-        return dhcp::intent_json(method, route, metadata.unwrap_or_else(|| json!({})))
-            .map_err(dhcp::legacy_intent_error_signal);
-    }
-    #[cfg(not(leaf_network_device_pin_address))]
-    if route.starts_with("/api/dhcp/") || route == "/api/dhcp" {
-        return Err("caduceus-network-dhcp-intent-not-found".into());
-    }
-    #[cfg(all(leaf_network_dns_status, carapace_feature_unbound))]
-    if route.starts_with("/api/dns/") || route == "/api/dns" {
-        return dns_control::intent_json(method, route, metadata.unwrap_or_else(|| json!({})));
-    }
-    #[cfg(not(all(leaf_network_dns_status, carapace_feature_unbound)))]
-    if route.starts_with("/api/dns/") || route == "/api/dns" {
-        return Err("caduceus-network-dns-intent-not-found".into());
-    }
-    let upload = if route.contains("/api/files/upload") || route.contains("/api/upload/") {
-        json!({
-            "schema": "caduceus.staff.upload_intent.v1",
-            "accepted": true,
-            "metadata": metadata.clone().unwrap_or_else(|| json!({})),
-            "destination": metadata
-                .as_ref()
-                .and_then(|value| value.get("destination"))
-                .cloned()
-                .unwrap_or_else(|| json!("/mnt/nas")),
-            "nextBoundary": "typed upload actuator writes payload and receipt"
-        })
-    } else {
-        Value::Null
-    };
-    Ok(json!({
-        "schema": "caduceus.staff.intent.v1",
-        "ok": true,
-        "accepted": true,
-        "method": method,
-        "route": route,
-        "classification": class,
-        "privileged": privileged,
-        "actuatorCount": actuator_count,
-        "authority": "Caduceus staff membrane received the Coronatio Rust website route intent",
-        "mutationPerformed": false,
-        "upload": upload,
-        "metadata": metadata.unwrap_or_else(|| json!({})),
-        "execution": if route.contains("/api/files/upload") { "upload-queued-behind-typed-actuator" } else if privileged { "queued-behind-typed-actuator" } else { "readback-only" },
-        "firstMissingSignal": if privileged && actuator_count == 0 { "caduceus-staff-actuator-missing" } else { "none" },
-        "nextBoundary": if route.contains("/api/files/upload") { "typed upload actuator execution receipt" } else if privileged { "typed staff actuator execution receipt" } else { "Coronatio readback route" }
-    }))
-}
-
 pub fn named_actuator_json(actuator_id: &str, metadata: Value) -> Result<Value, String> {
     match actuator_id {
         "backblaze-status" => staff_actuator_receipt("backblaze-status", "storage/backup/backblaze/status", metadata),
@@ -521,31 +430,6 @@ pub fn ingress_root() -> PathBuf {
     std::env::var_os("CADUCEUS_FILE_INGRESS_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/mnt/nas"))
-}
-
-fn admitted_destination(metadata: &Value) -> Result<PathBuf, String> {
-    let root = ingress_root();
-    let requested = metadata
-        .get("destination")
-        .and_then(Value::as_str)
-        .unwrap_or("/mnt/nas");
-    let relative = if requested == "/mnt/nas" || requested == root.to_string_lossy() {
-        Path::new("")
-    } else if let Some(value) = requested.strip_prefix("/mnt/nas/") {
-        Path::new(value)
-    } else if let Ok(value) = Path::new(requested).strip_prefix(&root) {
-        value
-    } else {
-        return Err("caduceus-file-ingress-destination-outside-root".to_string());
-    };
-    if relative
-        .components()
-        .any(|part| !matches!(part, std::path::Component::Normal(_)))
-        && !relative.as_os_str().is_empty()
-    {
-        return Err("caduceus-file-ingress-destination-invalid".to_string());
-    }
-    Ok(root.join(relative))
 }
 
 pub fn file_ingress_target(path: &str) -> Result<PathBuf, String> {
@@ -739,45 +623,6 @@ fn decorate_ingress(mut receipt: Value, target: &Path, bytes: u64) -> Value {
     receipt
 }
 
-fn execute_file_ingress(metadata: Value) -> Result<Value, String> {
-    let band = "storage/upload/ingress";
-    let mut resolved_target: Option<PathBuf> = None;
-    let result = (|| -> Result<Value, String> {
-        let destination = admitted_destination(&metadata)?;
-        let filename = metadata.get("filename").and_then(Value::as_str)
-            .ok_or_else(|| "caduceus-file-ingress-filename-missing".to_string())?;
-        if filename.is_empty() || Path::new(filename).file_name().and_then(|v| v.to_str()) != Some(filename) {
-            return Err("caduceus-file-ingress-filename-invalid".into());
-        }
-        let target = destination.join(filename);
-        resolved_target = Some(target.clone());
-        let bytes = metadata.get("payload").and_then(Value::as_array)
-            .ok_or_else(|| "caduceus-file-ingress-payload-missing".to_string())?
-            .iter().map(|value| value.as_u64().filter(|v| *v <= 255).map(|v| v as u8)
-                .ok_or_else(|| "caduceus-file-ingress-payload-invalid".to_string()))
-            .collect::<Result<Vec<_>, _>>()?;
-        let spool_root = std::env::var_os("CADUCEUS_ROOT").map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/")).join("var/lib/caduceus/spool/file-ingress");
-        std::fs::create_dir_all(&spool_root)
-            .map_err(|_| "caduceus-file-ingress-spool-unavailable".to_string())?;
-        let spool_path = spool_root.join(format!("{}-{}", std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-                .map_err(|_| "caduceus-file-ingress-spool-clock-invalid".to_string())?.as_nanos()));
-        let mut file = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600)
-            .open(&spool_path).map_err(|_| "caduceus-file-ingress-spool-open-failed".to_string())?;
-        if file.write_all(&bytes).is_err() {
-            drop(file);
-            if std::fs::remove_file(&spool_path).is_err() {
-                return Err("caduceus-file-ingress-spool-cleanup-failed".into());
-            }
-            return Err("caduceus-file-ingress-spool-write-failed".into());
-        }
-        drop(file);
-        execute_spooled_file_ingress(metadata, &spool_path, &target, bytes.len() as u64)
-    })();
-    Ok(result.unwrap_or_else(|signal| ingress_no_stop(band, resolved_target.as_deref(), &signal, true)))
-}
-
 pub fn execute_spooled_file_ingress(
     mut metadata: Value, spool_path: &Path, target: &Path, bytes: u64,
 ) -> Result<Value, String> {
@@ -814,19 +659,6 @@ pub fn execute_spooled_file_ingress(
 
 pub fn execute_registered_service(service: &str, action: &str) -> Result<Value, String> {
     crate::routes::control_service::execute_registered_service(service, action)
-}
-
-pub fn intent(method: &str, route: &str) -> i32 {
-    match intent_json(method, route, None, None) {
-        Ok(value) => {
-            println!("{}", serde_json::to_string_pretty(&value).unwrap());
-            0
-        }
-        Err(err) => {
-            eprintln!("caduceus-staff-intent-failed: {err}");
-            1
-        }
-    }
 }
 
 pub fn write_admitted_receipt(value: &Value) -> Result<(), String> {

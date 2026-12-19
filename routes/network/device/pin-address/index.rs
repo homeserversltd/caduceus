@@ -73,56 +73,6 @@ pub fn command(args: &[String]) -> i32 {
         }
     }
 }
-pub fn intent_json(method: &str, route: &str, metadata: Value) -> Result<Value, Value> {
-    let mut input = Map::new();
-    let stop = match (method, route) {
-        ("POST", "/api/dhcp") | ("POST", "/api/dhcp/reservations") => {
-            let mac = metadata.get("mac").and_then(Value::as_str).ok_or(REQUEST_INVALID)?;
-            input.insert("hw_address".into(), json!(mac));
-            for (source, target) in [("ip", "ip_address"), ("hostname", "hostname")] {
-                if let Some(value) = metadata.get(source) {
-                    let value = value.as_str().ok_or(REQUEST_INVALID)?;
-                    input.insert(target.into(), json!(value));
-                }
-            }
-            "network/kea-dhcp/add-one-reservation-by-its-mac-with-its-ip-and-hostname"
-        }
-        ("POST", "/api/dhcp/pool-boundary") => {
-            let value = metadata.get("max_reservations").ok_or(REQUEST_INVALID)?;
-            if !value.is_i64() && !value.is_u64() {
-                return Err(REQUEST_INVALID.into());
-            }
-            input.insert("max_reservations".into(), value.clone());
-            "network/kea-dhcp/set-the-max-reservations-of-the-kea-dhcp4-pool-boundary"
-        }
-        ("PUT" | "DELETE", _) => {
-            let id = route.strip_prefix("/api/dhcp/reservations/").ok_or(ROUTE_INVALID)?;
-            if id.is_empty() || id.contains('/') {
-                return Err(ROUTE_INVALID.into());
-            }
-            input.insert("identifier".into(), json!(id));
-            if method == "PUT" {
-                let ip = metadata.get("ip").and_then(Value::as_str).ok_or(REQUEST_INVALID)?;
-                input.insert("new_ip".into(), json!(ip));
-                "network/kea-dhcp/set-the-ip-of-one-reservation-by-its-identifier"
-            } else {
-                "network/kea-dhcp/remove-one-reservation-by-its-identifier"
-            }
-        }
-        _ => return Err(ROUTE_INVALID.into()),
-    };
-    cross(stop, input)
-}
-
-// The legacy staff dispatch still has a string error interface.
-pub(crate) fn legacy_intent_error_signal(error: Value) -> String {
-    error
-        .as_str()
-        .or_else(|| error.get("firstMissingSignal").and_then(Value::as_str))
-        .unwrap_or("caduceus-agathodaimon-refused")
-        .to_string()
-}
-
 /// Canonical registration seam for this leaf.
 pub fn register(router: axum::Router) -> axum::Router {
     router

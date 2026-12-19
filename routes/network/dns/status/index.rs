@@ -5,11 +5,6 @@ use serde_json::{json, Value};
 #[cfg(carapace_feature_unbound)]
 const BLOCKLIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
-#[cfg(carapace_feature_unbound)]
-const DNS_INTENT_METHOD: &str = "POST";
-#[cfg(carapace_feature_unbound)]
-const DNS_INTENT_ROUTE: &str = "/api/dns/unbound/drop-in";
-
 fn public_receipt(value: &Value) -> Value {
     json!({
         "schema": "caduceus.network.dns.public_receipt.v1",
@@ -144,24 +139,6 @@ pub fn blocklist_source_json(verb: &str, payload: Value) -> Result<Value, String
         _ => format!("{}/{}/{verb}", "network/dns", "blocklist/source"),
     };
     invoke_blocklist(&band, payload)
-}
-
-#[cfg(carapace_feature_unbound)]
-pub fn intent_json(method: &str, route: &str, metadata: Value) -> Result<Value, String> {
-    if method != DNS_INTENT_METHOD || route != DNS_INTENT_ROUTE {
-        return Err("dns-intent-not-admitted".into());
-    }
-    let mut payload = serde_json::Map::new();
-    for key in ["target", "dropIn"] {
-        if let Some(value) = metadata.get(key) {
-            payload.insert(key.into(), value.clone());
-        }
-    }
-    if let Some(value) = metadata.get("dryRun") {
-        payload.insert("dry-run".into(), value.clone());
-    }
-    carry_pin_marker(&mut payload, metadata.get("flags"));
-    invoke("network/unbound-dns-drop-in/set-the-unbound-drop-in-file-by-its-target-and-its-drop-in-text", Value::Object(payload))
 }
 
 /// Canonical registration seam for this leaf.
