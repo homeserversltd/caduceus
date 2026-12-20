@@ -41,6 +41,7 @@ pub fn invoke_now_json(rest: &[String]) -> Value {
     }
 
     let started = Instant::now();
+    #[cfg(leaf_pid2)]
     let response = match crate::pid2::schedule::request_appliance_update() {
         Ok(crate::pid2::schedule::ApplianceUpdateRequest::Started(fire)) => json!({
             "schema":"caduceus.harmonia.invoke.v1", "route":"update_now", "ok":true,
@@ -54,6 +55,19 @@ pub fn invoke_now_json(rest: &[String]) -> Value {
             "schema":"caduceus.harmonia.invoke.v1", "route":"update_now", "ok":false,
             "state":"failed", "coalesced":false, "firstMissingSignal":signal
         }),
+    };
+    #[cfg(not(leaf_pid2))]
+    let response = {
+        if matches!(
+            harmonia::live_harmonia_engine_pid(),
+            Ok(harmonia::EngineLockObservation::Live(_))
+        ) {
+            return json!({
+                "schema":"caduceus.harmonia.invoke.v1", "route":"update_now", "ok":true,
+                "state":"coalesced", "coalesced":true, "firstMissingSignal":"none"
+            });
+        }
+        harmonia::start_update_now_json()
     };
     let receipt_body = match (
         response.get("state").and_then(Value::as_str),
