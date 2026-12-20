@@ -37,7 +37,13 @@ pub(crate) fn request_appliance_update() -> Result<ApplianceUpdateRequest, Strin
     tx.execute("INSERT OR IGNORE INTO pid2_schedules(schedule_id,enabled,envelope,frequency,time,weekday,band,action,max_seconds,registered_at,updated_at,last_fired_slot)
         VALUES(?1,1,?2,'','',NULL,?3,'update-now',21600,?4,?4,NULL)",
         params![APPLIANCE_UPDATE_SCHEDULE,envelope.as_bytes(),UPDATE_NOW_BAND,now]).map_err(|e| e.to_string())?;
-    let suitable: bool = tx.query_row("SELECT enabled=1 AND frequency='' AND time='' AND band=?2
+    let suitable: bool = tx.query_row("SELECT enabled=1 AND frequency='' AND time='' AND weekday IS NULL
+        AND band=?2 AND action='update-now' AND max_seconds=21600
+        AND json_extract(CAST(envelope AS TEXT), '$.schedule.schedule_id')=?1
+        AND json_extract(CAST(envelope AS TEXT), '$.schedule.job.band')=?2
+        AND json_extract(CAST(envelope AS TEXT), '$.schedule.job.action')='update-now'
+        AND json_extract(CAST(envelope AS TEXT), '$.schedule.job.max_seconds')=21600
+        AND json_extract(CAST(envelope AS TEXT), '$.schedule.calendar') IS NULL
         AND NOT EXISTS(SELECT 1 FROM json_each(CAST(envelope AS TEXT), '$.schedule.needs'))
         FROM pid2_schedules WHERE schedule_id=?1", params![APPLIANCE_UPDATE_SCHEDULE,UPDATE_NOW_BAND], |row| row.get(0)).map_err(|e| e.to_string())?;
     if !suitable { return Err("pid2-appliance-update-schedule-conflict".into()); }
