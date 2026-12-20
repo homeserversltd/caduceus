@@ -9,6 +9,53 @@ mod conductor;
 
 const SCHEMA: &str = "caduceus.pid2.schedule.v1";
 const UPDATE_NOW_BAND: &str = "appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now";
+const APPLIANCE_UPDATE_SCHEDULE: &str = "appliance-harmonia-update";
+
+pub(crate) enum ApplianceUpdateRequest {
+    Started(String),
+    Coalesced,
+}
+
+pub(crate) fn request_appliance_update() -> Result<ApplianceUpdateRequest, String> {
+    use crate::shared::harmonia::{live_harmonia_engine_pid, EngineLockObservation};
+    if matches!(live_harmonia_engine_pid().map_err(str::to_owned)?, EngineLockObservation::Live(_)) {
+        return Ok(ApplianceUpdateRequest::Coalesced);
+    }
+    let mut db = crate::stats::open_db()?.lock().map_err(|_| "pid2-database-lock-poisoned")?;
+    super::tables(&db)?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+    let active: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND state IN ('Waiting','Queued','Running'))",
+        [APPLIANCE_UPDATE_SCHEDULE], |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+    if active { return Ok(ApplianceUpdateRequest::Coalesced); }
+    let now = super::now();
+    let envelope = json!({"schema":SCHEMA,"intent_id":APPLIANCE_UPDATE_SCHEDULE,"transition":"register",
+        "version":"1.0.0","timestamp":chrono::Utc::now().to_rfc3339(),
+        "schedule":{"schedule_id":APPLIANCE_UPDATE_SCHEDULE,"enabled":true,"calendar":null,"needs":[],
+            "job":{"band":UPDATE_NOW_BAND,"action":"update-now","max_seconds":21600}}}).to_string();
+    tx.execute("INSERT OR IGNORE INTO pid2_schedules(schedule_id,enabled,envelope,frequency,time,weekday,band,action,max_seconds,registered_at,updated_at,last_fired_slot)
+        VALUES(?1,1,?2,'','',NULL,?3,'update-now',21600,?4,?4,NULL)",
+        params![APPLIANCE_UPDATE_SCHEDULE,envelope.as_bytes(),UPDATE_NOW_BAND,now]).map_err(|e| e.to_string())?;
+    let suitable: bool = tx.query_row("SELECT enabled=1 AND frequency='' AND time='' AND band=?2
+        AND NOT EXISTS(SELECT 1 FROM json_each(CAST(envelope AS TEXT), '$.schedule.needs'))
+        FROM pid2_schedules WHERE schedule_id=?1", params![APPLIANCE_UPDATE_SCHEDULE,UPDATE_NOW_BAND], |row| row.get(0)).map_err(|e| e.to_string())?;
+    if !suitable { return Err("pid2-appliance-update-schedule-conflict".into()); }
+    let fire = uuid::Uuid::new_v4().simple().to_string();
+    let order: i64 = tx.query_row("SELECT COALESCE(MAX(queue_order),0)+1 FROM pid2_fires", [], |row| row.get(0)).map_err(|e| e.to_string())?;
+    tx.execute("INSERT INTO pid2_fires(schedule_id,fire_id,trigger,state,queued_at,queue_order,reheld)
+        VALUES(?1,?2,'owner','Queued',?3,?4,0)
+        ON CONFLICT(schedule_id) DO UPDATE SET fire_id=excluded.fire_id,trigger=excluded.trigger,state=excluded.state,
+        queued_at=excluded.queued_at,started_at=NULL,finished_at=NULL,duration_ms=NULL,first_missing_signal=NULL,
+        rsync_exit_code=NULL,final_file_count=NULL,final_total_bytes=NULL,slot=NULL,queue_order=excluded.queue_order,reheld=0",
+        params![APPLIANCE_UPDATE_SCHEDULE,fire,now,order]).map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    drop(db);
+    if let Err(error) = super::events::notify_schedule() {
+        eprintln!("pid2-schedule-wake-after-queue: {error}");
+    }
+    Ok(ApplianceUpdateRequest::Started(fire))
+}
 
 pub(super) fn fire_deed(id:&str,fire:&str,outcome:&str,duration_ms:i64,signal:Option<&str>) {
     let _=crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({"organ":"pid2","kind":"schedule-fire","level":"info","ok":signal.is_none(),"message":"schedule fire","correlation_id":fire,"attributes_redacted":{"who":"caduceus","verb":"schedule-fire","target":id,"outcome":outcome,"duration_ms":duration_ms,"fire_id":fire,"first_missing_signal":signal}}));

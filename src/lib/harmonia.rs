@@ -486,12 +486,12 @@ const HARMONIA_EXIT_MARKER: &str = "__CADUCEUS_HARMONIA_EXIT_V1_";
 pub(crate) const UPDATE_WAIT_TIMED_OUT: &str = "harmonia-update-wait-timed-out";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EngineLockObservation {
+pub(crate) enum EngineLockObservation {
     Idle,
     Live(u32),
 }
 
-fn live_harmonia_engine_pid() -> Result<EngineLockObservation, &'static str> {
+pub(crate) fn live_harmonia_engine_pid() -> Result<EngineLockObservation, &'static str> {
     let path = config::path(HARMONIA_ENGINE_LOCK);
     let mut options = OpenOptions::new();
     options

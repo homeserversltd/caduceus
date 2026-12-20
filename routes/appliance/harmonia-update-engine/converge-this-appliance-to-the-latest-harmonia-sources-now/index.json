@@ -10,5 +10,5 @@
   "body": "optional",
   "mutation_allowed": true,
   "status_field": "state",
-  "status_table": {"started": 202, "busy": 409, "failed": 503, "ok": 202}
+  "status_table": {"started": 202, "coalesced": 202, "busy": 409, "failed": 503, "ok": 202}
 }

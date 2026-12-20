@@ -16,7 +16,7 @@ pub(crate) async fn update_now_route(
         Ok(true) => {
             let value = blocking_task("update now", || update::invoke_now_json(&[])).await?;
             let status = match value.get("state").and_then(Value::as_str) {
-                Some("started") => StatusCode::ACCEPTED,
+                Some("started" | "coalesced") => StatusCode::ACCEPTED,
                 Some("busy") => StatusCode::CONFLICT,
                 Some("unknown") if value.get("ok").and_then(Value::as_bool) == Some(true) => {
                     StatusCode::ACCEPTED
