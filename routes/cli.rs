@@ -75,6 +75,9 @@ where
         }
         return 0;
     }
+    if let Err(code) = validate_cli_args(&args) {
+        return code;
+    }
     #[cfg(leaf_pid2)]
     if args.first().is_some_and(|v| v=="schedule") { return crate::pid2::schedule::cli(&args[1..]); }
     #[cfg(leaf_pid2)]
@@ -157,10 +160,6 @@ where
     // Legacy dispatch remains below; the declaration pass is admission only.
     match args.as_slice() {
         [] => {
-            print_help();
-            0
-        }
-        [flag] if flag == "--help" || flag == "-h" => {
             print_help();
             0
         }
@@ -325,12 +324,6 @@ where
                 }
             })
         }
-        [domain, verb, flag]
-            if domain == "cert" && verb == "trust-fetch" && (flag == "--help" || flag == "-h") =>
-        {
-            println!("caduceus cert trust-fetch <server-ip-or-host> [--renew]");
-            0
-        }
         [domain, verb, server, rest @ ..] if domain == "cert" && verb == "trust-fetch" => {
             cert_command(
                 "cert trust-fetch",
@@ -416,21 +409,14 @@ where
                         "--locations" => &mut locations,
                         "--max-body-size" => &mut max_body_size,
                         "--read-timeout" => &mut read_timeout,
-                        _ => {
-                            let Some(key) = name.strip_prefix("--").filter(|key| !key.is_empty()) else {
-                                println!("{}", portal_admit_refusal(portal, ip, args, usize::from(upstream.is_some()) + i, if name == "--" { "empty-flag" } else { "unplaced-word" }));
-                                return 1;
-                            };
-                            if matches!(key, "portal" | "lan-ip" | "upstream") {
-                                println!("{}", portal_admit_refusal(portal, ip, args, usize::from(upstream.is_some()) + i, "reserved-flag"));
-                                return 1;
-                            }
-                            let value = match rest.get(i + 1) {
-                                Some(next) if !next.starts_with("--") => {
-                                    i += 1;
-                                    serde_json::Value::String(next.clone())
-                                }
-                                _ => serde_json::Value::Bool(true),
+                        "--template" | "--cors" | "--cache-static" | "--upload-stream" |
+                        "--root" | "--fpm" | "--path" | "--alias" | "--fallback" => {
+                            let key = &name[2..];
+                            let value = if matches!(name, "--cache-static" | "--upload-stream") {
+                                serde_json::Value::Bool(true)
+                            } else {
+                                i += 1;
+                                serde_json::Value::String(rest[i].clone())
                             };
                             match forwarded.entry(key.to_owned()) {
                                 serde_json::map::Entry::Vacant(entry) => { entry.insert(value); }
@@ -446,10 +432,14 @@ where
                             i += 1;
                             continue;
                         }
+                        _ => {
+                            println!("{}", portal_admit_refusal(portal, ip, args, usize::from(upstream.is_some()) + i, "unknown-flag"));
+                            return 2;
+                        }
                     };
                     let Some(value) = rest.get(i + 1) else {
                         println!("{}", portal_admit_refusal(portal, ip, args, usize::from(upstream.is_some()) + i, "flag-without-value"));
-                        return 1;
+                        return 2;
                     };
                     slot.get_or_insert(value.as_str());
                     i += 2;
@@ -773,6 +763,133 @@ where
     }
 }
 
+// Validate only the CLI hand forms here, before admission or an actuator can run.
+// A flag in `valued` consumes exactly one value; all other declared flags are switches.
+fn validate_cli_args(args: &[String]) -> Result<(), i32> {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (prefix, min, max, fixed, switches, valued): (usize, usize, usize, usize, &[&str], &[&str]) = match words.as_slice() {
+        ["logs", "read", ..] => (2, 0, 0, 0, &[], &["--offset", "--limit"]),
+        ["cert", "status" | "refresh-root", ..] => (2, 0, 0, 0, &[], &[]),
+        ["cert", "ensure-root", ..] => (2, 0, 0, 0, &["--dry-run"], &["--renewal-authority"]),
+        ["cert", "issue-leaf", ..] => (2, 0, 1, 0, &["--dry-run"], &["--sans", "--ips"]),
+        ["cert", "bundle-export", ..] => (2, 0, 1, 0, &["--dry-run"], &[]),
+        ["cert", "bundle", "create", ..] => (3, 0, 1, 0, &["--dry-run"], &[]),
+        ["cert", "constituent-lock", ..] => (2, 2, 2, 2, &["--dry-run"], &[]),
+        ["cert", "apply-nginx" | "apply", ..] => (2, 4, 4, 4, &["--dry-run"], &[]),
+        ["cert", "trust-fetch", ..] => (2, 1, 1, 1, &["--renew"], &[]),
+        ["cert", "trust-install", ..] => (2, 1, 1, 1, &["--dry-run"], &["--platform"]),
+        ["cert", "portal-retire", ..] => (2, 2, 2, 0, &["--dry-run"], &[]),
+        ["cert", "portal-admit", ..] => return validate_portal_admit(args),
+        ["config", "set", ..] => (2, 2, 2, 2, &[], &[]),
+        ["config", "patch", ..] => (2, 1, 1, 1, &[], &[]),
+        ["pjlink", "devices" | "known-products", ..] => (2, 0, 0, 0, &[], &[]),
+        ["pjlink", "catalog", "import", ..] => (3, 0, 0, 0, &[], &[]),
+        ["pjlink", "scan", ..] => (2, 1, 1, 1, &["--dry-run"], &[]),
+        ["pjlink", "known", "add", ..] => (3, 1, 1, 1, &["--dry-run", "--from-profile"], &[]),
+        ["pjlink", "known", "remove", ..] => (3, 1, 1, 1, &[], &[]),
+        ["pjlink", "power", "status", ..] => (3, 1, 1, 1, &[], &[]),
+        ["pjlink", "power", "set", ..] => (3, 2, 2, 2, &["--dry-run"], &[]),
+        ["update", "status", ..] | ["update", "service", "status", ..] =>
+            (if words.get(1) == Some(&"service") { 3 } else { 2 }, 0, 0, 0, &[], &[]),
+        ["update", "now" | "check", ..] => (2, 0, 0, 0, &["--dry-run"], &[]),
+        ["update", "module", ..] => (2, 1, 1, 0, &["--apply"], &[]),
+        ["update", "service", "toggle", ..] => (3, 1, 1, 1, &["--dry-run"], &[]),
+        ["sync", "now", ..] => (2, 0, 0, 0, &["--dry-run", "--no-restart"], &[]),
+        ["local-ai", "runtime", "update", ..] => (3, 0, 0, 0, &["--dry-run"], &[]),
+        ["profile", "module", "toggle", ..] => (3, 2, 2, 2, &[], &[]),
+        ["hyalos", "reflect", ..] => (2, 3, 3, 3, &["--debug"], &["--ok", "--payload", "--body-id", "--world", "--level", "--correlation-id", "--session-id", "--work-id", "--review-id", "--strike-id"]),
+        ["hyalos", "tail", ..] => (2, 0, 1, 0, &[], &["--kind", "--organ", "--world", "--correlation-id", "--level", "--ok"]),
+        _ => return Ok(()),
+    };
+    let mut positional = 0;
+    let mut index = prefix;
+    let mut saw_flag = false;
+    while index < args.len() {
+        let word = words[index];
+        if word.starts_with('-') {
+            saw_flag = true;
+            if switches.contains(&word) {
+                index += 1;
+            } else if valued.contains(&word) {
+                if index + 1 >= args.len() || words[index + 1].starts_with("--") {
+                    return Err(argument_refusal(args, prefix, index, switches, valued, "flag-without-value"));
+                }
+                if words[..prefix] == ["logs", "read"] && words[index + 1].parse::<usize>().is_err() {
+                    return Err(argument_refusal(args, prefix, index + 1, switches, valued, "invalid-number"));
+                }
+                index += 2;
+            } else {
+                return Err(argument_refusal(args, prefix, index, switches, valued, "unknown-flag"));
+            }
+        } else {
+            if positional >= max || (positional < fixed && index != prefix + positional)
+                || (words[..prefix] == ["hyalos", "tail"] && saw_flag)
+            {
+                return Err(argument_refusal(args, prefix, index, switches, valued, "extra-argument"));
+            }
+            positional += 1;
+            index += 1;
+        }
+    }
+    if positional < min {
+        return Err(argument_refusal(args, prefix, args.len(), switches, valued, "missing-argument"));
+    }
+    Ok(())
+}
+
+fn argument_refusal(args: &[String], prefix: usize, index: usize, switches: &[&str], valued: &[&str], reason: &str) -> i32 {
+    let walked: Vec<&str> = args[..prefix].iter().map(String::as_str).collect();
+    let flags: Vec<&str> = switches.iter().chain(valued.iter()).copied().collect();
+    let mut answer = cli_refusal("caduceus-cli-arguments-invalid", &walked[..prefix - 1].join("/"), walked[prefix - 1], args, &walked, Some(index), reason, "flag-walk", serde_json::json!({
+        "declared_flags": flags,
+        "next_commands": [format!("caduceus {} --help", walked.join(" "))]
+    }));
+    answer["observed"]["offending_token"] = serde_json::json!(args.get(index));
+    println!("{answer}");
+    2
+}
+
+#[cfg(leaf_portals_admit)]
+fn portal_flag_specs() -> Vec<(String, bool)> {
+    let schema: serde_json::Value = serde_json::from_str(include_str!("../schema/intents/network/cert/house-ca/portal-admit.json"))
+        .expect("compiled portal-admit schema must be valid");
+    schema["payload"]["fields"].as_object().expect("portal-admit fields")
+        .iter().filter(|(name, _)| !matches!(name.as_str(), "portal" | "lan-ip" | "upstream"))
+        .map(|(name, field)| (format!("--{name}"), field["type"] == "boolean"))
+        .collect()
+}
+
+#[cfg(leaf_portals_admit)]
+fn validate_portal_admit(args: &[String]) -> Result<(), i32> {
+    let specs = portal_flag_specs();
+    let switches: Vec<&str> = specs.iter().filter(|(_, switch)| *switch).map(|(name, _)| name.as_str()).collect();
+    let valued: Vec<&str> = specs.iter().filter(|(_, switch)| !*switch).map(|(name, _)| name.as_str()).collect();
+    if args.len() < 4 || args[2].starts_with('-') || args[3].starts_with('-') {
+        return Err(argument_refusal(args, 2, args.iter().enumerate().skip(2).find(|(_, v)| v.starts_with('-')).map(|(i, _)| i).unwrap_or(args.len()), &switches, &valued, "missing-argument"));
+    }
+    let mut i = 4;
+    if args.get(i).is_some_and(|word| !word.starts_with('-')) { i += 1; }
+    while i < args.len() {
+        let word = args[i].as_str();
+        let reason = if switches.contains(&word) {
+            i += 1;
+            continue;
+        } else if valued.contains(&word) {
+            if args.get(i + 1).is_some_and(|value| !value.starts_with("--")) {
+                i += 2;
+                continue;
+            }
+            "flag-without-value"
+        } else if word.starts_with('-') { "unknown-flag" } else { "unplaced-word" };
+        println!("{}", portal_admit_refusal(&args[2], &args[3], &args[4..], i - 4, reason));
+        return Err(2);
+    }
+    Ok(())
+}
+
+#[cfg(not(leaf_portals_admit))]
+fn validate_portal_admit(_args: &[String]) -> Result<(), i32> { Ok(()) }
+
 fn cli_refusal(signal: &str, noun: &str, verb: &str, args: &[String], walked: &[&str], unplaced: Option<usize>, stopped_at: &str, step: &str, could_change_to: serde_json::Value) -> serde_json::Value {
     let words: Vec<&str> = args.iter().enumerate().map(|(index, word)| {
         if let Some(segment) = walked.get(index) { *segment }
@@ -885,7 +1002,7 @@ fn cert_allowed_command(command: &str, aliases: &[&str]) -> Result<Option<String
 
 #[cfg(leaf_portals_admit)]
 fn portal_admit_refusal(portal: &str, ip: &str, args: &[String], stop_in_args: usize, reason: &str) -> serde_json::Value {
-    let children = ["--aliases", "--owner-mac", "--origin", "--claim-tiles", "--tailnet-port", "--locations", "--max-body-size", "--read-timeout", "--dry-run"];
+    let children: Vec<String> = portal_flag_specs().into_iter().map(|(name, _)| name).collect();
     let full_args: Vec<&str> = ["cert", "portal-admit", portal, ip].into_iter().chain(args.iter().map(String::as_str)).collect();
     let stop_at = 4 + stop_in_args;
     let words: Vec<&str> = full_args.iter().enumerate().map(|(index, word)| {
@@ -900,7 +1017,7 @@ fn portal_admit_refusal(portal: &str, ip: &str, args: &[String], stop_in_args: u
     let word: Vec<char> = full_args[stop_at].chars().collect();
     let mut nearest = None;
     let mut best = 0.6_f64;
-    for child in children {
+    for child in &children {
         let chars: Vec<char> = child.chars().collect();
         let longest = word.len().max(chars.len());
         if longest == 0 || (word.len().abs_diff(chars.len()) as f64 / longest as f64) > 0.4 { continue; }
@@ -915,25 +1032,16 @@ fn portal_admit_refusal(portal: &str, ip: &str, args: &[String], stop_in_args: u
             }
         }
         let score = 1.0 - row[chars.len()] as f64 / longest as f64;
-        if score >= 0.6 && (nearest.is_none() || score > best) { nearest = Some(child); best = score; }
+        if score >= 0.6 && (nearest.is_none() || score > best) { nearest = Some(child.as_str()); best = score; }
     }
     let signal = "agathodaimon-house-ca-refused";
     serde_json::json!({
         "schema": "caduceus.staff.receipt.v1", "ok": false,
         "firstMissingSignal": signal, "mutationPerformed": false,
         "stop": {"noun": "cert", "verb": "portal-admit"},
-        "observed": {"words": words, "walked": ["cert", "portal-admit"], "stopped_at": reason},
-        "could_change_to": {"children": children, "nearest": nearest, "payload_fields": {
-            "--aliases": "Comma-separated aliases",
-            "--owner-mac": "Owner MAC, sent only with --origin",
-            "--origin": "Origin, sent only with --owner-mac",
-            "--claim-tiles": "Comma-separated tiles, sent only with owner MAC and origin",
-            "--tailnet-port": "Tailnet port value",
-            "--locations": "Locations value",
-            "--max-body-size": "Maximum body size value",
-            "--read-timeout": "Read timeout value",
-            "--dry-run": "Boolean: make the act a dry run"
-        }},
+        "observed": {"words": words, "walked": ["cert", "portal-admit"], "stopped_at": reason, "offending_token": full_args[stop_at]},
+        "could_change_to": {"children": children, "nearest": nearest,
+            "next_commands": ["caduceus cert portal-admit --help"]},
         "attempt": {"attempted": false, "step": "flag-walk"},
         "final_receipt": {"ok": false, "firstMissingSignal": signal}
     })
@@ -1125,7 +1233,6 @@ fn print_usage(args: Option<&[String]>) {
     println!("  caduceus network dns alias <create|remove> --label <label> --hostname <name>");
     println!("  caduceus network device list");
     println!("  caduceus network device claim --mac <mac> [--ip <ip>|--auto-ip] --hostname <name>");
-    println!("  caduceus service restart coronatio");
     println!("  caduceus pjlink devices");
     println!("  caduceus pjlink scan <device-id> [--dry-run]");
     println!("  caduceus pjlink known-products");

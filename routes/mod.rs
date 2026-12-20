@@ -93,8 +93,6 @@ pub use leaf_network_tailnet as manage_tailnet;
 pub use leaf_network_vpn as manage_vpn;
 #[cfg(leaf_local_ai_query)]
 pub use leaf_local_ai_query as query_local_ai;
-#[cfg(leaf_log_read)]
-pub use leaf_log_read as read_appliance_log;
 #[cfg(leaf_network_device_pin_address)]
 pub use leaf_network_device_pin_address as pin_device_address;
 #[cfg(leaf_storage_vault_unlock)]
