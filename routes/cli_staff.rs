@@ -136,9 +136,10 @@ fn output(result: Result<(u16, Vec<u8>), String>, noun: &str, verb: &str, walked
 }
 fn refusal(signal: &str, noun: &str, verb: &str, walked: &[&str], stopped_at: &str, step: &str, could_change_to: Value) -> i32 {
     let words: Vec<String> = walked.iter().map(|word| (*word).to_owned()).collect();
-    eprintln!("{signal}");
-    println!("{}", super::cli_refusal(signal, noun, verb, &words, walked, None, stopped_at, step, could_change_to));
-    1
+    let mut guidance = if could_change_to.is_object() { could_change_to } else { json!({"guidance": could_change_to}) };
+    guidance["next_commands"] = json!([format!("caduceus {} --help", walked.join(" "))]);
+    println!("{}", super::cli_refusal(signal, noun, verb, &words, walked, None, stopped_at, step, guidance));
+    2
 }
 fn input_refusal(signal: &str, noun: &str, verb: &str, walked: &[&str], step: &str) -> i32 {
     let stopped_at = if step == "envelope-parse" { "envelope-parse" } else { "input" };
@@ -238,11 +239,12 @@ pub(crate) fn pid2(args: &[String]) -> i32 {
         _ => {
             // The native CLI has already resolved the verb, not the argument words.
             let verb = args.first().map(String::as_str).unwrap_or("front-door");
+            let next_commands = [format!("caduceus {verb} --help")];
             println!("{}", super::cli_refusal(
                 "pid2-arguments-invalid", "pid2", verb, args, &[verb], None,
-                "arguments", "argument-walk", json!({"help": format!("caduceus {verb} --help")}),
+                "arguments", "argument-walk", json!({"next_commands": next_commands}),
             ));
-            1
+            2
         }
     }
 }

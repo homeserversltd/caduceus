@@ -782,21 +782,237 @@ pub fn execute(id:&str) -> Result<bool,String> {
     result
 }
 
-fn run_cli(id:&str,options:&[String]) -> i32 {
-    let mut round=false; let mut wait=false; let mut deadline=None; let mut n=0;
-    while n<options.len() {
-        match options[n].as_str() {
-            "--round" if !round=>round=true,
-            "--wait" if !wait=>wait=true,
-            "--deadline-seconds" if deadline.is_none() && n+1<options.len()=>{
-                n+=1;
-                match options[n].parse::<u64>() {Ok(value) if value>0=>deadline=Some(value),_=>{println!("{}",json!({"ok":false,"signal":"pid2-schedule-arguments-invalid","fire":null}));return 1;}}
-            },
-            _=>{println!("{}",json!({"ok":false,"signal":"pid2-schedule-arguments-invalid","fire":null}));return 1;}
+#[derive(Clone, Copy)]
+enum CliCommand {
+    List,
+    Register,
+    Status,
+    Enable,
+    Disable,
+    Update,
+    Run,
+}
+
+#[derive(Clone, Copy)]
+enum CliShape {
+    NoArguments,
+    ScheduleId,
+    ScheduleIdAndStdin,
+    ScheduleIdAndRunOptions,
+}
+
+struct CliCommandSpec {
+    command: CliCommand,
+    name: &'static str,
+    usage: &'static str,
+    description: &'static str,
+    shape: CliShape,
+}
+
+const CLI_COMMANDS: &[CliCommandSpec] = &[
+    CliCommandSpec {
+        command: CliCommand::List,
+        name: "list",
+        usage: "caduceus schedule list",
+        description: "List registered schedules.",
+        shape: CliShape::NoArguments,
+    },
+    CliCommandSpec {
+        command: CliCommand::Register,
+        name: "register",
+        usage: "caduceus schedule register",
+        description: "Register a schedule from a JSON envelope on stdin.",
+        shape: CliShape::NoArguments,
+    },
+    CliCommandSpec {
+        command: CliCommand::Status,
+        name: "status",
+        usage: "caduceus schedule status <schedule-id>",
+        description: "Read one schedule and its fire status.",
+        shape: CliShape::ScheduleId,
+    },
+    CliCommandSpec {
+        command: CliCommand::Enable,
+        name: "enable",
+        usage: "caduceus schedule enable <schedule-id>",
+        description: "Enable one schedule.",
+        shape: CliShape::ScheduleId,
+    },
+    CliCommandSpec {
+        command: CliCommand::Disable,
+        name: "disable",
+        usage: "caduceus schedule disable <schedule-id>",
+        description: "Disable one schedule.",
+        shape: CliShape::ScheduleId,
+    },
+    CliCommandSpec {
+        command: CliCommand::Update,
+        name: "update",
+        usage: "caduceus schedule update <schedule-id>",
+        description: "Update a schedule from a JSON value on stdin.",
+        shape: CliShape::ScheduleIdAndStdin,
+    },
+    CliCommandSpec {
+        command: CliCommand::Run,
+        name: "run",
+        usage: "caduceus schedule run <schedule-id> [--round] [--wait] [--deadline-seconds <positive-seconds>]",
+        description: "Queue a fire; run options may be combined in any order without duplicates.",
+        shape: CliShape::ScheduleIdAndRunOptions,
+    },
+];
+
+#[derive(Clone, Copy)]
+enum RunOption {
+    Round,
+    Wait,
+    DeadlineSeconds,
+}
+
+struct RunOptionSpec {
+    option: RunOption,
+    flag: &'static str,
+    value_name: Option<&'static str>,
+    description: &'static str,
+}
+
+const RUN_OPTION_SPECS: &[RunOptionSpec] = &[
+    RunOptionSpec {
+        option: RunOption::Round,
+        flag: "--round",
+        value_name: None,
+        description: "Use the round trigger instead of owner.",
+    },
+    RunOptionSpec {
+        option: RunOption::Wait,
+        flag: "--wait",
+        value_name: None,
+        description: "Wait for the fire to reach a terminal state.",
+    },
+    RunOptionSpec {
+        option: RunOption::DeadlineSeconds,
+        flag: "--deadline-seconds",
+        value_name: Some("positive-seconds"),
+        description: "Set the wait deadline; requires --wait.",
+    },
+];
+
+#[derive(Clone, Copy)]
+struct RunOptions {
+    round: bool,
+    wait: bool,
+    deadline: Option<u64>,
+}
+
+fn parse_run_options(options: &[String]) -> Result<RunOptions, &'static str> {
+    let mut parsed = RunOptions { round: false, wait: false, deadline: None };
+    let mut index = 0;
+    while index < options.len() {
+        let Some(spec) = RUN_OPTION_SPECS.iter().find(|spec| spec.flag == options[index].as_str()) else {
+            return Err("unknown-run-option");
+        };
+        match spec.option {
+            RunOption::Round => {
+                if parsed.round { return Err("duplicate-run-option"); }
+                parsed.round = true;
+            }
+            RunOption::Wait => {
+                if parsed.wait { return Err("duplicate-run-option"); }
+                parsed.wait = true;
+            }
+            RunOption::DeadlineSeconds => {
+                if parsed.deadline.is_some() { return Err("duplicate-run-option"); }
+                index += 1;
+                let Some(value) = options.get(index).and_then(|value| value.parse::<u64>().ok()).filter(|value| *value > 0) else {
+                    return Err("invalid-deadline-seconds");
+                };
+                parsed.deadline = Some(value);
+            }
         }
-        n+=1;
+        index += 1;
     }
-    if deadline.is_some() && !wait {println!("{}",json!({"ok":false,"signal":"pid2-schedule-arguments-invalid","fire":null}));return 1;}
+    if parsed.deadline.is_some() && !parsed.wait { return Err("deadline-requires-wait"); }
+    Ok(parsed)
+}
+
+fn cli_valid_commands() -> Vec<&'static str> {
+    CLI_COMMANDS.iter().map(|spec| spec.usage).collect()
+}
+
+fn cli_help() -> i32 {
+    println!("Manage and inspect appliance schedules.");
+    println!("Register and update read JSON from stdin.");
+    for spec in CLI_COMMANDS {
+        println!("  {} — {}", spec.usage, spec.description);
+    }
+    for spec in RUN_OPTION_SPECS {
+        println!("  {}{} — {}", spec.flag,
+            spec.value_name.map(|value| format!(" <{value}>")).unwrap_or_default(),
+            spec.description);
+    }
+    println!("Example: caduceus schedule list");
+    0
+}
+
+fn command_spec(name: &str) -> Option<&'static CliCommandSpec> {
+    CLI_COMMANDS.iter().find(|spec| spec.name == name)
+}
+
+fn edit_distance(left: &str, right: &str) -> usize {
+    let mut row: Vec<usize> = (0..=right.chars().count()).collect();
+    for (left_index, left_char) in left.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = left_index + 1;
+        for (right_index, right_char) in right.chars().enumerate() {
+            let above = row[right_index + 1];
+            row[right_index + 1] = (row[right_index + 1] + 1)
+                .min(row[right_index] + 1)
+                .min(diagonal + if left_char == right_char { 0 } else { 1 });
+            diagonal = above;
+        }
+    }
+    *row.last().unwrap_or(&0)
+}
+
+fn nearest_command(args: &[String]) -> &'static str {
+    if let Some(spec) = args.first().and_then(|name| command_spec(name)) {
+        return spec.usage;
+    }
+    let Some(name) = args.first() else { return CLI_COMMANDS[0].usage; };
+    CLI_COMMANDS.iter()
+        .min_by_key(|spec| edit_distance(name, spec.name))
+        .map(|spec| spec.usage)
+        .unwrap_or(CLI_COMMANDS[0].usage)
+}
+
+fn cli_refusal(args: &[String], reason: &str) -> i32 {
+    let signal = "pid2-schedule-arguments-invalid";
+    let valid_commands = cli_valid_commands();
+    let nearest = nearest_command(args);
+    let next_commands = ["caduceus schedule --help", "caduceus schedule list"];
+    let command = args.first().and_then(|name| command_spec(name)).map(|spec| spec.name).unwrap_or("<unknown-command>");
+    println!("{}", json!({
+        "schema": "caduceus.staff.receipt.v1",
+        "ok": false,
+        "firstMissingSignal": signal,
+        "doorSignal": signal,
+        "mutationPerformed": false,
+        "stop": {"noun": "schedule", "verb": "cli"},
+        "observed": {"command": command, "argument_count": args.len(), "reason": reason},
+        "could_change_to": {
+            "valid_commands": valid_commands,
+            "nearest": nearest,
+            "next_commands": next_commands,
+        },
+        "attempt": {"attempted": false, "step": "argument-walk"},
+        "final_receipt": {"ok": false, "firstMissingSignal": signal},
+    }));
+    2
+}
+
+fn run_cli(id: &str, options: RunOptions) -> i32 {
+    let round = options.round;
+    let wait = options.wait;
+    let deadline = options.deadline;
     let trigger=if round {"round"} else {"owner"};
     if !wait {
         return match queue(id,trigger,None) {
@@ -845,20 +1061,54 @@ fn run_cli(id:&str,options:&[String]) -> i32 {
     match result {Ok((value,code))=>{println!("{value}");code},Err(signal)=>{println!("{}",json!({"ok":false,"signal":signal,"fire":committed_fire.map(|fire_id|json!({"fire_id":fire_id}))}));1}}
 }
 
-pub fn cli(args:&[String]) -> i32 {
-    use std::io::Read;
-    let mut raw=Vec::new();
-    if let [verb,id,options @ ..]=args {if verb=="run" {return run_cli(id,options);}}
-    let result=match args {
-        [verb] if verb=="list"=>list(),
-        [verb] if verb=="register"=>std::io::stdin().take(1024*1024+1).read_to_end(&mut raw).map_err(|e|e.to_string()).and_then(|_|if raw.len()>1024*1024 {Err("pid2-envelope-too-large".into())} else {register(&raw)}),
-        [verb,id] if verb=="status"=>status(id),
-        [verb,id] if verb=="enable"=>set_enabled(id,true,false),
-        [verb,id] if verb=="disable"=>set_enabled(id,false,false),
-        [verb,id] if verb=="update"=>std::io::stdin().take(1024*1024+1).read_to_end(&mut raw).map_err(|e|e.to_string()).and_then(|_|if raw.len()>1024*1024 {Err("pid2-envelope-too-large".into())} else {serde_json::from_slice::<Value>(&raw).map_err(|e|e.to_string()).and_then(|v|update(id,&v))}),
-        _=>Err("pid2-schedule-arguments-invalid".into()),
+pub fn cli(args: &[String]) -> i32 {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        return cli_help();
+    }
+    let Some(spec) = args.first().and_then(|name| command_spec(name)) else {
+        return cli_refusal(args, if args.is_empty() { "command-missing" } else { "unknown-command" });
     };
-    match result {Ok(value)=>{println!("{value}");0},Err(signal)=>{eprintln!("{signal}");1}}
+    let shape_matches = match spec.shape {
+        CliShape::NoArguments => args.len() == 1,
+        CliShape::ScheduleId | CliShape::ScheduleIdAndStdin => args.len() == 2,
+        CliShape::ScheduleIdAndRunOptions => args.len() >= 2,
+    };
+    if !shape_matches {
+        return cli_refusal(args, "command-shape-invalid");
+    }
+    let run_options = if matches!(spec.shape, CliShape::ScheduleIdAndRunOptions) {
+        match parse_run_options(&args[2..]) {
+            Ok(options) => Some(options),
+            Err(reason) => return cli_refusal(args, reason),
+        }
+    } else {
+        None
+    };
+    if matches!(spec.command, CliCommand::Run) {
+        return run_cli(&args[1], run_options.expect("run shape has parsed options"));
+    }
+
+    use std::io::Read;
+    let mut raw = Vec::new();
+    let result = match spec.command {
+        CliCommand::List => list(),
+        CliCommand::Register => std::io::stdin().take(1024 * 1024 + 1).read_to_end(&mut raw)
+            .map_err(|e| e.to_string())
+            .and_then(|_| if raw.len() > 1024 * 1024 { Err("pid2-envelope-too-large".into()) } else { register(&raw) }),
+        CliCommand::Status => status(&args[1]),
+        CliCommand::Enable => set_enabled(&args[1], true, false),
+        CliCommand::Disable => set_enabled(&args[1], false, false),
+        CliCommand::Update => std::io::stdin().take(1024 * 1024 + 1).read_to_end(&mut raw)
+            .map_err(|e| e.to_string())
+            .and_then(|_| if raw.len() > 1024 * 1024 { Err("pid2-envelope-too-large".into()) } else {
+                serde_json::from_slice::<Value>(&raw).map_err(|e| e.to_string()).and_then(|value| update(&args[1], &value))
+            }),
+        CliCommand::Run => unreachable!("run returned before non-run command dispatch"),
+    };
+    match result {
+        Ok(value) => { println!("{value}"); 0 }
+        Err(signal) => { eprintln!("{signal}"); 1 }
+    }
 }
 
 fn face_receipt(mut answer:Value,observed:Value,could_change_to:Value,attempt:Value) -> Value {

@@ -528,6 +528,174 @@ fn shelf_band_is_indexed(sbin: &Path, wanted: &str) -> bool {
     walk(&root, "", wanted, &read)
 }
 
+fn split_cfg_args(expression: &str) -> Vec<&str> {
+    let mut args = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0usize;
+    for (index, character) in expression.char_indices() {
+        match character {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                args.push(expression[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    if start < expression.len() {
+        args.push(expression[start..].trim());
+    }
+    args
+}
+
+fn cfg_expression_is_active(expression: &str, active_cfgs: &BTreeSet<String>) -> bool {
+    let expression = expression.trim();
+    if let Some(inner) = expression.strip_prefix("any(").and_then(|value| value.strip_suffix(')')) {
+        return split_cfg_args(inner)
+            .into_iter()
+            .any(|value| cfg_expression_is_active(value, active_cfgs));
+    }
+    if let Some(inner) = expression.strip_prefix("all(").and_then(|value| value.strip_suffix(')')) {
+        return split_cfg_args(inner)
+            .into_iter()
+            .all(|value| cfg_expression_is_active(value, active_cfgs));
+    }
+    if let Some(inner) = expression.strip_prefix("not(").and_then(|value| value.strip_suffix(')')) {
+        return !cfg_expression_is_active(inner, active_cfgs);
+    }
+    active_cfgs.contains(expression)
+}
+
+fn native_guard_values(guard: &str, binding: &str) -> BTreeSet<String> {
+    let mut values = BTreeSet::new();
+    let mut offset = 0usize;
+    while let Some(relative) = guard[offset..].find("==") {
+        let operator = offset + relative;
+        let left = guard[..operator].trim_end();
+        let name_start = left
+            .char_indices()
+            .rev()
+            .take_while(|(_, character)| character.is_ascii_alphanumeric() || *character == '_')
+            .last()
+            .map(|(index, _)| index)
+            .unwrap_or(left.len());
+        let name = &left[name_start..];
+        let before_name = left[..name_start].chars().next_back();
+        let mut right = operator + 2;
+        while guard.as_bytes().get(right).is_some_and(u8::is_ascii_whitespace) {
+            right += 1;
+        }
+        if name == binding
+            && !before_name.is_some_and(|character| character.is_ascii_alphanumeric() || character == '_')
+            && guard.as_bytes().get(right) == Some(&b'"')
+        {
+            let mut end = right + 1;
+            let mut escaped = false;
+            while let Some(byte) = guard.as_bytes().get(end) {
+                if *byte == b'"' && !escaped {
+                    end += 1;
+                    break;
+                }
+                if *byte == b'\\' && !escaped {
+                    escaped = true;
+                } else {
+                    escaped = false;
+                }
+                end += 1;
+            }
+            if let Ok(value) = serde_json::from_str::<String>(&guard[right..end]) {
+                values.insert(value);
+            }
+        }
+        offset = operator + 2;
+    }
+    values
+}
+
+fn native_cli_dispatch_paths(source: &str, active_cfgs: &BTreeSet<String>) -> BTreeSet<String> {
+    let marker = "match args.as_slice() {";
+    let start = source
+        .find(marker)
+        .expect("CLI callable projection requires its live args dispatch match");
+    let mut paths = BTreeSet::new();
+    let mut pending_cfg = String::new();
+    let mut lines = source[start + marker.len()..].lines().peekable();
+    while let Some(line) = lines.next() {
+        let indent = line.chars().take_while(|character| *character == ' ').count();
+        let trimmed = line.trim();
+        if indent == 8 && trimmed.starts_with("_ =>") {
+            break;
+        }
+        if indent == 8 && trimmed.starts_with("#[cfg(") {
+            pending_cfg.push_str(trimmed.strip_prefix("#[cfg(").unwrap_or(trimmed));
+            while !pending_cfg.contains(")]" ) {
+                let Some(next) = lines.next() else {
+                    panic!("unterminated cfg on live CLI dispatch arm");
+                };
+                pending_cfg.push_str(next.trim());
+            }
+            if let Some(end) = pending_cfg.find(")]" ) {
+                pending_cfg.truncate(end);
+            }
+            continue;
+        }
+        if indent != 8 || !trimmed.starts_with('[') {
+            if !trimmed.is_empty() && indent == 8 {
+                pending_cfg.clear();
+            }
+            continue;
+        }
+        let mut arm = trimmed.to_owned();
+        while !arm.contains("=>") {
+            let Some(next) = lines.next() else {
+                panic!("unterminated live CLI dispatch arm");
+            };
+            arm.push(' ');
+            arm.push_str(next.trim());
+        }
+        let Some((head, _)) = arm.split_once("=>") else { continue };
+        let cfg_active = pending_cfg.is_empty() || cfg_expression_is_active(&pending_cfg, active_cfgs);
+        pending_cfg.clear();
+        if !cfg_active {
+            continue;
+        }
+        let Some(guard_at) = head.find(" if ") else { continue };
+        let pattern = &head[..guard_at];
+        let guard = &head[guard_at + 4..];
+        let Some(open) = pattern.find('[') else { continue };
+        let Some(close) = pattern[open + 1..].find(']').map(|index| open + 1 + index) else { continue };
+        let bindings = pattern[open + 1..close]
+            .split(',')
+            .map(str::trim)
+            .collect::<Vec<_>>();
+        let mut prefixes = vec![Vec::<String>::new()];
+        for binding in bindings {
+            if binding.contains('@') || binding == ".." || binding.is_empty() {
+                break;
+            }
+            let values = native_guard_values(guard, binding);
+            if values.is_empty() {
+                break;
+            }
+            prefixes = prefixes
+                .into_iter()
+                .flat_map(|prefix| {
+                    values.iter().map(move |value| {
+                        let mut next = prefix.clone();
+                        next.push(value.clone());
+                        next
+                    })
+                })
+                .collect();
+        }
+        for prefix in prefixes.into_iter().filter(|prefix| !prefix.is_empty()) {
+            paths.insert(prefix.join(" "));
+        }
+    }
+    paths
+}
+
 fn main() {
     // Profile authority is read before the canopy walk and before code generation.
     let root = caduceus_root();
@@ -1519,6 +1687,20 @@ fn main() {
             .join(",")
     ));
     let mut universal_door_leaves = Vec::new();
+    let mut callable_cli_doors = Vec::new();
+    let mut callable_native_cli_paths = BTreeSet::new();
+    let mut active_cli_cfgs: BTreeSet<String> = selected.iter().map(|name| module_ident(name)).collect();
+    active_cli_cfgs.extend(active.sclerites.iter().map(|feature| feature_cfg_ident(feature)));
+    println!("cargo:rerun-if-changed=routes/cli.rs");
+    let cli_source = fs::read_to_string("routes/cli.rs").expect("CLI dispatch source must be readable");
+    let native_dispatch_paths = native_cli_dispatch_paths(&cli_source, &active_cli_cfgs);
+    for command in &active.commands {
+        if native_dispatch_paths.iter().any(|prefix| {
+            command == prefix || command.strip_prefix(prefix).is_some_and(|rest| rest.starts_with(' '))
+        }) {
+            callable_native_cli_paths.insert(command.clone());
+        }
+    }
     modules.push_str("pub fn register_selected(mut router: axum::Router) -> axum::Router {\n");
     for namespace in &selected {
         match http_registration(namespace) {
@@ -1528,6 +1710,8 @@ fn main() {
             }
             HttpRegistration::Universal => {
                 universal_door_leaves.push(rust_string(namespace));
+                let cli_words = namespace.split('/').collect::<Vec<_>>().join(" ");
+                callable_cli_doors.push(format!("({}, {})", rust_string(namespace), rust_string(&cli_words)));
                 modules.push_str(&format!("    router = crate::gate::door::register(router, selected_declaration({}).expect(\"selected declaration\"));\n", rust_string(namespace)));
             }
             HttpRegistration::Disabled => {}
@@ -1537,6 +1721,11 @@ fn main() {
         "    router.fallback(crate::gate::door::route_not_found)\n        .method_not_allowed_fallback(crate::gate::door::method_not_allowed)\n}\n",
     );
     modules.push_str(&format!("pub const SELECTED_UNIVERSAL_DOORS: &[&str] = &[{}];\n", universal_door_leaves.join(",")));
+    modules.push_str(&format!("pub const SELECTED_CALLABLE_CLI_DOORS: &[(&str, &str)] = &[{}];\n", callable_cli_doors.join(",")));
+    modules.push_str(&format!(
+        "pub const SELECTED_NATIVE_CLI_PATHS: &[&str] = &[{}];\n",
+        callable_native_cli_paths.iter().map(|path| rust_string(path)).collect::<Vec<_>>().join(",")
+    ));
     fs::write(Path::new(&out_dir).join("selected_leaves.rs"), modules)
         .expect("generated selected leaves writable");
     // The enumerable registry is the sole source of valid Rust serve primitives.

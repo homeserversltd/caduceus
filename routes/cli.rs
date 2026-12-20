@@ -10,7 +10,7 @@ pub fn show() -> i32 {
     println!("  disk-census       caduceus disk census");
     println!();
     println!("Caduceus routes to Harmonia; Harmonia converges profile state.");
-    println!("Private tooling remains on the land — not on the appliance.");
+    println!("Private tooling stays off the appliance.");
     0
 }
 
@@ -29,7 +29,7 @@ use crate::routes::{dhcp, network_identity};
 #[cfg(leaf_appliance_name)]
 use crate::routes::dns;
 use crate::routes::{
-    disk, health, help, hyalos, identity, logs,
+    disk, health, hyalos, identity, logs,
     network, network_read, profile, serve, source_map, staff,
 };
 use crate::routes::{
@@ -61,25 +61,21 @@ where
 {
     let args: Vec<String> = args.into_iter().map(Into::into).collect();
     if args.first().is_some_and(|arg| arg == "vault") {
-        if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-            println!("caduceus vault status\ncaduceus vault unlock\ncaduceus vault auto-unlock on\ncaduceus vault auto-unlock off");
-            return 0;
-        }
         return cli_vault::run(&args[1..]);
     }
-    if let Some(help_at) = args.iter().position(|arg| arg == "--help" || arg == "-h") {
-        if help_at == 0 {
-            print_help();
-        } else {
-            print_verb_help(&args[..help_at]);
-        }
-        return 0;
+    #[cfg(leaf_pid2)]
+    if args.first().is_some_and(|arg| arg == "schedule") {
+        return crate::pid2::schedule::cli(&args[1..]);
+    }
+    if let Some(code) = help_request(&args) {
+        return code;
     }
     if let Err(code) = validate_cli_args(&args) {
         return code;
     }
-    #[cfg(leaf_pid2)]
-    if args.first().is_some_and(|v| v=="schedule") { return crate::pid2::schedule::cli(&args[1..]); }
+    if let Some(code) = callable_intermediate_refusal(&args) {
+        return code;
+    }
     #[cfg(leaf_pid2)]
     if args.as_slice() == ["pid2-owner-sense"] { return crate::pid2::events::owner_sense_cli(); }
     #[cfg(leaf_pid2)]
@@ -166,7 +162,7 @@ where
         [domain, profile, flag] if domain == "carapace" && flag == "--tree" => {
             crate::routes::profile_routes::show_tree(profile)
         }
-        [domain] if domain == "help" => { let result = help::show(); print_help(); result },
+        [domain] if domain == "help" => { let result = show(); print_help(); result },
         [domain, verb] if domain == "identity" && verb == "show" => identity::show(),
         [domain, verb] if domain == "profile" && verb == "show" => profile::show(),
         [domain, object, verb, rest @ ..]
@@ -756,9 +752,7 @@ where
         }
         _ => {
             eprintln!("caduceus-public-action-not-allowed");
-            let unplaced = args.iter().position(|word| !word.starts_with("--"));
-            println!("{}", cli_refusal("caduceus-public-action-not-allowed", "cli", "front-door", &args, &[], unplaced, "walk", "walk", serde_json::json!({"help": "caduceus help", "children": null, "nearest": null})));
-            2
+            callable_refusal(&args, "unlit-prefix")
         }
     }
 }
@@ -1118,11 +1112,149 @@ fn option_list(rest: &[String], name: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn print_help() {
-    print_usage(None);
+#[derive(Default)]
+struct CallableCliPrefix {
+    children: std::collections::BTreeMap<String, CallableCliPrefix>,
+    namespace: Option<&'static str>,
+    callable: bool,
 }
 
-fn print_verb_help(args: &[String]) {
+fn callable_cli_prefixes() -> CallableCliPrefix {
+    let mut root = CallableCliPrefix::default();
+    for &(namespace, cli_path) in crate::routes::SELECTED_CALLABLE_CLI_DOORS {
+        let mut node = &mut root;
+        for component in cli_path.split_whitespace() {
+            node = node.children.entry(component.to_owned()).or_default();
+        }
+        node.namespace = Some(namespace);
+        node.callable = true;
+    }
+    for cli_path in crate::routes::SELECTED_NATIVE_CLI_PATHS {
+        let mut node = &mut root;
+        for component in cli_path.split_whitespace() {
+            node = node.children.entry(component.to_owned()).or_default();
+        }
+        node.callable = true;
+    }
+    for root_command in ["help", "vault"] {
+        let node = root.children.entry(root_command.to_owned()).or_default();
+        node.callable = true;
+    }
+    #[cfg(leaf_pid2)]
+    {
+        let node = root.children.entry("schedule".to_owned()).or_default();
+        node.callable = true;
+    }
+    root
+}
+
+fn callable_node<'a>(root: &'a CallableCliPrefix, words: &[String]) -> Option<&'a CallableCliPrefix> {
+    words.iter().try_fold(root, |node, word| node.children.get(word))
+}
+
+fn callable_children(node: &CallableCliPrefix) -> Vec<String> {
+    node.children.keys().cloned().collect()
+}
+
+fn next_help_commands(prefix: &[String], children: &[String]) -> Vec<String> {
+    children.iter().map(|child| {
+        let mut command = prefix.to_vec();
+        command.push(child.clone());
+        format!("caduceus {} --help", command.join(" "))
+    }).collect()
+}
+
+fn print_callable_prefix_help(prefix: &[String], node: &CallableCliPrefix) {
+    let command = if prefix.is_empty() { "caduceus".to_owned() } else { format!("caduceus {}", prefix.join(" ")) };
+    println!("{command}");
+    if let Some(namespace) = node.namespace {
+        match crate::routes::leaf_schema::intent_payload_fields(namespace) {
+            Some(fields) if fields.is_empty() => println!("Payload: none"),
+            Some(fields) => {
+                let required = crate::routes::leaf_schema::intent_required_payload(namespace).unwrap_or_default();
+                let optional: Vec<&str> = fields.iter().map(String::as_str)
+                    .filter(|field| !required.iter().any(|name| name == field)).collect();
+                println!("Required: {}", if required.is_empty() { "none".to_owned() } else { required.join(", ") });
+                println!("Optional: {}", if optional.is_empty() { "none".to_owned() } else { optional.join(", ") });
+            },
+            None => println!("Payload: none (intent seat absent)"),
+        }
+    }
+    let children = callable_children(node);
+    if !children.is_empty() {
+        println!("Callable children: {}", children.join(", "));
+        println!("Next: {}", next_help_commands(prefix, &children).join("; "));
+    }
+}
+
+fn nearest_callable_child(word: &str, children: &[String]) -> Option<String> {
+    let word: Vec<char> = word.chars().collect();
+    let mut nearest = None;
+    let mut best = 0.6_f64;
+    for child in children {
+        let chars: Vec<char> = child.chars().collect();
+        let longest = word.len().max(chars.len());
+        if longest == 0 || (word.len().abs_diff(chars.len()) as f64 / longest as f64) > 0.4 {
+            continue;
+        }
+        let mut row: Vec<usize> = (0..=chars.len()).collect();
+        for (index, a) in word.iter().enumerate() {
+            let mut diagonal = row[0];
+            row[0] = index + 1;
+            for (column, b) in chars.iter().enumerate() {
+                let above = row[column + 1];
+                row[column + 1] = (above + 1).min(row[column] + 1).min(diagonal + usize::from(a != b));
+                diagonal = above;
+            }
+        }
+        let score = 1.0 - row[chars.len()] as f64 / longest as f64;
+        if score >= 0.6 && (nearest.is_none() || score > best) {
+            nearest = Some(child.clone());
+            best = score;
+        }
+    }
+    nearest
+}
+
+fn callable_refusal(args: &[String], reason: &str) -> i32 {
+    let root = callable_cli_prefixes();
+    let mut node = &root;
+    let mut walked = Vec::new();
+    for word in args {
+        let Some(child) = node.children.get(word) else { break };
+        node = child;
+        walked.push(word.as_str());
+    }
+    let children = callable_children(node);
+    let nearest = args.get(walked.len()).and_then(|word| nearest_callable_child(word, &children));
+    let next_commands = if children.is_empty() {
+        if walked.is_empty() {
+            vec!["caduceus --help".to_owned()]
+        } else {
+            vec![format!("caduceus {} --help", walked.join(" "))]
+        }
+    } else {
+        next_help_commands(&walked.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>(), &children)
+    };
+    let noun = walked.first().copied().unwrap_or("cli");
+    let verb = walked.last().copied().unwrap_or("front-door");
+    let mut answer = cli_refusal(
+        "caduceus-cli-prefix-unlit",
+        noun,
+        verb,
+        args,
+        &walked,
+        args.get(walked.len()).map(|_| walked.len()),
+        reason,
+        "argument-walk",
+        serde_json::json!({"children": children, "nearest": nearest, "next_commands": next_commands}),
+    );
+    answer["observed"]["offending_token"] = serde_json::json!(args.get(walked.len()));
+    println!("{answer}");
+    2
+}
+
+fn canonical_help_prefix(args: &[String]) -> Vec<String> {
     let mut canonical = args.to_vec();
     if canonical.first().is_some_and(|arg| arg == "cert") {
         if canonical.get(1).is_some_and(|arg| arg == "apply") {
@@ -1133,146 +1265,60 @@ fn print_verb_help(args: &[String]) {
             canonical.splice(1..3, ["bundle-export".into()]);
         }
     }
-    print_usage(Some(&canonical));
+    canonical
 }
 
-fn print_usage(args: Option<&[String]>) {
-    let mut best: Option<(usize, &str)> = None;
-    macro_rules! println {
-        ($line:literal) => {{
-            if let Some(args) = args {
-                if let Some(usage) = $line.trim_start().strip_prefix("caduceus ") {
-                    let mut matched = 0;
-                    let mut complete = true;
-                    for (index, word) in usage.split_whitespace().enumerate() {
-                        if word.starts_with('[') || word.starts_with("--") {
-                            break;
-                        }
-                        if word.starts_with('<') && word.ends_with('>')
-                            && !word.contains('|') && word != "<family>" {
-                            break;
-                        }
-                        let Some(arg) = args.get(index) else { complete = false; break };
-                        if word.starts_with('<') && word.ends_with('>') {
-                            let inner = &word[1..word.len() - 1];
-                            if inner.contains('|') && !inner.split('|').any(|choice| choice == arg) {
-                                complete = false;
-                                break;
-                            }
-                        } else if !word.split('|').any(|choice| choice == arg) {
-                            complete = false;
-                            break;
-                        }
-                        matched += 1;
-                    }
-                    if complete && matched > 0 && best.map_or(true, |(n, _)| matched > n) {
-                        best = Some((matched, $line));
-                    }
-                }
-            } else {
-                std::println!($line);
-            }
-        }};
-        () => {{ if args.is_none() { std::println!(); } }};
+fn help_request(args: &[String]) -> Option<i32> {
+    let help_at = args.iter().position(|arg| arg == "--help" || arg == "-h")?;
+    if help_at == 0 {
+        print_help();
+        return Some(0);
     }
-    println!("caduceus 0.1.0");
-    println!("public appliance-control lever");
-    println!();
-    println!("commands:");
-    println!("  caduceus help");
-    #[cfg(leaf_pid2)]
-    {
-        println!("  caduceus schedule list|status|enable|disable|update|run|register");
-        println!("  caduceus enable < routine-envelope-on-stdin");
-        println!("  caduceus disable <routine-id>");
-        println!("  caduceus hold|release <routine-id>");
-        println!("  caduceus start|stop|restart <unit>");
-        println!("  caduceus status <routine-id-or-unit>");
-        println!("  caduceus list");
+    let prefix = canonical_help_prefix(&args[..help_at]);
+    let root = callable_cli_prefixes();
+    let mut node = &root;
+    let mut matched = 0usize;
+    for word in &prefix {
+        let Some(child) = node.children.get(word) else { break };
+        node = child;
+        matched += 1;
     }
-    println!("  caduceus carapace <profile> --tree");
-    println!("  caduceus identity show");
-    println!("  caduceus profile show");
-    println!("  caduceus profile sources reseed");
-    println!("  caduceus health");
-    println!("  caduceus vault status");
-    println!("  caduceus vault unlock");
-    println!("  caduceus vault auto-unlock on");
-    println!("  caduceus vault auto-unlock off");
-    println!("  caduceus logs read [--offset N] [--limit N] (Hyalos database)");
-    println!("  caduceus storage categories scan");
-    println!("  caduceus disk census");
-    println!("  caduceus time state");
-    println!("  caduceus time resolve");
-    println!("  caduceus time ensure-ntp");
-    println!("  caduceus time set-timezone <timezone>");
-    println!("  caduceus cert status");
-    println!("  caduceus cert refresh-root");
-    println!("  caduceus cert ensure-root [--dry-run] [--renewal-authority AUTHORITY]");
-    println!("  caduceus cert issue-leaf [identity] [--sans h1,h2] [--ips a,b] [--dry-run]");
-    println!("  caduceus cert bundle-export [platform] [--dry-run]");
-    println!("  caduceus cert constituent-lock <portal> <lan-ip> [--dry-run]");
-    println!("  caduceus cert apply-nginx <portal> <upstream> <certificate> <key> [--dry-run]");
-    println!("  caduceus cert trust-install <bundle> [--platform linux] [--dry-run]");
-    println!("  caduceus cert trust-fetch <server-ip-or-host> [--renew]");
-    println!(
-        "  caduceus cert portal-admit <portal> <lan-ip> [<upstream>] [options] (templates and notes: GET /api/v1/schema/hestia.portal.v1)"
+    if matched == prefix.len() {
+        print_callable_prefix_help(&prefix, node);
+        return Some(0);
+    }
+    Some(callable_refusal(&prefix, "unlit-prefix"))
+}
+
+fn callable_intermediate_refusal(args: &[String]) -> Option<i32> {
+    if args.is_empty() { return None; }
+    let root = callable_cli_prefixes();
+    let node = callable_node(&root, args)?;
+    if node.callable || node.children.is_empty() { return None; }
+    let children = callable_children(node);
+    let next_commands = next_help_commands(args, &children);
+    let walked: Vec<&str> = args.iter().map(String::as_str).collect();
+    let noun = walked.first().copied().unwrap_or("cli");
+    let verb = walked.last().copied().unwrap_or("front-door");
+    let answer = cli_refusal(
+        "caduceus-cli-intermediate-needs-child",
+        noun,
+        verb,
+        args,
+        &walked,
+        None,
+        "intermediate",
+        "argument-walk",
+        serde_json::json!({"children": children, "nearest": serde_json::Value::Null, "next_commands": next_commands}),
     );
-    println!("  caduceus cert portal-retire [--dry-run] <portal> <owner-mac>");
-    println!("  caduceus network status");
-    println!("  caduceus network dhcp status");
-    println!("  caduceus network dhcp leases");
-    println!("  caduceus network dhcp reservations list");
-    println!("  caduceus network dhcp doorways list");
-    println!("  caduceus network dhcp boundary show");
-    println!("  caduceus network dhcp statistics");
-    println!("  caduceus network dhcp health");
-    println!("  caduceus network dns status|read");
-    println!("  caduceus network dns resolver status");
-    println!("  caduceus network dns device-name <create|remove> --hostname <name> --ip <ip>");
-    println!("  caduceus network dns alias <create|remove> --label <label> --hostname <name>");
-    println!("  caduceus network device list");
-    println!("  caduceus network device claim --mac <mac> [--ip <ip>|--auto-ip] --hostname <name>");
-    println!("  caduceus pjlink devices");
-    println!("  caduceus pjlink scan <device-id> [--dry-run]");
-    println!("  caduceus pjlink known-products");
-    println!("  caduceus pjlink catalog import");
-    println!("  caduceus pjlink known add <device-id> [--dry-run] [--from-profile]");
-    println!("  caduceus pjlink known remove <entry-id>");
-    println!("  caduceus pjlink power status <device-id>");
-    println!("  caduceus pjlink power set <device-id> <on|off> [--dry-run]");
-    println!("  caduceus staff status");
-    println!("  caduceus staff actuators");
-    println!("  caduceus staff crossings");
-    println!("  caduceus hyalos reflect <organ> <kind> <message> [--payload JSON] [--debug]");
-    println!("  caduceus hyalos append <event-json>");
-    println!("  caduceus hyalos clear [--kind K --verb V]");
-    println!("  caduceus hyalos level [N]");
-    println!("  caduceus hyalos tail [count] [--kind K] [--organ O] [--correlation-id ID] [--level 1-5] [--ok true|false] (Hyalos database)");
-    println!("  caduceus sync status");
-    println!("  caduceus sync now [--no-restart] [--dry-run]");
-    println!("  caduceus update status");
-    println!("  caduceus update now [--dry-run]");
-    println!("  caduceus update module <module-id> [--apply]");
-    println!("  caduceus update check [--dry-run]");
-    println!("  caduceus update service status");
-    println!("  caduceus update service toggle <on|off> [--dry-run]");
-    println!("  caduceus local-ai runtime status");
-    println!("  caduceus local-ai runtime update [--dry-run]");
-    println!("  caduceus profile module toggle <module-id> <on|off>");
-    println!("  caduceus config path");
-    println!("  caduceus config show");
-    println!("  caduceus config get <dotted.path>");
-    println!("  caduceus config set <dotted.path> <json-value>");
-    println!("  caduceus config patch <merge-json>");
-    println!("  caduceus settings <family> read");
-    println!("  caduceus settings <family> mutate <fields-json>");
-    println!("  caduceus serve");
-    if let Some(args) = args {
-        if let Some((_, usage)) = best {
-            std::println!("{}", usage.trim_start());
-        } else {
-            std::println!("Usage is not listed for this command; run caduceus --help.");
-        }
-    }
+    println!("{answer}");
+    Some(2)
+}
+
+fn print_help() {
+    let root = callable_cli_prefixes();
+    let children = callable_children(&root);
+    println!("caduceus");
+    println!("Callable children: {}", children.join(", "));
+    println!("Use `caduceus <child> --help` for a command branch.");
 }

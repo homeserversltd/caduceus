@@ -30,6 +30,7 @@ struct IntentSeat {
     bytes: String,
     exousia: Option<bool>,
     required_payload: Option<Vec<String>>,
+    payload_fields: Vec<String>,
 }
 
 struct Registry {
@@ -166,7 +167,9 @@ fn registry() -> Result<&'static Registry, &'static str> {
             let exousia = declaration.get("exousia").and_then(Value::as_bool);
             let required_payload = declaration.pointer("/payload/required").and_then(Value::as_array)
                 .and_then(|fields| fields.iter().map(|field| field.as_str().map(str::to_owned)).collect());
-            (id, IntentSeat { bytes, exousia, required_payload })
+            let payload_fields = declaration.pointer("/payload/fields").and_then(Value::as_object)
+                .map(|fields| fields.keys().cloned().collect()).unwrap_or_default();
+            (id, IntentSeat { bytes, exousia, required_payload, payload_fields })
         }).collect();
         let census = json!({
             "folder": folder.to_string_lossy(),
@@ -199,6 +202,11 @@ pub(crate) fn intent_exousia(intent: &str) -> Option<bool> {
 /// Required payload fields from a readable, valid intent seat, if declared.
 pub(crate) fn intent_required_payload(intent: &str) -> Option<Vec<String>> {
     registry().ok()?.intents.get(&format!("intents/{intent}"))?.required_payload.clone()
+}
+
+/// Payload field names from the same loaded intent seat used by the HTTP registry.
+pub(crate) fn intent_payload_fields(intent: &str) -> Option<Vec<String>> {
+    Some(registry().ok()?.intents.get(&format!("intents/{intent}"))?.payload_fields.clone())
 }
 
 fn loaded_registry() -> &'static Registry {
