@@ -71,14 +71,13 @@ fn fields(family: &str) -> Option<&'static [&'static str]> {
             "scale",
             "orientation",
             "brightness",
-            "night_light",
             "hdr",
             "adaptive_sync",
-            "overscan",
         ]),
         "appearance" => Some(&[
             "color_scheme",
-            "accent_color",
+            "theme",
+            "theme_color",
             "wallpaper",
             "icon_theme",
             "cursor_theme",
@@ -122,13 +121,7 @@ fn fields(family: &str) -> Option<&'static [&'static str]> {
             "battery_state",
             "lid_action",
         ]),
-        "notifications" => Some(&[
-            "enabled",
-            "do_not_disturb",
-            "show_banners",
-            "show_on_lock_screen",
-            "sound_enabled",
-        ]),
+        "notifications" => Some(&["do_not_disturb"]),
         "default-apps" => Some(&[
             "browser",
             "mail",
@@ -345,9 +338,16 @@ fn project_read(family: &str, allowed: &[&str], receipt: &Value) -> Result<Value
         .and_then(Value::as_object)
         .cloned()
         .ok_or("caduceus-settings-read-values-missing")?;
-    if family == "datetime" {
-        // Drop the retired value until every body runs the new staff.
-        values.remove("date_format");
+    // Drop retired values until every body runs the new staff.
+    let retired: &[&str] = match family {
+        "datetime" => &["date_format"],
+        "appearance" => &["accent_color"],
+        "display" => &["night_light", "overscan"],
+        "notifications" => &["enabled", "show_banners", "show_on_lock_screen", "sound_enabled"],
+        _ => &[],
+    };
+    for field in retired {
+        values.remove(*field);
     }
 
     if values
@@ -367,6 +367,9 @@ fn project_read(family: &str, allowed: &[&str], receipt: &Value) -> Result<Value
     }
     if let Some(readonly) = receipt.get("readonly") {
         result["readonly"] = readonly.clone();
+    }
+    if let Some(paths) = receipt.get("drop_in_paths") {
+        result["drop_in_paths"] = paths.clone();
     }
     let mut options = serde_json::Map::new();
     if let Some(received) = receipt.get("options").and_then(Value::as_object) {
@@ -560,26 +563,12 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
     let values = validated_fields(family, body.clone())?;
     validate_display_config_fields(family, &values)?;
     if family == "display" {
-        for field in values.keys() {
-            if matches!(field.as_str(), "brightness" | "night_light" | "overscan") {
-                return Err(format!("unknown-field:{field}"));
-            }
-        }
         if values.len() > 1 {
             return Err("mixed-display-fields".to_string());
         }
     }
     if family == "energy" && values.contains_key("sleep_seconds") {
         return Err("unknown-field:sleep_seconds".to_string());
-    }
-    if family == "appearance" || family == "notifications" {
-        for field in values.keys() {
-            if matches!((family, field.as_str()),
-                ("appearance", "accent_color" | "wallpaper") |
-                ("notifications", "enabled" | "show_banners" | "show_on_lock_screen" | "sound_enabled")) {
-                return Err(format!("unknown-field:{field}"));
-            }
-        }
     }
     if family == "sound" && values.contains_key("test_tone")
         && (values.len() != 1 || values.get("test_tone") != Some(&Value::Bool(true))) {
