@@ -37,14 +37,12 @@
         },
         "brightness": {
           "type": [
+            "integer",
+            "number",
             "string",
             "null"
           ],
-          "meaning": "Observed brightness command text in the fallback, otherwise null."
-        },
-        "night_light": {
-          "type": "null",
-          "meaning": "No value is observed."
+          "meaning": "Observed brightness value, command text, or null."
         },
         "hdr": {
           "type": [
@@ -59,10 +57,6 @@
             "null"
           ],
           "meaning": "Sway feature state if exposed; otherwise null."
-        },
-        "overscan": {
-          "type": "null",
-          "meaning": "No value is observed."
         }
       }
     },

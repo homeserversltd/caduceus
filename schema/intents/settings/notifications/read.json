@@ -7,13 +7,9 @@
   "returns": {
     "values": {
       "type": "object",
-      "meaning": "The observed Dunst configuration and pause state.",
+      "meaning": "The observed Dunst pause state.",
       "fields": {
-        "enabled": {"type": "boolean", "meaning": "Whether the Dunst configuration path is a file."},
-        "do_not_disturb": {"type": ["boolean", "null"], "meaning": "The dunstctl pause state, or null when the command failed."},
-        "show_banners": {"type": ["string", "null"], "meaning": "INI text for show_banners, or null if absent."},
-        "show_on_lock_screen": {"type": ["string", "null"], "meaning": "INI text for show_on_lock_screen, or null if absent."},
-        "sound_enabled": {"type": ["string", "null"], "meaning": "INI text for sound_enabled, or null if absent."}
+        "do_not_disturb": {"type": ["boolean", "null"], "meaning": "The dunstctl pause state, or null when the command failed."}
       }
     },
     "mutationPerformed": {"type": "boolean", "const": false, "meaning": "This stop only observes."},

@@ -7,6 +7,7 @@
         "type": "string",
         "meaning": "Select a currently listed Sway output by its connector name or uniquely identifying make/model/serial key. The stored selection cannot contain a newline or carriage return. Not supported without Sway."
       },
+      "brightness": {"type": ["integer", "number", "string"]},
       "resolution": {
         "meaning": "On Sway, use auto or a string WxH with positive decimal dimensions (no leading zero, each at most 65535). Non-automatic dimensions must match an eligible advertised mode. Without Sway the Hyprland path stringifies non-object input and passes it to hyprctl."
       },
@@ -25,7 +26,7 @@
       }
     },
     "required": [],
-    "meaning": "Supply exactly one of the five fields; none is individually required. Use the dedicated hdr/set and adaptive-sync/set stops for those features."
+    "meaning": "Supply exactly one field; none is individually required. Use the dedicated hdr/set and adaptive-sync/set stops for those features."
   },
   "exousia": true,
   "mutation_allowed": true,
@@ -110,6 +111,7 @@
         "No escaped character",
         "agathodaimon-stop-raised",
         "command-failed",
+        "command-failed:brightness",
         "command-failed:orientation",
         "command-failed:refresh_rate",
         "command-failed:resolution",
@@ -128,6 +130,7 @@
         "foreign envelope schema",
         "invalid JSON",
         "invalid Sway output name",
+        "invalid:brightness",
         "invalid:orientation",
         "invalid:orientation:type",
         "invalid:output",
@@ -152,6 +155,7 @@
         "sway-position-readback-mismatch",
         "sway-scale-readback-mismatch",
         "sway-transform-readback-mismatch",
+        "unsupported:brightness",
         "unsupported:orientation",
         "unsupported:output",
         "unsupported:refresh_rate",

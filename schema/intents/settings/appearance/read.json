@@ -10,8 +10,9 @@
       "meaning": "Observed desktop appearance values; unobserved or unimplemented values are null.",
       "fields": {
         "color_scheme": {"type": ["string", "null"], "enum": ["light", "dark", null], "meaning": "The observed color preference; only prefer-dark maps to dark."},
-        "accent_color": {"type": "null", "meaning": "Not observed by this stop."},
-        "wallpaper": {"type": "null", "meaning": "Not observed by this stop."},
+        "theme": {"type": ["string", "null"]},
+        "theme_color": {"type": ["string", "null"]},
+        "wallpaper": {"type": ["string", "null"]},
         "icon_theme": {"type": ["string", "null"], "meaning": "The observed icon theme."},
         "cursor_theme": {"type": ["string", "null"], "meaning": "The observed cursor theme, preferring a Sway override when available."},
         "font": {"type": ["string", "null"], "meaning": "The observed interface font description."},
@@ -21,6 +22,7 @@
       }
     },
     "options": {"type": "object", "meaning": "Available icon_theme and cursor_theme choices as arrays of {value, label} strings; unavailable or empty lists are omitted."},
+    "drop_in_paths": {"type": "object"},
     "mutationPerformed": {"type": "boolean", "const": false, "meaning": "This stop only observes."},
     "firstMissingSignal": {
       "type": "string",

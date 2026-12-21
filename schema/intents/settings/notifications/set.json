@@ -19,7 +19,6 @@
       "meaning": "Present on refusal. Besides the fixed messages, the stop can return missing envelope kernel keys: <comma-separated keys> or raw exception diagnostics.",
       "enum": [
         "invalid JSON", "JSON object required", "foreign envelope schema", "no-fields-supplied",
-        "unknown-field:enabled", "unknown-field:show_banners", "unknown-field:show_on_lock_screen", "unknown-field:sound_enabled",
         "unsupported:do_not_disturb", "invalid:do_not_disturb:boolean-required", "command-failed:do_not_disturb", "failure"
       ]
     }
