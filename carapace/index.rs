@@ -849,19 +849,3 @@ pub fn render_tree(model: &Value, resolution: &Resolution, leaves: &[Value]) -> 
     }
     Ok(out)
 }
-
-pub fn show_tree<F>(profile: &str, tree_for: F) -> i32
-where
-    F: Fn(&str) -> Option<&'static str>,
-{
-    match tree_for(profile) {
-        Some(tree) => {
-            print!("{tree}");
-            0
-        }
-        None => {
-            eprintln!("caduceus-profile-unknown:{profile}");
-            2
-        }
-    }
-}

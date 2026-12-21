@@ -1566,24 +1566,24 @@ fn main() {
         }
         let source_text =
             fs::read_to_string(format!("routes/{path}")).expect("leaf source readable");
-        let mut prelude = String::from("use super::*; ");
+        let mut prelude = String::from("#[allow(unused_imports)] use super::*; ");
         if source_text.contains("HeaderMap")
             && !source_text.contains("use axum::http::{HeaderMap")
             && !source_text.contains("http::{HeaderMap")
         {
-            prelude.push_str("use axum::http::HeaderMap; ");
+            prelude.push_str("#[allow(unused_imports)] use axum::http::HeaderMap; ");
         }
         if source_text.contains("StatusCode")
             && !source_text.contains("http::StatusCode")
             && !source_text.contains("http::{HeaderMap, StatusCode")
         {
-            prelude.push_str("use axum::http::StatusCode; ");
+            prelude.push_str("#[allow(unused_imports)] use axum::http::StatusCode; ");
         }
         if source_text.contains("OriginalUri")
             && !source_text.contains("extract::{Json, OriginalUri")
             && !source_text.contains("extract::OriginalUri")
         {
-            prelude.push_str("use axum::extract::OriginalUri; ");
+            prelude.push_str("#[allow(unused_imports)] use axum::extract::OriginalUri; ");
         }
         if (source_text.contains("Path<")
             || source_text
@@ -1593,22 +1593,22 @@ fn main() {
             && !source_text.contains("extract::{Json, Path")
             && !source_text.contains("extract::{ConnectInfo, Json, OriginalUri, Path")
         {
-            prelude.push_str("use axum::extract::Path; ");
+            prelude.push_str("#[allow(unused_imports)] use axum::extract::Path; ");
         }
         if source_text.contains("Method") && !source_text.contains("http::Method") {
-            prelude.push_str("use axum::http::Method; ");
+            prelude.push_str("#[allow(unused_imports)] use axum::http::Method; ");
         }
         if source_text.contains("#[derive(Deserialize)]")
             && !source_text.contains("use serde::Deserialize")
         {
-            prelude.push_str("use serde::Deserialize; ");
+            prelude.push_str("#[allow(unused_imports)] use serde::Deserialize; ");
         }
         if source_text.contains("policy::")
             && !source_text
                 .lines()
                 .any(|line| line.contains("use crate::shared") && line.contains("policy"))
         {
-            prelude.push_str("use crate::shared::policy; ");
+            prelude.push_str("#[allow(unused_imports)] use crate::shared::policy; ");
         }
         for name in [
             "api_error",
@@ -1622,15 +1622,15 @@ fn main() {
                     .lines()
                     .any(|line| line.contains("use crate::gate") && line.contains(name))
             {
-                prelude.push_str(&format!("use crate::gate::{name}; "));
+                prelude.push_str(&format!("#[allow(unused_imports)] use crate::gate::{name}; "));
             }
         }
         if source_text.contains("network_read_route(")
             && !source_text.contains("async fn network_read_route")
         {
-            prelude.push_str("use crate::routes::network_read_route; ");
+            prelude.push_str("#[allow(unused_imports)] use crate::routes::network_read_route; ");
         }
-        modules.push_str(&format!("pub mod {ident} {{ {prelude} include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/routes/{path}\")); }}\n"));
+        modules.push_str(&format!("#[allow(non_snake_case)] pub mod {ident} {{ {prelude} include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/routes/{path}\")); }}\n"));
     }
     modules.push_str(&format!(
         "pub const SELECTED_LEAF_MODULES: &[&str] = &[{}];\n",
