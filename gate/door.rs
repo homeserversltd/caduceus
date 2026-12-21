@@ -744,6 +744,13 @@ async fn dispatch(
             body: receipt.clone(), receipt, changed, is_arpeggio, crossing_refused,
         });
     }
+    if namespace.starts_with("network/tailscaled/")
+        && declaration.get("mutation_allowed").and_then(Value::as_bool) == Some(true)
+        && receipt.get("ok").and_then(Value::as_bool) == Some(true)
+    {
+        let _ = crate::stats::poke(crate::stats::IndicatorBlock::Tailscale);
+        let _ = crate::stats::poke(crate::stats::IndicatorBlock::Services);
+    }
     let body = project_response(declaration, &receipt)
         .map_err(|signal| {
             let failure = DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal).with_witness(receipt.clone(), changed);

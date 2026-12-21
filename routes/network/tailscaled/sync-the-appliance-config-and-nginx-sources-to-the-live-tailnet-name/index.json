@@ -21,5 +21,6 @@
   "body": "optional",
   "receipt": "caduceus.staff.receipt.v1",
   "administrative": true,
+  "mutation_allowed": true,
   "deadline_seconds": 360
 }

@@ -1,0 +1,112 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "network/tailscaled/disable-the-tailscaled-unit",
+  "payload": {
+    "fields": {},
+    "required": [],
+    "meaning": "No caller-supplied stage arguments are required; the arpeggio disables tailscaled.service on the system manager."
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "routine_id": {
+      "type": "string",
+      "meaning": "The arpeggio that ran.",
+      "const": "network/tailscaled/disable-the-tailscaled-unit"
+    },
+    "request": {
+      "type": "string",
+      "meaning": "Serialized request echoed by the staff arpeggio walker."
+    },
+    "stages": {
+      "type": "array",
+      "meaning": "Ordered serve and rescue rows with each stage’s outcome and receipt; consult the crossed stage’s own intent seat for its return."
+    },
+    "failedStage": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "First required stage that refused, or null if none was selected."
+    },
+    "firstMissingField": {
+      "type": "string",
+      "meaning": "The undeclared stage named when dry-run preflight refuses.",
+      "const": "unit-disable"
+    },
+    "changed": {
+      "type": "boolean",
+      "meaning": "Aggregate mutation observation when known; absent when the mutating stages could not establish it."
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "Aggregate signal from the first failing stage or from the arpeggio walker. Unit stages keep their snake-case signals inside their receipts.",
+      "enum": [
+        "none",
+        "chord-secret-carrier-refused",
+        "chord-stage-invalid",
+        "chord-stage-not-snake",
+        "chord-stage-deadline-invalid",
+        "chord-ref-secret",
+        "chord-ref-unresolved",
+        "chord-dry-run-undeclared-stage",
+        "chord-interrupted",
+        "chord-stage-invocation-failed",
+        "chord-stage-receipt-invalid",
+        "chord-stage-deadline-exceeded",
+        "chord-stage-receipt-schema-mismatch",
+        "chord-stage-refused",
+        "chord-deed-log-unavailable",
+        "agathodaimon-dry-run-undeclared",
+        "invalid JSON",
+        "JSON object required",
+        "foreign envelope schema",
+        "missing envelope kernel keys: intent_id",
+        "missing envelope kernel keys: transition",
+        "missing envelope kernel keys: version",
+        "missing envelope kernel keys: timestamp",
+        "missing envelope kernel keys: intent_id,transition",
+        "missing envelope kernel keys: intent_id,version",
+        "missing envelope kernel keys: intent_id,timestamp",
+        "missing envelope kernel keys: transition,version",
+        "missing envelope kernel keys: transition,timestamp",
+        "missing envelope kernel keys: version,timestamp",
+        "missing envelope kernel keys: intent_id,transition,version",
+        "missing envelope kernel keys: intent_id,transition,timestamp",
+        "missing envelope kernel keys: intent_id,version,timestamp",
+        "missing envelope kernel keys: transition,version,timestamp",
+        "missing envelope kernel keys: intent_id,transition,version,timestamp",
+        "payload-not-object",
+        "agathodaimon-stop-raised",
+        "unsupported-operation",
+        "invalid-envelope",
+        "invalid-deadline",
+        "invalid-unit",
+        "invalid-scope",
+        "hermes-scope-not-permitted",
+        "unit-not-found",
+        "unit-load-state-read-failed",
+        "unit-not-loaded",
+        "unit-file-state-read-failed",
+        "unit-command-failed",
+        "unit-readback-failed",
+        "unit-readback-not-loaded"
+      ],
+      "patterns": [
+        "^unknown-field:[\\s\\S]*$"
+      ]
+    }
+  },
+  "serve": [
+    {
+      "stage_id": "unit-disable",
+      "snake": "unit/disable",
+      "arguments": {
+        "unit": "tailscaled.service",
+        "scope": "system",
+        "deadline_seconds": 60
+      },
+      "deadline_seconds": 60
+    }
+  ]
+}

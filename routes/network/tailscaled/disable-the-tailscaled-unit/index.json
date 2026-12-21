@@ -1,0 +1,28 @@
+{
+  "namespace": "network/tailscaled/disable-the-tailscaled-unit",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "network/tailscaled/disable-the-tailscaled-unit"
+    }
+  ],
+  "commands": [
+    "network tailscale disable"
+  ],
+  "needs": [
+    "tailscale"
+  ],
+  "profiles": [
+    "homeserver",
+    "hometv",
+    "specula"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/tailscaled/disable-the-tailscaled-unit",
+  "body": "optional",
+  "receipt": "caduceus.chord.receipt.v1",
+  "administrative": true,
+  "mutation_allowed": true,
+  "deadline_seconds": 65
+}
