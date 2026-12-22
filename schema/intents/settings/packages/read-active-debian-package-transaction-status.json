@@ -1,0 +1,135 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "settings/packages/read-active-debian-package-transaction-status",
+  "meaning": "Read active or most recent Debian package transaction status.",
+  "payload": {
+    "fields": {
+      "include_log": {
+        "type": "boolean",
+        "meaning": "Include the transaction journal tail.",
+        "default": false
+      },
+      "log_lines": {
+        "type": "integer",
+        "meaning": "Maximum journal tail lines.",
+        "default": 80,
+        "maximum": 200
+      }
+    },
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "Whether the request succeeded."
+    },
+    "active": {
+      "type": "boolean",
+      "meaning": "Whether a transaction is active."
+    },
+    "state": {
+      "type": "string",
+      "meaning": "Transaction state.",
+      "enum": [
+        "idle",
+        "running",
+        "succeeded",
+        "failed"
+      ]
+    },
+    "tx_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Transaction id or null."
+    },
+    "action": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Transaction action or null."
+    },
+    "packages": {
+      "type": "array",
+      "meaning": "Transaction package names.",
+      "items": {
+        "type": "string",
+        "meaning": "One entry."
+      }
+    },
+    "phase": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Current phase or null."
+    },
+    "percent": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "meaning": "Progress percent or null."
+    },
+    "current_package": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Current package or null."
+    },
+    "detail": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Progress detail or null."
+    },
+    "exit_code": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "meaning": "Exit code or null."
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Error detail or null."
+    },
+    "interrupted_dpkg": {
+      "type": "boolean",
+      "meaning": "Whether dpkg is interrupted."
+    },
+    "log_tail": {
+      "type": "array",
+      "meaning": "Requested journal lines.",
+      "items": {
+        "type": "string",
+        "meaning": "One entry."
+      }
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing or refusal signal; none indicates no missing signal. The documented values are not exhaustive.",
+      "enum": [
+        "none",
+        "invalid-package-name",
+        "package-not-found",
+        "protected-os-spine-refused",
+        "harmonia-conflict-wall-refused",
+        "harmonia-update-in-progress",
+        "package-transaction-busy",
+        "apt-simulation-broken",
+        "apt-not-available",
+        "dpkg-interrupted"
+      ]
+    }
+  }
+}

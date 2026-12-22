@@ -1,0 +1,176 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "settings/packages/list-installed-debian-packages-by-tier",
+  "meaning": "List installed Debian packages by classification tier.",
+  "payload": {
+    "fields": {
+      "tier": {
+        "type": "string",
+        "meaning": "Installed classification tier.",
+        "enum": [
+          "user",
+          "orphans",
+          "configs",
+          "core"
+        ],
+        "default": "user"
+      },
+      "query": {
+        "type": "string",
+        "meaning": "Optional filter within the tier.",
+        "default": ""
+      },
+      "limit": {
+        "type": "integer",
+        "meaning": "Maximum result count.",
+        "default": 200,
+        "maximum": 500
+      }
+    },
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "Whether the request succeeded."
+    },
+    "tier": {
+      "type": "string",
+      "meaning": "Selected tier."
+    },
+    "counts": {
+      "type": "object",
+      "meaning": "Counts by tier and orphan reclaim size.",
+      "fields": {
+        "user": {
+          "type": "integer",
+          "meaning": "User package count."
+        },
+        "orphans": {
+          "type": "integer",
+          "meaning": "Orphan package count."
+        },
+        "configs": {
+          "type": "integer",
+          "meaning": "Configuration-only package count."
+        },
+        "core": {
+          "type": "integer",
+          "meaning": "Core package count."
+        },
+        "orphans_reclaim_kb": {
+          "type": "integer",
+          "meaning": "Reclaimable orphan size in KiB."
+        }
+      }
+    },
+    "total_in_tier": {
+      "type": "integer",
+      "meaning": "Total in selected tier."
+    },
+    "truncated": {
+      "type": "boolean",
+      "meaning": "Whether results were truncated."
+    },
+    "interrupted_dpkg": {
+      "type": "boolean",
+      "meaning": "Whether dpkg is interrupted."
+    },
+    "items": {
+      "type": "array",
+      "meaning": "Bounded installed packages.",
+      "items": {
+        "type": "object",
+        "meaning": "One installed package.",
+        "fields": {
+          "name": {
+            "type": "string",
+            "meaning": "Binary package name."
+          },
+          "display_name": {
+            "type": "string",
+            "meaning": "Display name."
+          },
+          "summary": {
+            "type": "string",
+            "meaning": "Short summary."
+          },
+          "version": {
+            "type": "string",
+            "meaning": "Package version."
+          },
+          "status": {
+            "type": "string",
+            "meaning": "dpkg status."
+          },
+          "tier": {
+            "type": "string",
+            "meaning": "Installed classification tier."
+          },
+          "protected": {
+            "type": "boolean",
+            "meaning": "Whether protected by the spine."
+          },
+          "protected_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "meaning": "Reason for protection when applicable."
+          },
+          "is_app": {
+            "type": "boolean",
+            "meaning": "Whether classified as an application."
+          },
+          "section": {
+            "type": "string",
+            "meaning": "Debian section."
+          },
+          "installed_size_kb": {
+            "type": "integer",
+            "meaning": "Installed size in KiB."
+          },
+          "icon_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "meaning": "Icon path when available."
+          },
+          "icon_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "meaning": "Icon name when available."
+          },
+          "desktop_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "meaning": "Desktop id when available."
+          }
+        }
+      }
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing or refusal signal; none indicates no missing signal. The documented values are not exhaustive.",
+      "enum": [
+        "none",
+        "invalid-package-name",
+        "package-not-found",
+        "protected-os-spine-refused",
+        "harmonia-conflict-wall-refused",
+        "harmonia-update-in-progress",
+        "package-transaction-busy",
+        "apt-simulation-broken",
+        "apt-not-available",
+        "dpkg-interrupted"
+      ]
+    }
+  }
+}

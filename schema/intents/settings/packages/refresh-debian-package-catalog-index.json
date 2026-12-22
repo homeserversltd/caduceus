@@ -1,0 +1,56 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "settings/packages/refresh-debian-package-catalog-index",
+  "meaning": "Start a detached refresh of the Debian package catalog.",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "Whether the request succeeded."
+    },
+    "status": {
+      "type": "string",
+      "meaning": "Refresh start outcome.",
+      "enum": [
+        "started",
+        "busy",
+        "failed"
+      ]
+    },
+    "tx_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Transaction id or null."
+    },
+    "unit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Detached service unit or null."
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing or refusal signal; none indicates no missing signal. The documented values are not exhaustive.",
+      "enum": [
+        "none",
+        "invalid-package-name",
+        "package-not-found",
+        "protected-os-spine-refused",
+        "harmonia-conflict-wall-refused",
+        "harmonia-update-in-progress",
+        "package-transaction-busy",
+        "apt-simulation-broken",
+        "apt-not-available",
+        "dpkg-interrupted"
+      ]
+    }
+  }
+}

@@ -1,0 +1,168 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "settings/packages/search-available-debian-packages-by-query",
+  "meaning": "Search the available Debian catalog without mutating it.",
+  "payload": {
+    "fields": {
+      "query": {
+        "type": "string",
+        "meaning": "Multi-word AND query with fuzzy, prefix, AppStream and description matching.",
+        "default": ""
+      },
+      "scope": {
+        "type": "string",
+        "meaning": "Restrict results to all packages, apps or CLI packages.",
+        "enum": [
+          "all",
+          "apps",
+          "cli"
+        ],
+        "default": "all"
+      },
+      "limit": {
+        "type": "integer",
+        "meaning": "Maximum result count.",
+        "default": 80,
+        "maximum": 100
+      }
+    },
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "Whether the request succeeded."
+    },
+    "query": {
+      "type": "string",
+      "meaning": "Query used."
+    },
+    "scope": {
+      "type": "string",
+      "meaning": "Scope used."
+    },
+    "total_indexed": {
+      "type": "integer",
+      "meaning": "Number indexed."
+    },
+    "total_matches": {
+      "type": "integer",
+      "meaning": "Total matching packages."
+    },
+    "catalog_age_seconds": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "meaning": "Catalog age in seconds, or null if unknown."
+    },
+    "appstream_available": {
+      "type": "boolean",
+      "meaning": "Whether AppStream metadata was available."
+    },
+    "interrupted_dpkg": {
+      "type": "boolean",
+      "meaning": "Whether dpkg is interrupted."
+    },
+    "items": {
+      "type": "array",
+      "meaning": "Bounded matching packages.",
+      "items": {
+        "type": "object",
+        "meaning": "One catalog match.",
+        "fields": {
+          "name": {
+            "type": "string",
+            "meaning": "Binary package name."
+          },
+          "display_name": {
+            "type": "string",
+            "meaning": "Display name."
+          },
+          "summary": {
+            "type": "string",
+            "meaning": "Short summary."
+          },
+          "version": {
+            "type": "string",
+            "meaning": "Package version."
+          },
+          "installed": {
+            "type": "boolean",
+            "meaning": "Whether installed."
+          },
+          "installed_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "meaning": "Installed version, if any."
+          },
+          "tier": {
+            "type": "string",
+            "meaning": "Installed classification tier."
+          },
+          "protected": {
+            "type": "boolean",
+            "meaning": "Whether protected by the spine."
+          },
+          "is_app": {
+            "type": "boolean",
+            "meaning": "Whether classified as an application."
+          },
+          "section": {
+            "type": "string",
+            "meaning": "Debian section."
+          },
+          "installed_size_kb": {
+            "type": "integer",
+            "meaning": "Installed size in KiB."
+          },
+          "download_size_bytes": {
+            "type": "integer",
+            "meaning": "Download size in bytes."
+          },
+          "icon_path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "meaning": "Icon path when available."
+          },
+          "icon_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "meaning": "Icon name when available."
+          },
+          "desktop_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "meaning": "Desktop id when available."
+          }
+        }
+      }
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing or refusal signal; none indicates no missing signal. The documented values are not exhaustive.",
+      "enum": [
+        "none",
+        "invalid-package-name",
+        "package-not-found",
+        "protected-os-spine-refused",
+        "harmonia-conflict-wall-refused",
+        "harmonia-update-in-progress",
+        "package-transaction-busy",
+        "apt-simulation-broken",
+        "apt-not-available",
+        "dpkg-interrupted"
+      ]
+    }
+  }
+}

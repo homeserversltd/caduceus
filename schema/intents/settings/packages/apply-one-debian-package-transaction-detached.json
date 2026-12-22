@@ -1,0 +1,126 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "settings/packages/apply-one-debian-package-transaction-detached",
+  "meaning": "Start one detached Debian transaction under existing admin attendance.",
+  "payload": {
+    "fields": {
+      "action": {
+        "type": "string",
+        "meaning": "Requested Debian package transaction action.",
+        "enum": [
+          "install",
+          "remove",
+          "purge",
+          "autoremove",
+          "repair"
+        ]
+      },
+      "packages": {
+        "type": "array",
+        "meaning": "Exact Debian binary package names for the transaction.",
+        "items": {
+          "type": "string",
+          "meaning": "Exact binary package name."
+        },
+        "default": []
+      },
+      "install_recommends": {
+        "type": "boolean",
+        "meaning": "For install, include recommended packages; defaults to true for install.",
+        "default": true
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "Whether the request succeeded."
+    },
+    "status": {
+      "type": "string",
+      "meaning": "Transaction start outcome.",
+      "enum": [
+        "started",
+        "busy",
+        "refused",
+        "failed"
+      ]
+    },
+    "tx_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Transaction id or null."
+    },
+    "unit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Detached service unit or null."
+    },
+    "action": {
+      "type": "string",
+      "meaning": "Requested action."
+    },
+    "packages": {
+      "type": "array",
+      "meaning": "Requested package names.",
+      "items": {
+        "type": "string",
+        "meaning": "One entry."
+      }
+    },
+    "blocked_reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Reason for blocking, or null."
+    },
+    "protected_hits": {
+      "type": "array",
+      "meaning": "Protected packages blocking the transaction.",
+      "items": {
+        "type": "object",
+        "meaning": "One protected hit.",
+        "fields": {
+          "name": {
+            "type": "string",
+            "meaning": "Protected package name."
+          },
+          "layer": {
+            "type": "string",
+            "meaning": "Spine or conflict layer."
+          },
+          "reason": {
+            "type": "string",
+            "meaning": "Reason for refusal."
+          }
+        }
+      }
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing or refusal signal; none indicates no missing signal. The documented values are not exhaustive.",
+      "enum": [
+        "none",
+        "invalid-package-name",
+        "package-not-found",
+        "protected-os-spine-refused",
+        "harmonia-conflict-wall-refused",
+        "harmonia-update-in-progress",
+        "package-transaction-busy",
+        "apt-simulation-broken",
+        "apt-not-available",
+        "dpkg-interrupted"
+      ]
+    }
+  }
+}

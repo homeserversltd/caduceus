@@ -1,0 +1,168 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "settings/packages/simulate-one-debian-package-transaction-plan",
+  "meaning": "Simulate a Debian transaction and expose safety refusals without mutation.",
+  "payload": {
+    "fields": {
+      "action": {
+        "type": "string",
+        "meaning": "Requested Debian package transaction action.",
+        "enum": [
+          "install",
+          "remove",
+          "purge",
+          "autoremove",
+          "repair"
+        ]
+      },
+      "packages": {
+        "type": "array",
+        "meaning": "Exact Debian binary package names for the transaction.",
+        "items": {
+          "type": "string",
+          "meaning": "Exact binary package name."
+        },
+        "default": []
+      },
+      "install_recommends": {
+        "type": "boolean",
+        "meaning": "For install, include recommended packages; defaults to true for install.",
+        "default": true
+      }
+    },
+    "required": [
+      "action"
+    ]
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "Whether the request succeeded."
+    },
+    "action": {
+      "type": "string",
+      "meaning": "Requested action."
+    },
+    "clean_leaf": {
+      "type": "boolean",
+      "meaning": "True only for install with broken_count zero, empty remove and downgrade, and blocked false."
+    },
+    "blocked": {
+      "type": "boolean",
+      "meaning": "Whether the OS/Desktop Spine Wall or Harmonia ConflictWall refuses the plan."
+    },
+    "blocked_reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Reason for blocking, or null."
+    },
+    "protected_hits": {
+      "type": "array",
+      "meaning": "Protected packages blocking the transaction.",
+      "items": {
+        "type": "object",
+        "meaning": "One protected hit.",
+        "fields": {
+          "name": {
+            "type": "string",
+            "meaning": "Protected package name."
+          },
+          "layer": {
+            "type": "string",
+            "meaning": "Spine or conflict layer."
+          },
+          "reason": {
+            "type": "string",
+            "meaning": "Reason for refusal."
+          }
+        }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "meaning": "Simulated transaction plan.",
+      "fields": {
+        "install": {
+          "type": "array",
+          "meaning": "Packages to install.",
+          "items": {
+            "type": "string",
+            "meaning": "One entry."
+          }
+        },
+        "upgrade": {
+          "type": "array",
+          "meaning": "Packages to upgrade.",
+          "items": {
+            "type": "string",
+            "meaning": "One entry."
+          }
+        },
+        "downgrade": {
+          "type": "array",
+          "meaning": "Packages to downgrade.",
+          "items": {
+            "type": "string",
+            "meaning": "One entry."
+          }
+        },
+        "remove": {
+          "type": "array",
+          "meaning": "Packages to remove.",
+          "items": {
+            "type": "string",
+            "meaning": "One entry."
+          }
+        },
+        "purge": {
+          "type": "array",
+          "meaning": "Packages to purge.",
+          "items": {
+            "type": "string",
+            "meaning": "One entry."
+          }
+        },
+        "download_bytes": {
+          "type": "integer",
+          "meaning": "Download bytes."
+        },
+        "disk_delta_bytes": {
+          "type": "integer",
+          "meaning": "Signed disk-space delta in bytes."
+        },
+        "broken_count": {
+          "type": "integer",
+          "meaning": "Count of broken packages."
+        },
+        "broken_details": {
+          "type": "array",
+          "meaning": "Details of broken packages.",
+          "items": {
+            "type": "string",
+            "meaning": "One entry."
+          }
+        }
+      }
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing or refusal signal; none indicates no missing signal. The documented values are not exhaustive.",
+      "enum": [
+        "none",
+        "invalid-package-name",
+        "package-not-found",
+        "protected-os-spine-refused",
+        "harmonia-conflict-wall-refused",
+        "harmonia-update-in-progress",
+        "package-transaction-busy",
+        "apt-simulation-broken",
+        "apt-not-available",
+        "dpkg-interrupted"
+      ]
+    }
+  }
+}

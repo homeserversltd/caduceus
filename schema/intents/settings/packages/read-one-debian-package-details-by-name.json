@@ -1,0 +1,195 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "settings/packages/read-one-debian-package-details-by-name",
+  "meaning": "Read one Debian binary package and its optional installed files.",
+  "payload": {
+    "fields": {
+      "name": {
+        "type": "string",
+        "meaning": "Exact Debian binary package name."
+      },
+      "include_files": {
+        "type": "boolean",
+        "meaning": "Include dpkg-query -L files when installed.",
+        "default": false
+      }
+    },
+    "required": [
+      "name"
+    ]
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "Whether the request succeeded."
+    },
+    "found": {
+      "type": "boolean",
+      "meaning": "Whether the package was found."
+    },
+    "package": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "meaning": "Package details, or null when not found.",
+      "fields": {
+        "name": {
+          "type": "string",
+          "meaning": "Binary package name."
+        },
+        "display_name": {
+          "type": "string",
+          "meaning": "Display name."
+        },
+        "summary": {
+          "type": "string",
+          "meaning": "Short summary."
+        },
+        "version": {
+          "type": "string",
+          "meaning": "Package version."
+        },
+        "description": {
+          "type": "string",
+          "meaning": "Full package description."
+        },
+        "candidate_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "meaning": "Candidate version when available."
+        },
+        "origin": {
+          "type": "string",
+          "meaning": "Package origin."
+        },
+        "section": {
+          "type": "string",
+          "meaning": "Debian section."
+        },
+        "priority": {
+          "type": "string",
+          "meaning": "Debian priority."
+        },
+        "architecture": {
+          "type": "string",
+          "meaning": "Package architecture."
+        },
+        "homepage": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "meaning": "Homepage when available."
+        },
+        "installed": {
+          "type": "boolean",
+          "meaning": "Whether installed."
+        },
+        "installed_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "meaning": "Installed version when available."
+        },
+        "status": {
+          "type": "string",
+          "meaning": "dpkg status."
+        },
+        "tier": {
+          "type": "string",
+          "meaning": "Installed classification tier."
+        },
+        "protected": {
+          "type": "boolean",
+          "meaning": "Whether protected."
+        },
+        "protected_reason": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "meaning": "Reason for protection when applicable."
+        },
+        "is_app": {
+          "type": "boolean",
+          "meaning": "Whether classified as an application."
+        },
+        "installed_size_kb": {
+          "type": "integer",
+          "meaning": "Installed size in KiB."
+        },
+        "download_size_bytes": {
+          "type": "integer",
+          "meaning": "Download size in bytes."
+        },
+        "icon_path": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "meaning": "Icon path when available."
+        },
+        "icon_name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "meaning": "Icon name when available."
+        },
+        "desktop_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "meaning": "Desktop id when available."
+        },
+        "depends": {
+          "type": "array",
+          "meaning": "Dependencies.",
+          "items": {
+            "type": "string",
+            "meaning": "One entry."
+          }
+        },
+        "required_by": {
+          "type": "array",
+          "meaning": "Reverse dependencies.",
+          "items": {
+            "type": "string",
+            "meaning": "One entry."
+          }
+        },
+        "installed_files": {
+          "type": "array",
+          "meaning": "Installed files when requested and available.",
+          "items": {
+            "type": "string",
+            "meaning": "One entry."
+          }
+        }
+      }
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing or refusal signal; none indicates no missing signal. The documented values are not exhaustive.",
+      "enum": [
+        "none",
+        "invalid-package-name",
+        "package-not-found",
+        "protected-os-spine-refused",
+        "harmonia-conflict-wall-refused",
+        "harmonia-update-in-progress",
+        "package-transaction-busy",
+        "apt-simulation-broken",
+        "apt-not-available",
+        "dpkg-interrupted"
+      ]
+    }
+  }
+}
