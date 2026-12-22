@@ -1,0 +1,35 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/tab-visibility-lkg/clear-the-last-known-good-visible-elements-of-one-tab",
+  "payload": {
+    "fields": {
+      "tab": {
+        "type": "string",
+        "meaning": "Tab identifier."
+      }
+    },
+    "required": [
+      "tab"
+    ]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "Whether the operation succeeded."
+    },
+    "tab": {
+      "type": "string",
+      "meaning": "Tab identifier."
+    },
+    "cleared": {
+      "type": "boolean",
+      "meaning": "Whether a snapshot was deleted."
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "none on success, otherwise the failure signal."
+    }
+  }
+}

@@ -310,6 +310,11 @@ fn open_db_once() -> Result<Connection, String> {
              id INTEGER PRIMARY KEY CHECK(id=1),
              factor REAL NOT NULL,
              updated_at INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS tab_visibility_lkg (
+             tab_id TEXT PRIMARY KEY,
+             elements_json TEXT NOT NULL,
+             updated_at INTEGER NOT NULL
          );",
     )
     .map_err(|e| e.to_string())?;
@@ -319,6 +324,32 @@ fn open_db_once() -> Result<Connection, String> {
         eprintln!("stats raw retirement outcome=deferred signal={error}");
     }
     Ok(c)
+}
+
+pub(crate) fn tab_visibility_lkg_read(tab_id: &str) -> Result<Option<Vec<String>>, String> {
+    // A query must not initialize the store or run its startup migrations.
+    let db = existing_db().ok_or("caduceus-stats-store-unavailable")?
+        .lock().map_err(|e| e.to_string())?;
+    let row: Option<String> = db.query_row(
+        "SELECT elements_json FROM tab_visibility_lkg WHERE tab_id = ?1",
+        [tab_id], |row| row.get(0),
+    ).optional().map_err(|e| e.to_string())?;
+    row.map(|value| serde_json::from_str(&value).map_err(|e| e.to_string())).transpose()
+}
+
+pub(crate) fn tab_visibility_lkg_set(tab_id: &str, elements: &[String]) -> Result<(), String> {
+    let elements_json = serde_json::to_string(elements).map_err(|e| e.to_string())?;
+    open_db()?.lock().map_err(|e| e.to_string())?
+        .execute(
+            "INSERT OR REPLACE INTO tab_visibility_lkg (tab_id, elements_json, updated_at) VALUES (?1, ?2, ?3)",
+            params![tab_id, elements_json, now()],
+        ).map(|_| ()).map_err(|e| e.to_string())
+}
+
+pub(crate) fn tab_visibility_lkg_clear(tab_id: &str) -> Result<bool, String> {
+    open_db()?.lock().map_err(|e| e.to_string())?
+        .execute("DELETE FROM tab_visibility_lkg WHERE tab_id = ?1", [tab_id])
+        .map(|count| count > 0).map_err(|e| e.to_string())
 }
 
 pub(crate) fn power_calibration_override_read() -> Result<Option<f64>, String> {

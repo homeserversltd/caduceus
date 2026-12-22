@@ -1,0 +1,44 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/tab-visibility-lkg/set-the-last-known-good-visible-elements-of-one-tab",
+  "payload": {
+    "fields": {
+      "tab": {
+        "type": "string",
+        "meaning": "Tab identifier."
+      },
+      "elements": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        },
+        "meaning": "Non-empty visible element identifiers."
+      }
+    },
+    "required": [
+      "tab",
+      "elements"
+    ]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "Whether the operation succeeded."
+    },
+    "tab": {
+      "type": "string",
+      "meaning": "Tab identifier."
+    },
+    "elements": {
+      "type": "array",
+      "meaning": "Stored visible element identifiers."
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "none on success, otherwise the failure signal."
+    }
+  }
+}

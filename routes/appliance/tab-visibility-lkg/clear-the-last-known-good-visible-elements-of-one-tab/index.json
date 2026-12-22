@@ -1,0 +1,28 @@
+{
+  "namespace": "appliance/tab-visibility-lkg/clear-the-last-known-good-visible-elements-of-one-tab",
+  "admittance": "open",
+  "administrative": true,
+  "flags": {
+    "posture": "public-safe"
+  },
+  "needs": [
+    "portals"
+  ],
+  "commands": [
+    "staff intent"
+  ],
+  "serve": [
+    {
+      "rust": "appliance/tab-visibility-lkg/clear-the-last-known-good-visible-elements-of-one-tab"
+    }
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/tab-visibility-lkg/clear-the-last-known-good-visible-elements-of-one-tab",
+  "body": "required",
+  "mutation_allowed": true,
+  "status_table": {
+    "request-invalid": 400,
+    "forbidden": 403,
+    "failed": 503
+  }
+}

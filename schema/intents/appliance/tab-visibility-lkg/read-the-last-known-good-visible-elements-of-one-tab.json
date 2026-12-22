@@ -1,0 +1,39 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "appliance/tab-visibility-lkg/read-the-last-known-good-visible-elements-of-one-tab",
+  "payload": {
+    "fields": {
+      "tab": {
+        "type": "string",
+        "meaning": "Tab identifier."
+      }
+    },
+    "required": [
+      "tab"
+    ]
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "Whether the operation succeeded."
+    },
+    "tab": {
+      "type": "string",
+      "meaning": "Tab identifier."
+    },
+    "present": {
+      "type": "boolean",
+      "meaning": "Whether a snapshot exists."
+    },
+    "elements": {
+      "type": "array",
+      "meaning": "Stored visible element identifiers."
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "none on success, otherwise the failure signal."
+    }
+  }
+}
