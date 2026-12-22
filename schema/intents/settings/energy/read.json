@@ -20,8 +20,13 @@
           "meaning": "Configured Sway screen-off seconds, observed Hypridle screen-off seconds, or null."
         },
         "sleep_seconds": {
-          "type": "null",
-          "meaning": "No system sleep consumer is available."
+          "type": [
+            "integer",
+            "null"
+          ],
+          "meaning": "Configured Sway idle-suspend timeout in seconds (0 disables sleep), or null when unavailable.",
+          "minimum": 0,
+          "maximum": 86400
         },
         "power_button_action": {
           "type": [
@@ -91,6 +96,11 @@
       "meaning": "Field-to-reason map for rows that are not writable.",
       "fields": {
         "screen_off_seconds": {
+          "type": "string",
+          "meaning": "Reason the observed row is not writable.",
+          "const": "sway-session-unavailable"
+        },
+        "sleep_seconds": {
           "type": "string",
           "meaning": "Reason the observed row is not writable.",
           "const": "sway-session-unavailable"
