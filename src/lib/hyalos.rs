@@ -16,19 +16,52 @@ pub const EVENT_SCHEMA: &str = crate::protocol::hyalos_event_schema();
 
 const LEVELS: &[&str] = &["trace", "debug", "info", "warn", "error", "fatal"];
 const MAX_LINE_BYTES: usize = 1024;
+const MAX_FAILED_RUN_PROFILE_BYTES: usize = 4096;
 const MAX_PROJECTED_FAILURES: usize = 32;
 const CLEAR_DEED: &str = "hyalos-clear";
 
 fn metadata_text(value: Option<&Value>, limit: usize) -> Option<String> {
+    metadata_text_with_equals(value, limit, false)
+}
+
+fn metadata_text_with_equals(value: Option<&Value>, limit: usize, equals: bool) -> Option<String> {
     let value = value?.as_str()?;
     let text: String = value
         .chars()
         .filter(|character| {
             character.is_ascii_alphanumeric() || "_-. :/".contains(*character)
+                || (equals && *character == '=')
         })
         .take(limit)
         .collect();
     (!text.is_empty()).then_some(text)
+}
+
+fn diagnostic_text(value: Option<&Value>, max_chars: usize) -> Option<String> {
+    let value = value?.as_str()?;
+    let mut text = String::new();
+    let mut control = false;
+    for ch in value.chars() {
+        if ch.is_control() {
+            if !control {
+                text.push(' ');
+            }
+            control = true;
+        } else {
+            text.push(ch);
+            control = false;
+        }
+    }
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if text.chars().count() <= max_chars {
+        return Some(text.to_owned());
+    }
+    let mut shortened: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+    shortened.push('…');
+    Some(shortened)
 }
 
 fn metadata_alias(value: &Value, names: &[&str], limit: usize) -> Option<String> {
@@ -86,7 +119,14 @@ fn is_history_verb(verb: &str) -> bool {
     matches!(verb, "harmonia.run_profile" | "harmonia.run_profile.v1")
 }
 
-fn project_failures(source: &Value) -> (Vec<Value>, usize) {
+fn is_failed_history_run(event: &ChannelEvent) -> bool {
+    event.organ == "harmonia"
+        && is_history_verb(&event.kind)
+        && (!event.ok
+            || event.attributes_redacted.get("outcome").and_then(Value::as_str) == Some("failed"))
+}
+
+fn project_failures(source: &Value, include_diagnostics: bool) -> (Vec<Value>, usize) {
     let mut failures = Vec::new();
     let mut omitted = 0;
     for failure in source
@@ -98,11 +138,19 @@ fn project_failures(source: &Value) -> (Vec<Value>, usize) {
         let Some(module) = metadata_text(failure.get("module"), 48) else {
             continue;
         };
-        let Some(signal) = metadata_text(failure.get("signal"), 40) else {
+        let Some(signal) = metadata_text_with_equals(failure.get("signal"), 96, true) else {
             continue;
         };
         if failures.len() < MAX_PROJECTED_FAILURES {
-            failures.push(json!({"module": module, "signal": signal}));
+            let mut projected = json!({"module": module, "signal": signal});
+            if include_diagnostics {
+                for (key, limit) in [("summary", 240), ("detail", 1024)] {
+                    if let Some(text) = diagnostic_text(failure.get(key), limit) {
+                        projected[key] = json!(text);
+                    }
+                }
+            }
+            failures.push(projected);
         } else {
             omitted += 1;
         }
@@ -323,7 +371,7 @@ fn project_attributes(event: &ChannelEvent, run_profile: bool) -> Result<Value, 
         } else if let Some(more) = source.get("updated_more").and_then(Value::as_u64) {
             attributes["updated_more"] = json!(more);
         }
-        let (failures, failures_more) = project_failures(source);
+        let (failures, failures_more) = project_failures(source, is_failed_history_run(event));
         attributes["failures"] = json!(failures);
         if failures_more > 0 {
             attributes["failures_more"] = json!(failures_more);
@@ -705,28 +753,51 @@ fn compact_duplicate_run_ids(event: &mut ChannelEvent) {
 
 fn bounded_projection(event: &ChannelEvent) -> Result<ChannelEvent, String> {
     let run_profile = is_run_profile_kind(&event.kind);
+    let failed_run = is_failed_history_run(event);
+    // Normal deeds retain their existing strict less-than-1024 byte bound.
+    let limit = if failed_run { MAX_FAILED_RUN_PROFILE_BYTES + 1 } else { MAX_LINE_BYTES };
     let mut projected = project_event(event.clone())?;
     let mut size = projected_size(&projected)?;
-    if size >= MAX_LINE_BYTES && projected.organ == "sbin" && projected.kind == "sbin.chord" {
+    if size >= limit && projected.organ == "sbin" && projected.kind == "sbin.chord" {
         if let Some(attributes) = projected.attributes_redacted.as_object_mut() {
             attributes.remove("stages");
         }
         size = projected_size(&projected)?;
     }
-    if size >= MAX_LINE_BYTES {
+    if size >= limit {
         if projected.kind == "generic-http-door" || !run_profile {
             return Err("hyalos-channel-event-too-large".into());
         }
         compact_duplicate_run_ids(&mut projected);
         let mut failures = projected_failures(&projected);
         let mut omitted = projected_failures_more(&projected);
-        while projected_size(&projected)? >= MAX_LINE_BYTES {
+        while projected_size(&projected)? >= limit {
             let attributes = projected.attributes_redacted.as_object_mut().expect("object");
             if attributes.get_mut("updated").and_then(Value::as_array_mut).and_then(Vec::pop).is_some() {
                 let more = attributes.get("updated_more").and_then(Value::as_u64).unwrap_or(0);
                 attributes.insert("updated_more".into(), json!(more.saturating_add(1)));
                 continue;
             }
+            break;
+        }
+        if failed_run {
+            for detail_limit in [512, 256, 128, 0] {
+                for index in 0..failures.len() {
+                    if projected_size(&projected)? < limit {
+                        break;
+                    }
+                    if let Some(fields) = failures[index].as_object_mut() {
+                        if detail_limit == 0 {
+                            fields.remove("detail");
+                        } else if let Some(text) = diagnostic_text(fields.get("detail"), detail_limit) {
+                            fields.insert("detail".into(), json!(text));
+                        }
+                    }
+                    set_projected_failures(&mut projected, &failures, omitted);
+                }
+            }
+        }
+        while projected_size(&projected)? >= limit {
             if failures.pop().is_none() {
                 return Err("hyalos-channel-event-too-large".into());
             }

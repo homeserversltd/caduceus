@@ -53,9 +53,17 @@
             "items": {
               "type": "object",
               "required": ["module", "signal"],
+              "properties": {
+                "module": {"type": "string", "maxLength": 48},
+                "signal": {"type": "string", "maxLength": 96},
+                "summary": {"type": "string", "maxLength": 240, "description": "Optional plain-English failure summary."},
+                "detail": {"type": "string", "maxLength": 1024, "description": "Optional bounded diagnostic evidence."}
+              },
               "fields": {
-                "module": {"type": "string"},
-                "signal": {"type": "string"}
+                "module": {"type": "string", "maxLength": 48},
+                "signal": {"type": "string", "maxLength": 96},
+                "summary": {"type": "string", "maxLength": 240, "description": "Optional plain-English failure summary."},
+                "detail": {"type": "string", "maxLength": 1024, "description": "Optional bounded diagnostic evidence."}
               },
               "additionalProperties": true
             }

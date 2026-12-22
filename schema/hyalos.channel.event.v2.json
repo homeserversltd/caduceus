@@ -10,7 +10,9 @@
     "law": "additive-only",
     "unknown_fields_preserved": true,
     "missing_field_semantics": "The event kernel is required. Correlation and operation identity fields are optional and null when absent.",
-    "serialized_limit_bytes_including_lf": 1024
+    "serialized_limit_bytes_including_lf": 1024,
+    "failed_harmonia_run_profile_limit_bytes_including_lf": 4096,
+    "failed_harmonia_run_profile_limit_description": "Only harmonia.run_profile and harmonia.run_profile.v1 deeds with outcome failed or ok false may use the larger bound. Other deeds remain below the normal limit."
   },
   "fields": {
     "schema": {"type": "string", "const": "hyalos.channel.event.v2"},
