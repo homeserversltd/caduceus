@@ -567,9 +567,6 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
             return Err("mixed-display-fields".to_string());
         }
     }
-    if family == "energy" && values.contains_key("sleep_seconds") {
-        return Err("unknown-field:sleep_seconds".to_string());
-    }
     if family == "sound" && values.contains_key("test_tone")
         && (values.len() != 1 || values.get("test_tone") != Some(&Value::Bool(true))) {
         return Err("caduceus-settings-value-invalid:test_tone".to_string());
