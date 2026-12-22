@@ -13,6 +13,8 @@
       "meaning": "Keyboard values from Sway files and unanimous live repeat readings.",
       "fields": {
         "keyboard_layout": {"type": ["string", "null"], "meaning": "Configured xkb_layout, or null when unavailable."},
+        "keyboard_variant": {"type": ["string", "null"], "meaning": "Configured Sway xkb_variant (empty string for layout default), or null when unavailable."},
+        "caps_lock_behavior": {"type": ["string", "null"], "enum": ["default", "escape", "swapescape", "ctrl", "swapctrl", "disabled", null], "meaning": "Configured Caps Lock XKB option preset, or null when unavailable."},
         "repeat_rate": {
           "type": ["integer", "string", "null"],
           "meaning": "Live or decimal repeat_rate; other matching file values are returned as text."
@@ -23,7 +25,7 @@
         }
       }
     },
-    "options": {"type": "object", "meaning": "keyboard_layout choices from the installed XKB layout list, absent when unavailable."},
+    "options": {"type": "object", "meaning": "Choices for keyboard_layout, keyboard_variant (filtered to the active layout), and caps_lock_behavior when available."},
     "mutationPerformed": {"type": "boolean", "meaning": "The observation does not mutate.", "const": false},
     "firstMissingSignal": {
       "type": "string",

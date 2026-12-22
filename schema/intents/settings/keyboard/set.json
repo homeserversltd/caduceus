@@ -9,6 +9,8 @@
         "pattern": "^[A-Za-z0-9_,.-]{1,128}$",
         "maxLength": 128
       },
+      "keyboard_variant": {"type": "string", "meaning": "Write the Sway xkb_variant value; empty string resets to layout default.", "pattern": "^$|^[A-Za-z0-9_,.-]{1,128}$", "maxLength": 128},
+      "caps_lock_behavior": {"type": "string", "meaning": "Select Caps Lock XKB behavior preset written as Sway xkb_options.", "enum": ["default", "escape", "swapescape", "ctrl", "swapctrl", "disabled"]},
       "repeat_rate": {"type": "integer", "meaning": "Write the Sway repeat_rate value.", "minimum": 0, "maximum": 10000},
       "repeat_delay": {"type": "integer", "meaning": "Write the Sway repeat_delay value.", "minimum": 0, "maximum": 10000}
     },
@@ -35,6 +37,8 @@
       "enum": [
         "no-fields-supplied",
         "invalid:keyboard_layout",
+        "invalid:keyboard_variant",
+        "invalid:caps_lock_behavior",
         "invalid:repeat_rate",
         "invalid:repeat_delay",
         "sway-session-unavailable",
