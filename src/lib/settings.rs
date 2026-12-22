@@ -108,8 +108,31 @@ fn fields(family: &str) -> Option<&'static [&'static str]> {
             "accel_profile",
             "left_handed",
             "disable_while_typing",
+            "middle_button_emulation",
+            "touchpad_pointer_speed",
+            "touchpad_scroll_factor",
+            "touchpad_natural_scroll",
+            "touchpad_left_handed",
+            "touchpad_middle_button_emulation",
+            "touchpad_accel_profile",
+            "tap_and_drag",
+            "tap_drag_lock",
+            "tap_button_map",
+            "click_method",
+            "clickfinger_button_map",
+            "scroll_method",
+            "disable_on_external_mouse",
+            "gesture_workspace_swipe",
+            "gesture_app_launcher",
+            "gesture_toggle_bar",
         ]),
-        "keyboard" => Some(&["keyboard_layout", "repeat_rate", "repeat_delay"]),
+        "keyboard" => Some(&[
+            "keyboard_layout",
+            "keyboard_variant",
+            "caps_lock_behavior",
+            "repeat_rate",
+            "repeat_delay",
+        ]),
         "region" => Some(&["locale", "measurement_units"]),
         "energy" => Some(&[
             "screen_off_seconds",
@@ -359,7 +382,7 @@ fn project_read(family: &str, allowed: &[&str], receipt: &Value) -> Result<Value
     let mut result =
         json!({"schema":"caduceus.settings.read.v1","ok":true,"family":family,"values":values,"firstMissingSignal":"none"});
     if family == "input" {
-        for field in ["sources", "base", "override"] {
+        for field in ["sources", "base", "override", "devices"] {
             if let Some(value) = receipt.get(field) {
                 result[field] = value.clone();
             }
