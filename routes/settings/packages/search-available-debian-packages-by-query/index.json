@@ -1,0 +1,14 @@
+{
+  "namespace": "settings/packages/search-available-debian-packages-by-query",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["gtk4"],
+  "profiles": ["hometv", "homesi", "specula"],
+  "commands": ["staff intent"],
+  "serve": [{"rust": "settings/packages/search-available-debian-packages-by-query"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/settings/packages/search-available-debian-packages-by-query",
+  "body": "optional",
+  "mutation_allowed": false,
+  "receipt": "caduceus.staff.receipt.v1"
+}

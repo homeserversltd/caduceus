@@ -1,0 +1,15 @@
+{
+  "namespace": "settings/packages/read-active-debian-package-transaction-status",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["gtk4"],
+  "profiles": ["hometv", "homesi", "specula"],
+  "commands": ["staff intent"],
+  "serve": [{"snake": "settings/packages/read-active-debian-package-transaction-status"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/settings/packages/read-active-debian-package-transaction-status",
+  "body": "optional",
+  "mutation_allowed": false,
+  "deadline_seconds": 30,
+  "receipt": "caduceus.staff.receipt.v1"
+}

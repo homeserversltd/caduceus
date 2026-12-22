@@ -1,0 +1,23 @@
+{
+  "namespace": "settings/packages/apply-one-debian-package-transaction-detached",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["gtk4"],
+  "profiles": ["hometv", "homesi", "specula"],
+  "commands": ["staff intent"],
+  "serve": [{"snake": "settings/packages/apply-one-debian-package-transaction-detached"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/settings/packages/apply-one-debian-package-transaction-detached",
+  "body": "required",
+  "mutation_allowed": true,
+  "deadline_seconds": 60,
+  "receipt": "caduceus.staff.receipt.v1",
+  "status_field": "status",
+  "status_table": {
+    "started": 202,
+    "busy": 409,
+    "refused": 400,
+    "failed": 503,
+    "ok": 202
+  }
+}

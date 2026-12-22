@@ -1,0 +1,15 @@
+{
+  "namespace": "settings/packages/simulate-one-debian-package-transaction-plan",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["gtk4"],
+  "profiles": ["hometv", "homesi", "specula"],
+  "commands": ["staff intent"],
+  "serve": [{"snake": "settings/packages/simulate-one-debian-package-transaction-plan"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/settings/packages/simulate-one-debian-package-transaction-plan",
+  "body": "required",
+  "mutation_allowed": false,
+  "deadline_seconds": 60,
+  "receipt": "caduceus.staff.receipt.v1"
+}

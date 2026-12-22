@@ -227,6 +227,9 @@ pub static RUST_PRIMITIVES: &[&str] = &[
     "appliance/caduceus-pid2-routines/hold-one-routine-by-its-routine-id",
     "appliance/caduceus-pid2-routines/status-one-routine-by-its-routine-id",
     "appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile",
+    "settings/packages/search-available-debian-packages-by-query",
+    "settings/packages/list-installed-debian-packages-by-tier",
+    "settings/packages/read-one-debian-package-details-by-name",
     "face_meter_read",
 ];
 pub fn contains(name: &str) -> bool {
@@ -329,6 +332,9 @@ enum NativeCommand {
     TransmissionVpnSettingsRead,
     #[cfg(leaf_transmission_vpn_settings)]
     TransmissionVpnSettingsSet,
+    PackagesSearch,
+    PackagesList,
+    PackagesDetails,
     #[cfg(leaf_transmission_keys)]
     TransmissionKeysStatus,
     #[cfg(leaf_transmission_keys_replace)]
@@ -916,6 +922,9 @@ fn command(name: &str) -> Option<NativeCommand> {
         "settings/transmission-vpn-settings/read-the-transmission-vpn-settings-from-the-appliance-config" => Some(NativeCommand::TransmissionVpnSettingsRead),
         #[cfg(leaf_transmission_vpn_settings)]
         "settings/transmission-vpn-settings/set-the-transmission-vpn-settings-in-the-appliance-config-atomically" => Some(NativeCommand::TransmissionVpnSettingsSet),
+        "settings/packages/search-available-debian-packages-by-query" => Some(NativeCommand::PackagesSearch),
+        "settings/packages/list-installed-debian-packages-by-tier" => Some(NativeCommand::PackagesList),
+        "settings/packages/read-one-debian-package-details-by-name" => Some(NativeCommand::PackagesDetails),
         #[cfg(leaf_transmission_keys)]
         "network/transmission-service-keys/read-which-transmission-service-keys-are-present-without-their-values" => Some(NativeCommand::TransmissionKeysStatus),
         #[cfg(leaf_transmission_keys_replace)]
@@ -1091,6 +1100,21 @@ pub(crate) fn has_command(name: &str) -> bool {
 
 fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
+}
+
+fn package_index_receipt(
+    mut value: serde_json::Value,
+    name: &str,
+) -> Result<serde_json::Value, String> {
+    let object = value.as_object_mut().ok_or_else(|| "caduceus-native-response-invalid".to_owned())?;
+    if object.get("ok").and_then(serde_json::Value::as_bool).is_none()
+        || object.get("firstMissingSignal").and_then(serde_json::Value::as_str).is_none()
+    {
+        return Err("caduceus-native-response-invalid".to_owned());
+    }
+    let (noun, verb) = name.rsplit_once('/').unwrap_or((name, ""));
+    crate::shared::load_trace::stamp_receipt_fields(object, false, (noun, verb));
+    Ok(value)
 }
 
 #[cfg(any(leaf_keyman_key_status, leaf_network_devices, leaf_transmission_status_look))]
@@ -1609,6 +1633,18 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 Ok((_, axum::Json(value))) => Ok(value),
                 Err(error) => Ok(native_api_error(error)),
             }
+        }
+        Some(NativeCommand::PackagesSearch) => {
+            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
+            package_index_receipt(crate::shared::packages_index::search(payload), name)
+        }
+        Some(NativeCommand::PackagesList) => {
+            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
+            package_index_receipt(crate::shared::packages_index::list(payload), name)
+        }
+        Some(NativeCommand::PackagesDetails) => {
+            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
+            package_index_receipt(crate::shared::packages_index::details(payload), name)
         }
         #[cfg(leaf_transmission_keys)]
         Some(NativeCommand::TransmissionKeysStatus) => {

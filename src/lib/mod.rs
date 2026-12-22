@@ -8,6 +8,7 @@ pub mod hermes_assistant;
 pub mod hyalos;
 pub mod load_trace;
 pub mod local_ai_library;
+pub mod packages_index;
 pub mod pjlink;
 pub mod policy;
 pub mod receipts;

@@ -1,0 +1,14 @@
+{
+  "namespace": "settings/packages/list-installed-debian-packages-by-tier",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["gtk4"],
+  "profiles": ["hometv", "homesi", "specula"],
+  "commands": ["staff intent"],
+  "serve": [{"rust": "settings/packages/list-installed-debian-packages-by-tier"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/settings/packages/list-installed-debian-packages-by-tier",
+  "body": "optional",
+  "mutation_allowed": false,
+  "receipt": "caduceus.staff.receipt.v1"
+}

@@ -1,0 +1,14 @@
+{
+  "namespace": "settings/packages/read-one-debian-package-details-by-name",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["gtk4"],
+  "profiles": ["hometv", "homesi", "specula"],
+  "commands": ["staff intent"],
+  "serve": [{"rust": "settings/packages/read-one-debian-package-details-by-name"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/settings/packages/read-one-debian-package-details-by-name",
+  "body": "required",
+  "mutation_allowed": false,
+  "receipt": "caduceus.staff.receipt.v1"
+}
