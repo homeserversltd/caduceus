@@ -3,7 +3,7 @@
   "intent": "settings/gtk-settings-shell/open-one-named-settings-plug-alone-in-its-own-window-after-the-registry-check",
   "payload": {
     "fields": {
-      "id": {"type": "string", "meaning": "Run the named plug alone. The installed plug registry is checked before launch. The enum mirrors the plug registry of this tree; the stop checks the installed registry at run time.", "enum": ["about-system", "appearance", "date-time", "default-applications", "displays", "energy-power", "fonts", "harmonia-updates", "input", "notifications", "region-language", "shortcuts", "sound"]}
+      "id": {"type": "string", "meaning": "Run the named plug alone. The installed plug registry is checked before launch. The enum mirrors the plug registry of this tree; the stop checks the installed registry at run time.", "enum": ["about-system", "appearance", "date-time", "default-applications", "displays", "energy-power", "fonts", "harmonia-updates", "input", "notifications", "shortcuts", "sound"]}
     },
     "required": ["id"]
   },

@@ -4,7 +4,7 @@
   "payload": {
     "fields": {
       "args": {"type": "array", "items": {"type": "string"}, "default": [], "meaning": "Front-door argv; no options opens settings.", "options": {
-        "--standalone-plug": {"type": "string", "meaning": "Run the named plug alone. The installed plug registry is checked before launch.", "enum": ["about-system", "appearance", "date-time", "default-applications", "displays", "energy-power", "fonts", "harmonia-updates", "input", "notifications", "region-language", "shortcuts", "sound"]},
+        "--standalone-plug": {"type": "string", "meaning": "Run the named plug alone. The installed plug registry is checked before launch.", "enum": ["about-system", "appearance", "date-time", "default-applications", "displays", "energy-power", "fonts", "harmonia-updates", "input", "notifications", "shortcuts", "sound"]},
         "--self-check": {"type": "boolean", "default": false, "meaning": "Check the plug hierarchy and available widgets instead of opening a window. Takes precedence over standalone selection."}
       }}
     },

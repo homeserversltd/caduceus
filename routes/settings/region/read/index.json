@@ -18,12 +18,5 @@
   "http_path": "/api/v1/settings/region/read",
   "body": "optional",
   "receipt": "caduceus.staff.receipt.v1",
-  "face_controls": [
-    {
-      "face": "GTK",
-      "id": "gtk-region-language",
-      "method": "PLUG",
-      "path": "gtk://region-language"
-    }
-  ]
+  "face_controls": []
 }

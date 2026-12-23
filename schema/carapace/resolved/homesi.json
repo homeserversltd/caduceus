@@ -671,13 +671,6 @@
     },
     {
       "face": "GTK",
-      "id": "gtk-region-language",
-      "leaf": "settings/region/read",
-      "method": "PLUG",
-      "path": "gtk://region-language"
-    },
-    {
-      "face": "GTK",
       "id": "gtk-shortcuts",
       "leaf": "settings/shortcuts/read",
       "method": "PLUG",
