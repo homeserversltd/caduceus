@@ -72,6 +72,9 @@ fn perspective() -> Value {
 }
 
 fn gateway_is_local(perspective: &Value, gateway: Option<Ipv4Addr>) -> bool {
+    if crate::routes::profile_routes::ACTIVE_PROFILE == "homeserver" {
+        return true;
+    }
     let interfaces = seat_identity::local_ipv4_interfaces();
     if gateway.is_some_and(|gateway| interfaces.iter().any(|local| local.address == gateway)) {
         return true;
