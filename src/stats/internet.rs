@@ -71,10 +71,19 @@ fn perspective() -> Value {
     readable_perspective().unwrap_or(Value::Null)
 }
 
-fn gateway_is_local(perspective: &Value, gateway: Option<Ipv4Addr>) -> bool {
+fn gateway_is_local(known_perspective: Option<&Value>) -> bool {
     if crate::routes::profile_routes::ACTIVE_PROFILE == "homeserver" {
         return true;
     }
+    let loaded_perspective;
+    let perspective = match known_perspective {
+        Some(perspective) => perspective,
+        None => {
+            loaded_perspective = perspective();
+            &loaded_perspective
+        }
+    };
+    let gateway = default_gateway();
     let interfaces = seat_identity::local_ipv4_interfaces();
     if gateway.is_some_and(|gateway| interfaces.iter().any(|local| local.address == gateway)) {
         return true;
@@ -116,13 +125,12 @@ pub(super) fn public_ip_house_state() -> (bool, bool) {
     let perspective = readable_perspective();
     let readable = perspective.is_some();
     let perspective = perspective.unwrap_or(Value::Null);
-    let held =
-        !gateway_is_local(&perspective, default_gateway()) && house_seat(&perspective).is_some();
+    let held = !gateway_is_local(Some(&perspective)) && house_seat(&perspective).is_some();
     (readable, held)
 }
 
 pub(super) fn is_gateway() -> bool {
-    gateway_is_local(&perspective(), default_gateway())
+    gateway_is_local(None)
 }
 
 pub(super) async fn pull_house() -> InternetObservation {
