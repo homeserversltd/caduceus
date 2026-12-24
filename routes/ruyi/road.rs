@@ -9,7 +9,7 @@ const BACKUP_DRIVE_VERIFY_STOP: &str = "storage/backup/drive/verify-legitimacy";
 const BACKUP_DRIVE_VERIFY_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn drive_act(thing: &str) -> bool {
-    matches!(thing, "backup-drive-eject" | "backup-drive-unlock")
+    thing == "backup-drive-eject"
 }
 
 struct DriveRequest(Value);
@@ -44,13 +44,9 @@ fn receipt_safe(value: &Value, pin: &str) -> bool {
 }
 
 // The PIN is used solely for this local serve. Do not retain the request bytes.
-async fn local_drive_act(thing: &str, pin: &str) -> Result<(StatusCode, Value), Failure> {
+async fn local_drive_act(pin: &str) -> Result<(StatusCode, Value), Failure> {
     use tokio::net::UnixStream;
-    let path = if thing == "backup-drive-eject" {
-        "/api/v1/storage/backup/drive/eject"
-    } else {
-        "/api/v1/storage/backup/drive/unlock"
-    };
+    let path = "/api/v1/storage/backup/drive/eject";
     let body = DriveRequest(json!({"flags":{"exousia":{"pin":pin}}}));
     let bytes = DriveBytes(serde_json::to_vec(&body.0).map_err(|_| error(StatusCode::BAD_REQUEST, "road-act-body-invalid"))?);
     let socket = std::env::var("CADUCEUS_STAFF_SOCKET").unwrap_or_else(|_| "/run/caduceus/staff.sock".to_owned());
@@ -275,7 +271,7 @@ pub(crate) async fn post_value(request: Value) -> Result<(StatusCode, Json<Value
         if thing == "update-now" { return update_self(self_mac).await; }
         let hostname = crate::shared::seat_identity::local_hostname();
         let (status, value) = match thing.as_str() {
-            "backup-drive-eject" | "backup-drive-unlock" => local_drive_act(&thing, pin).await?,
+            "backup-drive-eject" => local_drive_act(pin).await?,
             "pin-check" => (StatusCode::OK, json!({"ok":true,"verified":true})),
             #[cfg(leaf_pid2)]
             "backup-enroll" => {
@@ -397,7 +393,7 @@ pub(crate) async fn post_value(request: Value) -> Result<(StatusCode, Json<Value
         if valid && (pin.is_empty() || !s.contains(pin)) { s } else { "peer-signal-withheld" }
     }).unwrap_or("none");
     let deed_thing = match thing.as_str() {
-        "stats" | "update-now" | "backup-drive" | "backup-drive-verify" | "backup-drive-eject" | "backup-drive-unlock" | "backup-pull" | "pin-check" | "backup-enroll" | BOX_SYNC_PUSH_ACT => thing.as_str(),
+        "stats" | "update-now" | "backup-drive" | "backup-drive-verify" | "backup-drive-eject" | "backup-pull" | "pin-check" | "backup-enroll" | BOX_SYNC_PUSH_ACT => thing.as_str(),
         _ => "undeclared",
     };
     let deed = json!({

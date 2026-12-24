@@ -802,12 +802,8 @@ pub(crate) async fn drive_road_action(mac: &str, thing: &'static str) -> Value {
     let requested_signal = answer.get("firstMissingSignal").and_then(Value::as_str).unwrap_or("road-act-failed");
     let signal = if answer["ok"] == true && requested_signal == "none" {
         "none"
-    } else if thing == "backup-drive-unlock" && requested_signal == "backup-drive-passphrase-required" {
-        "backup-drive-passphrase-required"
     } else if thing == "backup-drive-eject" && requested_signal == "backup-drive-eject-unavailable" {
         "backup-drive-eject-unavailable"
-    } else if thing == "backup-drive-unlock" && requested_signal == "backup-drive-unlock-unavailable" {
-        "backup-drive-unlock-unavailable"
     } else {
         "road-act-failed"
     };

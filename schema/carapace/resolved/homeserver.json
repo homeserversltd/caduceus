@@ -288,7 +288,6 @@
     "network/ruyi-beam/read-the-beam-identity-of-this-seat-with-its-build-and-stamp-shas",
     "network/ruyi-road-relay/eject-the-backup-drive-of-one-ruyi-seat-by-its-mac",
     "network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every",
-    "network/ruyi-road-relay/unlock-the-backup-drive-of-one-ruyi-seat-by-its-mac",
     "network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin",
     "network/ruyi-road-relay/verify-the-backup-drive-legitimacy-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every",
     "network/ruyi-staff-roster/list-the-ruyi-staves-of-the-lan-with-their-trust-by-reading-the-store-and-sweeping-the-peers",
