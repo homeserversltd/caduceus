@@ -3,7 +3,7 @@ name = "caduceus"
 version = "0.1.0"
 edition = "2021"
 description = "Public appliance-control lever for sovereign HOMESERVER devices"
-license = "BUSL-1.1"
+license-file = "license"
 
 [[bin]]
 name = "caduceus"
