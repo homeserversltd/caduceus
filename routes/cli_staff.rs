@@ -1,13 +1,17 @@
 //! Short-lived CLI client of the running actuator's existing staff socket.
+use axum::body::Bytes;
+use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
+use hyper::{client::conn::http1, header, Request};
+use hyper_util::rt::TokioIo;
 use serde_json::{json, Value};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
 use std::time::Duration;
+use tokio::net::UnixStream;
 
 const INPUT_LIMIT: u64 = 1024 * 1024;
 const INPUT_TOO_LARGE: &str = "caduceus-cli-envelope-too-large";
-const RESPONSE_LIMIT: u64 = 32 * 1024 * 1024;
+const RESPONSE_LIMIT: usize = 32 * 1024 * 1024;
 
 fn input(required: bool) -> Result<Option<Vec<u8>>, String> {
     let mut bytes = Vec::new();
@@ -89,24 +93,66 @@ fn parse_input(bytes: Option<&[u8]>) -> Result<Value, String> {
     }
 }
 
-fn exchange(method: &str, path: &str, body: &[u8], timeout: Duration) -> Result<(u16, Vec<u8>), String> {
+fn exchange(method: &str, path: &str, body: &[u8], timeout: Duration) -> Result<(u16, Bytes), String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| "caduceus-serve-unavailable")?;
+    runtime.block_on(async {
+        tokio::time::timeout(timeout, exchange_http1(method, path, body))
+            .await
+            .map_err(|_| "caduceus-serve-unavailable".to_string())?
+    })
+}
+
+async fn exchange_http1(method: &str, path: &str, body: &[u8]) -> Result<(u16, Bytes), String> {
     let path_socket = std::env::var_os("CADUCEUS_STAFF_SOCKET")
         .unwrap_or_else(|| "/run/caduceus/staff.sock".into());
-    let mut stream = UnixStream::connect(path_socket).map_err(|_| "caduceus-serve-unavailable")?;
-    stream.set_read_timeout(Some(timeout)).map_err(|_| "caduceus-serve-unavailable")?;
-    stream.set_write_timeout(Some(timeout)).map_err(|_| "caduceus-serve-unavailable")?;
-    let header = format!("{method} {path} HTTP/1.0\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
-    stream.write_all(header.as_bytes()).and_then(|_| stream.write_all(body)).map_err(|_| "caduceus-serve-unavailable")?;
-    let mut response = Vec::new();
-    stream.take(RESPONSE_LIMIT + 1).read_to_end(&mut response).map_err(|_| "caduceus-serve-unavailable")?;
-    if response.len() as u64 > RESPONSE_LIMIT { return Err("caduceus-serve-response-too-large".into()); }
-    let split = response.windows(4).position(|w| w == b"\r\n\r\n").ok_or("caduceus-serve-response-invalid")?;
-    let header = std::str::from_utf8(&response[..split]).map_err(|_| "caduceus-serve-response-invalid")?;
-    let status = header.lines().next().and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|code| code.parse::<u16>().ok()).ok_or("caduceus-serve-response-invalid")?;
-    Ok((status, response[split + 4..].to_vec()))
+    let stream = UnixStream::connect(path_socket)
+        .await
+        .map_err(|_| "caduceus-serve-unavailable")?;
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::HOST, "localhost")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CONTENT_LENGTH, body.len())
+        .header(header::CONNECTION, "close")
+        .body(Full::new(Bytes::copy_from_slice(body)))
+        .map_err(|_| "caduceus-serve-unavailable")?;
+    let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
+        .await
+        .map_err(|_| "caduceus-serve-unavailable")?;
+    let response = async move {
+        let reply = sender.send_request(request).await.map_err(|error| {
+            if error.is_parse() || error.is_incomplete_message() {
+                "caduceus-serve-response-invalid"
+            } else {
+                "caduceus-serve-unavailable"
+            }
+        })?;
+        let status = reply.status().as_u16();
+        let body = Limited::new(reply.into_body(), RESPONSE_LIMIT)
+            .collect()
+            .await
+            .map_err(|error| {
+                if error.is::<LengthLimitError>() {
+                    "caduceus-serve-response-too-large"
+                } else {
+                    "caduceus-serve-unavailable"
+                }
+            })?;
+        Ok((status, body.to_bytes()))
+    };
+    // Poll both halves under the same deadline. Once the driver stops, the
+    // response future can drain buffered frames or report the transport error.
+    tokio::pin!(response);
+    tokio::select! {
+        result = &mut response => result,
+        _ = connection => response.await,
+    }
 }
-fn output(result: Result<(u16, Vec<u8>), String>, noun: &str, verb: &str, walked: &[&str]) -> i32 {
+fn output(result: Result<(u16, Bytes), String>, noun: &str, verb: &str, walked: &[&str]) -> i32 {
     match result {
         Err(signal) => {
             // The exchange was attempted; a missing reply cannot establish whether the act ran.
