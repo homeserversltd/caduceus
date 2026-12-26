@@ -3793,6 +3793,19 @@
     }
   },
   "properties": {
+    "beam_convergence": {"type": "boolean", "default": false},
+    "update_set_member": {"type": ["string", "null"]},
+    "source_shelf_member": {"type": ["string", "null"]},
+    "unique_member": {"type": "boolean", "default": false},
+    "gui_face": {"type": ["string", "null"]},
+    "gui_member": {"type": ["string", "null"]},
+    "require_mode": {"type": "boolean", "default": false},
+    "hold_scope": {
+      "anyOf": [
+        {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"},
+        {"type": "null"}
+      ]
+    },
     "authorities": {
       "type": "array",
       "items": {

@@ -2,10 +2,10 @@
   "schema": "harmonia.run_profile.v1",
   "schema_version": "1.2.0",
   "role": "Harmonia profile run receipt",
-  "authority": {"owner": "caduceus", "path": "schema/harmonia.run_profile.v1.json"},
+  "authority": {"owner": "harmonia", "path": "schema/harmonia.run_profile.v1.json"},
   "evolution": {"law": "additive-only", "missing_field_semantics": "Absent optional fields mean null", "unknown_fields_preserved": true},
   "required": ["schema", "run_id", "ok"],
-  "optional": ["changed", "mutation", "mode", "profile_id", "identity", "identity_source", "module_count", "operation_count", "config_proposal_count", "run_duration_ms", "first_missing_signal", "module_spine_entered", "selected_profile", "suite_ok", "steps", "module_artifact_debt", "engine_debt", "overall_ok", "degraded", "config_surfaces", "extends", "base_profile_id", "union_module_count", "excluded_module_ids", "observed", "could_change_to", "attempt", "final_receipt", "notify", "touch", "intent_id"],
+  "optional": ["changed", "mutation", "mode", "profile_id", "identity", "identity_source", "module_count", "operation_count", "config_proposal_count", "run_duration_ms", "first_missing_signal", "module_spine_entered", "selected_profile", "suite_ok", "steps", "module_artifact_debt", "engine_debt", "overall_ok", "degraded", "config_surfaces", "extends", "base_profile_id", "union_module_count", "excluded_module_ids", "observed", "could_change_to", "attempt", "final_receipt", "notify", "intent_id", "touch"],
   "fields": {
     "schema": {"type": "string", "const": "harmonia.run_profile.v1"},
     "run_id": {"type": "string"},
@@ -48,7 +48,7 @@
     "final_receipt": {"type": ["object", "null"], "properties": {
       "ok": {"type": ["boolean", "null"]}, "converged": {"type": ["boolean", "null"]},
       "promoted": {"type": ["array", "null"], "items": {"type": "string"}}, "set_digest": {"type": ["string", "null"]},
-      "stamps": {"type": ["array", "null"], "items": {"type": "object", "properties": {"by": {"type": "string"}, "at": {"type": "string"}}}}
+      "stamps": {"type": ["array", "null"], "items": {"type": "object", "properties": {"by": {"type": "string"}, "at": {"type": "string"}, "band": {"type": ["string", "null"]}, "module": {"type": ["string", "null"]}, "step": {"type": ["string", "null"]}, "tool": {"type": ["string", "null"]}, "atom": {"type": ["string", "null"]}, "disposition": {"type": ["string", "null"]}, "touched": {"type": ["array", "null"]}}}}
     }},
     "notify": {"type": ["array", "string", "null"], "items": {"type": "object", "properties": {"row": {"type": "string"}, "posted": {"type": "boolean"}, "id": {"type": ["string", "null"]}}}},
     "touch": {"type": ["object", "null"], "properties": {
