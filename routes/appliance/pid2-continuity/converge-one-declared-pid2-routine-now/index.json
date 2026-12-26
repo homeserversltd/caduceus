@@ -1,0 +1,24 @@
+{
+  "namespace": "appliance/pid2-continuity/converge-one-declared-pid2-routine-now",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "appliance/pid2-continuity/converge-one-declared-pid2-routine-now"
+    }
+  ],
+  "commands": [
+    "staff intent"
+  ],
+  "profiles": [
+    "homeserver"
+  ],
+  "needs": [],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/pid2-continuity/converge-one-declared-pid2-routine-now",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "administrative": true,
+  "mutation_allowed": true,
+  "deadline_seconds": 60
+}

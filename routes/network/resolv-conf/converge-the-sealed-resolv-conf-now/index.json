@@ -1,0 +1,24 @@
+{
+  "namespace": "network/resolv-conf/converge-the-sealed-resolv-conf-now",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "network/resolv-conf/converge-the-sealed-resolv-conf-now"
+    }
+  ],
+  "commands": [
+    "staff intent"
+  ],
+  "profiles": [
+    "homeserver"
+  ],
+  "needs": [],
+  "http_method": "POST",
+  "http_path": "/api/v1/network/resolv-conf/converge-the-sealed-resolv-conf-now",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "administrative": true,
+  "mutation_allowed": true,
+  "deadline_seconds": 60
+}

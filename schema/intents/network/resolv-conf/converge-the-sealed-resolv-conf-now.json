@@ -1,0 +1,96 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "network/resolv-conf/converge-the-sealed-resolv-conf-now",
+  "payload": {
+    "fields": {
+      "search": {
+        "type": "string",
+        "meaning": "Expected resolver search value; defaults to the HomeServer value, home.arpa."
+      },
+      "nameservers": {
+        "type": "array",
+        "meaning": "Expected nameserver addresses in order; defaults to the HomeServer loopback resolver, 127.0.0.1.",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": []
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "outcome": {
+      "type": "string",
+      "meaning": "Whether the sealed /etc/resolv.conf is current after the request, still drifted, or the request failed.",
+      "enum": [
+        "current",
+        "drifted",
+        "failed"
+      ]
+    },
+    "immutable": {
+      "type": "boolean",
+      "meaning": "Whether /etc/resolv.conf is sealed immutable when observed."
+    },
+    "changed": {
+      "type": "boolean",
+      "meaning": "Whether the requested state changed."
+    },
+    "mutationPerformed": {
+      "type": "boolean",
+      "meaning": "Whether a mutation was performed, including an attempt later restored."
+    },
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "First missing signal; none means no missing signal. The envelope reader names missing kernel fields in seat order.",
+      "enum": [
+        "invalid JSON",
+        "JSON object required",
+        "foreign envelope schema",
+        "missing envelope kernel keys: timestamp",
+        "resolv-conf-drifted",
+        "resolv-conf-read-failed",
+        "resolv-conf-attr-read-failed",
+        "resolv-conf-unlock-failed",
+        "resolv-conf-write-failed",
+        "resolv-conf-seal-failed",
+        "resolv-conf-readback-mismatch",
+        "resolv-conf-restore-failed",
+        "agathodaimon-stop-raised",
+        "none"
+      ]
+    },
+    "observed": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "meaning": "Observations made by the stop, or null when unavailable.",
+      "items": {
+        "type": "object"
+      }
+    },
+    "could_change_to": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "meaning": "Possible target state, or null when unavailable.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "attempt": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "meaning": "The attempted operation and step outcomes, or null when unavailable."
+    },
+    "final_receipt": {
+      "type": "object",
+      "meaning": "The final result or stamped stop outcome."
+    }
+  }
+}
