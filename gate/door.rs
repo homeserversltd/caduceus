@@ -282,12 +282,7 @@ async fn handle_request(
         }
     }
     if declaration.get("require_document_attendance").and_then(Value::as_bool) == Some(true) {
-        let document = parts.headers.get("x-caduceus-document")
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or_default();
-        let attendance = parts.headers.get("x-caduceus-attendance")
-            .and_then(|value| value.to_str().ok());
-        if let Err(signal) = crate::gate::document_attendance_admits(document, attendance) {
+        if let Err(signal) = crate::gate::document_attendance_admits(&parts.headers) {
             return finish_failure(
                 namespace,
                 method,

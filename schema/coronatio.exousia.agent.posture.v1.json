@@ -32,15 +32,6 @@
     },
     "bound": {
       "type": "boolean"
-    },
-    "storedVerifierPresent": {
-      "type": "boolean"
-    },
-    "currentPresent": {
-      "type": "boolean"
-    },
-    "epochMatches": {
-      "type": "boolean"
     }
   },
   "field_types": {
@@ -48,17 +39,11 @@
     "ok": "boolean",
     "firstMissingSignal": "string",
     "posture": "string",
-    "bound": "boolean",
-    "storedVerifierPresent": "boolean",
-    "currentPresent": "boolean",
-    "epochMatches": "boolean"
+    "bound": "boolean"
   },
   "optional": [
     "posture",
-    "bound",
-    "storedVerifierPresent",
-    "currentPresent",
-    "epochMatches"
+    "bound"
   ],
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."
 }

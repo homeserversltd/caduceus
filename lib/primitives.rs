@@ -1561,9 +1561,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             let is_self = target.zip(identity.mac.as_deref())
                 .is_some_and(|(target, mac)| target.eq_ignore_ascii_case(mac));
             let caller = crate::gate::door::current_caller().unwrap_or_default();
-            let document = caller.headers.get("x-caduceus-document").and_then(|v| v.to_str().ok()).unwrap_or("");
-            let token = caller.headers.get("x-caduceus-attendance").and_then(|v| v.to_str().ok());
-            let attended = is_self && crate::gate::document_attendance_admits(document, token).is_ok();
+            let attended = is_self && crate::gate::document_attendance_admits(&caller.headers).is_ok();
             let result = if attended {
                 crate::routes::leaf_ruyi::road::update_self(identity.mac.as_deref().unwrap_or_default()).await
             } else {
@@ -2342,7 +2340,12 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             let started = std::time::Instant::now();
             let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
             let (verb, result) = match action {
-                NativeCommand::ExousiaOpen => ("open", crate::shared::attendance::open_request_json(payload)),
+                NativeCommand::ExousiaOpen => {
+                    let caller = crate::gate::door::current_caller().unwrap_or_default();
+                    let result = crate::gate::attendance_origin(&caller.headers)
+                        .and_then(|origin| crate::shared::attendance::open_request_json(payload, origin));
+                    ("open", result)
+                }
                 NativeCommand::ExousiaTouch => ("touch", crate::shared::attendance::touch_json(payload)),
                 NativeCommand::ExousiaInvalidate => ("invalidate", crate::shared::attendance::invalidate_json(payload)),
                 _ => unreachable!(),

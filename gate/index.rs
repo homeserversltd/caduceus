@@ -202,46 +202,37 @@ where
     })
 }
 
-pub(crate) fn document_attendance_admits(
-    document: &str,
-    token: Option<&str>,
-) -> Result<(), String> {
-    let token = token
-        .filter(|v| !v.trim().is_empty())
-        .ok_or_else(|| "caduceus-attendance-not-current".to_string())?;
-    if !document.trim().is_empty() && attendance::admits_target(token, document) {
+fn attendance_header<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>, String> {
+    let values = headers.get_all(name);
+    let mut values = values.iter();
+    let Some(value) = values.next() else { return Ok(None); };
+    if values.next().is_some() {
+        return Err("caduceus-attendance-not-current".into());
+    }
+    value.to_str().ok().filter(|value| !value.trim().is_empty())
+        .map(Some).ok_or_else(|| "caduceus-attendance-not-current".into())
+}
+
+pub(crate) fn attendance_origin(headers: &HeaderMap) -> Result<Option<&str>, String> {
+    attendance_header(headers, "origin")
+}
+
+pub(crate) fn document_attendance_admits(headers: &HeaderMap) -> Result<(), String> {
+    let missing = || "caduceus-attendance-not-current".to_string();
+    let document = attendance_header(headers, "x-caduceus-document")?.ok_or_else(missing)?;
+    let token = attendance_header(headers, "x-caduceus-attendance")?.ok_or_else(missing)?;
+    let incarnation = attendance_header(headers, "x-caduceus-document-incarnation")?
+        .unwrap_or(document);
+    let origin = attendance_origin(headers)?;
+    if attendance::admits_target(token, document, incarnation, origin) {
         Ok(())
     } else {
-        Err("caduceus-attendance-not-current".into())
+        Err(missing())
     }
 }
 
 const ADMINISTRATIVE_PROFILE_MAX_BYTES: usize = 16 * 1024;
 const ADMINISTRATIVE_ROUTES_MAX_BYTES: usize = 64 * 1024;
-const NAS_SETUP_HTTP_PATH: &str = "/api/v1/storage/nas/setup";
-const NAS_ATTACH_HTTP_PATH: &str = "/api/v1/storage/nas/attach";
-const NAS_DETACH_HTTP_PATH: &str = "/api/v1/storage/nas/detach";
-const TRANSMISSION_UP_HTTP_PATH: &str = "/api/v1/transmission/up";
-const TRANSMISSION_DOWN_HTTP_PATH: &str = "/api/v1/transmission/down";
-const TAILSCALE_UP_HTTP_PATH: &str = "/api/v1/network/tailscale/up";
-const TAILSCALE_DOWN_HTTP_PATH: &str = "/api/v1/network/tailscale/down";
-const TAILSCALE_AUTHKEY_HTTP_PATH: &str = "/api/v1/network/tailscale/authkey";
-const TAILSCALE_TAILNET_HTTP_PATH: &str = "/api/v1/network/tailscale/tailnet";
-const ADMINISTRATIVE_FALLBACK_ROUTES: &[&str] = &[
-    "/api/v1/storage/nas/list",
-    "/api/v1/storage/backup/forgejo/skip-check",
-    "/api/v1/access/pin/mode",
-    NAS_ATTACH_HTTP_PATH,
-    NAS_DETACH_HTTP_PATH,
-    "/api/v1/storage/nas/key/rekey",
-    "/api/v1/storage/backup/forgejo/nas-restore",
-    "/api/v1/storage/categories",
-    "/api/v1/storage/categories/scan",
-    "POST /api/v1/network/tailscale/up",
-    "POST /api/v1/network/tailscale/down",
-    "POST /api/v1/network/tailscale/authkey",
-    "POST /api/v1/network/tailscale/tailnet",
-];
 
 fn open_nofollow_shelf_file(path: &Path) -> io::Result<File> {
     if !path.is_absolute() {
@@ -516,7 +507,11 @@ fn declared_http_route_index() -> &'static DeclaredHttpRouteIndex {
             let Some(declaration) = declarations.get(name) else {
                 continue;
             };
-            if generic_http_declaration(declaration) {
+            if generic_http_declaration(declaration)
+                || (declaration["administrative"].as_bool().is_some()
+                    && declaration.get("http_method").is_some()
+                    && declaration.get("http_path").is_some())
+            {
                 let method = match declaration.get("http_method") {
                     Some(method) => method.as_str().map(str::to_ascii_uppercase),
                     None => Some("POST".to_owned()),
@@ -539,21 +534,19 @@ fn declared_http_route_index() -> &'static DeclaredHttpRouteIndex {
             }
             if let Some(operations) = declaration.get("operations").and_then(Value::as_array) {
                 for operation in operations {
-                    if operation["administrative"].as_bool() != Some(true) {
+                    if operation["administrative"].as_bool().is_none() {
                         continue;
                     }
                     let (Some(method), Some(path)) = (
-                        operation.get("method").and_then(Value::as_str),
-                        operation.get("path").and_then(Value::as_str),
+                        operation.get("http_method").or_else(|| operation.get("method")).and_then(Value::as_str),
+                        operation.get("http_path").or_else(|| operation.get("path")).and_then(Value::as_str),
                     ) else {
                         continue;
                     };
-                    add_declared_http_candidate(
-                        &mut index,
-                        method.to_owned(),
-                        path,
-                        operation,
-                    );
+                    add_declared_http_candidate(&mut index, method.to_owned(), path, operation);
+                    if method == "GET" {
+                        add_declared_http_candidate(&mut index, "HEAD".to_owned(), path, operation);
+                    }
                 }
             }
         }
@@ -778,48 +771,15 @@ fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool,
     }
     // The compiled leaf owns its classification. An older staff mirror cannot
     // turn a newly declared administrative deed into an unattended request.
-    if method.and_then(|method| declared_http_route(method, path))
-        .is_some_and(|declaration| declaration["administrative"].as_bool() == Some(true))
+    if let Some(answer) = method.and_then(|method| declared_http_route(method, path))
+        .and_then(|declaration| declaration["administrative"].as_bool())
     {
-        return Ok(true);
+        return Ok(answer);
     }
 
-    // These NAS mutations remain attended when an older configured administrative
-    // shelf replaces the fallback list and omits either newer door.
-    if method.is_some_and(|method| {
-        method.eq_ignore_ascii_case("POST")
-            && (path == NAS_SETUP_HTTP_PATH
-                || path == NAS_ATTACH_HTTP_PATH
-                || path == NAS_DETACH_HTTP_PATH
-                || path == TRANSMISSION_UP_HTTP_PATH
-                || path == TRANSMISSION_DOWN_HTTP_PATH
-                || path == TAILSCALE_UP_HTTP_PATH
-                || path == TAILSCALE_DOWN_HTTP_PATH
-                || path == TAILSCALE_AUTHKEY_HTTP_PATH
-                || path == TAILSCALE_TAILNET_HTTP_PATH)
-    }) {
-        return Ok(true);
-    }
-    // Module toggles remain attended even when the deployed shelf omits them.
-    if method.is_some_and(|method| method.eq_ignore_ascii_case("POST"))
-        && path.strip_prefix("/api/v1/update/modules/")
-            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
-    {
-        return Ok(true);
-    }
-    if method.is_some_and(|method| {
-        method.eq_ignore_ascii_case("GET") && path == "/api/v1/access/pin/mode"
-    }) {
-        return Ok(false);
-    }
-    Ok(match configured_administrative_routes()? {
-        Some(routes) => routes
-            .iter()
-            .any(|entry| route_matches(entry, method, path)),
-        None => ADMINISTRATIVE_FALLBACK_ROUTES
-            .iter()
-            .any(|entry| route_matches(entry, method, path)),
-    })
+    Ok(configured_administrative_routes()?.is_some_and(|routes| {
+        routes.iter().any(|entry| route_matches(entry, method, path))
+    }))
 }
 
 fn administrative_pin_required() -> Result<bool, String> {
@@ -827,14 +787,7 @@ fn administrative_pin_required() -> Result<bool, String> {
 }
 
 fn administrative_attendance_admits(headers: &HeaderMap) -> bool {
-    let document = headers
-        .get("x-caduceus-document")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default();
-    let attendance = headers
-        .get("x-caduceus-attendance")
-        .and_then(|value| value.to_str().ok());
-    document_attendance_admits(document, attendance).is_ok()
+    document_attendance_admits(headers).is_ok()
 }
 
 fn administrative_credentials_admit(headers: &HeaderMap, body: &Value) -> Result<(), String> {

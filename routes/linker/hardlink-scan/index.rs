@@ -20,14 +20,7 @@ type DoorReply = Result<
 fn admit_document(
     headers: &HeaderMap,
 ) -> Result<(), (StatusCode, ResponseJson<crate::gate::ApiErrorBody>)> {
-    let document = headers
-        .get("x-caduceus-document")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default();
-    let attendance = headers
-        .get("x-caduceus-attendance")
-        .and_then(|value| value.to_str().ok());
-    crate::gate::document_attendance_admits(document, attendance).map_err(|signal| {
+    crate::gate::document_attendance_admits(headers).map_err(|signal| {
         (
             StatusCode::UNAUTHORIZED,
             ResponseJson(crate::gate::ApiErrorBody {

@@ -16,16 +16,8 @@ async fn registered_service_action_route(
     service: String,
     body: Value,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<ApiErrorBody>)> {
-    document_attendance_admits(
-        headers
-            .get("x-caduceus-document")
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or_default(),
-        headers
-            .get("x-caduceus-attendance")
-            .and_then(|value| value.to_str().ok()),
-    )
-    .map_err(|signal| api_error_signal("staff intent", &signal))?;
+    document_attendance_admits(&headers)
+        .map_err(|signal| api_error_signal("staff intent", &signal))?;
 
     if body != serde_json::json!({}) {
         return Err(api_error_signal(

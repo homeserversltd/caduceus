@@ -1,7 +1,6 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -19,17 +18,11 @@ const AGENT_SERVICE_DOCUMENT_TARGETS: &[(&str, &str)] = &[
     ("enable", "/api/v1/appliance/service/{service}/enable"),
     ("disable", "/api/v1/appliance/service/{service}/disable"),
 ];
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AttendanceOrigin {
-    BrowserUnix,
-    AgentPin,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Attendance {
     document_id: String,
     document_incarnation: String,
-    origin: AttendanceOrigin,
+    origin: Option<String>,
     created_at: Instant,
     last_touch: Instant,
 }
@@ -40,7 +33,6 @@ struct AttendanceState {
 }
 
 static STATE: OnceLock<Mutex<AttendanceState>> = OnceLock::new();
-static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 fn state() -> &'static Mutex<AttendanceState> {
     STATE.get_or_init(|| Mutex::new(AttendanceState::default()))
@@ -73,14 +65,17 @@ fn envelope(ok: bool, code: &'static str) -> Value {
     })
 }
 
-/// Interpret the household switch for all administrative readers.
-fn pin_mode_value() -> Result<Option<bool>, String> {
+/// Only an explicit boolean can disable the switch. Missing and unreadable
+/// configuration both refuse admission and project as PIN required.
+pub(crate) fn pin_mode_checked() -> Result<bool, String> {
     let path = crate::shared::config::path("/etc/appliance/config.json");
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return match fs::symlink_metadata(&path) {
-                Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => {
+                    Err("caduceus-access-pin-mode-unreadable".into())
+                }
                 _ => Err("exousia-config-unreadable".into()),
             };
         }
@@ -89,22 +84,8 @@ fn pin_mode_value() -> Result<Option<bool>, String> {
     let document: Value = serde_json::from_str(&text)
         .map_err(|_| "exousia-config-unreadable".to_string())?;
     match document.pointer("/global/admin/pin_required") {
-        None => Ok(None),
-        Some(value) => value.as_bool().map(Some).ok_or_else(|| "exousia-config-unreadable".into()),
-    }
-}
-
-pub(crate) fn pin_mode_checked() -> Result<bool, String> {
-    pin_mode_value().map(|value| value.unwrap_or(false))
-}
-
-pub(crate) fn pin_mode_read() -> Result<bool, String> {
-    // Existing callers treat Err as false; project untrusted state as required,
-    // but preserve their readability indication for absent files and keys.
-    match pin_mode_value() {
-        Err(_) => Ok(true),
-        Ok(Some(value)) => Ok(value),
-        Ok(None) => Err("caduceus-access-pin-mode-unreadable".into()),
+        None => Err("caduceus-access-pin-mode-unreadable".into()),
+        Some(value) => value.as_bool().ok_or_else(|| "exousia-config-unreadable".into()),
     }
 }
 
@@ -113,7 +94,7 @@ pub fn pin_mode_json() -> Value {
     let pin_required = mode.as_ref().copied().unwrap_or(true);
     json!({
         "schema": "caduceus.access.pin.mode.v1",
-        "ok": true,
+        "ok": mode.is_ok(),
         "pin_required": pin_required,
         "firstMissingSignal": mode.err().unwrap_or_else(|| "none".to_string()),
     })
@@ -186,7 +167,11 @@ pub(crate) fn verify_administrative_pin(pin: &str) -> Result<(), String> {
     }
 }
 
-fn open_verified_json(body: &Value, origin: AttendanceOrigin) -> Result<Value, String> {
+fn mint_attendance() -> String {
+    format!("attendance-{}", uuid::Uuid::new_v4().simple())
+}
+
+fn open_verified_json(body: &Value, origin: Option<&str>) -> Result<Value, String> {
     let document_id = text(body, "documentId")?;
     let document_incarnation = text(body, "documentIncarnation")?;
     let pin = text(body, "pin").map_err(|_| "exousia-pin-required".to_string())?;
@@ -198,13 +183,13 @@ fn open_verified_json(body: &Value, origin: AttendanceOrigin) -> Result<Value, S
         .lock()
         .map_err(|_| "caduceus-attendance-unavailable".to_string())?;
     evict_expired(&mut guard.current, now);
-    let attendance = format!("attendance-{}", NEXT_ID.fetch_add(1, Ordering::Relaxed));
+    let attendance = mint_attendance();
     guard.current.insert(
         attendance.clone(),
         Attendance {
             document_id: document_id.clone(),
             document_incarnation: document_incarnation.clone(),
-            origin,
+            origin: origin.map(str::to_owned),
             created_at: now,
             last_touch: now,
         },
@@ -261,7 +246,7 @@ fn agent_target(body: &Value) -> Result<(String, String, String, String), String
     ))
 }
 
-pub fn open_request_json(body: &Value) -> Result<Value, String> {
+pub fn open_request_json(body: &Value, origin: Option<&str>) -> Result<Value, String> {
     if body.get("schema").and_then(Value::as_str) == Some("caduceus.staff.v1") {
         let (document, service, action, pin) = agent_target(body)?;
         if !pin_matches(&pin)? {
@@ -272,13 +257,13 @@ pub fn open_request_json(body: &Value) -> Result<Value, String> {
             .lock()
             .map_err(|_| "caduceus-attendance-unavailable".to_string())?;
         evict_expired(&mut guard.current, now);
-        let attendance = format!("attendance-{}", NEXT_ID.fetch_add(1, Ordering::Relaxed));
+        let attendance = mint_attendance();
         guard.current.insert(
             attendance.clone(),
             Attendance {
                 document_id: document.clone(),
                 document_incarnation: document.clone(),
-                origin: AttendanceOrigin::AgentPin,
+                origin: origin.map(str::to_owned),
                 created_at: now,
                 last_touch: now,
             },
@@ -290,7 +275,7 @@ pub fn open_request_json(body: &Value) -> Result<Value, String> {
         result["target"] = json!({"service": service, "action": action});
         Ok(result)
     } else {
-        open_verified_json(body, AttendanceOrigin::BrowserUnix)
+        open_verified_json(body, origin)
     }
 }
 
@@ -420,28 +405,33 @@ pub fn invalidate_json(body: &Value) -> Result<Value, String> {
 
 /// Admit an exact document target for a standalone Caduceus mutation.
 /// The attendance was already PIN-verified when opened and remains inactivity-bounded.
-pub fn admits_target(attendance: &str, document_id: &str) -> bool {
+pub fn admits_target(
+    attendance: &str,
+    document_id: &str,
+    document_incarnation: &str,
+    origin: Option<&str>,
+) -> bool {
     state().lock().ok().is_some_and(|mut guard| {
         evict_expired(&mut guard.current, Instant::now());
         guard
             .current
             .get(attendance)
-            .is_some_and(|current| current.document_id == document_id)
+            .is_some_and(|current| {
+                current.document_id == document_id
+                    && current.document_incarnation == document_incarnation
+                    && current.origin.as_deref().is_none_or(|bound| origin == Some(bound))
+            })
     })
 }
 
 pub fn posture_json() -> Result<Value, String> {
     let bound = configured_pin().is_ok();
     let posture = if bound { "BOUND" } else { "UNBOUND" };
-    // These schema fields describe retired signer-derived verifier material and stay false.
     Ok(json!({
         "schema": "caduceus.exousia.posture.v1",
         "ok": true,
         "posture": posture,
         "bound": bound,
-        "storedVerifierPresent": false,
-        "currentPresent": false,
-        "epochMatches": false,
     }))
 }
 

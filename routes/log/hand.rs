@@ -64,7 +64,7 @@ fn ask(path: &str, request: Option<Value>, dispatch_started: &mut bool) -> Resul
         Some(mut body) => {
             // This read only chooses the input carrier: serve makes the
             // admission decision against its current config on every POST.
-            if attendance::pin_mode_read().unwrap_or(false) {
+            if attendance::pin_mode_checked().unwrap_or(true) {
                 let pin = match std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty") {
                     Ok(tty) => Some(Value::String(terminal_pin(tty)?)),
                     Err(_) => stdin_pin()?,

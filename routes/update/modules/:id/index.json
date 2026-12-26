@@ -1,1 +1,1 @@
-{"namespace":"update/modules/:id","admittance":"open","flags":{},"serve":[],"commands":["update modules toggle","profile module toggle"],"needs":["all"]}
+{"namespace":"update/modules/:id","admittance":"open","http_method":"POST","http_path":"/api/v1/update/modules/{id}","administrative":true,"flags":{},"serve":[],"commands":["update modules toggle","profile module toggle"],"needs":["all"]}

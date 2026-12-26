@@ -21,9 +21,9 @@ pub(crate) fn gate_status_json() -> Value {
             Err(_) => (false, false, false, false),
         };
     let unlock_required = present && !mounted && !auto_decrypt_enabled;
-    let (pin_required, pin_readable) = match crate::shared::attendance::pin_mode_read() {
+    let (pin_required, pin_readable) = match crate::shared::attendance::pin_mode_checked() {
         Ok(pin_required) => (pin_required, true),
-        Err(_) => (false, false),
+        Err(_) => (true, false),
     };
 
     json!({

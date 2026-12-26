@@ -4,6 +4,16 @@ use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ExitStatus};
 use std::time::{Duration, Instant};
 
+/// Signal a group created with `process_group(0)`, while its leader is
+/// still owned by the caller and has not been reaped.
+pub(crate) fn signal_owned_group(leader: u32, signal: libc::c_int) {
+    let Ok(group) = libc::pid_t::try_from(leader) else { return; };
+    if group > 1 {
+        // SAFETY: a negative, validated group ID signals only that group.
+        unsafe { libc::kill(-group, signal); }
+    }
+}
+
 /// Wait until the original deadline; a timeout leaves the child unreaped.
 pub fn until(child: &mut Child, deadline: Instant) -> io::Result<Option<ExitStatus>> {
     let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, child.id(), 0) };

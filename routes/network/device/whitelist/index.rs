@@ -258,16 +258,8 @@ async fn firewall_unregister_route(
             ))
         }
     }
-    document_attendance_admits(
-        headers
-            .get("x-caduceus-document")
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or_default(),
-        headers
-            .get("x-caduceus-attendance")
-            .and_then(|value| value.to_str().ok()),
-    )
-    .map_err(|signal| firewall_refusal(StatusCode::FORBIDDEN, &signal))?;
+    document_attendance_admits(&headers)
+        .map_err(|signal| firewall_refusal(StatusCode::FORBIDDEN, &signal))?;
     firewall_invoke_http(
         command,
         serde_json::json!({"action":"unregister", "mac":mac}),
@@ -313,16 +305,8 @@ async fn firewall_whitelist_set_route(
             ))
         }
     }
-    document_attendance_admits(
-        headers
-            .get("x-caduceus-document")
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or_default(),
-        headers
-            .get("x-caduceus-attendance")
-            .and_then(|value| value.to_str().ok()),
-    )
-    .map_err(|signal| firewall_refusal(StatusCode::FORBIDDEN, &signal))?;
+    document_attendance_admits(&headers)
+        .map_err(|signal| firewall_refusal(StatusCode::FORBIDDEN, &signal))?;
     firewall_invoke_http(
         command,
         serde_json::json!({

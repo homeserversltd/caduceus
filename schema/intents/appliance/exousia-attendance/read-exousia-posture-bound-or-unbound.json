@@ -8,9 +8,6 @@
     "ok": {"type": "boolean", "meaning": "Whether posture was read."},
     "posture": {"type": "string", "meaning": "Whether a configured PIN is readable.", "enum": ["BOUND", "UNBOUND"]},
     "bound": {"type": "boolean", "meaning": "Whether a configured PIN is readable."},
-    "storedVerifierPresent": {"type": "boolean", "meaning": "Retired verifier field, always false."},
-    "currentPresent": {"type": "boolean", "meaning": "Retired verifier field, always false."},
-    "epochMatches": {"type": "boolean", "meaning": "Retired verifier field, always false."},
     "firstMissingSignal": {"type": "string", "meaning": "Gate or task refusal; the underlying successful posture object does not set it.", "enum": ["caduceus-public-action-not-allowed", "caduceus-carapace-desync", "caduceus-blocking-task-join-failed"]}
   }
 }

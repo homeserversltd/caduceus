@@ -318,14 +318,7 @@ pub(crate) async fn list_pending_named(headers: HeaderMap) -> Response {
 // The generic administrative gate has a different refusal vocabulary; this
 // leaf owns its named link-up refusal while using the same attendance verifier.
 fn admin(headers: &HeaderMap) -> Result<(), Failure> {
-    let document = headers
-        .get("x-caduceus-document")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let token = headers
-        .get("x-caduceus-attendance")
-        .and_then(|v| v.to_str().ok());
-    crate::gate::document_attendance_admits(document, token)
+    crate::gate::document_attendance_admits(headers)
         .map_err(|_| (StatusCode::FORBIDDEN, "link-up-admin-required"))
 }
 

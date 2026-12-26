@@ -1,1 +1,1 @@
-{"namespace":"storage/categories","admittance":"open","flags":{},"serve":[],"commands":[],"needs":["console-management"]}
+{"namespace":"storage/categories","admittance":"open","http_method":"GET","http_path":"/api/v1/storage/categories","administrative":true,"flags":{},"serve":[],"commands":[],"needs":["console-management"]}

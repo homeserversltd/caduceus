@@ -1,1 +1,1 @@
-{"namespace":"storage/categories/scan","admittance":"open","flags":{},"serve":[],"commands":[{"name":"storage categories scan","needs":["console-management"]}],"needs":["console-management"]}
+{"namespace":"storage/categories/scan","admittance":"open","http_method":"POST","http_path":"/api/v1/storage/categories/scan","administrative":true,"flags":{},"serve":[],"commands":[{"name":"storage categories scan","needs":["console-management"]}],"needs":["console-management"]}

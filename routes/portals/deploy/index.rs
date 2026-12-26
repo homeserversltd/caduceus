@@ -81,16 +81,8 @@ fn staff_admitted() -> Result<(), axum::response::Response> {
 }
 
 fn document_attendance_admitted(headers: &HeaderMap) -> Result<(), axum::response::Response> {
-    crate::gate::document_attendance_admits(
-        headers
-            .get("x-caduceus-document")
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or_default(),
-        headers
-            .get("x-caduceus-attendance")
-            .and_then(|value| value.to_str().ok()),
-    )
-    .map_err(|signal| crate::gate::api_error_signal("staff intent", &signal).into_response())
+    crate::gate::document_attendance_admits(headers)
+        .map_err(|signal| crate::gate::api_error_signal("staff intent", &signal).into_response())
 }
 
 fn ingress_refusal(status: StatusCode, verb: &str, signal: &str) -> axum::response::Response {

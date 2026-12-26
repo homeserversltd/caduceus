@@ -15,10 +15,7 @@
     "schema",
     "ok",
     "posture",
-    "bound",
-    "storedVerifierPresent",
-    "currentPresent",
-    "epochMatches"
+    "bound"
   ],
   "fields": {
     "schema": {
@@ -33,25 +30,13 @@
     },
     "bound": {
       "type": "boolean"
-    },
-    "storedVerifierPresent": {
-      "type": "boolean"
-    },
-    "currentPresent": {
-      "type": "boolean"
-    },
-    "epochMatches": {
-      "type": "boolean"
     }
   },
   "field_types": {
     "schema": "string",
     "ok": "boolean",
     "posture": "string",
-    "bound": "boolean",
-    "storedVerifierPresent": "boolean",
-    "currentPresent": "boolean",
-    "epochMatches": "boolean"
+    "bound": "boolean"
   },
   "optional": [],
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."
