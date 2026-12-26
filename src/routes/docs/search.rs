@@ -51,6 +51,34 @@ fn appliance(path: &str) -> &str {
     }
 }
 
+fn base_sku(profile: &str) -> Option<&'static str> {
+    let profile = profile.strip_prefix("test-").unwrap_or(profile);
+    match profile.strip_suffix("-monad").unwrap_or(profile) {
+        "homeserver" => Some("homeserver"),
+        "homesi" => Some("homesi"),
+        "hometv" => Some("hometv"),
+        _ => None,
+    }
+}
+
+fn active_sku(profile: &str) -> Option<&'static str> {
+    base_sku(profile).or_else(|| {
+        // The config resolver can collapse lab aliases to specula. Recover their
+        // SKU for ranking only; scope and read URLs still use the resolved profile.
+        let text = fs::read_to_string(crate::shared::config::path("/etc/appliance/profile.json")).ok()?;
+        let paper: serde_json::Value = serde_json::from_str(&text).ok()?;
+        base_sku(&paper.get("profile")?.as_str()?.to_ascii_lowercase())
+    })
+}
+
+fn profile_rank(appliance: &str, active_sku: Option<&str>) -> usize {
+    match appliance {
+        sku if Some(sku) == active_sku => 0,
+        "shared" => 1,
+        _ => 2,
+    }
+}
+
 fn summary(text: &str) -> String {
     let mut paragraph = Vec::new();
     let mut fenced = false;
@@ -141,6 +169,7 @@ pub(super) fn search(query: String, scope: String, limit: usize) -> Response {
     paths.sort();
     let terms: Vec<String> = query.split(|c: char| !c.is_alphanumeric()).filter(|s| !s.is_empty()).map(str::to_lowercase).collect();
     let profile = crate::shared::config::resolved_profile().unwrap_or_default();
+    let active_sku = active_sku(&profile);
     let mut docs = Vec::new();
     for path in paths {
         if scope == "local" && hidden_for_profile(&path, &profile) { continue; }
@@ -153,6 +182,11 @@ pub(super) fn search(query: String, scope: String, limit: usize) -> Response {
             docs.push(Document { path, title, text, appliance, score });
         }
     }
+    // One tier outweighs any term-score difference between positive matches.
+    let tier = docs.iter().map(|doc| doc.score).max().unwrap_or_default();
+    for doc in &mut docs {
+        doc.score += (2 - profile_rank(&doc.appliance, active_sku)) * tier;
+    }
     docs.sort_by(|a,b| b.score.cmp(&a.score).then_with(|| a.path.cmp(&b.path)));
     docs.truncate(limit);
     let mut seen: HashSet<String> = docs.iter().map(|doc| doc.path.clone()).collect();
@@ -160,7 +194,10 @@ pub(super) fn search(query: String, scope: String, limit: usize) -> Response {
     for doc in &docs {
         for (priority, path, label) in links(doc) { candidates.push((priority, path, label, doc.path.clone())); }
     }
-    candidates.sort_by_key(|(priority, _, _, _)| !priority);
+    candidates.sort_by(|(a_priority, a_path, _, _), (b_priority, b_path, _, _)| {
+        (!a_priority, profile_rank(appliance(a_path), active_sku), a_path)
+            .cmp(&(!b_priority, profile_rank(appliance(b_path), active_sku), b_path))
+    });
     let mut doors = Vec::new();
     for (priority, path, label, from) in candidates {
         if seen.contains(&path) || (scope == "local" && hidden_for_profile(&path, &profile)) { continue; }
