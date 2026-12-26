@@ -130,7 +130,7 @@ fn safe_receipt(crossing: &Value) -> Option<Value> {
 
 pub(crate) async fn rotate_named(
     body: Value,
-) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
+) -> Result<(StatusCode, Value), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
     if crate::routes::profile_routes::ACTIVE_PROFILE != "homeserver" {
         return Err(crate::gate::api_error(COMMAND));
     }
@@ -164,7 +164,7 @@ pub(crate) async fn rotate_named(
         )
     })?;
 
-    Ok((crate::gate::mutation_status(&receipt), Json(receipt)))
+    Ok((crate::gate::mutation_status(&receipt), receipt))
 }
 
 pub fn register(router: Router) -> Router {

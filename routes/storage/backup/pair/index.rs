@@ -841,16 +841,17 @@ async fn handle(OriginalUri(uri): OriginalUri, peer: Option<ConnectInfo<crate::g
         "copy-now" => "copy-now",
         _ => "",
     };
-    handle_named(verb, peer, body).await
+    let (status, value) = handle_named(verb, peer, body).await;
+    (status, Json(value)).into_response()
 }
 
 pub(crate) async fn handle_named(
     verb: &'static str,
     peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>,
     body: Value,
-) -> Response {
+) -> (StatusCode, Value) {
     if verb == "request" && request_drive(&body).is_err() {
-        return (StatusCode::BAD_REQUEST, Json(json!({"ok":false,"signal":"backup-pair-invalid"}))).into_response();
+        return (StatusCode::BAD_REQUEST, json!({"ok":false,"signal":"backup-pair-invalid"}));
     }
     let verb = verb.to_owned();
     let started = Instant::now();
@@ -910,9 +911,9 @@ pub(crate) async fn handle_named(
     // Detached mutation owns its deed even after a client disconnects.
     let result = if mutation { tokio::spawn(work).await.unwrap_or(Err(UNAVAILABLE)) } else { work.await };
     match result {
-        Ok((mut value, _)) => { if is_request { if let Some(object) = value.as_object_mut() { object.remove("firstMissingSignal"); } } (StatusCode::OK,Json(value)).into_response() },
-        Err((status,signal)) if is_copy_now => (status,Json(json!({"ok":false,"signal":signal,"firstMissingSignal":signal}))).into_response(),
-        Err((status,signal)) => (status,Json(json!({"ok":false,"signal":signal}))).into_response(),
+        Ok((mut value, _)) => { if is_request { if let Some(object) = value.as_object_mut() { object.remove("firstMissingSignal"); } } (StatusCode::OK, value) },
+        Err((status,signal)) if is_copy_now => (status, json!({"ok":false,"signal":signal,"firstMissingSignal":signal})),
+        Err((status,signal)) => (status, json!({"ok":false,"signal":signal})),
     }
 }
 

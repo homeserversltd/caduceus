@@ -954,37 +954,69 @@ fn stamp_own_stop(mut value: serde_json::Value, noun: &str, verb: &str) -> serde
     value
 }
 
-#[cfg(any(leaf_portals, leaf_log_clear, leaf_keyman_secret, leaf_network_cert_trust, leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications, leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_docs, leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey, leaf_transmission_keys, leaf_transmission_keys_replace, leaf_transmission_keys_rotate))]
-async fn response_to_primitive_value(response: axum::response::Response) -> Result<serde_json::Value, String> {
-    let status = response.status().as_u16();
-    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await
-        .map_err(|_| "caduceus-native-response-body-unreadable".to_owned())?;
-    let mut value: serde_json::Value = serde_json::from_slice(&bytes)
-        .map_err(|_| "caduceus-native-response-invalid".to_owned())?;
-    let outcome = match status {
+#[cfg(any(
+    leaf_portals, leaf_log_clear, leaf_keyman_secret, leaf_network_cert_trust,
+    leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications,
+    leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_cartridges_admit,
+    leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey,
+    leaf_transmission_keys, leaf_transmission_keys_replace, leaf_transmission_keys_rotate
+))]
+fn value_with_status_outcome(
+    status: axum::http::StatusCode,
+    mut value: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let outcome = match status.as_u16() {
         200..=299 if value.get("outcome").is_some() => return Ok(value),
-        200..=299 => "ok", 400 => "request-invalid", 401 => "unauthorized",
-        403 => "forbidden", 404 => "not-found", 409 => "conflict",
-        502 => "bad-gateway", _ => "failed",
+        200..=299 => "ok",
+        400 => "request-invalid",
+        401 => "unauthorized",
+        403 => "forbidden",
+        404 => "not-found",
+        409 => "conflict",
+        502 => "bad-gateway",
+        _ => "failed",
     };
     let object = value.as_object_mut().ok_or("caduceus-native-response-invalid")?;
     object.insert("outcome".into(), serde_json::json!(outcome));
     Ok(value)
 }
 
+#[cfg(any(
+    leaf_beam, leaf_ruyi, leaf_portals, leaf_network_cert_trust, leaf_transmission_keys,
+    leaf_transmission_keys_replace, leaf_transmission_keys_rotate
+))]
+fn json_value(body: impl serde::Serialize) -> Result<serde_json::Value, String> {
+    serde_json::to_value(body).map_err(|_| "caduceus-native-response-invalid".to_owned())
+}
+
+#[cfg(any(
+    leaf_portals, leaf_network_cert_trust, leaf_transmission_keys,
+    leaf_transmission_keys_replace, leaf_transmission_keys_rotate
+))]
+fn api_answer_parts(
+    answer: Result<
+        (axum::http::StatusCode, serde_json::Value),
+        (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>),
+    >,
+) -> Result<(axum::http::StatusCode, serde_json::Value), String> {
+    match answer {
+        Ok(parts) => Ok(parts),
+        Err((status, axum::Json(error))) => Ok((status, json_value(error)?)),
+    }
+}
+
 #[cfg(any(leaf_beam, leaf_ruyi))]
-fn ruyi_error_response(
+fn ruyi_error_parts(
     (status, axum::Json(error)): (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>),
     name: &str,
-) -> axum::response::Response {
-    use axum::response::IntoResponse;
+) -> (axum::http::StatusCode, serde_json::Value) {
     let (noun, verb) = name.rsplit_once('/').unwrap_or((name, ""));
-    (status, axum::Json(serde_json::json!({
+    (status, serde_json::json!({
         "ok": error.ok,
         "command": error.command,
         "firstMissingSignal": error.first_missing_signal,
         "stop": {"noun": noun, "verb": verb}
-    }))).into_response()
+    }))
 }
 
 fn native_api_error((status, axum::Json(error)): (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>)) -> serde_json::Value {
@@ -1048,18 +1080,16 @@ fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::
 
 #[cfg(leaf_network_cert_trust)]
 async fn execute_house_ca_trust_fetch(envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
-    use axum::response::IntoResponse;
     let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
     let Some(server) = payload.get("server").and_then(serde_json::Value::as_str) else {
         return Ok(native_error("caduceus-cert-trust-fetch-server-invalid", "request-invalid"));
     };
     let platform = payload.get("platform").and_then(serde_json::Value::as_str).unwrap_or("linux");
     let renew = payload.get("renew").and_then(serde_json::Value::as_bool).unwrap_or(false);
-    let response = match crate::routes::leaf_network_cert_trust::trust_fetch_values(server.to_owned(), platform.to_owned(), renew).await {
-        Ok(value) => value.into_response(),
-        Err(error) => error.into_response(),
-    };
-    response_to_primitive_value(response).await
+    let (status, value) = api_answer_parts(
+        crate::routes::leaf_network_cert_trust::trust_fetch_values(server.to_owned(), platform.to_owned(), renew).await,
+    )?;
+    value_with_status_outcome(status, value)
 }
 
 pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
@@ -1078,9 +1108,8 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             let Some(body) = body else {
                 return Ok(native_error("caduceus-file-ingress-chunk-read-failed", "request-invalid"));
             };
-            let response = crate::routes::leaf_portals_deploy::file_ingress_chunk_named(caller.headers, upload_id.to_owned(), index, body).await;
-            let status = response.status();
-            let mut value = response_to_primitive_value(response).await?;
+            let (status, value) = crate::routes::leaf_portals_deploy::file_ingress_chunk_named(caller.headers, upload_id.to_owned(), index, body).await;
+            let mut value = value_with_status_outcome(status, value)?;
             let ok = status.is_success();
             let object = value.as_object_mut().ok_or("caduceus-native-response-invalid")?;
             object.remove("stop");
@@ -1098,10 +1127,9 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         }
         #[cfg(leaf_portals_deploy)]
         Some(action @ (NativeCommand::UploadSessionStart | NativeCommand::UploadSessionRemove | NativeCommand::UploadSessionComplete)) => {
-            use axum::response::IntoResponse;
             let mut payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
             let headers = crate::gate::door::current_caller().unwrap_or_default().headers;
-            let response = match action {
+            let (status, value) = match action {
                 NativeCommand::UploadSessionStart => {
                     if let (Some(object), Some(flags)) = (payload.as_object_mut(), envelope.get("flags")) {
                         object.insert("flags".into(), flags.clone());
@@ -1114,14 +1142,14 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                             NativeCommand::UploadSessionRemove => crate::routes::leaf_portals_deploy::remove_session(headers, id).await,
                             _ => crate::routes::leaf_portals_deploy::complete_session(headers, id).await,
                         },
-                        None => (axum::http::StatusCode::BAD_REQUEST, axum::Json(native_error("caduceus-file-ingress-request-invalid", "request-invalid"))).into_response(),
+                        None => (axum::http::StatusCode::BAD_REQUEST, native_error("caduceus-file-ingress-request-invalid", "request-invalid")),
                     }
                 }
                 _ => unreachable!(),
             };
-            let success = response.status().is_success();
-            let internal = response.status() == axum::http::StatusCode::INTERNAL_SERVER_ERROR;
-            let mut value = response_to_primitive_value(response).await?;
+            let success = status.is_success();
+            let internal = status == axum::http::StatusCode::INTERNAL_SERVER_ERROR;
+            let mut value = value_with_status_outcome(status, value)?;
             if internal { value["outcome"] = serde_json::json!("internal"); }
             let object = value.as_object_mut().ok_or("caduceus-native-response-invalid")?;
             let (noun, verb) = name.rsplit_once('/').unwrap_or((name, ""));
@@ -1144,36 +1172,43 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         }
         #[cfg(leaf_beam)]
         Some(NativeCommand::RuyiBeam) => {
-            use axum::response::IntoResponse;
-            let response = match crate::routes::leaf_beam::beam_body().await {
-                Ok(body) => axum::Json(body).into_response(),
-                Err(error) => ruyi_error_response(error, name),
+            let (status, value) = match crate::routes::leaf_beam::beam_body().await {
+                Ok(body) => (axum::http::StatusCode::OK, json_value(body)?),
+                Err(error) => ruyi_error_parts(error, name),
             };
-            response_to_primitive_value(response).await
+            value_with_status_outcome(status, value)
         }
         #[cfg(leaf_ruyi)]
         Some(cmd @ (NativeCommand::RuyiSeat | NativeCommand::RuyiList | NativeCommand::RuyiPut | NativeCommand::RuyiRemove)) => {
-            use axum::response::IntoResponse;
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
             let invalid = || native_error("caduceus-ruyi-row-invalid", "request-invalid");
-            let response = match cmd {
+            let (status, value) = match cmd {
                 NativeCommand::RuyiSeat | NativeCommand::RuyiList => {
                     let seat = matches!(cmd, NativeCommand::RuyiSeat);
                     if seat && payload.get("seat").and_then(serde_json::Value::as_str) != Some("1") { return Ok(invalid()); }
                     let stats = payload.get("stats").and_then(serde_json::Value::as_str) == Some("1");
-                    match crate::routes::leaf_ruyi::list_roster(seat, stats, false).await { Ok(value) => value, Err(error) => ruyi_error_response(error, name) }
+                    match crate::routes::leaf_ruyi::list_roster(seat, stats).await {
+                        Ok(body) => (axum::http::StatusCode::OK, json_value(body)?),
+                        Err(error) => ruyi_error_parts(error, name),
+                    }
                 }
                 NativeCommand::RuyiPut => {
                     if payload.get("schema").and_then(serde_json::Value::as_str) != Some("caduceus.ruyi.v1") { return Ok(invalid()); }
                     let Some(mac) = payload.get("mac").and_then(serde_json::Value::as_str).map(str::to_owned) else { return Ok(invalid()); };
-                    match crate::routes::leaf_ruyi::put_row(mac, payload).await { Ok(value) => value.into_response(), Err(error) => ruyi_error_response(error, name) }
+                    match crate::routes::leaf_ruyi::put_row(mac, payload).await {
+                        Ok((status, axum::Json(body))) => (status, json_value(body)?),
+                        Err(error) => ruyi_error_parts(error, name),
+                    }
                 }
                 _ => {
                     let Some(mac) = payload.get("mac").and_then(serde_json::Value::as_str).map(str::to_owned) else { return Ok(invalid()); };
-                    match crate::routes::leaf_ruyi::remove_row(mac).await { Ok(value) => value.into_response(), Err(error) => ruyi_error_response(error, name) }
+                    match crate::routes::leaf_ruyi::remove_row(mac).await {
+                        Ok(axum::Json(value)) => (axum::http::StatusCode::OK, value),
+                        Err(error) => ruyi_error_parts(error, name),
+                    }
                 }
             };
-            response_to_primitive_value(response).await
+            value_with_status_outcome(status, value)
         }
         #[cfg(leaf_notifications)]
         Some(NativeCommand::NotificationList) => {
@@ -1182,12 +1217,14 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"firstMissingSignal":"notification-row-invalid","outcome":"request-invalid"}));
             }
             let caller = crate::gate::door::current_caller().unwrap_or_default();
-            response_to_primitive_value(crate::routes::leaf_notifications::list_all_named(caller.headers).await).await
+            let (status, value) = crate::routes::leaf_notifications::list_named(caller.headers, true).await;
+            value_with_status_outcome(status, value)
         }
         #[cfg(leaf_notifications)]
         Some(NativeCommand::NotificationListPending) => {
             let caller = crate::gate::door::current_caller().unwrap_or_default();
-            response_to_primitive_value(crate::routes::leaf_notifications::list_pending_named(caller.headers).await).await
+            let (status, value) = crate::routes::leaf_notifications::list_named(caller.headers, false).await;
+            value_with_status_outcome(status, value)
         }
         #[cfg(leaf_notifications)]
         Some(cmd @ (NativeCommand::NotificationAdmit | NativeCommand::NotificationHide | NativeCommand::NotificationUnhide | NativeCommand::NotificationRetire)) => {
@@ -1195,7 +1232,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             let Some(id) = payload.get("id").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned) else {
                 return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"firstMissingSignal":"notification-row-invalid","outcome":"request-invalid"}));
             };
-            let response = match cmd {
+            let (status, value) = match cmd {
                 NativeCommand::NotificationAdmit => {
                     let caller = crate::gate::door::current_caller().unwrap_or_default();
                     crate::routes::leaf_notifications::accept_named(id, caller.headers, payload).await
@@ -1207,7 +1244,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 }
                 _ => crate::routes::leaf_notifications::set_hidden_named(id, false).await,
             };
-            response_to_primitive_value(response).await
+            value_with_status_outcome(status, value)
         }
         #[cfg(leaf_notifications)]
         Some(NativeCommand::NotificationAct) => {
@@ -1220,7 +1257,8 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             };
             let fields = payload.get("fields").filter(|v| v.is_object()).cloned().unwrap_or_else(|| serde_json::json!({}));
             let caller = crate::gate::door::current_caller().unwrap_or_default();
-            response_to_primitive_value(crate::routes::leaf_notifications::act_named(id, verb, caller.headers, fields).await).await
+            let (status, value) = crate::routes::leaf_notifications::act_named(id, verb, caller.headers, fields).await;
+            value_with_status_outcome(status, value)
         }
         #[cfg(leaf_storage_backup_pair)]
         Some(cmd @ (NativeCommand::BackupPairRequest | NativeCommand::BackupPairStatus)) => {
@@ -1229,7 +1267,8 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 NativeCommand::BackupPairRequest => ("request", crate::gate::door::current_caller().unwrap_or_default().peer.map(axum::extract::ConnectInfo)),
                 _ => ("status", None),
             };
-            response_to_primitive_value(crate::routes::leaf_storage_backup_pair::handle_named(verb, peer, payload).await).await
+            let (status, value) = crate::routes::leaf_storage_backup_pair::handle_named(verb, peer, payload).await;
+            value_with_status_outcome(status, value)
         }
         #[cfg(leaf_storage_backup_pair)]
         Some(cmd @ (NativeCommand::BackupPairAsk | NativeCommand::BackupPairLinkFolder | NativeCommand::BackupPairList | NativeCommand::BackupPairAccept | NativeCommand::BackupPairRevoke | NativeCommand::BackupPairCopyNow)) => {
@@ -1248,7 +1287,8 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             let peer = if verb == "link-folder-box" {
                 crate::gate::door::current_caller().unwrap_or_default().peer.map(axum::extract::ConnectInfo)
             } else { None };
-            let mut value = response_to_primitive_value(crate::routes::leaf_storage_backup_pair::handle_named(verb, peer, body).await).await?;
+            let (status, value) = crate::routes::leaf_storage_backup_pair::handle_named(verb, peer, body).await;
+            let mut value = value_with_status_outcome(status, value)?;
             // Success uses the route's `ok` status alias; only refusals need the adapter's outcome.
             if verb == "link-folder-box" && value["ok"] == true {
                 if let Some(object) = value.as_object_mut() { object.remove("outcome"); }
@@ -1323,7 +1363,8 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         #[cfg(leaf_keyman_secret)]
         Some(NativeCommand::KeymanSecretSet) => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
-            let mut answer = response_to_primitive_value(crate::routes::leaf_keyman_secret::put_value(payload).await).await?;
+            let (status, value) = crate::routes::leaf_keyman_secret::put_value(payload).await;
+            let mut answer = value_with_status_outcome(status, value)?;
             if let Some(object) = answer.as_object_mut() {
                 object.remove("stop");
             }
@@ -1385,7 +1426,6 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         },
         #[cfg(leaf_ruyi)]
         Some(NativeCommand::RuyiRoadUpdate) => {
-            use axum::response::IntoResponse;
             let target = envelope.pointer("/payload/target").and_then(serde_json::Value::as_str);
             let pin = envelope.pointer("/flags/exousia/pin").and_then(serde_json::Value::as_str);
             let mut request = serde_json::json!({"schema": crate::routes::leaf_schema::row_schema(), "target": target, "thing": "update-now", "flags": {"exousia": {}}});
@@ -1400,12 +1440,12 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             } else {
                 crate::routes::leaf_ruyi::road::post_value(request).await
             };
-            let response = match result {
-                Ok(answer) => answer.into_response(),
-                Err(error) => ruyi_error_response(error, name),
+            let (status, value) = match result {
+                Ok((status, axum::Json(value))) => (status, value),
+                Err(error) => ruyi_error_parts(error, name),
             };
-            let accepted = response.status() == axum::http::StatusCode::ACCEPTED;
-            let mut value = response_to_primitive_value(response).await?;
+            let accepted = status == axum::http::StatusCode::ACCEPTED;
+            let mut value = value_with_status_outcome(status, value)?;
             if accepted { value["outcome"] = serde_json::json!("accepted"); }
             let tag = if is_self { crate::shared::seat_identity::local_hostname() } else { target.unwrap_or("unknown").to_owned() };
             crate::routes::leaf_ruyi::road::project_update(&mut value, &tag);
@@ -1413,23 +1453,21 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         }
         #[cfg(leaf_ruyi)]
         Some(NativeCommand::RuyiRoadBackupDrive) => {
-            use axum::response::IntoResponse;
             let target = envelope.pointer("/payload/target").and_then(serde_json::Value::as_str);
-            let response = match crate::routes::leaf_ruyi::road::road_get(target, Some("backup-drive")).await {
-                Ok(answer) => answer.into_response(),
-                Err(error) => ruyi_error_response(error, name),
+            let (status, value) = match crate::routes::leaf_ruyi::road::road_get(target, Some("backup-drive")).await {
+                Ok(axum::Json(value)) => (axum::http::StatusCode::OK, value),
+                Err(error) => ruyi_error_parts(error, name),
             };
-            response_to_primitive_value(response).await
+            value_with_status_outcome(status, value)
         }
         #[cfg(leaf_ruyi)]
         Some(NativeCommand::RuyiRoadBackupDriveVerify) => {
-            use axum::response::IntoResponse;
             let target = envelope.pointer("/payload/target").and_then(serde_json::Value::as_str);
-            let response = match crate::routes::leaf_ruyi::road::road_get(target, Some("backup-drive-verify")).await {
-                Ok(answer) => answer.into_response(),
-                Err(error) => ruyi_error_response(error, name),
+            let (status, value) = match crate::routes::leaf_ruyi::road::road_get(target, Some("backup-drive-verify")).await {
+                Ok(axum::Json(value)) => (axum::http::StatusCode::OK, value),
+                Err(error) => ruyi_error_parts(error, name),
             };
-            response_to_primitive_value(response).await
+            value_with_status_outcome(status, value)
         }
         #[cfg(all(leaf_ruyi, leaf_storage_backup_pair))]
         Some(NativeCommand::RuyiRoadDriveEject) => {
@@ -1438,12 +1476,11 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         }
         #[cfg(leaf_network_tailscale_authkey)]
         Some(NativeCommand::TailscaleAuthkey) => {
-            use axum::response::IntoResponse;
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
-            let answer = match Box::pin(crate::routes::leaf_network_tailscale_authkey::tailscale_support::execute_authkey(payload)).await {
+            let (status, value) = match Box::pin(crate::routes::leaf_network_tailscale_authkey::tailscale_support::execute_authkey(payload)).await {
                 Ok(answer) | Err(answer) => answer,
             };
-            response_to_primitive_value(answer.into_response()).await
+            value_with_status_outcome(status, value)
         }
         #[cfg(leaf_transmission_vpn_settings)]
         Some(NativeCommand::TransmissionVpnSettingsRead) => match crate::routes::leaf_transmission_vpn_settings::read_settings_json().await {
@@ -1472,29 +1509,26 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         }
         #[cfg(leaf_transmission_keys)]
         Some(NativeCommand::TransmissionKeysStatus) => {
-            use axum::response::IntoResponse;
-            let response = match crate::routes::leaf_transmission_keys::status_named().await {
-                Ok(answer) => answer.into_response(), Err(error) => error.into_response(),
-            };
-            response_to_primitive_value(response).await
+            let (status, value) = api_answer_parts(
+                crate::routes::leaf_transmission_keys::status_named().await,
+            )?;
+            value_with_status_outcome(status, value)
         }
         #[cfg(leaf_transmission_keys_replace)]
         Some(NativeCommand::TransmissionKeysReplace) => {
-            use axum::response::IntoResponse;
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
-            let response = match crate::routes::leaf_transmission_keys_replace::replace_named(payload).await {
-                Ok(answer) => answer.into_response(), Err(error) => error.into_response(),
-            };
-            response_to_primitive_value(response).await
+            let (status, value) = api_answer_parts(
+                crate::routes::leaf_transmission_keys_replace::replace_named(payload).await,
+            )?;
+            value_with_status_outcome(status, value)
         }
         #[cfg(leaf_transmission_keys_rotate)]
         Some(NativeCommand::TransmissionKeysRotate) => {
-            use axum::response::IntoResponse;
             let payload = envelope.get("payload").cloned().unwrap_or_else(|| serde_json::json!({}));
-            let response = match crate::routes::leaf_transmission_keys_rotate::rotate_named(payload).await {
-                Ok(answer) => answer.into_response(), Err(error) => error.into_response(),
-            };
-            response_to_primitive_value(response).await
+            let (status, value) = api_answer_parts(
+                crate::routes::leaf_transmission_keys_rotate::rotate_named(payload).await,
+            )?;
+            value_with_status_outcome(status, value)
         }
         Some(action @ (NativeCommand::PjDevices | NativeCommand::PjScan | NativeCommand::PjProducts | NativeCommand::PjAdd | NativeCommand::PjRemove | NativeCommand::PjImport | NativeCommand::PjPowerRead | NativeCommand::PjPowerSet)) => {
             let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
@@ -1601,9 +1635,11 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         }
         #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
         Some(NativeCommand::CartridgeList) => {
-            match crate::routes::cartridges_route_support::cartridges_route().await {
-                Ok(response) => {
-                    match response_to_primitive_value(response).await {
+            match crate::routes::cartridges_route_support::cartridge_registry_json().await {
+                Ok(json) => {
+                    let answer = json.map_err(|_| "caduceus-native-response-invalid".to_owned())
+                        .and_then(|value| value_with_status_outcome(axum::http::StatusCode::OK, value));
+                    match answer {
                         Ok(mut value) => {
                             if let Some(object) = value.as_object_mut() {
                                 object.entry("ok").or_insert(serde_json::Value::Bool(true));
@@ -1645,7 +1681,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         }
         #[cfg(leaf_portals)]
         Some(cmd @ (NativeCommand::PortalRegistryList | NativeCommand::PortalRegistryFactoryNames | NativeCommand::PortalRegistrySet | NativeCommand::PortalRegistryAdd | NativeCommand::PortalRegistryRemove)) => {
-            let response = match cmd {
+            let answer = match cmd {
                 NativeCommand::PortalRegistryList => crate::routes::leaf_portals::read_named().await,
                 NativeCommand::PortalRegistryFactoryNames => crate::routes::leaf_portals::factory_names_named().await,
                 NativeCommand::PortalRegistrySet => {
@@ -1662,9 +1698,10 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     crate::routes::leaf_portals::delete_named(slug).await
                 }
             };
-            let unprocessable = response.status() == axum::http::StatusCode::UNPROCESSABLE_ENTITY;
-            let conflict = response.status() == axum::http::StatusCode::CONFLICT;
-            let mut value = response_to_primitive_value(response).await?;
+            let (status, value) = api_answer_parts(answer)?;
+            let unprocessable = status == axum::http::StatusCode::UNPROCESSABLE_ENTITY;
+            let conflict = status == axum::http::StatusCode::CONFLICT;
+            let mut value = value_with_status_outcome(status, value)?;
             if unprocessable { value["outcome"] = serde_json::json!("unprocessable"); }
             if conflict { value["outcome"] = serde_json::json!("conflict"); }
             Ok(value)
@@ -1954,12 +1991,8 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         }
         #[cfg(leaf_transmission_status_look)]
         Some(NativeCommand::TransmissionVpnLook) => {
-            use axum::response::IntoResponse;
-            let response = match crate::routes::leaf_transmission_status_look::look().await {
-                Ok(value) => value.into_response(),
-                Err(error) => error.into_response(),
-            };
-            response_to_primitive_value(response).await.map(|value| stamp_own_stop(value, "network/transmission-vpn-tunnel", "verify-the-transmission-vpn-tunnel-now-through-its-status-look"))
+            let (status, value) = crate::routes::leaf_transmission_status_look::look().await;
+            value_with_status_outcome(status, value).map(|value| stamp_own_stop(value, "network/transmission-vpn-tunnel", "verify-the-transmission-vpn-tunnel-now-through-its-status-look"))
         }
         Some(NativeCommand::NetworkNotesRead) => {
             let mut value = match crate::routes::leaf_network_device_annotate::read_json() {
@@ -2278,14 +2311,13 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         }
         #[cfg(leaf_log_clear)]
         Some(NativeCommand::LogClear) => {
-            use axum::response::IntoResponse;
             let mut body = envelope.get("payload").cloned().unwrap_or_else(|| serde_json::json!({}));
             if let (Some(flags), Some(object)) = (envelope.get("flags"), body.as_object_mut()) {
                 object.insert("flags".into(), flags.clone());
             }
             let (status, value) = crate::gate::blocking_task("hyalos clear", move || crate::routes::log_support::clear_native(body))
                 .await.map_err(|_| "caduceus-native-task-failed".to_owned())?;
-            response_to_primitive_value((status, axum::Json(value)).into_response()).await
+            value_with_status_outcome(status, value)
         }
         Some(NativeCommand::ReadLogLevel) => {
             let mut value = crate::shared::hyalos::level_json();

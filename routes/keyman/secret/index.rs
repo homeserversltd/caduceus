@@ -1,9 +1,5 @@
 use crate::routes::leaf_schema;
-use axum::{
-    http::StatusCode,
-    response::{IntoResponse, Response},
-    Json,
-};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 use std::{process::Stdio, time::Duration};
 use tokio::{
@@ -134,7 +130,7 @@ fn reply_contains_value(bytes: &[u8], value: &Secret) -> Result<bool, &'static s
     Ok(false)
 }
 
-fn reply_status(bytes: &[u8], value: &Secret, exited_ok: bool) -> Result<StatusCode, &'static str> {
+fn checked_reply(bytes: &[u8], value: &Secret, exited_ok: bool) -> Result<(StatusCode, Value), &'static str> {
     if reply_contains_value(bytes, value)? {
         return Err(REPLY_INVALID);
     }
@@ -146,9 +142,9 @@ fn reply_status(bytes: &[u8], value: &Secret, exited_ok: bool) -> Result<StatusC
     let signal = receipt["firstMissingSignal"]
         .as_str()
         .ok_or(REPLY_INVALID)?;
-    match (ok, signal) {
+    let status = match (ok, signal) {
         (true, "none") if exited_ok && receipt["converged"].as_bool() != Some(false) => {
-            Ok(StatusCode::OK)
+            StatusCode::OK
         }
         (
             false,
@@ -158,19 +154,20 @@ fn reply_status(bytes: &[u8], value: &Secret, exited_ok: bool) -> Result<StatusC
             | VALUE_INVALID
             | "keyman-secret-name-builtin"
             | "keyman-secret-name-held",
-        ) => Ok(StatusCode::BAD_REQUEST),
+        ) => StatusCode::BAD_REQUEST,
         (false, signal)
             if signal
                 .strip_prefix("keyman-secret-")
                 .is_some_and(|tail| !tail.is_empty()) =>
         {
-            Ok(StatusCode::SERVICE_UNAVAILABLE)
+            StatusCode::SERVICE_UNAVAILABLE
         }
-        _ => Err(REPLY_INVALID),
-    }
+        _ => return Err(REPLY_INVALID),
+    };
+    Ok((status, receipt))
 }
 
-async fn invoke(value: Secret, input: Secret) -> Result<(StatusCode, Secret), &'static str> {
+async fn invoke(value: Secret, input: Secret) -> Result<(StatusCode, Value), &'static str> {
     let cli = crate::gate::snake::cli_path();
     let mut command = if std::env::var_os("CADUCEUS_AGATHODAIMON_CLI").is_some() {
         Command::new(&cli)
@@ -229,14 +226,14 @@ async fn invoke(value: Secret, input: Secret) -> Result<(StatusCode, Secret), &'
         let _ = child.kill().await;
     }
     let (written, bytes, exit) = result?;
-    let status = reply_status(&bytes.0, &value, exit.success())?;
+    let (status, receipt) = checked_reply(&bytes.0, &value, exit.success())?;
     if written.is_err() && status == StatusCode::OK {
         return Err("keyman-secret-staff-stdin-failed");
     }
-    Ok((status, bytes))
+    Ok((status, receipt))
 }
 
-fn refusal(status: StatusCode, signal: &'static str) -> Response {
+fn refusal(status: StatusCode, signal: &'static str) -> (StatusCode, Value) {
     // Only fixed signals leave the door. There is no accepted staff receipt
     // on this path, and a post-dispatch error does not prove no mutation.
     let attempt = if status == StatusCode::BAD_REQUEST {
@@ -254,22 +251,17 @@ fn refusal(status: StatusCode, signal: &'static str) -> Response {
         "attempt": attempt,
         "final_receipt": {"ok": false, "firstMissingSignal": signal},
     });
-    (status, Json(reply)).into_response()
+    (status, reply)
 }
 
-pub(crate) async fn put_value(body: Value) -> Response {
+pub(crate) async fn put_value(body: Value) -> (StatusCode, Value) {
     let (value, input) = match request(body) {
         Ok(request) => request,
         Err(signal) => return refusal(StatusCode::BAD_REQUEST, signal),
     };
     // Once dispatched, let the bounded crossing finish even if the caller leaves.
     match tokio::spawn(invoke(value, input)).await {
-        Ok(Ok((status, mut reply))) => (
-            status,
-            [(axum::http::header::CONTENT_TYPE, "application/json")],
-            std::mem::take(&mut reply.0),
-        )
-            .into_response(),
+        Ok(Ok(reply)) => reply,
         Ok(Err(signal)) => refusal(StatusCode::SERVICE_UNAVAILABLE, signal),
         Err(_) => refusal(
             StatusCode::SERVICE_UNAVAILABLE,

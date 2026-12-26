@@ -3,7 +3,6 @@ use crate::shared::config;
 use axum::{
     extract::{rejection::JsonRejection, Path},
     http::StatusCode,
-    response::{IntoResponse, Response},
     Json,
 };
 use serde_json::{json, Map, Value};
@@ -456,9 +455,9 @@ fn remove(slug: &str) -> Result<Value, String> {
 }
 
 #[cfg(leaf_portals)]
-fn response(result: Result<Value, String>) -> Response {
+fn registry_answer(result: Result<Value, String>) -> (StatusCode, Value) {
     match result {
-        Ok(value) => Json(value).into_response(),
+        Ok(value) => (StatusCode::OK, value),
         Err(signal) => {
             let status = if signal == "caduceus-portals-slug-exists" {
                 StatusCode::CONFLICT
@@ -473,7 +472,7 @@ fn response(result: Result<Value, String>) -> Response {
             let (noun, verb) = crate::shared::load_trace::refusal_stop("portals");
             (
                 status,
-                Json(json!({
+                json!({
                     "schema": "caduceus.staff.receipt.v1",
                     "ok": false,
                     "stop": {"noun": noun, "verb": verb},
@@ -483,15 +482,14 @@ fn response(result: Result<Value, String>) -> Response {
                     "final_receipt": {"ok": false, "firstMissingSignal": signal},
                     "firstMissingSignal": signal,
                     "command": "portals",
-                })),
+                }),
             )
-                .into_response()
         }
     }
 }
 
 #[cfg(leaf_portals)]
-fn deed(verb: &'static str, started: Instant, result: Result<Value, String>) -> Response {
+fn deed(verb: &'static str, started: Instant, result: Result<Value, String>) -> (StatusCode, Value) {
     let signal = result.as_ref().err().map(String::as_str).unwrap_or("none");
     let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
         "organ":"portals", "kind":verb, "ok":result.is_ok(),
@@ -504,7 +502,7 @@ fn deed(verb: &'static str, started: Instant, result: Result<Value, String>) -> 
             "signal":signal
         }
     }));
-    response(result)
+    registry_answer(result)
 }
 
 // Match the crown's PortalEntry deserialization, including optional field types.
@@ -551,71 +549,76 @@ fn factory_names() -> Value {
 }
 
 #[cfg(leaf_portals)]
-pub(crate) async fn factory_names_named() -> Response {
+type RegistryReply<T> = Result<T, (StatusCode, Json<crate::gate::ApiErrorBody>)>;
+
+#[cfg(leaf_portals)]
+pub(crate) async fn factory_names_named() -> RegistryReply<(StatusCode, Value)> {
     match crate::gate::blocking_task("factory portal names", factory_names).await {
-        Ok(value) => Json(value).into_response(),
-        Err(error) => error.into_response(),
+        Ok(value) => Ok((StatusCode::OK, value)),
+        Err(error) => Err(error),
     }
 }
 
 #[cfg(leaf_portals)]
-pub(crate) async fn read_named() -> Response {
+pub(crate) async fn read_named() -> RegistryReply<(StatusCode, Value)> {
     match crate::gate::blocking_task("portals read", read_door).await {
-        Ok(result) => response(result),
-        Err(error) => error.into_response(),
+        Ok(result) => Ok(registry_answer(result)),
+        Err(error) => Err(error),
     }
 }
 
 #[cfg(leaf_portals)]
-pub(crate) async fn put_named(slug: String, body: Result<Value, ()>, started: Instant) -> Response {
+pub(crate) async fn put_named(slug: String, body: Result<Value, ()>, started: Instant) -> RegistryReply<(StatusCode, Value)> {
     let body = match body {
         Ok(body) => body,
-        Err(_) => return deed("put", started, Err("caduceus-portals-json-invalid".into())),
+        Err(_) => return Ok(deed("put", started, Err("caduceus-portals-json-invalid".into()))),
     };
     match crate::gate::blocking_task("portals put", move || upsert(&slug, body, false)).await {
-        Ok(result) => deed("put", started, result),
-        Err(error) => error.into_response(),
+        Ok(result) => Ok(deed("put", started, result)),
+        Err(error) => Err(error),
     }
 }
 
 #[cfg(leaf_portals)]
-pub(crate) async fn add_named(body: Result<Value, ()>, started: Instant) -> Response {
+pub(crate) async fn add_named(body: Result<Value, ()>, started: Instant) -> RegistryReply<(StatusCode, Value)> {
     let body = match body {
         Ok(body) => body,
-        Err(_) => return deed("add", started, Err("caduceus-portals-json-invalid".into())),
+        Err(_) => return Ok(deed("add", started, Err("caduceus-portals-json-invalid".into()))),
     };
     match crate::gate::blocking_task("portals add", move || {
         let slug = body.get("name").and_then(Value::as_str).map(name_slug).unwrap_or_default();
         upsert(&slug, body, true)
     }).await {
-        Ok(result) => deed("add", started, result),
-        Err(error) => error.into_response(),
+        Ok(result) => Ok(deed("add", started, result)),
+        Err(error) => Err(error),
     }
 }
 
 #[cfg(leaf_portals)]
-pub(crate) async fn delete_named(slug: String) -> Response {
+pub(crate) async fn delete_named(slug: String) -> RegistryReply<(StatusCode, Value)> {
     let started = Instant::now();
     match crate::gate::blocking_task("portals delete", move || remove(&slug)).await {
-        Ok(result) => deed("delete", started, result),
-        Err(error) => error.into_response(),
+        Ok(result) => Ok(deed("delete", started, result)),
+        Err(error) => Err(error),
     }
 }
 
 #[cfg(leaf_portals)]
-async fn get() -> Response {
-    read_named().await
+async fn get() -> RegistryReply<(StatusCode, Json<Value>)> {
+    read_named().await.map(|(status, value)| (status, Json(value)))
 }
 
 #[cfg(leaf_portals)]
-async fn put(Path(slug): Path<String>, body: Result<Json<Value>, JsonRejection>) -> Response {
+async fn put(Path(slug): Path<String>, body: Result<Json<Value>, JsonRejection>) -> RegistryReply<(StatusCode, Json<Value>)> {
     let started = Instant::now();
-    put_named(slug, body.map(|Json(value)| value).map_err(|_| ()), started).await
+    put_named(slug, body.map(|Json(value)| value).map_err(|_| ()), started)
+        .await
+        .map(|(status, value)| (status, Json(value)))
 }
 
 #[cfg(leaf_portals)]
-async fn delete(Path(slug): Path<String>) -> Response {
-    delete_named(slug).await
+async fn delete(Path(slug): Path<String>) -> RegistryReply<(StatusCode, Json<Value>)> {
+    delete_named(slug).await.map(|(status, value)| (status, Json(value)))
 }
 
 #[cfg(leaf_portals)]

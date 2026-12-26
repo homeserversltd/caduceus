@@ -1,13 +1,7 @@
 /// Canonical C2 leaf; real handler is owned by the legacy-compatible support band.
 pub const NAMESPACE: &str = "portals/deploy";
 
-use axum::http::{HeaderMap, StatusCode};
-use axum::{
-    body::Body,
-    extract::Json,
-    http::header::CONTENT_TYPE,
-    response::IntoResponse,
-};
+use axum::{body::Body, http::{header::CONTENT_TYPE, HeaderMap, StatusCode}};
 use http_body_util::BodyExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -55,18 +49,11 @@ fn upload_sessions() -> &'static tokio::sync::Mutex<HashMap<String, UploadSessio
     SESSIONS.get_or_init(|| tokio::sync::Mutex::new(HashMap::new()))
 }
 
-fn upload_error(status: StatusCode, signal: &str) -> axum::response::Response {
-    (
-        status,
-        Json(json!({
-            "ok": false,
-            "firstMissingSignal": signal,
-        })),
-    )
-        .into_response()
+fn upload_error(status: StatusCode, signal: &str) -> (StatusCode, Value) {
+    (status, json!({"ok": false, "firstMissingSignal": signal}))
 }
 
-fn staff_admitted() -> Result<(), axum::response::Response> {
+fn staff_admitted() -> Result<(), (StatusCode, Value)> {
     match crate::shared::policy::allows_command("staff intent") {
         Ok(true) => Ok(()),
         Ok(false) => Err(upload_error(
@@ -80,13 +67,12 @@ fn staff_admitted() -> Result<(), axum::response::Response> {
     }
 }
 
-fn document_attendance_admitted(headers: &HeaderMap) -> Result<(), axum::response::Response> {
-    crate::gate::document_attendance_admits(headers)
-        .map_err(|signal| crate::gate::api_error_signal("staff intent", &signal).into_response())
+fn document_attendance_admitted(headers: &HeaderMap) -> bool {
+    crate::gate::document_attendance_admits(headers).is_ok()
 }
 
-fn ingress_refusal(status: StatusCode, verb: &str, signal: &str) -> axum::response::Response {
-    (status, Json(json!({
+fn ingress_refusal(status: StatusCode, verb: &str, signal: &str) -> (StatusCode, Value) {
+    (status, json!({
         "schema": "caduceus.staff.receipt.v1",
         "ok": false,
         "stop": {"noun": "file/ingress", "verb": verb},
@@ -95,7 +81,7 @@ fn ingress_refusal(status: StatusCode, verb: &str, signal: &str) -> axum::respon
         "attempt": null,
         "firstMissingSignal": signal,
         "final_receipt": {"ok": false, "firstMissingSignal": signal}
-    }))).into_response()
+    }))
 }
 
 fn upload_pin_required() -> bool {
@@ -114,7 +100,7 @@ fn request_document(headers: &HeaderMap) -> Option<&str> {
 
 fn session_admitted(headers: &HeaderMap, session: &UploadSession) -> bool {
     (request_document(headers) == Some(session.document.as_str())
-        && document_attendance_admitted(headers).is_ok())
+        && document_attendance_admitted(headers))
         || (session.basis != UploadBasis::Attendance
             && request_document(headers) == Some(session.document.as_str()))
 }
@@ -145,16 +131,16 @@ fn next_spool_path(root: &FsPath) -> Result<PathBuf, &'static str> {
 pub(crate) async fn start_session(
     headers: HeaderMap,
     mut body: Value,
-) -> axum::response::Response {
+) -> (StatusCode, Value) {
     let pin = body.pointer_mut("/flags/exousia/pin").map(Value::take);
     crate::gate::strip_administrative_flags(&mut body);
-    if let Err(response) = staff_admitted() {
-        return response;
+    if let Err(answer) = staff_admitted() {
+        return answer;
     }
     let Some(document) = request_document(&headers).map(str::to_owned) else {
         return ingress_refusal(StatusCode::BAD_REQUEST, "start", "caduceus-attendance-document-required");
     };
-    let result = if document_attendance_admitted(&headers).is_ok() {
+    let result = if document_attendance_admitted(&headers) {
         Ok(UploadBasis::Attendance)
     } else if !upload_pin_required() {
         Ok(UploadBasis::Open)
@@ -236,9 +222,7 @@ pub(crate) async fn start_session(
     {
         Ok(Ok(path)) => path,
         Ok(Err((status, signal))) => return upload_error(status, &signal),
-        Err((status, Json(body))) => {
-            return (status, Json(json!(body))).into_response();
-        }
+        Err((status, axum::Json(body))) => return (status, json!(body)),
     };
 
     let root = spool_root();
@@ -302,7 +286,7 @@ pub(crate) async fn start_session(
             "caduceus-file-ingress-upload-id-collision",
         );
     }
-    (StatusCode::OK, Json(json!({"upload_id": upload_id}))).into_response()
+    (StatusCode::OK, json!({"upload_id": upload_id}))
 }
 
 pub(crate) async fn file_ingress_chunk_named(
@@ -310,9 +294,9 @@ pub(crate) async fn file_ingress_chunk_named(
     upload_id: String,
     index: u64,
     mut body: Body,
-) -> axum::response::Response {
-    if let Err(response) = staff_admitted() {
-        return response;
+) -> (StatusCode, Value) {
+    if let Err(answer) = staff_admitted() {
+        return answer;
     }
     let content_type = headers
         .get(CONTENT_TYPE)
@@ -411,19 +395,15 @@ pub(crate) async fn file_ingress_chunk_named(
         );
     }
     session.bytes_received += received;
-    (
-        StatusCode::OK,
-        Json(json!({"bytes_received": session.bytes_received})),
-    )
-        .into_response()
+    (StatusCode::OK, json!({"bytes_received": session.bytes_received}))
 }
 
 pub(crate) async fn complete_session(
     headers: HeaderMap,
     upload_id: String,
-) -> axum::response::Response {
-    if let Err(response) = staff_admitted() {
-        return response;
+) -> (StatusCode, Value) {
+    if let Err(answer) = staff_admitted() {
+        return answer;
     }
     let mut sessions = upload_sessions().lock().await;
     let Some(session) = sessions.get_mut(&upload_id) else {
@@ -471,7 +451,7 @@ pub(crate) async fn complete_session(
     })
     .await;
     match result {
-        Ok(Ok(receipt)) => (crate::gate::mutation_status(&receipt), Json(receipt)).into_response(),
+        Ok(Ok(receipt)) => (crate::gate::mutation_status(&receipt), receipt),
         Ok(Err(signal)) => upload_error(StatusCode::SERVICE_UNAVAILABLE, &signal),
         Err(_) => upload_error(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -483,13 +463,13 @@ pub(crate) async fn complete_session(
 pub(crate) async fn remove_session(
     headers: HeaderMap,
     upload_id: String,
-) -> axum::response::Response {
-    if let Err(response) = staff_admitted() {
-        return response;
+) -> (StatusCode, Value) {
+    if let Err(answer) = staff_admitted() {
+        return answer;
     }
     let mut sessions = upload_sessions().lock().await;
     let Some(session) = sessions.get(&upload_id) else {
-        return (StatusCode::OK, Json(json!({"ok": true}))).into_response();
+        return (StatusCode::OK, json!({"ok": true}));
     };
     if !session_admitted(&headers, session) {
         return ingress_refusal(StatusCode::FORBIDDEN, "abort", "caduceus-attendance-not-current");
@@ -498,9 +478,9 @@ pub(crate) async fn remove_session(
     drop(sessions);
     drop(session.file);
     match tokio::fs::remove_file(&session.spool_path).await {
-        Ok(()) => (StatusCode::OK, Json(json!({"ok": true}))).into_response(),
+        Ok(()) => (StatusCode::OK, json!({"ok": true})),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            (StatusCode::OK, Json(json!({"ok": true}))).into_response()
+            (StatusCode::OK, json!({"ok": true}))
         }
         Err(_) => upload_error(
             StatusCode::INTERNAL_SERVER_ERROR,

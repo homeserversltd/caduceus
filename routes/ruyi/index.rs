@@ -171,7 +171,7 @@ struct PeerReadback {
 }
 
 #[derive(Serialize)]
-struct RuyiListBody {
+pub(crate) struct RuyiListBody {
     schema: &'static str,
     ok: bool,
     service: &'static str,
@@ -1058,17 +1058,20 @@ async fn list(
     OriginalUri(uri): OriginalUri,
 ) -> Result<Response, (StatusCode, Json<crate::gate::ApiErrorBody>)> {
     let seat = uri.query().is_some_and(|query| query.split('&').any(|part| part == "seat=1"));
-    list_roster(seat, stats_requested(&uri), stream_requested(&uri)).await
+    let include_stats = stats_requested(&uri);
+    if !seat && include_stats && stream_requested(&uri) {
+        return stream_list(include_stats, Instant::now() + RUYI_STREAM_SWEEP_TIMEOUT).await;
+    }
+    list_roster(seat, include_stats).await.map(|roster| Json(roster).into_response())
 }
 
-pub(crate) async fn list_roster(seat: bool, include_stats: bool, stream: bool) -> Result<Response, (StatusCode, Json<crate::gate::ApiErrorBody>)> {
-    let stream_deadline = Instant::now() + RUYI_STREAM_SWEEP_TIMEOUT;
+pub(crate) async fn list_roster(seat: bool, include_stats: bool) -> Result<RuyiListBody, (StatusCode, Json<crate::gate::ApiErrorBody>)> {
     // A peer may ask for the seat without recursively starting another sweep.
     if seat {
         let identity = crate::gate::blocking_task("ruyi", current_identity).await?;
         let beam = crate::routes::leaf_beam::beam_body().await?;
         let (stats, stats_signal) = if include_stats { local_stats() } else { (None, None) };
-        return Ok(Json(RuyiListBody {
+        return Ok(RuyiListBody {
             schema: row_schema(), ok: true, service: "caduceus",
             seat: RuyiSeat {
                 mac: identity.mac.unwrap_or_else(|| "unknown".to_owned()),
@@ -1078,10 +1081,7 @@ pub(crate) async fn list_roster(seat: bool, include_stats: bool, stream: bool) -
                 stats: include_stats.then_some(stats), stats_signal,
             },
             staves: Vec::new(), perspectives: BTreeMap::new(), trust: Vec::new(), dns_unresolved: Vec::new(),
-        }).into_response());
-    }
-    if include_stats && stream {
-        return stream_list(include_stats, stream_deadline).await;
+        });
     }
     let (mut announced, mut perspectives, mut received, identity) =
         crate::gate::blocking_task("ruyi", || {
@@ -1243,11 +1243,11 @@ pub(crate) async fn list_roster(seat: bool, include_stats: bool, stream: bool) -
         (value.4 == Some("declared")).then(|| json!({"mac":value.0,"hostname":value.1,"canonical_name":value.2,"ipv4":value.3}))
     }).collect() } else { Vec::new() };
     let (seat_stats, seat_stats_signal) = if include_stats { local_stats() } else { (None, None) };
-    Ok(Json(RuyiListBody { schema: row_schema(), ok: true, service: "caduceus", seat: RuyiSeat {
+    Ok(RuyiListBody { schema: row_schema(), ok: true, service: "caduceus", seat: RuyiSeat {
         mac: identity.mac.unwrap_or_else(|| "unknown".to_owned()), hostname: local_seat_hostname.unwrap_or_else(|| "unknown".to_owned()),
         ipv4: identity.ipv4.map(|ipv4| ipv4.to_string()).unwrap_or_else(|| "unknown".to_owned()), ipv4_source: identity.ipv4_source.map(str::to_owned),
         stats: include_stats.then_some(seat_stats), stats_signal: seat_stats_signal,
-    }, staves, perspectives, trust, dns_unresolved }).into_response())
+    }, staves, perspectives, trust, dns_unresolved })
 }
 
 fn stream_terminal_frame(sequence: u64, signal: &'static str) -> Option<Vec<u8>> {

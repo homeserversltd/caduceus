@@ -5,7 +5,7 @@ pub(crate) async fn trust_fetch_values(
     platform: String,
     renew: bool,
 ) -> Result<
-    (axum::http::StatusCode, axum::Json<serde_json::Value>),
+    (axum::http::StatusCode, serde_json::Value),
     (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>),
 > {
     if !crate::shared::policy::allows_command("cert trust-install").unwrap_or(false) {
@@ -16,7 +16,7 @@ pub(crate) async fn trust_fetch_values(
     })
     .await?;
     result
-        .map(|value| (crate::gate::mutation_status(&value), axum::Json(value)))
+        .map(|value| (crate::gate::mutation_status(&value), value))
         .map_err(|signal| crate::gate::api_error_signal("cert trust-fetch", &signal))
 }
 

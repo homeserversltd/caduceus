@@ -319,25 +319,27 @@ fn guard(action: &str) -> Result<(), (StatusCode, Json<Value>)> {
     }
 }
 
-pub(crate) async fn execute_authkey(value: Value) -> HttpResult {
+pub(crate) async fn execute_authkey(value: Value) -> Result<(StatusCode, Value), (StatusCode, Value)> {
+    let parts = |(status, Json(value))| (status, value);
     let action = "authkey";
     let command = command(action);
-    guard(action)?;
+    guard(action).map_err(parts)?;
     let Some(key) = value.get("key").and_then(Value::as_str) else {
-        return Err(bad_request(&command, "caduceus-network-tailscale-request-invalid"));
+        return Err(parts(bad_request(&command, "caduceus-network-tailscale-request-invalid")));
     };
     if key.is_empty() || key.len() > MAX_AUTHKEY_BYTES {
-        return Err(bad_request(&command, "caduceus-network-tailscale-request-invalid"));
+        return Err(parts(bad_request(&command, "caduceus-network-tailscale-request-invalid")));
     }
     let secret = Some(key.to_string());
     let payload = json!({"key": key});
-    cross(action, payload, secret).await
+    cross(action, payload, secret).await.map(parts).map_err(parts)
 }
 
 async fn execute(action: &'static str, body: Result<Bytes, BytesRejection>) -> HttpResult {
     if action == "authkey" {
         let value = body.ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or(Value::Null);
-        return execute_authkey(value).await;
+        let reply = |(status, value)| (status, Json(value));
+        return execute_authkey(value).await.map(reply).map_err(reply);
     }
     let command = command(action);
     guard(action)?;

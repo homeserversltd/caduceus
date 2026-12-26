@@ -2,7 +2,6 @@
 use axum::http::StatusCode;
 use axum::{
     body::Body,
-    extract::rejection::JsonRejection,
     http::{HeaderMap, Request},
     response::{IntoResponse, Response},
     Json, Router,
@@ -29,8 +28,8 @@ fn refusal_value(signal: &str) -> Value {
     json!({"schema": SCHEMA, "ok": false, "firstMissingSignal": signal})
 }
 
-fn refusal((status, signal): Failure) -> Response {
-    (status, Json(refusal_value(signal))).into_response()
+fn refusal((status, signal): Failure) -> (StatusCode, Value) {
+    (status, refusal_value(signal))
 }
 
 fn unavailable(signal: &'static str) -> Failure {
@@ -267,17 +266,22 @@ fn project_update_pin_requirements(value: &mut Value) {
     }
 }
 
-async fn list(headers: HeaderMap, uri: axum::http::Uri) -> Response {
-    let Ok(_permit) = READS.try_acquire() else { return refusal(unavailable("link-up-busy")); };
+async fn list(headers: HeaderMap, uri: axum::http::Uri) -> (StatusCode, Json<Value>) {
     let all = uri.query().is_some_and(|q| q.split('&').any(|part| part == "all=1"));
+    let (status, value) = list_named(headers, all).await;
+    (status, Json(value))
+}
+
+pub(crate) async fn list_named(headers: HeaderMap, all: bool) -> (StatusCode, Value) {
+    let Ok(_permit) = READS.try_acquire() else { return refusal(unavailable("link-up-busy")); };
     if !gateway_profile() {
-        if all { return Json(json!({"schema":SCHEMA,"notifications":[],"gateway":"history-on-homeserver"})).into_response(); }
+        if all { return (StatusCode::OK, json!({"schema":SCHEMA,"notifications":[],"gateway":"history-on-homeserver"})); }
         return match house::gateway_notifications().await {
             Some(mut value) => {
                 project_update_pin_requirements(&mut value);
-                Json(json!({"schema":SCHEMA,"notifications":value["notifications"]})).into_response()
+                (StatusCode::OK, json!({"schema":SCHEMA,"notifications":value["notifications"]}))
             },
-            None => Json(json!({"schema":SCHEMA,"notifications":[],"gateway":"unreachable"})).into_response(),
+            None => (StatusCode::OK, json!({"schema":SCHEMA,"notifications":[],"gateway":"unreachable"})),
         };
     }
     if all { if let Err(error) = admin(&headers) { return refusal(error); } }
@@ -285,31 +289,11 @@ async fn list(headers: HeaderMap, uri: axum::http::Uri) -> Response {
         Ok(Ok(notifications)) => {
             let mut value = json!({"schema":SCHEMA,"notifications":notifications});
             project_update_pin_requirements(&mut value);
-            Json(value).into_response()
+            (StatusCode::OK, value)
         },
         Ok(Err(error)) => refusal(error),
         Err(_) => refusal(unavailable("notification-state-unavailable")),
     }
-}
-
-pub(crate) async fn list_all_named(headers: HeaderMap) -> Response {
-    list(
-        headers,
-        "/api/v1/notifications?all=1"
-            .parse()
-            .expect("static notifications URI is valid"),
-    )
-    .await
-}
-
-pub(crate) async fn list_pending_named(headers: HeaderMap) -> Response {
-    list(
-        headers,
-        "/api/v1/notifications"
-            .parse()
-            .expect("static notifications URI is valid"),
-    )
-    .await
 }
 
 // Admin Mode is the existing document-attendance admission, not a new key or
@@ -566,9 +550,9 @@ async fn bind_child_portals(child: &Value, roster: &Value, dry_run: bool, deadli
 async fn mutate(
     id: String,
     headers: HeaderMap,
-    body: Result<Json<Value>, JsonRejection>,
+    body: Value,
     dismiss: bool,
-) -> Response {
+) -> (StatusCode, Value) {
     let _cache_invalidation = SatelliteMutation::begin();
     let started = Instant::now();
     let verb = if dismiss { "dismiss" } else { "accept" };
@@ -581,7 +565,7 @@ async fn mutate(
         let _permit = MUTATIONS
             .try_acquire()
             .map_err(|_| unavailable("link-up-busy"))?;
-        let Json(mut body) = body.map_err(|_| (StatusCode::BAD_REQUEST, "link-up-request-invalid"))?;
+        let mut body = body;
         if body
             .get("schema")
             .is_some_and(|schema| !schema.is_null() && schema.as_str() != Some(SCHEMA))
@@ -707,7 +691,7 @@ async fn mutate(
     match result {
         Ok((status, value)) => {
             record(&deed_id, verb, &value, started);
-            (status, Json(value)).into_response()
+            (status, value)
         }
         Err(failure) => {
             record(
@@ -721,11 +705,7 @@ async fn mutate(
     }
 }
 
-async fn accept(
-    axum::extract::Path(id): axum::extract::Path<String>,
-    headers: HeaderMap,
-    body: Result<Json<Value>, JsonRejection>,
-) -> Response {
+pub(crate) async fn accept_named(id: String, headers: HeaderMap, body: Value) -> (StatusCode, Value) {
     let _cache_invalidation = SatelliteMutation::begin();
     if !gateway_profile() { return refusal((StatusCode::FORBIDDEN, if id.starts_with("link-up:") { "link-up-accept-on-homeserver" } else { "notification-act-on-homeserver" })); }
     if let Err(error) = admin(&headers) { return refusal(error); }
@@ -734,51 +714,40 @@ async fn accept(
         Ok(Ok(row)) if row["kind"] == "house-link-up" => mutate(id, headers, body, false).await,
         Ok(Ok(_)) => {
             // The generic notify act stop must never receive a child credential.
-            let fields = body.ok().map(|Json(mut value)| {
-                if let Some(object) = value.as_object_mut() { object.remove("child_pin"); }
-                Json(value)
-            });
-            action(axum::extract::Path((id, "accept".to_owned())), headers, fields).await
+            let mut fields = body;
+            if let Some(object) = fields.as_object_mut() { object.remove("child_pin"); }
+            action(id, "accept".to_owned(), headers, Some(fields)).await
         }
         Ok(Err(error)) => refusal(error),
         Err(_) => refusal(unavailable("notification-state-unavailable")),
     }
 }
 
-pub(crate) async fn accept_named(id: String, headers: HeaderMap, payload: Value) -> Response {
-    accept(
-        axum::extract::Path(id),
-        headers,
-        Ok(Json(payload)),
-    )
-    .await
+pub(crate) async fn dismiss_named(id: String, headers: HeaderMap) -> (StatusCode, Value) {
+    action(id, "dismiss".to_owned(), headers, None).await
 }
 
-pub(crate) async fn dismiss_named(id: String, headers: HeaderMap) -> Response {
-    action(axum::extract::Path((id, "dismiss".to_owned())), headers, None).await
+pub(crate) async fn act_named(id: String, verb: String, headers: HeaderMap, fields: Value) -> (StatusCode, Value) {
+    action(id, verb, headers, Some(fields)).await
 }
 
-pub(crate) async fn act_named(id: String, verb: String, headers: HeaderMap, fields: Value) -> Response {
-    action(axum::extract::Path((id, verb)), headers, Some(Json(fields))).await
-}
-
-async fn set_hidden(id: String, hidden: bool, path: &str) -> Response {
+async fn set_hidden(id: String, hidden: bool, path: &str) -> (StatusCode, Value) {
     let _cache_invalidation = SatelliteMutation::begin();
     if !gateway_profile() {
         return match house::gateway_set_hidden(path, hidden).await {
-            Some((status, value)) => (StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE), Json(value)).into_response(),
+            Some((status, value)) => (StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE), value),
             None => refusal(unavailable("notification-gateway-unreachable")),
         };
     }
     let key = id.clone();
     match tokio::task::spawn_blocking(move || ledger::set_hidden(&key, hidden)).await {
-        Ok(Ok(())) => Json(json!({"schema":SCHEMA,"ok":true,"id":id,"hidden":hidden})).into_response(),
+        Ok(Ok(())) => (StatusCode::OK, json!({"schema":SCHEMA,"ok":true,"id":id,"hidden":hidden})),
         Ok(Err(error)) => refusal(error),
         Err(_) => refusal(unavailable("notification-state-unavailable")),
     }
 }
 
-pub(crate) async fn set_hidden_named(id: String, hidden: bool) -> Response {
+pub(crate) async fn set_hidden_named(id: String, hidden: bool) -> (StatusCode, Value) {
     use std::fmt::Write;
     // The ID is one path segment even when it contains reserved characters.
     // Percent-encode bytes rather than interpolating an ID into an HTTP request.
@@ -801,8 +770,14 @@ pub(crate) async fn set_hidden_named(id: String, hidden: bool) -> Response {
     .await
 }
 
-async fn hide(axum::extract::Path(id): axum::extract::Path<String>, uri: axum::http::Uri) -> Response { set_hidden(id, true, uri.path()).await }
-async fn unhide(axum::extract::Path(id): axum::extract::Path<String>, uri: axum::http::Uri) -> Response { set_hidden(id, false, uri.path()).await }
+async fn hide(axum::extract::Path(id): axum::extract::Path<String>, uri: axum::http::Uri) -> (StatusCode, Json<Value>) {
+    let (status, value) = set_hidden(id, true, uri.path()).await;
+    (status, Json(value))
+}
+async fn unhide(axum::extract::Path(id): axum::extract::Path<String>, uri: axum::http::Uri) -> (StatusCode, Json<Value>) {
+    let (status, value) = set_hidden(id, false, uri.path()).await;
+    (status, Json(value))
+}
 
 async fn receive_post(
     forward: bool,
@@ -864,7 +839,11 @@ async fn receive_post(
     }.await;
     match result {
         Ok(value) => { record(value["id"].as_str().unwrap_or("unknown"), verb, &value, started); Json(value).into_response() }
-        Err(error) => { record("unknown",verb,&json!({"ok":false,"firstMissingSignal":error.1}),started); refusal(error) }
+        Err(error) => {
+            record("unknown", verb, &json!({"ok":false,"firstMissingSignal":error.1}), started);
+            let (status, value) = refusal(error);
+            (status, Json(value)).into_response()
+        }
     }
 }
 
@@ -915,7 +894,7 @@ fn update_check_envelope_off_runtime(envelope: Value, verb: &str) -> bool {
     }
 }
 
-async fn action(axum::extract::Path((id,verb)): axum::extract::Path<(String,String)>, headers: HeaderMap, body: Option<Json<Value>>) -> Response {
+async fn action(id: String, verb: String, headers: HeaderMap, body: Option<Value>) -> (StatusCode, Value) {
     let _cache_invalidation = SatelliteMutation::begin();
     if !gateway_profile() { return refusal((StatusCode::FORBIDDEN, if verb == "accept" && id.starts_with("link-up:") {"link-up-accept-on-homeserver"} else {"notification-act-on-homeserver"})); }
     if let Err(error) = admin(&headers) { return refusal(error); }
@@ -929,7 +908,7 @@ async fn action(axum::extract::Path((id,verb)): axum::extract::Path<(String,Stri
         if verb == "accept" && row["kind"] == "house-link-up" { return Err((StatusCode::BAD_REQUEST,"notification-verb-unknown")); }
         let state = if verb == "dismiss" { "dismissed".to_owned() } else {
             if crate::shared::policy::allows_command("notify act").ok() != Some(true) { return Err((StatusCode::FORBIDDEN,"notification-staff-forbidden")); }
-            let input = json!({"id":id,"verb":verb,"fields":body.map(|b|b.0).unwrap_or_else(||json!({})),"row":row});
+            let input = json!({"id":id,"verb":verb,"fields":body.unwrap_or_else(||json!({})),"row":row});
             let staff = crate::gate::blocking_task("notify act", move || crate::gate::snake::crossing_receipt_preserving("notify/act", &input, false)).await.map_err(|_| unavailable("notification-staff-unavailable"))?;
             if staff["ok"] != true { return Ok(json!({"schema":SCHEMA,"ok":false,"id":id,"state":row["state"],"staff":staff})); }
             let state = staff["state_after"].as_str().unwrap_or("pending").to_owned();
@@ -941,7 +920,16 @@ async fn action(axum::extract::Path((id,verb)): axum::extract::Path<(String,Stri
         tokio::task::spawn_blocking(move || ledger::change(&key,&next)).await.map_err(|_| unavailable("notification-state-unavailable"))??;
         Ok(json!({"schema":SCHEMA,"ok":true,"id":id,"state":state}))
     }.await;
-    match result { Ok(value) => { record(&id,&verb,&value,started); Json(value).into_response() }, Err(error) => { record(&id,&verb,&json!({"ok":false,"firstMissingSignal":error.1}),started); refusal(error) } }
+    match result {
+        Ok(value) => {
+            record(&id, &verb, &value, started);
+            (StatusCode::OK, value)
+        }
+        Err(error) => {
+            record(&id, &verb, &json!({"ok":false,"firstMissingSignal":error.1}), started);
+            refusal(error)
+        }
+    }
 }
 
 pub fn register(router: Router) -> Router {
