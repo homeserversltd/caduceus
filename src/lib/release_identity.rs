@@ -122,7 +122,7 @@ pub fn read_release_identity() -> Value {
     for (component, path) in BINARIES {
         let fs_path = crate::shared::config::path(path);
         let seal_sha = grants.as_ref().and_then(|values| values.get(component)).map(|sha| sha.to_ascii_lowercase());
-        if matches!(component, "noesis" | "rebis")
+        if matches!(component, "coronatio" | "noesis" | "rebis")
             && !seal_names_component(&fire_seal, component) && !fs_path.exists()
         {
             continue;
