@@ -31,7 +31,7 @@ const COMMON_SPINE: &str = "sway swaybg swayidle waybar dunst wofi fuzzel sddm s
     intel-microcode amd64-microcode \
     console-setup dosfstools gdisk installation-report laptop-detect libfdisk1 libfuse2t64 \
     libtext-iconv-perl linux-image-amd64 make micro os-prober python3-pip python3-venv shim-signed \
-    systemd-cryptsetup task-english task-laptop tasksel zsh-autosuggestions zsh-syntax-highlighting";
+    systemd-cryptsetup task-english task-laptop tasksel zsh-autosuggestions zsh-syntax-highlighting tpm2-tools";
 // These factory packages are shared by HomeTV and HomeSI, but not by Specula.
 const HOMETV_HOMESI_SPINE: &str = "nftables avahi-daemon fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji";
 const HOMETV_SPINE: &str = "chromium mpv moonlight-qt dolphin gwenview kate kcalc okular konsole ark \
@@ -41,7 +41,7 @@ const HOMETV_SPINE: &str = "chromium mpv moonlight-qt dolphin gwenview kate kcal
     lshw ethtool iproute2 iputils-ping dnsutils net-tools wget gnupg openssh-client avahi-utils libnss-mdns \
     chrony zram-tools \
     fonts-dejavu fonts-noto gnome-disk-utility kio-extras okular-extra-backends pavucontrol \
-    qt6-image-formats-plugins";
+    qt6-image-formats-plugins plasma-systemmonitor";
 const HOMESI_SPINE: &str = "nginx wsdd2 smartmontools python3-yaml fontconfig";
 
 static CATALOG: OnceLock<RwLock<Option<CachedCatalog>>> = OnceLock::new();
