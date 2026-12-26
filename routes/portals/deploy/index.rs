@@ -147,13 +147,13 @@ pub(crate) async fn start_session(
     } else {
         match pin.as_ref().and_then(Value::as_str).filter(|pin| !pin.is_empty()) {
             Some(pin) => crate::shared::attendance::verify_administrative_pin(pin).map(|()| UploadBasis::Pin),
-            None => Err("exousia-pin-required".to_string()),
+            None => Err(crate::error::CaduceusError::unauthorized("exousia-pin-required")),
         }
     };
     drop(pin);
     let basis = match result {
         Ok(basis) => basis,
-        Err(signal) => return ingress_refusal(StatusCode::FORBIDDEN, "start", &signal),
+        Err(signal) => return ingress_refusal(StatusCode::FORBIDDEN, "start", signal.wire_message()),
     };
     let body: UploadStart = match serde_json::from_value(body) {
         Ok(body) => body,

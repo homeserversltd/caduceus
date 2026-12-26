@@ -1,3 +1,4 @@
+pub mod error;
 #[path = "../gate/index.rs"]
 pub mod gate;
 #[path = "maintenance.rs"]

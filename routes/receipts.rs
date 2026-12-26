@@ -479,7 +479,7 @@ fn staff_band_receipt(band: &str, metadata: Value) -> Value {
     });
     let walked = match crate::gate::snake::run(band, &envelope) {
         Ok(walked) => walked,
-        Err(signal) => return native_staff_band_receipt(band, &signal),
+        Err(signal) => return native_staff_band_receipt(band, signal.wire_message()),
     };
     let Some(caduceus) = walked
         .get("envelope")

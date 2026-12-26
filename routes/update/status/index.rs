@@ -28,7 +28,7 @@ pub fn toggle_staff(module_id: &str, enabled: bool) -> Result<Value, String> {
     if !valid_module_id(module_id) {
         return Err("caduceus-profile-module-id-invalid".to_string());
     }
-    crate::gate::snake::crossing_path_receipt("update/module-toggle", &json!({"args": [module_id, if enabled { "on" } else { "off" }]}))
+    crate::gate::snake::crossing_path_receipt("update/module-toggle", &json!({"args": [module_id, if enabled { "on" } else { "off" }]})).map_err(String::from)
 }
 
 pub fn toggle(module_id: &str, state: &str) -> i32 {

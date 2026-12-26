@@ -121,7 +121,7 @@ pub async fn execute(
                     stop_refusal = Some(receipt_payload);
                     (false, None, Some(failure))
                 }
-                Err(error) => (false, None, Some(error)),
+                Err(error) => (false, None, Some(error.into())),
             }
         }
     };

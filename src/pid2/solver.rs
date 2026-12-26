@@ -1844,7 +1844,7 @@ fn stage_inner(
                         translated_band.as_deref().unwrap_or(band),
                         translated_payload.as_ref().unwrap_or(payload),
                         std::time::Duration::from_secs(seconds),
-                    )
+                    ).map_err(String::from)
                 };
                 let signal = match result {
                     Err(signal) => Some(signal),

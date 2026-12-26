@@ -49,7 +49,7 @@ pub(crate) async fn face_post_with_timeout(
                     crate::gate::api_error_signal("staff intent", "gate-route-serve-missing")
                 })?;
             crate::gate::admittance::check_declared_admittance(&declaration)
-                .map_err(|signal| crate::gate::api_error_signal("staff intent", &signal))?;
+                .map_err(|signal| crate::gate::api_error_signal("staff intent", signal.wire_message()))?;
             let verb = namespace
                 .strip_prefix("face/")
                 .unwrap_or(&namespace)

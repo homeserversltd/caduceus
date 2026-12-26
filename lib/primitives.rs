@@ -1,5 +1,6 @@
 //! Enumerable C2 Rust serve primitive registry.
 
+use crate::error::CaduceusError;
 fn update_headline() -> serde_json::Value {
     use serde_json::{json, Value};
 
@@ -934,12 +935,12 @@ fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
 fn package_index_receipt(
     mut value: serde_json::Value,
     name: &str,
-) -> Result<serde_json::Value, String> {
-    let object = value.as_object_mut().ok_or_else(|| "caduceus-native-response-invalid".to_owned())?;
+) -> Result<serde_json::Value, CaduceusError> {
+    let object = value.as_object_mut().ok_or_else(|| CaduceusError::bad_gateway("caduceus-native-response-invalid"))?;
     if object.get("ok").and_then(serde_json::Value::as_bool).is_none()
         || object.get("firstMissingSignal").and_then(serde_json::Value::as_str).is_none()
     {
-        return Err("caduceus-native-response-invalid".to_owned());
+        return Err(CaduceusError::bad_gateway("caduceus-native-response-invalid"));
     }
     let (noun, verb) = name.rsplit_once('/').unwrap_or((name, ""));
     crate::shared::load_trace::stamp_receipt_fields(object, false, (noun, verb));
@@ -964,7 +965,7 @@ fn stamp_own_stop(mut value: serde_json::Value, noun: &str, verb: &str) -> serde
 fn value_with_status_outcome(
     status: axum::http::StatusCode,
     mut value: serde_json::Value,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, CaduceusError> {
     let outcome = match status.as_u16() {
         200..=299 if value.get("outcome").is_some() => return Ok(value),
         200..=299 => "ok",
@@ -976,7 +977,7 @@ fn value_with_status_outcome(
         502 => "bad-gateway",
         _ => "failed",
     };
-    let object = value.as_object_mut().ok_or("caduceus-native-response-invalid")?;
+    let object = value.as_object_mut().ok_or_else(|| CaduceusError::bad_gateway("caduceus-native-response-invalid"))?;
     object.insert("outcome".into(), serde_json::json!(outcome));
     Ok(value)
 }
@@ -985,8 +986,8 @@ fn value_with_status_outcome(
     leaf_beam, leaf_ruyi, leaf_portals, leaf_network_cert_trust, leaf_transmission_keys,
     leaf_transmission_keys_replace, leaf_transmission_keys_rotate
 ))]
-fn json_value(body: impl serde::Serialize) -> Result<serde_json::Value, String> {
-    serde_json::to_value(body).map_err(|_| "caduceus-native-response-invalid".to_owned())
+fn json_value(body: impl serde::Serialize) -> Result<serde_json::Value, CaduceusError> {
+    serde_json::to_value(body).map_err(|error| CaduceusError::bad_gateway("caduceus-native-response-invalid").caused_by(error))
 }
 
 #[cfg(any(
@@ -998,7 +999,7 @@ fn api_answer_parts(
         (axum::http::StatusCode, serde_json::Value),
         (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>),
     >,
-) -> Result<(axum::http::StatusCode, serde_json::Value), String> {
+) -> Result<(axum::http::StatusCode, serde_json::Value), CaduceusError> {
     match answer {
         Ok(parts) => Ok(parts),
         Err((status, axum::Json(error))) => Ok((status, json_value(error)?)),
@@ -1030,13 +1031,13 @@ async fn execute_keyman(
     command: &'static str,
     verb: &'static str,
     payload: serde_json::Value,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, CaduceusError> {
     let deadline = crate::routes::selected_declaration(namespace)
         .and_then(|source| serde_json::from_str::<serde_json::Value>(source).ok())
         .and_then(|leaf| leaf.get("deadline_seconds").and_then(serde_json::Value::as_u64))
         .filter(|seconds| *seconds > 0)
         .map(std::time::Duration::from_secs)
-        .ok_or_else(|| "caduceus-generic-deadline-invalid".to_owned())?;
+        .ok_or_else(|| CaduceusError::unavailable("caduceus-generic-deadline-invalid"))?;
     match crate::gate::blocking_task(command, move || crate::gate::keyman::execute(verb, &payload, deadline)).await {
         Ok(Ok(mut receipt)) => {
             if receipt.get("ok").and_then(serde_json::Value::as_bool) != Some(true)
@@ -1045,7 +1046,7 @@ async fn execute_keyman(
             }
             Ok(receipt)
         }
-        Ok(Err(signal)) => Ok(native_error(&signal, "failed")),
+        Ok(Err(error)) => Ok(native_error(error.wire_message(), "failed")),
         Err(error) => Ok(native_api_error(error)),
     }
 }
@@ -1054,7 +1055,7 @@ fn native_read_failure(error: &str) -> serde_json::Value {
     serde_json::json!({"ok": false, "firstMissingSignal": crate::gate::missing_signal(error), "outcome": "failed"})
 }
 
-fn kea_read_answer(mut value: serde_json::Value) -> Result<serde_json::Value, String> {
+fn kea_read_answer(mut value: serde_json::Value) -> Result<serde_json::Value, CaduceusError> {
     if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
         value["outcome"] = serde_json::json!(if crate::routes::network_read::is_not_the_gateway_refusal(&value) {
             "not-the-gateway"
@@ -1067,7 +1068,7 @@ fn kea_read_answer(mut value: serde_json::Value) -> Result<serde_json::Value, St
 }
 
 #[cfg(any(leaf_xenia_validate, leaf_xenia_admit, leaf_xenia__colon_id_observe, leaf_xenia__colon_id_run, leaf_xenia_remove, leaf_xenia_status, leaf_xenia_status__colon_id))]
-fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::Json<serde_json::Value>)) -> Result<serde_json::Value, String> {
+fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::Json<serde_json::Value>)) -> Result<serde_json::Value, CaduceusError> {
     if status != axum::http::StatusCode::OK {
         value["outcome"] = serde_json::json!(match status.as_u16() {
             403 => "forbidden",
@@ -1079,7 +1080,7 @@ fn xenia_answer((status, axum::Json(mut value)): (axum::http::StatusCode, axum::
 }
 
 #[cfg(leaf_network_cert_trust)]
-async fn execute_house_ca_trust_fetch(envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
+async fn execute_house_ca_trust_fetch(envelope: &serde_json::Value) -> Result<serde_json::Value, CaduceusError> {
     let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
     let Some(server) = payload.get("server").and_then(serde_json::Value::as_str) else {
         return Ok(native_error("caduceus-cert-trust-fetch-server-invalid", "request-invalid"));
@@ -1092,7 +1093,7 @@ async fn execute_house_ca_trust_fetch(envelope: &serde_json::Value) -> Result<se
     value_with_status_outcome(status, value)
 }
 
-pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, String> {
+pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, CaduceusError> {
     match command(name) {
         #[cfg(leaf_portals_deploy)]
         Some(NativeCommand::UploadChunk) => {
@@ -1111,7 +1112,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             let (status, value) = crate::routes::leaf_portals_deploy::file_ingress_chunk_named(caller.headers, upload_id.to_owned(), index, body).await;
             let mut value = value_with_status_outcome(status, value)?;
             let ok = status.is_success();
-            let object = value.as_object_mut().ok_or("caduceus-native-response-invalid")?;
+            let object = value.as_object_mut().ok_or_else(|| CaduceusError::bad_gateway("caduceus-native-response-invalid"))?;
             object.remove("stop");
             object.insert("ok".into(), serde_json::json!(ok));
             for (key, default) in [("schema", serde_json::json!("caduceus.staff.receipt.v1")),
@@ -1151,7 +1152,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             let internal = status == axum::http::StatusCode::INTERNAL_SERVER_ERROR;
             let mut value = value_with_status_outcome(status, value)?;
             if internal { value["outcome"] = serde_json::json!("internal"); }
-            let object = value.as_object_mut().ok_or("caduceus-native-response-invalid")?;
+            let object = value.as_object_mut().ok_or_else(|| CaduceusError::bad_gateway("caduceus-native-response-invalid"))?;
             let (noun, verb) = name.rsplit_once('/').unwrap_or((name, ""));
             object.insert("schema".into(), serde_json::json!("caduceus.staff.receipt.v1"));
             object.insert("stop".into(), serde_json::json!({"noun": noun, "verb": verb}));
@@ -1321,28 +1322,28 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         Some(NativeCommand::BackupDriveCardRead) => crate::gate::blocking_task(
             "storage backup drive card",
             crate::routes::leaf_storage_backup_drive_card::read_card,
-        ).await.map_err(|_| "caduceus-native-task-failed".to_owned()),
+        ).await.map_err(|_| CaduceusError::internal("caduceus-native-task-failed")),
         #[cfg(leaf_storage_disk_health)]
         Some(NativeCommand::DiskHealthCached) => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
-            crate::gate::blocking_task("storage disk health", move || -> Result<serde_json::Value, String> {
+            crate::gate::blocking_task("storage disk health", move || -> Result<serde_json::Value, CaduceusError> {
                 let crossed = crate::gate::snake::crossing_path_with_timeout("storage/disk/health", &payload, std::time::Duration::from_secs(60))?;
                 let mut receipt = crossed.get("receiptPayload").cloned().filter(serde_json::Value::is_object)
-                    .ok_or_else(|| "caduceus-staff-invalid-receipt".to_string())?;
+                    .ok_or_else(|| CaduceusError::bad_gateway("caduceus-staff-invalid-receipt"))?;
                 if !crate::routes::leaf_schema::bound(&receipt, "storage/disk/health") {
-                    return Err("caduceus-staff-invalid-receipt".into());
+                    return Err(CaduceusError::bad_gateway("caduceus-staff-invalid-receipt"));
                 }
                 if crossed["ok"].as_bool() != Some(true) {
                     if receipt["ok"].as_bool() == Some(false) {
                         return Ok(receipt);
                     }
-                    return Err("caduceus-agathodaimon-refused".to_string());
+                    return Err(CaduceusError::unavailable("caduceus-agathodaimon-refused"));
                 }
                 if receipt["ok"].as_bool() == Some(true) {
                     receipt["checkedAt"] = serde_json::json!(crate::stats::disk_health::record(&receipt));
                 }
                 Ok(receipt)
-            }).await.map_err(|_| "caduceus-native-task-failed".to_owned())?
+            }).await.map_err(|_| CaduceusError::internal("caduceus-native-task-failed"))?
         }
         #[cfg(leaf_storage_nas_prefire)]
         Some(NativeCommand::NasPrefire) => {
@@ -1420,7 +1421,9 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             }
         }
         #[cfg(leaf_network_bandwidth_measure)]
-        Some(NativeCommand::BandwidthCapture) => match crate::gate::gated_json("network speedtest", crate::routes::leaf_network_bandwidth_measure::run_json).await {
+        Some(NativeCommand::BandwidthCapture) => match crate::gate::gated_json("network speedtest", || {
+            crate::routes::leaf_network_bandwidth_measure::run_json().map_err(crate::gate::legacy_read_error)
+        }).await {
             Ok(axum::Json(value)) => Ok(value),
             Err(error) => Ok(native_api_error(error)),
         },
@@ -1588,7 +1591,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     object.insert("stop".into(), serde_json::json!({"noun": "storage/vault-unlock", "verb": "set-vault-auto-unlock-posture-on-or-off"}));
                 }
                 receipt
-            }).await.map_err(|_| "vault-auto-decrypt-unavailable".to_string())
+            }).await.map_err(|_| CaduceusError::unavailable("vault-auto-decrypt-unavailable"))
         },
         #[cfg(leaf_storage_vault_unlock)]
         Some(NativeCommand::VaultUnlockOpen) => {
@@ -1637,7 +1640,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         Some(NativeCommand::CartridgeList) => {
             match crate::routes::cartridges_route_support::cartridge_registry_json().await {
                 Ok(json) => {
-                    let answer = json.map_err(|_| "caduceus-native-response-invalid".to_owned())
+                    let answer = json.map_err(|_| CaduceusError::bad_gateway("caduceus-native-response-invalid"))
                         .and_then(|value| value_with_status_outcome(axum::http::StatusCode::OK, value));
                     match answer {
                         Ok(mut value) => {
@@ -1646,7 +1649,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                             }
                             Ok(value)
                         }
-                        Err(signal) => Ok(native_error(&signal, "failed")),
+                        Err(error) => Ok(native_error(error.wire_message(), "failed")),
                     }
                 }
                 Err(error) => Ok(native_api_error(error)),
@@ -1933,7 +1936,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         }
         Some(NativeCommand::StaffLibraryList) => match crate::gate::snake::list() {
             Ok(value) => Ok(value),
-            Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "failed"})),
+            Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal.wire_message(), "outcome": "failed"})),
         },
         Some(NativeCommand::StaffLibraryStatus) => {
             let band = envelope.get("payload").and_then(|payload| payload.get("bandPath")).and_then(serde_json::Value::as_str);
@@ -2218,7 +2221,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             };
             let signal = match &result {
                 Ok(value) => value.get("code").and_then(serde_json::Value::as_str).unwrap_or("none").to_owned(),
-                Err(signal) => signal.clone(),
+                Err(error) => error.wire_message().to_owned(),
             };
             let ok = signal == "none";
             let _ = crate::shared::hyalos::reflect_json(serde_json::json!({
@@ -2234,7 +2237,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             match result {
                 Ok(value) if value.get("ok").and_then(serde_json::Value::as_bool) == Some(true) => Ok(value),
                 Ok(value) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": value.get("code").and_then(serde_json::Value::as_str).unwrap_or("caduceus-attendance-refused"), "outcome": "forbidden"})),
-                Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "forbidden"})),
+                Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal.wire_message(), "outcome": "forbidden"})),
             }
         }
         Some(action @ (NativeCommand::ExousiaValidate | NativeCommand::ExousiaChangePin | NativeCommand::ExousiaResetDefaultPin)) => {
@@ -2254,7 +2257,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     }
                     Ok(value)
                 }
-                Err(signal) => Ok(serde_json::json!({"ok": false, "code": signal, "firstMissingSignal": signal, "outcome": "forbidden"})),
+                Err(signal) => Ok(serde_json::json!({"ok": false, "code": signal.wire_message(), "firstMissingSignal": signal.wire_message(), "outcome": "forbidden"})),
             }
         }
         Some(NativeCommand::SetPinRequiredFlag) => {
@@ -2262,7 +2265,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             crate::gate::strip_administrative_flags(&mut payload);
             match crate::shared::attendance::set_pin_mode_json(&payload) {
                 Ok(value) => Ok(value),
-                Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "forbidden"})),
+                Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal.wire_message(), "outcome": "forbidden"})),
             }
         }
         Some(NativeCommand::ConfigPath | NativeCommand::ConfigShow | NativeCommand::ConfigGet) => {
@@ -2316,7 +2319,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 object.insert("flags".into(), flags.clone());
             }
             let (status, value) = crate::gate::blocking_task("hyalos clear", move || crate::routes::log_support::clear_native(body))
-                .await.map_err(|_| "caduceus-native-task-failed".to_owned())?;
+                .await.map_err(|_| CaduceusError::internal("caduceus-native-task-failed"))?;
             value_with_status_outcome(status, value)
         }
         Some(NativeCommand::ReadLogLevel) => {
@@ -2389,7 +2392,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             };
             match crate::routes::leaf_appliance_stats::history_read(query).await {
                 Ok(Ok(body)) => {
-                    let mut value: serde_json::Value = serde_json::from_str(&body).map_err(|_| "caduceus-stats-history-invalid-json".to_owned())?;
+                    let mut value: serde_json::Value = serde_json::from_str(&body).map_err(|error| CaduceusError::bad_gateway("caduceus-stats-history-invalid-json").caused_by(error))?;
                     if let Some(object) = value.as_object_mut() {
                         object.entry("ok").or_insert(serde_json::Value::Bool(true));
                         crate::shared::load_trace::stamp_receipt_fields(
@@ -2408,7 +2411,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     crate::shared::load_trace::enrich_json(&mut value);
                     Ok(value)
                 }
-                Err(_) => Err("caduceus-blocking-task-join-failed".into()),
+                Err(_) => Err(CaduceusError::unavailable("caduceus-blocking-task-join-failed")),
             }
         }
         #[cfg(leaf_pid2)]
@@ -2622,6 +2625,6 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             };
             Ok(receipt)
         }
-        None => Err("caduceus-serve-rust-primitive-unavailable".to_string()),
+        None => Err(CaduceusError::unavailable("caduceus-serve-rust-primitive-unavailable")),
     }
 }

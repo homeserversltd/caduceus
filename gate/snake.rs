@@ -1,3 +1,4 @@
+use crate::error::CaduceusError;
 use serde_json::{json, Value};
 use std::{
     fs,
@@ -47,7 +48,7 @@ fn cli_argv(path: &Path, args: &[String]) -> Vec<std::ffi::OsString> {
     command_argv(path, args, privileged)
 }
 
-pub fn safe_band_path(value: &str) -> Result<String, String> {
+pub fn safe_band_path(value: &str) -> Result<String, CaduceusError> {
     let value = value.trim_matches('/');
     if value.is_empty()
         || value.split('/').any(|p| {
@@ -59,34 +60,34 @@ pub fn safe_band_path(value: &str) -> Result<String, String> {
                     .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         })
     {
-        return Err("caduceus-snake-band-path-invalid".into());
+        return Err(CaduceusError::bad_request("caduceus-snake-band-path-invalid"));
     }
     Ok(value.into())
 }
 /// Walk only children named by the authoritative recursive index chain.
-pub fn index_entries(root: &Path) -> Result<Vec<Value>, String> {
+pub fn index_entries(root: &Path) -> Result<Vec<Value>, CaduceusError> {
     let root_path = root.join("index.json");
     let text = fs::read_to_string(&root_path)
-        .map_err(|_| "caduceus-agathodaimon-index-missing".to_string())?;
+        .map_err(|error| CaduceusError::unavailable("caduceus-agathodaimon-index-missing").caused_by(error))?;
     let root_index: Value = serde_json::from_str(&text)
-        .map_err(|_| "caduceus-agathodaimon-index-invalid".to_string())?;
+        .map_err(|error| CaduceusError::unavailable("caduceus-agathodaimon-index-invalid").caused_by(error))?;
     let mut out = Vec::new();
     let mut stack = vec![(root.to_path_buf(), String::new(), root_index, false)];
     while let Some((dir, prefix, index, terminal_ok)) = stack.pop() {
         let children = if let Some(value) = index.get("children") {
             value
                 .as_array()
-                .ok_or_else(|| "caduceus-agathodaimon-index-children-invalid".to_string())?
+                .ok_or_else(|| CaduceusError::unavailable("caduceus-agathodaimon-index-children-invalid"))?
                 .as_slice()
         } else if let Some(value) = index.get("entries") {
             value
                 .as_array()
-                .ok_or_else(|| "caduceus-agathodaimon-index-children-invalid".to_string())?
+                .ok_or_else(|| CaduceusError::unavailable("caduceus-agathodaimon-index-children-invalid"))?
                 .as_slice()
         } else if terminal_ok {
             &[][..]
         } else {
-            return Err("caduceus-agathodaimon-index-children-missing".to_string());
+            return Err(CaduceusError::unavailable("caduceus-agathodaimon-index-children-missing"));
         };
         for child in children {
             let (name, parent_meta) = match child {
@@ -96,30 +97,30 @@ pub fn index_entries(root: &Path) -> Result<Vec<Value>, String> {
                         .get("path")
                         .or_else(|| m.get("name"))
                         .and_then(Value::as_str)
-                        .ok_or_else(|| "caduceus-index-child-invalid".to_string())?
+                        .ok_or_else(|| CaduceusError::unavailable("caduceus-index-child-invalid"))?
                         .to_owned();
                     (name, Value::Object(m.clone()))
                 }
-                _ => return Err("caduceus-index-child-invalid".into()),
+                _ => return Err(CaduceusError::unavailable("caduceus-index-child-invalid")),
             };
             if name.is_empty()
                 || name
                     .split('/')
                     .any(|p| p.is_empty() || p == "." || p == "..")
             {
-                return Err("caduceus-index-child-invalid".into());
+                return Err(CaduceusError::unavailable("caduceus-index-child-invalid"));
             }
             let child_dir = dir.join(&name);
             let index_path = child_dir.join("index.json");
             let child_index: Value = if index_path.is_file() {
                 let child_text = fs::read_to_string(&index_path)
-                    .map_err(|_| format!("caduceus-index-child-missing:{name}"))?;
+                    .map_err(|error| CaduceusError::unavailable("caduceus-index-child-missing").with_wire_message(format!("caduceus-index-child-missing:{name}")).caused_by(error))?;
                 serde_json::from_str(&child_text)
-                    .map_err(|_| format!("caduceus-index-child-invalid:{name}"))?
+                    .map_err(|error| CaduceusError::unavailable("caduceus-index-child-invalid").with_wire_message(format!("caduceus-index-child-invalid:{name}")).caused_by(error))?
             } else if child_dir.join("index.py").is_file() {
                 json!({})
             } else {
-                return Err(format!("caduceus-index-child-missing:{name}"));
+                return Err(CaduceusError::unavailable("caduceus-index-child-missing").with_wire_message(format!("caduceus-index-child-missing:{name}")));
             };
             let mut meta = child_index.clone();
             if let (Some(parent), Some(child)) = (parent_meta.as_object(), meta.as_object_mut()) {
@@ -168,7 +169,7 @@ fn profile_allows(v: &Value, p: &str) -> bool {
 fn active_profile() -> &'static str {
     crate::routes::profile_routes::ACTIVE_PROFILE
 }
-pub fn list() -> Result<Value, String> {
+pub fn list() -> Result<Value, CaduceusError> {
     let p = active_profile();
     let mut bands = index_entries(&shelf_root())?;
     bands.retain(|v| profile_allows(v, p));
@@ -201,14 +202,14 @@ pub fn status(band: Option<&str>) -> Value {
     }
     body
 }
-pub(crate) fn prepare_envelope(outer_envelope: &Value) -> Result<(Value, String), String> {
+pub(crate) fn prepare_envelope(outer_envelope: &Value) -> Result<(Value, String), CaduceusError> {
     let mut forwarded = outer_envelope.clone();
     if let Some(context) = crate::shared::load_trace::current() {
         crate::shared::load_trace::attach_to_envelope(&mut forwarded, &context, None);
     }
     let fields = forwarded
         .as_object_mut()
-        .ok_or_else(|| "protocol-envelope-not-object".to_string())?;
+        .ok_or_else(|| CaduceusError::bad_request("protocol-envelope-not-object"))?;
     let version = fields.entry("version").or_insert(Value::Null);
     if version.is_null() {
         *version = json!(env!("CARGO_PKG_VERSION"));
@@ -217,16 +218,16 @@ pub(crate) fn prepare_envelope(outer_envelope: &Value) -> Result<(Value, String)
     if timestamp.is_null() {
         *timestamp = json!(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
     }
-    let outer = crate::protocol::Envelope::parse(forwarded)?;
+    let outer = crate::protocol::Envelope::parse(forwarded).map_err(|message| CaduceusError::bad_request("caduceus-envelope-invalid").with_wire_message(message))?;
     let forwarded = outer.into_raw();
     // The absent-seat primitive is an intake rule; we still send a full kernel.
     for field in ["intent_id", "transition"] {
         if forwarded.get(field).is_none() {
-            return Err(format!("protocol-kernel-field-missing:{field}"));
+            return Err(CaduceusError::bad_request("protocol-kernel-field-missing").with_wire_message(format!("protocol-kernel-field-missing:{field}")));
         }
     }
     let raw = serde_json::to_string(&forwarded)
-        .map_err(|_| "caduceus-snake-envelope-invalid".to_string())?;
+        .map_err(|error| CaduceusError::unavailable("caduceus-snake-envelope-invalid").caused_by(error))?;
     Ok((forwarded, raw))
 }
 
@@ -236,12 +237,12 @@ fn execute_command(
     command: Command,
     timeout: Duration,
     face_path: Value,
-    timeout_error: &str,
-    spawn_error: &str,
+    timeout_error: &'static str,
+    spawn_error: &'static str,
     termination_grace: Option<Duration>,
     allow_crossing_socket: bool,
     output_bound: usize,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     let Some(context) = crate::shared::load_trace::current() else {
         let mut appended_staff_stamps = 0;
         return execute_command_raw(
@@ -308,29 +309,29 @@ type CrossingOutput = (ExitStatus, Vec<u8>, Vec<u8>);
 // The synchronous crossing also has callers on a Tokio runtime. Run its
 // deadline-driven I/O without nesting an executor in an async task.
 fn crossing_io<T: Send>(
-    run: impl FnOnce(&tokio::runtime::Runtime) -> Result<T, String> + Send,
-) -> Result<T, String> {
+    run: impl FnOnce(&tokio::runtime::Runtime) -> Result<T, CaduceusError> + Send,
+) -> Result<T, CaduceusError> {
     let run = || {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
-            .map_err(|_| "caduceus-crossing-io-unavailable".to_string())?;
+            .map_err(|_| CaduceusError::unavailable("caduceus-crossing-io-unavailable"))?;
         run(&runtime)
     };
     match tokio::runtime::Handle::try_current().map(|handle| handle.runtime_flavor()) {
         Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(run),
         Ok(_) => std::thread::scope(|scope| {
             std::thread::Builder::new().spawn_scoped(scope, run)
-                .map_err(|_| "caduceus-crossing-io-unavailable".to_string())?
-                .join().map_err(|_| "caduceus-crossing-io-unavailable".to_string())?
+                .map_err(|_| CaduceusError::unavailable("caduceus-crossing-io-unavailable"))?
+                .join().map_err(|_| CaduceusError::unavailable("caduceus-crossing-io-unavailable"))?
         }),
         Err(_) => run(),
     }
 }
 
-fn time_left(deadline: Instant, timeout_error: &str) -> Result<Duration, String> {
+fn time_left(deadline: Instant, timeout_error: &'static str) -> Result<Duration, CaduceusError> {
     let remaining = deadline.saturating_duration_since(Instant::now());
-    if remaining.is_zero() { Err(timeout_error.into()) } else { Ok(remaining) }
+    if remaining.is_zero() { Err(CaduceusError::unavailable(timeout_error)) } else { Ok(remaining) }
 }
 
 fn timed_out(error: &io::Error) -> bool {
@@ -344,8 +345,8 @@ fn staff_socket_exchange(
     band: &str,
     envelope: &Value,
     deadline: Instant,
-    timeout_error: &str,
-) -> Result<Option<CrossingOutput>, String> {
+    timeout_error: &'static str,
+) -> Result<Option<CrossingOutput>, CaduceusError> {
     const PATH: &str = "/run/caduceus/agathodaimon-crossing.sock";
     const REQUEST_BOUND: usize = 256 * 1024;
     // JSON escaping can expand every output byte to six bytes.
@@ -358,30 +359,30 @@ fn staff_socket_exchange(
         tokio::time::timeout_at(deadline.into(), tokio::net::UnixStream::connect(PATH)).await
     });
     let mut stream: UnixStream = match stream {
-        Ok(Ok(stream)) => stream.into_std().map_err(|_| "caduceus-staff-socket-connect-failed")?,
+        Ok(Ok(stream)) => stream.into_std().map_err(|error| CaduceusError::unavailable("caduceus-staff-socket-connect-failed").caused_by(error))?,
         Ok(Err(_)) => return Ok(None),
-        Err(_) => return Err(timeout_error.into()),
+        Err(_) => return Err(CaduceusError::unavailable(timeout_error)),
     };
-    stream.set_nonblocking(false).map_err(|_| "caduceus-staff-socket-mode-failed")?;
+    stream.set_nonblocking(false).map_err(|error| CaduceusError::unavailable("caduceus-staff-socket-mode-failed").caused_by(error))?;
     let mut request = serde_json::to_vec(&json!({
         "schema": SCHEMA,
         "band": band,
         "envelope": envelope,
         "timeoutMs": time_left(deadline, timeout_error)?.as_millis().max(1),
-    })).map_err(|_| "caduceus-staff-socket-request-invalid")?;
+    })).map_err(|error| CaduceusError::unavailable("caduceus-staff-socket-request-invalid").caused_by(error))?;
     request.push(b'\n');
     if request.len() > REQUEST_BOUND {
-        return Err("caduceus-staff-socket-request-too-large".into());
+        return Err(CaduceusError::unavailable("caduceus-staff-socket-request-too-large"));
     }
     let mut sent = 0;
     while sent < request.len() {
         stream.set_write_timeout(Some(time_left(deadline, timeout_error)?))
-            .map_err(|_| "caduceus-staff-socket-write-timeout-failed")?;
+            .map_err(|error| CaduceusError::unavailable("caduceus-staff-socket-write-timeout-failed").caused_by(error))?;
         match stream.write(&request[sent..]) {
             Ok(0) => return Ok(None),
             Ok(n) => sent += n,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) if timed_out(&error) => return Err(timeout_error.into()),
+            Err(error) if timed_out(&error) => return Err(CaduceusError::unavailable(timeout_error)),
             // No literal newline was accepted: this frame cannot dispatch.
             Err(_) => return Ok(None),
         }
@@ -391,39 +392,40 @@ fn staff_socket_exchange(
     let mut chunk = [0u8; 8192];
     loop {
         stream.set_read_timeout(Some(time_left(deadline, timeout_error)?))
-            .map_err(|_| "caduceus-staff-socket-read-timeout-failed")?;
+            .map_err(|error| CaduceusError::unavailable("caduceus-staff-socket-read-timeout-failed").caused_by(error))?;
         match stream.read(&mut chunk) {
-            Ok(0) => return Err("caduceus-staff-socket-reply-eof".into()),
+            Ok(0) => return Err(CaduceusError::bad_gateway("caduceus-staff-socket-reply-eof")),
             Ok(n) => {
                 let part = &chunk[..n];
                 let end = part.iter().position(|b| *b == b'\n');
                 let take = end.map_or(n, |i| i + 1);
                 if reply.len() + take > REPLY_BOUND {
-                    return Err("caduceus-staff-socket-reply-too-large".into());
+                    return Err(CaduceusError::bad_gateway("caduceus-staff-socket-reply-too-large"));
                 }
                 reply.extend_from_slice(&part[..take]);
                 if end.is_some() { break; }
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) if timed_out(&error) => return Err(timeout_error.into()),
-            Err(_) => return Err("caduceus-staff-socket-reply-read-failed".into()),
+            Err(error) if timed_out(&error) => return Err(CaduceusError::unavailable(timeout_error)),
+            Err(_) => return Err(CaduceusError::bad_gateway("caduceus-staff-socket-reply-read-failed")),
         }
     }
-    let value: Value = serde_json::from_slice(&reply).map_err(|_| "caduceus-staff-socket-reply-invalid")?;
+    let value: Value = serde_json::from_slice(&reply).map_err(|error| CaduceusError::bad_gateway("caduceus-staff-socket-reply-invalid").caused_by(error))?;
     if value.get("schema").and_then(Value::as_str) != Some(SCHEMA) {
-        return Err("caduceus-staff-socket-schema-invalid".into());
+        return Err(CaduceusError::bad_gateway("caduceus-staff-socket-schema-invalid"));
     }
     let exit = value.get("exit").and_then(Value::as_i64)
-        .filter(|v| (-64..=255).contains(v)).ok_or("caduceus-staff-socket-exit-invalid")? as i32;
+        .filter(|v| (-64..=255).contains(v)).ok_or_else(|| CaduceusError::bad_gateway("caduceus-staff-socket-exit-invalid"))? as i32;
     let stdout = value.get("stdout").and_then(Value::as_str)
-        .ok_or("caduceus-staff-socket-stdout-invalid")?.as_bytes().to_vec();
+        .ok_or_else(|| CaduceusError::bad_gateway("caduceus-staff-socket-stdout-invalid"))?.as_bytes().to_vec();
     let stderr = value.get("stderr").and_then(Value::as_str)
-        .ok_or("caduceus-staff-socket-stderr-invalid")?.as_bytes().to_vec();
+        .ok_or_else(|| CaduceusError::bad_gateway("caduceus-staff-socket-stderr-invalid"))?.as_bytes().to_vec();
     if stdout.len() > MAX_CHORD_OUTPUT_BYTES {
-        return Err(format!("caduceus-staff-socket-output-too-large bound={} read={}", MAX_CHORD_OUTPUT_BYTES, stdout.len()));
+        return Err(CaduceusError::bad_gateway("caduceus-staff-socket-output-too-large")
+            .with_wire_message(format!("caduceus-staff-socket-output-too-large bound={} read={}", MAX_CHORD_OUTPUT_BYTES, stdout.len())));
     }
     if stderr.len() > MAX_OUTPUT_BYTES {
-        return Err("caduceus-staff-socket-output-too-large".into());
+        return Err(CaduceusError::bad_gateway("caduceus-staff-socket-output-too-large"));
     }
     let wait_status = if exit < 0 { -exit } else { exit << 8 };
     Ok(Some((ExitStatus::from_raw(wait_status), stdout, stderr)))
@@ -433,11 +435,11 @@ async fn fork_exchange(
     command: Command,
     raw: &str,
     deadline: Instant,
-    timeout_error: &str,
-    spawn_error: &str,
+    timeout_error: &'static str,
+    spawn_error: &'static str,
     termination_grace: Option<Duration>,
     output_bound: usize,
-) -> Result<(ExitStatus, Option<Vec<u8>>, Option<Vec<u8>>, bool), String> {
+) -> Result<(ExitStatus, Option<Vec<u8>>, Option<Vec<u8>>, bool), CaduceusError> {
     use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
     async fn read(pipe: Option<impl AsyncRead + Unpin>, bound: usize) -> Option<Vec<u8>> {
@@ -454,7 +456,7 @@ async fn fork_exchange(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|_| spawn_error.to_string())?;
+        .map_err(|error| CaduceusError::unavailable(spawn_error).caused_by(error))?;
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -489,7 +491,7 @@ async fn fork_exchange(
     }
     let _ = child.start_kill();
     let _ = child.wait().await;
-    Err(timeout_error.into())
+    Err(CaduceusError::unavailable(timeout_error))
 }
 
 fn execute_command_raw(
@@ -498,14 +500,14 @@ fn execute_command_raw(
     command: Command,
     timeout: Duration,
     face_path: Value,
-    timeout_error: &str,
-    spawn_error: &str,
+    timeout_error: &'static str,
+    spawn_error: &'static str,
     termination_grace: Option<Duration>,
     allow_crossing_socket: bool,
     output_bound: usize,
     trace_context: Option<&crate::shared::load_trace::ContextHandle>,
     appended_staff_stamps: &mut usize,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     let (forwarded, raw) = prepare_envelope(outer_envelope)?;
     let deadline = Instant::now() + timeout;
     let (status, stdout, stderr, stdin_ok) = crossing_io(|runtime| {
@@ -524,18 +526,18 @@ fn execute_command_raw(
         ))
     })?;
     let stdout =
-        stdout.ok_or_else(|| "caduceus-agathodaimon-cli-stdout-read-failed".to_string())?;
+        stdout.ok_or_else(|| CaduceusError::unavailable("caduceus-agathodaimon-cli-stdout-read-failed"))?;
     if stdout.len() > output_bound {
-        return Err(format!(
+        return Err(CaduceusError::bad_gateway("caduceus-agathodaimon-output-too-large").with_wire_message(format!(
             "caduceus-agathodaimon-output-too-large bound={} read={}",
             output_bound, stdout.len()
-        ));
+        )));
     }
     if !stdin_ok {
-        return Err("caduceus-agathodaimon-cli-stdin-write-failed".into());
+        return Err(CaduceusError::unavailable("caduceus-agathodaimon-cli-stdin-write-failed"));
     }
     let stderr =
-        stderr.ok_or_else(|| "caduceus-agathodaimon-cli-stderr-read-failed".to_string())?;
+        stderr.ok_or_else(|| CaduceusError::unavailable("caduceus-agathodaimon-cli-stderr-read-failed"))?;
     let stdout = String::from_utf8_lossy(&stdout).into_owned();
     let stderr = String::from_utf8_lossy(&stderr)
         .chars()
@@ -589,9 +591,9 @@ fn execute_command_raw(
     let mut stamped = forwarded.clone();
     let object = stamped
         .as_object_mut()
-        .ok_or_else(|| "protocol-envelope-not-object".to_string())?;
+        .ok_or_else(|| CaduceusError::bad_request("protocol-envelope-not-object"))?;
     if object.contains_key("caduceusReceipt") {
-        return Err("caduceus-envelope-stamp-collision".into());
+        return Err(CaduceusError::unavailable("caduceus-envelope-stamp-collision"));
     }
     object.insert(
         "caduceusReceipt".into(),
@@ -618,11 +620,11 @@ fn execute_command_raw(
     }))
 }
 
-fn band_invocation(band: &str) -> Result<(Command, Value), String> {
+fn band_invocation(band: &str) -> Result<(Command, Value), CaduceusError> {
     let override_cli = std::env::var_os("CADUCEUS_AGATHODAIMON_CLI").is_some();
     let cli = cli_path();
     if !cli.is_file() {
-        return Err("caduceus-agathodaimon-cli-missing".into());
+        return Err(CaduceusError::unavailable("caduceus-agathodaimon-cli-missing"));
     }
     let entry = if override_cli {
         json!({"bandPath": band, "facePath": cli})
@@ -635,7 +637,7 @@ fn band_invocation(band: &str) -> Result<(Command, Value), String> {
                     && profile_allows(value, active_profile())
             })
             .cloned()
-            .ok_or_else(|| "caduceus-snake-band-not-profile-lit".to_string())?
+            .ok_or_else(|| CaduceusError::forbidden("caduceus-snake-band-not-profile-lit"))?
     };
     let argv = cli_argv(&cli, &[band.to_string()]);
     Ok((
@@ -648,7 +650,7 @@ fn execute_with_timeout(
     band: &str,
     outer_envelope: &Value,
     timeout: Duration,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     execute_with_timeout_and_bound(band, outer_envelope, timeout, MAX_CHORD_OUTPUT_BYTES)
 }
 fn execute_with_timeout_and_bound(
@@ -656,7 +658,7 @@ fn execute_with_timeout_and_bound(
     outer_envelope: &Value,
     timeout: Duration,
     output_bound: usize,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     let (command, face_path) = band_invocation(band)?;
     execute_command(
         band,
@@ -671,7 +673,7 @@ fn execute_with_timeout_and_bound(
         output_bound,
     )
 }
-fn execute(band: &str, outer_envelope: &Value) -> Result<Value, String> {
+fn execute(band: &str, outer_envelope: &Value) -> Result<Value, CaduceusError> {
     execute_with_timeout(band, outer_envelope, Duration::from_secs(30))
 }
 
@@ -732,11 +734,11 @@ pub fn probe_cli() -> Value {
     json!({"ok":true,"class":Value::Null,"exit":exit,"stderr":stderr})
 }
 
-pub fn run_launcher(argv: &[String], envelope: &Value, timeout: Duration) -> Result<Value, String> {
+pub fn run_launcher(argv: &[String], envelope: &Value, timeout: Duration) -> Result<Value, CaduceusError> {
     if argv.first().map(String::as_str) != Some(XENOS_LAUNCHER_PATH)
         || !Path::new(XENOS_LAUNCHER_PATH).is_file()
     {
-        return Err("xenos-launcher-absent".into());
+        return Err(CaduceusError::unavailable("xenos-launcher-absent"));
     }
     let command_argv = command_argv(Path::new(XENOS_LAUNCHER_PATH), &argv[1..], true);
     execute_command(
@@ -752,7 +754,7 @@ pub fn run_launcher(argv: &[String], envelope: &Value, timeout: Duration) -> Res
         MAX_CHORD_OUTPUT_BYTES,
     )
 }
-pub fn run(band: &str, envelope: &Value) -> Result<Value, String> {
+pub fn run(band: &str, envelope: &Value) -> Result<Value, CaduceusError> {
     let band = safe_band_path(band)?;
     execute(&band, envelope)
 }
@@ -761,13 +763,13 @@ fn rust_step_stamp(
     base_envelope: &Value,
     primitive: &str,
     payload: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     let mut stamped = base_envelope.clone();
     let object = stamped
         .as_object_mut()
-        .ok_or_else(|| "protocol-envelope-not-object".to_string())?;
+        .ok_or_else(|| CaduceusError::bad_request("protocol-envelope-not-object"))?;
     if object.contains_key("caduceusReceipt") {
-        return Err("caduceus-envelope-stamp-collision".into());
+        return Err(CaduceusError::unavailable("caduceus-envelope-stamp-collision"));
     }
     let ok = payload.get("ok").and_then(Value::as_bool) == Some(true);
     let first_missing = payload
@@ -784,20 +786,20 @@ fn rust_step_stamp(
     stamped
         .get("caduceusReceipt")
         .cloned()
-        .ok_or_else(|| "caduceus-snake-step-stamp-missing".to_string())
+        .ok_or_else(|| CaduceusError::unavailable("caduceus-snake-step-stamp-missing"))
 }
 
 pub async fn execute_ordered_serve_with_timeout(
     route_set: &[Value],
     base_envelope: &Value,
     timeout: Option<Duration>,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     if timeout.is_some_and(|timeout| timeout.is_zero() || timeout > MAX_CROSSING_TIMEOUT) {
-        return Err("caduceus-snake-timeout-out-of-range".to_string());
+        return Err(CaduceusError::bad_request("caduceus-snake-timeout-out-of-range"));
     }
     let steps = crate::gate::discovery::walk_compiled_route_set(route_set)?;
     if steps.is_empty() {
-        return Err("gate-route-set-empty".into());
+        return Err(CaduceusError::unavailable("gate-route-set-empty"));
     }
 
     let mut step_receipts = Vec::with_capacity(steps.len());
@@ -821,16 +823,16 @@ pub async fn execute_ordered_serve_with_timeout(
                 })
             })
             .await
-            .map_err(|_| "caduceus-blocking-task-join-failed".to_string())??;
+            .map_err(|_| CaduceusError::unavailable("caduceus-blocking-task-join-failed"))??;
             let stamp = result
                 .get("envelope")
                 .and_then(|envelope| envelope.get("caduceusReceipt"))
                 .cloned()
-                .ok_or_else(|| "caduceus-snake-step-stamp-missing".to_string())?;
+                .ok_or_else(|| CaduceusError::unavailable("caduceus-snake-step-stamp-missing"))?;
             let payload = result
                 .get("receiptPayload")
                 .cloned()
-                .ok_or_else(|| "caduceus-snake-step-receipt-missing".to_string())?;
+                .ok_or_else(|| CaduceusError::unavailable("caduceus-snake-step-receipt-missing"))?;
             let stop = Some(band.clone());
             (band, stamp, payload, stop)
         } else if let Some(primitive) = step.rust {
@@ -845,14 +847,14 @@ pub async fn execute_ordered_serve_with_timeout(
                     );
                     tokio::time::timeout(timeout, scoped)
                         .await
-                        .map_err(|_| "caduceus-rust-primitive-timeout".to_string())??
+                        .map_err(|_| CaduceusError::unavailable("caduceus-rust-primitive-timeout"))??
                 }
                 None => crate::shared::primitives::execute(&primitive, base_envelope).await?,
             };
             let stamp = rust_step_stamp(base_envelope, &primitive, &payload)?;
             (primitive, stamp, payload, None)
         } else {
-            return Err("gate-route-step-must-name-one-band".into());
+            return Err(CaduceusError::unavailable("gate-route-step-must-name-one-band"));
         };
         let elapsed = started.map(|started| started.elapsed());
         let child_ok = stamp.get("ok").and_then(Value::as_bool) == Some(true);
@@ -881,7 +883,7 @@ pub async fn execute_ordered_serve_with_timeout(
     }
 
     let receipt_payload =
-        receipt_payload.ok_or_else(|| "caduceus-snake-step-receipt-missing".to_string())?;
+        receipt_payload.ok_or_else(|| CaduceusError::unavailable("caduceus-snake-step-receipt-missing"))?;
     let mut aggregate = json!({
         "ok": all_ok,
         "receiptPayload": receipt_payload,
@@ -942,7 +944,7 @@ pub fn route_envelope(path: &str, input: &Value) -> Value {
 }
 
 /// Spawn a staff crossing and return its running child after forwarding the envelope.
-pub fn crossing_spawn(path: &str, input: &Value) -> Result<std::process::Child, String> {
+pub fn crossing_spawn(path: &str, input: &Value) -> Result<std::process::Child, CaduceusError> {
     let band = safe_band_path(path)?;
     let (mut command, _face_path) = band_invocation(&band)?;
     let envelope = crossing_envelope(&band, input);
@@ -952,17 +954,17 @@ pub fn crossing_spawn(path: &str, input: &Value) -> Result<std::process::Child, 
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| "caduceus-agathodaimon-cli-unavailable".to_string())?;
+        .map_err(|error| CaduceusError::unavailable("caduceus-agathodaimon-cli-unavailable").caused_by(error))?;
     let Some(mut stdin) = child.stdin.take() else {
         let _ = child.kill();
         let _ = child.wait();
-        return Err("caduceus-agathodaimon-cli-stdin-unavailable".into());
+        return Err(CaduceusError::unavailable("caduceus-agathodaimon-cli-stdin-unavailable"));
     };
     if stdin.write_all(raw.as_bytes()).is_err() {
         drop(stdin);
         let _ = child.kill();
         let _ = child.wait();
-        return Err("caduceus-agathodaimon-cli-stdin-write-failed".into());
+        return Err(CaduceusError::unavailable("caduceus-agathodaimon-cli-stdin-write-failed"));
     }
     drop(stdin);
     Ok(child)
@@ -1035,9 +1037,9 @@ pub fn crossing_path_with_timeout(
     path: &str,
     input: &Value,
     timeout: Duration,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     if timeout.is_zero() || timeout > MAX_CROSSING_TIMEOUT {
-        return Err("caduceus-snake-timeout-out-of-range".to_string());
+        return Err(CaduceusError::bad_request("caduceus-snake-timeout-out-of-range"));
     }
     let band = safe_band_path(path)?;
     let envelope = crossing_envelope(&band, input);
@@ -1050,9 +1052,9 @@ pub(crate) fn crossing_path_with_chord_grace(
     input: &Value,
     timeout: Duration,
     grace: Duration,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     if timeout.is_zero() || timeout > MAX_CROSSING_TIMEOUT || grace.is_zero() {
-        return Err("caduceus-snake-timeout-out-of-range".to_string());
+        return Err(CaduceusError::bad_request("caduceus-snake-timeout-out-of-range"));
     }
     let band = safe_band_path(path)?;
     let envelope = crossing_envelope(&band, input);
@@ -1064,9 +1066,9 @@ pub(crate) fn crossing_path_with_chord_grace(
 
 /// A schedule owns its own deadline; all other crossings retain their limits.
 #[cfg(leaf_pid2)]
-pub fn schedule_crossing(path: &str, metadata: &Value, timeout: Duration) -> Result<Value, String> {
+pub fn schedule_crossing(path: &str, metadata: &Value, timeout: Duration) -> Result<Value, CaduceusError> {
     if timeout.is_zero() || timeout > Duration::from_secs(86400) {
-        return Err("pid2-schedule-timeout-out-of-range".into());
+        return Err(CaduceusError::bad_request("pid2-schedule-timeout-out-of-range"));
     }
     let band = safe_band_path(path)?;
     let envelope = if matches!(band.as_str(), "storage/backup/nas-sync/sync" | "storage/backup/forgejo/backup-b2/run" | "storage/backup/forgejo/nas-export") {
@@ -1082,13 +1084,13 @@ pub fn schedule_crossing(path: &str, metadata: &Value, timeout: Duration) -> Res
     execute_command(&band,&envelope,command,timeout,face_path,"caduceus-agathodaimon-timeout","caduceus-agathodaimon-cli-unavailable",Some(Duration::from_secs(1)),false,MAX_CHORD_OUTPUT_BYTES)
 }
 
-pub fn crossing_path(path: &str, input: &Value) -> Result<Value, String> {
+pub fn crossing_path(path: &str, input: &Value) -> Result<Value, CaduceusError> {
     let env = crossing_envelope(path, input);
     let v = execute(path, &env)?;
     if v.get("ok").and_then(Value::as_bool) == Some(true) {
         Ok(v.get("receiptPayload").cloned().unwrap_or(v))
     } else {
-        Err(v
+        Err(CaduceusError::bad_gateway(v
             .get("receiptPayload")
             .and_then(|payload| {
                 payload
@@ -1098,7 +1100,7 @@ pub fn crossing_path(path: &str, input: &Value) -> Result<Value, String> {
             })
             .or_else(|| v.get("firstMissingSignal").and_then(Value::as_str))
             .unwrap_or("caduceus-agathodaimon-refused")
-            .into())
+            .to_owned()))
     }
 }
 
@@ -1126,7 +1128,7 @@ pub fn crossing_checked(
                 Err(payload)
             }
         }
-        Err(signal) => Err(json!({"ok": false, "firstMissingSignal": signal})),
+        Err(error) => Err(json!({"ok": false, "firstMissingSignal": error.wire_message()})),
     }
 }
 
@@ -1149,9 +1151,8 @@ pub fn crossing_receipt_preserving(
 /// A stop answer past the crossing bound is answered as the crossed stop's one
 /// receipt. The signal that tripped stays the receipt's own word, unrenamed,
 /// and the dispatch it followed is recorded; the answer bytes never ride.
-fn over_bound_receipt(path: &str, signal: &str) -> Option<Value> {
-    let mut words = signal.split_whitespace();
-    let head = words.next()?;
+fn over_bound_receipt(path: &str, error: &CaduceusError) -> Option<Value> {
+    let head = error.signal();
     if head != "caduceus-agathodaimon-output-too-large"
         && head != "caduceus-staff-socket-output-too-large"
         && head != "caduceus-staff-socket-reply-too-large"
@@ -1161,7 +1162,7 @@ fn over_bound_receipt(path: &str, signal: &str) -> Option<Value> {
     let mut observed = serde_json::Map::new();
     observed.insert("band".into(), json!(path));
     observed.insert("band_crossed".into(), json!(true));
-    for word in words {
+    for word in error.wire_message().split_whitespace().skip(1) {
         if let Some((key, value)) = word.split_once('=') {
             if let Ok(number) = value.parse::<u64>() {
                 observed.insert(key.to_string(), json!(number));
@@ -1182,7 +1183,7 @@ fn over_bound_receipt(path: &str, signal: &str) -> Option<Value> {
 }
 
 /// Pass the stop's receipt whole, including refusals, under ReceiptPassage.
-pub fn crossing_path_receipt(path: &str, input: &Value) -> Result<Value, String> {
+pub fn crossing_path_receipt(path: &str, input: &Value) -> Result<Value, CaduceusError> {
     let env = crossing_envelope(path, input);
     let v = match execute(path, &env) {
         Ok(v) => v,
@@ -1190,9 +1191,9 @@ pub fn crossing_path_receipt(path: &str, input: &Value) -> Result<Value, String>
     };
     let mut receipt = v.get("receiptPayload")
         .cloned()
-        .ok_or_else(|| "caduceus-snake-receipt-missing".to_string())?;
+        .ok_or_else(|| CaduceusError::bad_gateway("caduceus-snake-receipt-missing"))?;
     if !receipt.is_object() {
-        return Err(if v.get("ok").and_then(Value::as_bool) == Some(true) {
+        return Err(CaduceusError::bad_gateway(if v.get("ok").and_then(Value::as_bool) == Some(true) {
             "caduceus-staff-invalid-receipt"
         } else {
             receipt.get("error")
@@ -1200,7 +1201,7 @@ pub fn crossing_path_receipt(path: &str, input: &Value) -> Result<Value, String>
                 .and_then(Value::as_str)
                 .or_else(|| v.get("firstMissingSignal").and_then(Value::as_str))
                 .unwrap_or("caduceus-agathodaimon-refused")
-        }.to_string());
+        }.to_owned()));
     }
     if v.get("ok").and_then(Value::as_bool) == Some(false)
         && receipt.get("ok").and_then(Value::as_bool) != Some(false)
@@ -1296,12 +1297,12 @@ fn native_chord_resolve_arguments(
     value: &Value,
     request_payload: &Value,
     completed: &std::collections::HashMap<String, Value>,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     if let Some(object) = value.as_object() {
         if object.len() == 1 {
             if let Some(reference) = object.get("$ref").and_then(Value::as_str) {
                 return native_chord_resolve_reference(reference, request_payload, completed)
-                    .ok_or_else(|| "caduceus-chord-ref-unresolved".to_string());
+                    .ok_or_else(|| CaduceusError::unavailable("caduceus-chord-ref-unresolved"));
             }
         }
         let mut resolved = serde_json::Map::new();
@@ -1328,21 +1329,21 @@ fn native_chord_request_envelope(
     routine_id: &str,
     stage_id: &str,
     arguments: &Value,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     let mut envelope = base_envelope.clone();
     let object = envelope
         .as_object_mut()
-        .ok_or_else(|| "protocol-envelope-not-object".to_string())?;
+        .ok_or_else(|| CaduceusError::bad_request("protocol-envelope-not-object"))?;
 
     let mut payload = match object.get("payload") {
         Some(Value::Object(payload)) => payload.clone(),
-        Some(Value::Null) => return Err("caduceus-chord-request-payload-not-object".into()),
-        Some(_) => return Err("caduceus-chord-request-payload-not-object".into()),
+        Some(Value::Null) => return Err(CaduceusError::unavailable("caduceus-chord-request-payload-not-object")),
+        Some(_) => return Err(CaduceusError::unavailable("caduceus-chord-request-payload-not-object")),
         None => serde_json::Map::new(),
     };
     let stage_arguments = arguments
         .as_object()
-        .ok_or_else(|| "caduceus-chord-stage-arguments-invalid".to_string())?;
+        .ok_or_else(|| CaduceusError::unavailable("caduceus-chord-stage-arguments-invalid"))?;
     for (key, value) in stage_arguments {
         payload.insert(key.clone(), value.clone());
     }
@@ -1351,12 +1352,12 @@ fn native_chord_request_envelope(
     let mut routine = match object.get("routine") {
         Some(Value::Object(routine)) => routine.clone(),
         Some(Value::Null) | None => serde_json::Map::new(),
-        Some(_) => return Err("caduceus-chord-routine-not-object".into()),
+        Some(_) => return Err(CaduceusError::unavailable("caduceus-chord-routine-not-object")),
     };
     let mut stage = match routine.get("stage") {
         Some(Value::Object(stage)) => stage.clone(),
         Some(Value::Null) | None => serde_json::Map::new(),
-        Some(_) => return Err("caduceus-chord-stage-not-object".into()),
+        Some(_) => return Err(CaduceusError::unavailable("caduceus-chord-stage-not-object")),
     };
     stage.insert("stage_id".into(), json!(stage_id));
     stage.insert("arguments".into(), arguments.clone());
@@ -1453,9 +1454,9 @@ async fn native_chord_run_steps(
                     &transition,
                     "stage-refused",
                     declared_arguments,
-                    json!({"ok":false,"firstMissingSignal":signal}),
+                    json!({"ok":false,"firstMissingSignal":signal.wire_message()}),
                 ));
-                if is_finally || required { native_chord_mark_failed(state, &step_id, &signal); }
+                if is_finally || required { native_chord_mark_failed(state, &step_id, signal.wire_message()); }
                 if !is_finally && required {
                     state.skip_serve = true;
                 }
@@ -1539,9 +1540,9 @@ async fn native_chord_run_steps(
                     &transition,
                     "stage-refused",
                     declared_arguments,
-                    json!({"ok":false,"firstMissingSignal":signal}),
+                    json!({"ok":false,"firstMissingSignal":signal.wire_message()}),
                 ));
-                if is_finally || required { native_chord_mark_failed(state, &step_id, &signal); }
+                if is_finally || required { native_chord_mark_failed(state, &step_id, signal.wire_message()); }
                 if !is_finally && step.required {
                     state.skip_serve = true;
                 }
@@ -1557,9 +1558,9 @@ async fn native_chord_run_steps(
                     &transition,
                     "stage-refused",
                     resolved_arguments,
-                    json!({"ok":false,"firstMissingSignal":signal}),
+                    json!({"ok":false,"firstMissingSignal":signal.wire_message()}),
                 ));
-                if is_finally || required { native_chord_mark_failed(state, &step_id, &signal); }
+                if is_finally || required { native_chord_mark_failed(state, &step_id, signal.wire_message()); }
                 if !is_finally && step.required {
                     state.skip_serve = true;
                 }
@@ -1627,9 +1628,9 @@ async fn native_chord_run_steps(
                     &transition,
                     "stage-refused",
                     resolved_arguments,
-                    json!({"ok":false,"firstMissingSignal":signal}),
+                    json!({"ok":false,"firstMissingSignal":signal.wire_message()}),
                 ));
-                if is_finally || required { native_chord_mark_failed(state, &step_id, &signal); }
+                if is_finally || required { native_chord_mark_failed(state, &step_id, signal.wire_message()); }
                 if !is_finally && step.required {
                     state.skip_serve = true;
                 }
@@ -1644,7 +1645,7 @@ async fn native_chord_run_steps(
                 crate::shared::load_trace::with_blocking_context(context, || {
                     execute_with_timeout_and_bound(&stage_snake, &stage_envelope, stage_timeout, MAX_CHORD_OUTPUT_BYTES)
                 })
-            }).await.map_err(|_| "caduceus-blocking-task-join-failed".to_string())
+            }).await.map_err(|_| CaduceusError::unavailable("caduceus-blocking-task-join-failed"))
                 .and_then(|result| result)
         } else if let Some(native) = step.native.as_deref() {
             let id = resolved_arguments.get("routine_id").or_else(||resolved_arguments.get("schedule_id")).and_then(Value::as_str).unwrap_or("").to_owned();
@@ -1654,7 +1655,7 @@ async fn native_chord_run_steps(
             let deadline=Instant::now()+stage_timeout;
             tokio::task::spawn_blocking(move || {
                 #[cfg(leaf_pid2)]
-                let reply = match native.as_str() {
+                let reply: Result<Value, String> = match native.as_str() {
                     "pid2/hold" => {
                         let receipt = if is_swap { crate::pid2::hold_from_swap(&id) } else { crate::pid2::hold(&id) }?;
                         // HomeServer's swap is safe only when both continuity
@@ -1682,14 +1683,15 @@ async fn native_chord_run_steps(
                 #[cfg(not(leaf_pid2))]
                 let reply: Result<Value,String> = { let _ = (native,id,is_swap,acquired); Err("caduceus-pid2-leaf-unavailable".into()) };
                 reply.map(|receipt| json!({"ok":receipt.get("ok").and_then(Value::as_bool)==Some(true),"receiptPayload":receipt}))
-            }).await.map_err(|_| "caduceus-blocking-task-join-failed".to_string()).and_then(|result|result)
+            }).await.map_err(|error| CaduceusError::unavailable("caduceus-blocking-task-join-failed").caused_by(error))
+                .and_then(|result| result.map_err(|message| CaduceusError::unavailable("caduceus-pid2-chord-stage-failed").with_wire_message(message)))
         } else if let Some(primitive) = step.rust.as_deref() {
             match tokio::time::timeout(stage_timeout, crate::shared::primitives::execute(primitive, &stage_envelope)).await {
                 Ok(Ok(receipt)) => Ok(json!({"ok":receipt.get("ok").and_then(Value::as_bool)==Some(true), "receiptPayload":receipt})),
                 Ok(Err(signal)) => Err(signal),
-                Err(_) => Err("caduceus-rust-primitive-timeout".into()),
+                Err(_) => Err(CaduceusError::unavailable("caduceus-rust-primitive-timeout")),
             }
-        } else { Err("gate-route-step-must-name-one-band".into()) };
+        } else { Err(CaduceusError::unavailable("gate-route-step-must-name-one-band")) };
 
         let (mut outcome, receipt, mut failure_signal) = match result {
             Err(signal) => {
@@ -1702,12 +1704,12 @@ async fn native_chord_run_steps(
                         ("stage-refused", receipt, Some(head))
                     },
                     None => {
-                        let mut receipt = json!({"ok":false,"firstMissingSignal":signal});
+                        let mut receipt = json!({"ok":false,"firstMissingSignal":signal.wire_message()});
                         if let Some(path) = crossed_snake.as_deref() {
                             let (noun, verb) = path.rsplit_once('/').unwrap_or((path, ""));
                             receipt["stop"] = json!({"noun": noun, "verb": verb});
                         }
-                        ("stage-refused", receipt, Some(signal))
+                        ("stage-refused", receipt, Some(signal.to_string()))
                     }
                 }
             },
@@ -1814,7 +1816,7 @@ pub async fn execute_native_chord(
     base_envelope: &Value,
     receipt_schema: &str,
     total_deadline: Duration,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     // Own the complete chord, including its lease and finalizers, separately
     // from the requesting future so a disconnected caller cannot abandon it.
     let namespace=namespace.to_owned();
@@ -1824,7 +1826,7 @@ pub async fn execute_native_chord(
     let receipt_schema=receipt_schema.to_owned();
     tokio::spawn(async move {
         execute_owned_chord(&namespace,&serve,&finally,&base_envelope,&receipt_schema,total_deadline).await
-    }).await.map_err(|_|"caduceus-chord-owner-task-failed".to_owned())?
+    }).await.map_err(|error| CaduceusError::unavailable("caduceus-chord-owner-task-failed").caused_by(error))?
 }
 
 async fn execute_owned_chord(
@@ -1834,23 +1836,23 @@ async fn execute_owned_chord(
     base_envelope: &Value,
     receipt_schema: &str,
     total_deadline: Duration,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     if namespace.is_empty() {
-        return Err("caduceus-chord-namespace-missing".into());
+        return Err(CaduceusError::unavailable("caduceus-chord-namespace-missing"));
     }
     if receipt_schema.is_empty() {
-        return Err("caduceus-chord-receipt-schema-missing".into());
+        return Err(CaduceusError::unavailable("caduceus-chord-receipt-schema-missing"));
     }
     if total_deadline.is_zero() {
-        return Err("caduceus-chord-total-deadline-out-of-range".into());
+        return Err(CaduceusError::unavailable("caduceus-chord-total-deadline-out-of-range"));
     }
     if serve.is_empty() && finally.is_empty() {
-        return Err("caduceus-chord-empty".into());
+        return Err(CaduceusError::unavailable("caduceus-chord-empty"));
     }
     // HTTP and CLI processes must not share and prematurely release each
     // other's boot-scoped NAS holds while either swap is still executing.
     #[cfg(leaf_pid2)]
-    let _swap_lease=if namespace=="storage/nas/role/swap" { Some(crate::pid2::swap_lease()?) } else { None };
+    let _swap_lease=if namespace=="storage/nas/role/swap" { Some(crate::pid2::swap_lease().map_err(|message| CaduceusError::refusal(axum::http::StatusCode::CONFLICT, "caduceus-pid2-swap-lease-failed").with_wire_message(message))?) } else { None };
     let routine_id = namespace;
     // The generic door already supplies the namespace; read the same compiled
     // declaration so adding rescue does not alter its existing call boundary.
@@ -1861,21 +1863,21 @@ async fn execute_owned_chord(
     let ring = declaration.as_ref().and_then(|d| d.get(crate::gate::door::ARPEGGIO_OUROBOROS));
     let ring_steps = if let Some(ring) = ring {
         let path = ring.get("observe").and_then(Value::as_str)
-            .ok_or("ouroboros-observe-path-invalid")?;
+            .ok_or_else(|| CaduceusError::unavailable("ouroboros-observe-path-invalid"))?;
         let safe = safe_band_path(path)?;
-        if safe != path { return Err("ouroboros-observe-path-invalid".into()); }
+        if safe != path { return Err(CaduceusError::unavailable("ouroboros-observe-path-invalid")); }
         let arguments = ring.get("arguments").and_then(Value::as_object)
-            .ok_or("ouroboros-arguments-invalid")?;
+            .ok_or_else(|| CaduceusError::unavailable("ouroboros-arguments-invalid"))?;
         let deadline = |name: &str| ring.get(name).and_then(Value::as_u64)
             .filter(|seconds| *seconds > 0 && *seconds <= 600 && *seconds <= total_deadline.as_secs())
-            .ok_or("ouroboros-deadline-invalid");
+            .ok_or_else(|| CaduceusError::unavailable("ouroboros-deadline-invalid"));
         let observe_deadline = deadline("deadline_seconds")?;
         let reobserve_deadline = deadline("reobserve_deadline_seconds")?;
         let finalizer_seconds = finally.iter().fold(0u64, |sum, step| {
             sum.saturating_add(step.get("deadline_seconds").and_then(Value::as_u64).unwrap_or(30).clamp(1, 600))
         });
         if observe_deadline.saturating_add(reobserve_deadline).saturating_add(finalizer_seconds) > total_deadline.as_secs() {
-            return Err("ouroboros-deadline-budget-invalid".into());
+            return Err(CaduceusError::unavailable("ouroboros-deadline-budget-invalid"));
         }
         let mut observe_args = arguments.clone();
         observe_args.insert("settle".into(), json!(false));

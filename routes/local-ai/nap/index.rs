@@ -13,7 +13,7 @@ async fn nap(
     let crossing = crate::gate::blocking_task(ROUTE, move || {
         crate::gate::snake::crossing_path_with_timeout(ROUTE, &body, Duration::from_secs(180))
     }).await?
-      .map_err(|signal| crate::gate::service_unavailable(ROUTE, &signal))?;
+      .map_err(|signal| crate::gate::service_unavailable(ROUTE, signal.wire_message()))?;
     let receipt = crossing.get("receiptPayload").filter(|value| value.is_object())
         .ok_or_else(|| crate::gate::service_unavailable(ROUTE, "local-ai-nap-receipt-missing"))?;
     if crossing.get("ok").and_then(Value::as_bool) != Some(true)

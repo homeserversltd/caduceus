@@ -375,7 +375,7 @@ fn open_vault(cfg: &VaultConfig, passphrase: Option<&str>) -> Result<Value, Stri
     let crossing = crate::gate::snake::crossing_path_with_timeout(
         "storage/vault/open/unlock", &payload, std::time::Duration::from_secs(seconds),
     ).map_err(|signal| {
-        if signal == "caduceus-agathodaimon-timeout" {
+        if signal.signal() == "caduceus-agathodaimon-timeout" {
             format!("vault-open-timeout: {seconds} seconds")
         } else {
             "vault-open-crossing-unavailable".to_string()
@@ -587,9 +587,9 @@ pub fn auto_decrypt_json(enabled: bool, passphrase: Option<&str>) -> Value {
         match crate::gate::snake::crossing_path_receipt("storage/vault/policy/write", &payload) {
             Ok(receipt) => receipt,
             Err(error) => {
-                log_internal("auto-decrypt", &error);
+                log_internal("auto-decrypt", error.wire_message());
                 return no_stop(
-                    &error,
+                    error.wire_message(),
                     json!({"mounted": true, "policy_read": true, "config_auto_unlock": enabled}),
                     true,
                     auto_decrypt_failure(config_rollback),

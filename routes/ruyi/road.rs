@@ -143,10 +143,10 @@ async fn box_sync_push(deadline: Instant) -> Result<(StatusCode, Value), Failure
         // The schedule crossing reserves up to one second to reap its group.
         let timeout = deadline.saturating_duration_since(Instant::now())
             .saturating_sub(Duration::from_secs(1));
-        if timeout.is_zero() { return Err("caduceus-agathodaimon-timeout".into()); }
+        if timeout.is_zero() { return Err(crate::error::CaduceusError::unavailable("caduceus-agathodaimon-timeout")); }
         crate::gate::snake::schedule_crossing(BOX_SYNC_PUSH_STOP, &json!({}), timeout)
     }).await?.map_err(|signal| {
-        if signal == "caduceus-agathodaimon-timeout" {
+        if signal.signal() == "caduceus-agathodaimon-timeout" {
             error(StatusCode::GATEWAY_TIMEOUT, "timeout")
         } else {
             error(StatusCode::SERVICE_UNAVAILABLE, "box-sync-unavailable")
@@ -259,7 +259,7 @@ pub(crate) async fn post_value(request: Value) -> Result<(StatusCode, Json<Value
         let pin_path = if drive_act(&thing) { "/flags/inlet" } else { "/flags/exousia" };
         let pin = request.pointer(pin_path).and_then(|flags| flags.get("pin")).and_then(Value::as_str).unwrap_or("");
         crate::shared::attendance::verify_administrative_pin(pin)
-            .map_err(|signal| crate::gate::api_error_signal("ruyi", &signal))?;
+            .map_err(|signal| crate::gate::api_error_signal("ruyi", signal.wire_message()))?;
         let home = if thing == "backup-enroll" {
             Some(enroll_mac(request.get("payload")).ok_or_else(|| error(StatusCode::BAD_REQUEST, "payload-invalid"))?.to_owned())
         } else {

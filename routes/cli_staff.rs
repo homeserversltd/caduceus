@@ -1,4 +1,5 @@
 //! Short-lived CLI client of the running actuator's existing staff socket.
+use crate::error::CaduceusError;
 use axum::body::Bytes;
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::{client::conn::http1, header, Request};
@@ -13,11 +14,11 @@ const INPUT_LIMIT: u64 = 1024 * 1024;
 const INPUT_TOO_LARGE: &str = "caduceus-cli-envelope-too-large";
 const RESPONSE_LIMIT: usize = 32 * 1024 * 1024;
 
-fn input(required: bool) -> Result<Option<Vec<u8>>, String> {
+fn input(required: bool) -> Result<Option<Vec<u8>>, CaduceusError> {
     let mut bytes = Vec::new();
     io::stdin().take(INPUT_LIMIT + 1).read_to_end(&mut bytes)
-        .map_err(|_| "caduceus-cli-stdin-unreadable".to_string())?;
-    if bytes.len() as u64 > INPUT_LIMIT { return Err(INPUT_TOO_LARGE.into()); }
+        .map_err(|error| CaduceusError::unavailable("caduceus-cli-stdin-unreadable").caused_by(error))?;
+    if bytes.len() as u64 > INPUT_LIMIT { return Err(CaduceusError::refusal(hyper::StatusCode::PAYLOAD_TOO_LARGE, INPUT_TOO_LARGE)); }
     if bytes.is_empty() && !required { return Ok(None); }
     Ok(Some(bytes))
 }
@@ -27,90 +28,90 @@ struct EchoGuard { tty: std::fs::File, saved: libc::termios }
 impl Drop for EchoGuard {
     fn drop(&mut self) { unsafe { libc::tcsetattr(self.tty.as_raw_fd(), libc::TCSANOW, &self.saved); } }
 }
-fn prompt_pin() -> Result<Option<String>, String> {
+fn prompt_pin() -> Result<Option<String>, CaduceusError> {
     let mut tty = match std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty") {
         Ok(tty) => tty,
         Err(_) => return Ok(None),
     };
     let mut saved = std::mem::MaybeUninit::<libc::termios>::uninit();
     if unsafe { libc::tcgetattr(tty.as_raw_fd(), saved.as_mut_ptr()) } != 0 {
-        return Err("caduceus-cli-terminal-unavailable".into());
+        return Err(CaduceusError::unavailable("caduceus-cli-terminal-unavailable"));
     }
     let saved = unsafe { saved.assume_init() };
     let mut hidden = saved;
     hidden.c_lflag &= !libc::ECHO;
-    let guard = EchoGuard { tty: tty.try_clone().map_err(|_| "caduceus-cli-terminal-unavailable")?, saved };
+    let guard = EchoGuard { tty: tty.try_clone().map_err(|error| CaduceusError::unavailable("caduceus-cli-terminal-unavailable").caused_by(error))?, saved };
     if unsafe { libc::tcsetattr(tty.as_raw_fd(), libc::TCSANOW, &hidden) } != 0 {
-        return Err("caduceus-cli-terminal-unavailable".into());
+        return Err(CaduceusError::unavailable("caduceus-cli-terminal-unavailable"));
     }
     // Use a separate handle so the guard always restores this same tty.
-    let mut reader = tty.try_clone().map_err(|_| "caduceus-cli-terminal-unavailable")?;
-    tty.write_all(b"Appliance PIN: ").map_err(|_| "caduceus-cli-terminal-unavailable")?;
-    tty.flush().map_err(|_| "caduceus-cli-terminal-unavailable")?;
+    let mut reader = tty.try_clone().map_err(|error| CaduceusError::unavailable("caduceus-cli-terminal-unavailable").caused_by(error))?;
+    tty.write_all(b"Appliance PIN: ").map_err(|error| CaduceusError::unavailable("caduceus-cli-terminal-unavailable").caused_by(error))?;
+    tty.flush().map_err(|error| CaduceusError::unavailable("caduceus-cli-terminal-unavailable").caused_by(error))?;
     let mut bytes = Vec::new();
     loop {
         let mut byte = [0u8; 1];
-        if reader.read(&mut byte).map_err(|_| "caduceus-cli-terminal-unavailable")? == 0 { break; }
+        if reader.read(&mut byte).map_err(|error| CaduceusError::unavailable("caduceus-cli-terminal-unavailable").caused_by(error))? == 0 { break; }
         if byte[0] == b'\n' || byte[0] == b'\r' { break; }
-        if bytes.len() == 512 { return Err("exousia-pin-invalid".into()); }
+        if bytes.len() == 512 { return Err(CaduceusError::bad_request("exousia-pin-invalid")); }
         bytes.push(byte[0]);
     }
     drop(guard);
     let _ = tty.write_all(b"\n");
-    String::from_utf8(bytes).map(Some).map_err(|_| "exousia-pin-invalid".into())
+    String::from_utf8(bytes).map(Some).map_err(|_| CaduceusError::bad_request("exousia-pin-invalid"))
 }
 
 fn pin_required() -> bool {
     crate::shared::attendance::pin_mode_checked().unwrap_or(true)
 }
-fn attendance_input() -> Result<Option<Vec<u8>>, String> {
+fn attendance_input() -> Result<Option<Vec<u8>>, CaduceusError> {
     if pin_required() && std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty").is_err() {
         input(false)
     } else {
         Ok(None)
     }
 }
-fn attend(body: &mut Value) -> Result<bool, String> {
+fn attend(body: &mut Value) -> Result<bool, CaduceusError> {
     if !pin_required() {
         return Ok(false);
     }
     let Some(pin) = prompt_pin()? else { return Ok(false); };
-    let object = body.as_object_mut().ok_or("caduceus-cli-envelope-invalid")?;
+    let object = body.as_object_mut().ok_or_else(|| CaduceusError::bad_request("caduceus-cli-envelope-invalid"))?;
     let flags = object.entry("flags").or_insert_with(|| json!({}));
-    let flags = flags.as_object_mut().ok_or("caduceus-cli-envelope-invalid")?;
+    let flags = flags.as_object_mut().ok_or_else(|| CaduceusError::bad_request("caduceus-cli-envelope-invalid"))?;
     let exousia = flags.entry("exousia").or_insert_with(|| json!({}));
-    exousia.as_object_mut().ok_or("caduceus-cli-envelope-invalid")?.insert("pin".into(), Value::String(pin));
+    exousia.as_object_mut().ok_or_else(|| CaduceusError::bad_request("caduceus-cli-envelope-invalid"))?.insert("pin".into(), Value::String(pin));
     Ok(true)
 }
-fn parse_input(bytes: Option<&[u8]>) -> Result<Value, String> {
+fn parse_input(bytes: Option<&[u8]>) -> Result<Value, CaduceusError> {
     match bytes {
         None => Ok(json!({})),
         Some(bytes) => {
-            let value: Value = serde_json::from_slice(bytes).map_err(|_| "caduceus-cli-envelope-invalid")?;
-            if !value.is_object() { return Err("caduceus-cli-envelope-invalid".into()); }
+            let value: Value = serde_json::from_slice(bytes).map_err(|error| CaduceusError::bad_request("caduceus-cli-envelope-invalid").caused_by(error))?;
+            if !value.is_object() { return Err(CaduceusError::bad_request("caduceus-cli-envelope-invalid")); }
             Ok(value)
         }
     }
 }
 
-fn exchange(method: &str, path: &str, body: &[u8], timeout: Duration) -> Result<(u16, Bytes), String> {
+fn exchange(method: &str, path: &str, body: &[u8], timeout: Duration) -> Result<(u16, Bytes), CaduceusError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|_| "caduceus-serve-unavailable")?;
+        .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?;
     runtime.block_on(async {
         tokio::time::timeout(timeout, exchange_http1(method, path, body))
             .await
-            .map_err(|_| "caduceus-serve-unavailable".to_string())?
+            .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?
     })
 }
 
-async fn exchange_http1(method: &str, path: &str, body: &[u8]) -> Result<(u16, Bytes), String> {
+async fn exchange_http1(method: &str, path: &str, body: &[u8]) -> Result<(u16, Bytes), CaduceusError> {
     let path_socket = std::env::var_os("CADUCEUS_STAFF_SOCKET")
         .unwrap_or_else(|| "/run/caduceus/staff.sock".into());
     let stream = UnixStream::connect(path_socket)
         .await
-        .map_err(|_| "caduceus-serve-unavailable")?;
+        .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?;
     let request = Request::builder()
         .method(method)
         .uri(path)
@@ -119,16 +120,16 @@ async fn exchange_http1(method: &str, path: &str, body: &[u8]) -> Result<(u16, B
         .header(header::CONTENT_LENGTH, body.len())
         .header(header::CONNECTION, "close")
         .body(Full::new(Bytes::copy_from_slice(body)))
-        .map_err(|_| "caduceus-serve-unavailable")?;
+        .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?;
     let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
         .await
-        .map_err(|_| "caduceus-serve-unavailable")?;
+        .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?;
     let response = async move {
         let reply = sender.send_request(request).await.map_err(|error| {
             if error.is_parse() || error.is_incomplete_message() {
-                "caduceus-serve-response-invalid"
+                CaduceusError::bad_gateway("caduceus-serve-response-invalid").caused_by(error)
             } else {
-                "caduceus-serve-unavailable"
+                CaduceusError::unavailable("caduceus-serve-unavailable")
             }
         })?;
         let status = reply.status().as_u16();
@@ -137,9 +138,9 @@ async fn exchange_http1(method: &str, path: &str, body: &[u8]) -> Result<(u16, B
             .await
             .map_err(|error| {
                 if error.is::<LengthLimitError>() {
-                    "caduceus-serve-response-too-large"
+                    CaduceusError::bad_gateway("caduceus-serve-response-too-large")
                 } else {
-                    "caduceus-serve-unavailable"
+                    CaduceusError::unavailable("caduceus-serve-unavailable")
                 }
             })?;
         Ok((status, body.to_bytes()))
@@ -152,9 +153,10 @@ async fn exchange_http1(method: &str, path: &str, body: &[u8]) -> Result<(u16, B
         _ = connection => response.await,
     }
 }
-fn output(result: Result<(u16, Bytes), String>, noun: &str, verb: &str, walked: &[&str]) -> i32 {
+fn output(result: Result<(u16, Bytes), CaduceusError>, noun: &str, verb: &str, walked: &[&str]) -> i32 {
     match result {
-        Err(signal) => {
+        Err(error) => {
+            let signal = error.signal();
             // The exchange was attempted; a missing reply cannot establish whether the act ran.
             println!("{}", json!({
                 "schema": "caduceus.staff.receipt.v1", "ok": false,
@@ -221,7 +223,7 @@ pub(crate) fn one_name(namespace: &str, path: &str, declaration: &Value, exousia
             match attend(&mut value) {
                 Ok(true) => raw = value.to_string().into_bytes(),
                 Ok(false) => {},
-                Err(signal) => return refusal(&signal, noun, verb, &walked, "pin", "pin-prompt", Value::Null),
+                Err(signal) => return refusal(signal.signal(), noun, verb, &walked, "pin", "pin-prompt", Value::Null),
             }
         }
     }
@@ -235,19 +237,19 @@ pub(crate) fn one_name(namespace: &str, path: &str, declaration: &Value, exousia
 
 fn mutation(path: &str, mut value: Value, original: Option<Vec<u8>>, timeout: Duration, noun: &str, verb: &str, walked: &[&str]) -> i32 {
     let changed = match attend(&mut value) { Ok(changed) => changed, Err(signal) => {
-        if signal == "caduceus-cli-envelope-invalid" {
-            return input_refusal(&signal, noun, verb, walked, "envelope-parse");
+        if signal.signal() == "caduceus-cli-envelope-invalid" {
+            return input_refusal(signal.signal(), noun, verb, walked, "envelope-parse");
         }
-        let could_change_to = if signal == "exousia-pin-invalid" { json!({"pin": "typed at the terminal prompt; UTF-8; at most 512 bytes"}) } else { Value::Null };
-        return refusal(&signal, noun, verb, walked, "pin", "pin-prompt", could_change_to);
+        let could_change_to = if signal.signal() == "exousia-pin-invalid" { json!({"pin": "typed at the terminal prompt; UTF-8; at most 512 bytes"}) } else { Value::Null };
+        return refusal(signal.signal(), noun, verb, walked, "pin", "pin-prompt", could_change_to);
     } };
     let body = if !changed { original.unwrap_or_else(|| value.to_string().into_bytes()) } else { value.to_string().into_bytes() };
     output(exchange("POST", path, &body, timeout), noun, verb, walked)
 }
 pub(crate) fn swap() -> i32 {
     let walked = ["storage", "nas", "role", "swap"];
-    let raw = match attendance_input() { Ok(raw) => raw, Err(signal) => return input_refusal(&signal, "storage/nas/role", "swap", &walked, "input-read") };
-    let value = match parse_input(raw.as_deref()) { Ok(value) => value, Err(signal) => return input_refusal(&signal, "storage/nas/role", "swap", &walked, "envelope-parse") };
+    let raw = match attendance_input() { Ok(raw) => raw, Err(signal) => return input_refusal(signal.signal(), "storage/nas/role", "swap", &walked, "input-read") };
+    let value = match parse_input(raw.as_deref()) { Ok(value) => value, Err(signal) => return input_refusal(signal.signal(), "storage/nas/role", "swap", &walked, "envelope-parse") };
     mutation("/api/v1/storage/nas/role/swap", value, raw, Duration::from_secs(1900), "storage/nas/role", "swap", &walked)
 }
 #[cfg(leaf_pid2)]
@@ -257,14 +259,14 @@ pub(crate) fn pid2(args: &[String]) -> i32 {
         [verb, id] if verb == "status" => output(exchange("POST", "/api/v1/appliance/caduceus-pid2-routines/status-one-routine-by-its-routine-id", json!({"id": id}).to_string().as_bytes(), Duration::from_secs(300)), "pid2", "status", &["status"]),
         [verb] if verb == "enable" => {
             let walked = ["pid2", "enable"];
-            let raw = match input(true) { Ok(raw) => raw, Err(signal) => return input_refusal(&signal, "pid2", verb, &walked, "input-read") };
-            let value = match parse_input(raw.as_deref()) { Ok(value) => value, Err(signal) => return input_refusal(&signal, "pid2", verb, &walked, "envelope-parse") };
+            let raw = match input(true) { Ok(raw) => raw, Err(signal) => return input_refusal(signal.signal(), "pid2", verb, &walked, "input-read") };
+            let value = match parse_input(raw.as_deref()) { Ok(value) => value, Err(signal) => return input_refusal(signal.signal(), "pid2", verb, &walked, "envelope-parse") };
             mutation("/api/v1/appliance/caduceus-pid2-routines/enable-one-routine-registration-from-its-envelope", value, raw, Duration::from_secs(300), "pid2", verb, &walked)
         }
         [verb, id] if ["disable", "start", "stop", "restart", "hold", "release"].contains(&verb.as_str()) => {
             let walked = ["pid2", verb.as_str()];
-            let raw = match attendance_input() { Ok(raw) => raw, Err(signal) => return input_refusal(&signal, "pid2", verb, &walked, "input-read") };
-            let supplied = match parse_input(raw.as_deref()) { Ok(value) => value, Err(signal) => return input_refusal(&signal, "pid2", verb, &walked, "envelope-parse") };
+            let raw = match attendance_input() { Ok(raw) => raw, Err(signal) => return input_refusal(signal.signal(), "pid2", verb, &walked, "input-read") };
+            let supplied = match parse_input(raw.as_deref()) { Ok(value) => value, Err(signal) => return input_refusal(signal.signal(), "pid2", verb, &walked, "envelope-parse") };
             let mut body = json!({"schema":crate::protocol::SCHEMA_ID,"intent_id":format!("cli:pid2:{verb}"),"transition":format!("pid2-{verb}"),"origin_of_intent":"near","payload":{}});
             if let Some(object) = supplied.as_object() {
                 for (key, value) in object { body[key] = value.clone(); }

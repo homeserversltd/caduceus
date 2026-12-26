@@ -17,7 +17,7 @@ fn invoke(args: &[String]) -> Result<Value, String> {
         }
         _ => return Err("caduceus-household-time-command-invalid".to_string()),
     };
-    crate::gate::snake::crossing_path_receipt(&format!("settings/datetime/household-time/{verb}"), &payload)
+    crate::gate::snake::crossing_path_receipt(&format!("settings/datetime/household-time/{verb}"), &payload).map_err(String::from)
 }
 
 pub fn state_json() -> Result<Value, String> {

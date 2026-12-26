@@ -24,5 +24,5 @@ pub(crate) async fn pin_mode_route(
     blocking_task("access pin mode", move || change_pin::set_pin_mode_json(&body))
         .await?
         .map(Json)
-        .map_err(|signal| api_error_signal("access pin mode", &signal))
+        .map_err(|signal| api_error_signal("access pin mode", signal.wire_message()))
 }

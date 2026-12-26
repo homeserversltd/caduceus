@@ -1405,7 +1405,7 @@ pub fn execute(id: &str) -> Result<bool, String> {
                     budget
                 },
             ) {
-                Err(signal) => ("Failed", Some(signal), None, None),
+                Err(signal) => ("Failed", Some(signal.into()), None, None),
                 Ok(result) => {
                     let r = result.get("receiptPayload").unwrap_or(&Value::Null);
                     let seat_ok = !nas_sync

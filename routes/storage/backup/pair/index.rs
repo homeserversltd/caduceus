@@ -430,14 +430,14 @@ fn inlet_taken(mac: &str, name: &str) -> Result<bool, Failure> {
 
 fn put_inlet(mac: &str, name: &str, pin: &str) -> Result<(), Failure> {
     match crate::gate::snake::crossing_path("storage/backup/pin-inlet/put", &json!({"name":name,"username":mac,"password":pin})) {
-        Err(signal) if signal == "pin-inlet-name-taken" => Err(INLET_TAKEN),
+        Err(signal) if signal.signal() == "pin-inlet-name-taken" => Err(INLET_TAKEN),
         Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true) => Ok(()),
         _ => Err(INLET_STORE_FAILED),
     }
 }
 
 async fn verify_owner_pin(pin: String) -> Result<(), Failure> {
-    blocking(move || crate::shared::attendance::verify_administrative_pin(&pin).map_err(|signal| match signal.as_str() {
+    blocking(move || crate::shared::attendance::verify_administrative_pin(&pin).map_err(|signal| match signal.signal() {
         "exousia-pin-required" => (StatusCode::FORBIDDEN, "exousia-pin-required"),
         "exousia-pin-wrong" => (StatusCode::FORBIDDEN, "exousia-pin-wrong"),
         _ => UNAVAILABLE,

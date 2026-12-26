@@ -30,7 +30,7 @@ fn with_public_receipt(mut receipt: Value, extra_keys: &[&str]) -> Value {
 
 fn invoke(band: &str, payload: Value) -> Result<Value, String> {
     crate::gate::snake::crossing_path_receipt(band, &payload)
-        .map(|receipt| with_public_receipt(receipt, &[]))
+        .map(|receipt| with_public_receipt(receipt, &[])).map_err(String::from)
 }
 
 #[cfg(carapace_feature_unbound)]

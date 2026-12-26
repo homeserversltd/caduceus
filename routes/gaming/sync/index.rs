@@ -26,7 +26,7 @@ pub(super) async fn sync() -> Result<(StatusCode, Json<Value>), (StatusCode, Jso
             .await?;
             result
                 .map(|value| (crate::gate::mutation_status(&value), Json(value)))
-                .map_err(|signal| staff_refusal("gaming sync", signal))
+                .map_err(|signal| staff_refusal("gaming sync", signal.into()))
         }
         Ok(false) => Err(crate::gate::api_error("gaming sync")),
         Err(_) => Err(crate::gate::api_error_signal(

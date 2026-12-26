@@ -1,6 +1,7 @@
 //! Generic HTTP registration for selected route leaves without an `index.rs`.
 //! The declaration remains the route, policy, body, receipt, and response seat.
 
+use crate::error::CaduceusError;
 use axum::{
     body::{to_bytes, Body},
     http::{header::CONTENT_TYPE, HeaderMap, Method, Request, StatusCode, Uri},
@@ -47,8 +48,7 @@ const MAX_REQUEST_BODY_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Debug)]
 struct DoorFailure {
-    status: StatusCode,
-    signal: String,
+    error: CaduceusError,
     witness: Option<Value>,
     no_change: bool,
 }
@@ -149,8 +149,18 @@ impl Drop for DeedGuard {
 }
 
 impl DoorFailure {
-    fn new(status: StatusCode, signal: impl Into<String>) -> Self {
-        Self { status, signal: signal.into(), witness: None, no_change: true }
+    fn new(status: StatusCode, signal: &'static str) -> Self {
+        Self::from_error(CaduceusError::refusal(status, signal))
+    }
+
+    fn from_error(error: CaduceusError) -> Self {
+        Self { error, witness: None, no_change: true }
+    }
+
+    // The generic door has always used 503 for failures after dispatch,
+    // independently of the underlying primitive or transport category.
+    fn dispatch(error: CaduceusError) -> Self {
+        Self::from_error(error.with_status(StatusCode::SERVICE_UNAVAILABLE))
     }
 
     fn after_attempt(mut self) -> Self {
@@ -260,8 +270,8 @@ async fn handle_request(
         let failure = DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-generic-command-missing");
         return finish_failure(namespace, method, &command, "command", failure);
     }
-    if let Err(signal) = crate::gate::admittance::check_declared_admittance(&declaration) {
-        let failure = DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal);
+    if let Err(error) = crate::gate::admittance::check_declared_admittance(&declaration) {
+        let failure = DoorFailure::from_error(error);
         return finish_failure(namespace, method, &command, "admittance", failure);
     }
     if declaration.get("local_only").and_then(Value::as_bool) == Some(true)
@@ -288,7 +298,7 @@ async fn handle_request(
                 method,
                 &command,
                 "attendance",
-                DoorFailure::new(StatusCode::UNAUTHORIZED, signal),
+                DoorFailure::from_error(signal),
             );
         }
     }
@@ -407,19 +417,19 @@ async fn handle_request(
             }
             Err(failure) => {
                 if failure.no_change { deed.recorded = true; }
-                else { deed.record("refused", &failure.signal, failure.witness.as_ref()); }
+                else { deed.record("refused", failure.error.wire_message(), failure.witness.as_ref()); }
                 if let Some(witness) = failure.witness {
-                    let mut response = (failure.status, Json(witness)).into_response();
+                    let mut response = (failure.error.status_code(), Json(witness)).into_response();
                     response.headers_mut().insert(
                         axum::http::header::HeaderName::from_static("x-caduceus-refusal"),
-                        axum::http::HeaderValue::from_str(deed_signal(&failure.signal))
+                        axum::http::HeaderValue::from_str(deed_signal(failure.error.wire_message()))
                             .expect("deed signal is a valid header value"),
                     );
                     response
                 } else {
                     error_response(
-                        failure.status, &task_namespace, &task_method, &task_command,
-                        &failure.signal, None,
+                        failure.error.status_code(), &task_namespace, &task_method, &task_command,
+                        failure.error.wire_message(), None,
                     )
                 }
             }
@@ -482,9 +492,11 @@ async fn execute_inline_pure_memory(
     deed.attempted = true;
     let receipt = match crate::shared::primitives::execute(primitive, &envelope).await {
         Ok(receipt) => receipt,
-        Err(signal) => {
-            deed.record("refused", &signal, None);
-            return error_response(StatusCode::SERVICE_UNAVAILABLE, namespace, method, command, &signal, None);
+        Err(error) => {
+            let failure = DoorFailure::dispatch(error);
+            let signal = failure.error.wire_message();
+            deed.record("refused", signal, None);
+            return error_response(failure.error.status_code(), namespace, method, command, signal, None);
         }
     };
 
@@ -508,7 +520,7 @@ async fn execute_inline_pure_memory(
         Err(signal) => {
             return inline_witness_failure(
                 deed,
-                DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal)
+                DoorFailure::from_error(signal)
                     .with_witness(receipt, None).after_attempt(),
             );
         }
@@ -520,13 +532,15 @@ async fn execute_inline_pure_memory(
 }
 
 fn inline_witness_failure(deed: &mut DeedGuard, failure: DoorFailure) -> Response {
-    let DoorFailure { status, signal, witness, .. } = failure;
-    deed.record("refused", &signal, witness.as_ref());
+    let DoorFailure { error, witness, .. } = failure;
+    let signal = error.wire_message();
+    let status = error.status_code();
+    deed.record("refused", signal, witness.as_ref());
     let witness = witness.expect("caduceus-inline-refusal-witness-missing");
     let mut response = (status, Json(witness)).into_response();
     response.headers_mut().insert(
         axum::http::header::HeaderName::from_static("x-caduceus-refusal"),
-        axum::http::HeaderValue::from_str(deed_signal(&signal))
+        axum::http::HeaderValue::from_str(deed_signal(signal))
             .expect("deed signal is a valid header value"),
     );
     response
@@ -577,7 +591,7 @@ async fn read_payload(
                 return Err(DoorFailure::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "caduceus-request-content-type-invalid"));
             }
             let value: Value = serde_json::from_slice(&bytes)
-                .map_err(|_| DoorFailure::new(StatusCode::BAD_REQUEST, "caduceus-request-body-invalid"))?;
+                .map_err(|error| DoorFailure::from_error(CaduceusError::bad_request("caduceus-request-body-invalid").caused_by(error)))?;
             if !value.is_object() {
                 return Err(DoorFailure::new(StatusCode::BAD_REQUEST, "caduceus-request-body-object-required"));
             }
@@ -685,7 +699,7 @@ async fn dispatch(
         if namespace == "hermes/kanban/manager" && payload.get("position").is_some_and(|v| !v.is_null()) {
             crate::shared::hermes_assistant::refresh_now();
         }
-        let receipt = result.map_err(|signal| DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal).after_attempt())?;
+        let receipt = result.map_err(|error| DoorFailure::dispatch(error).after_attempt())?;
         (receipt, None, false)
     } else {
         let bounded_timeout = deadline.min(MAX_CROSSING_DEADLINE);
@@ -698,7 +712,7 @@ async fn dispatch(
         if namespace == "hermes/model/set-hermes-local-brain" {
             crate::shared::hermes_assistant::refresh_now();
         }
-        let crossing = result.map_err(|signal| DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal).after_attempt())?;
+        let crossing = result.map_err(|error| DoorFailure::dispatch(error).after_attempt())?;
         let crossing_ok = crossing.get("ok").and_then(Value::as_bool) == Some(true);
         let crossed_stop = crossing.get("crossedStop").and_then(Value::as_str).map(ToOwned::to_owned);
         let receipt = crossing.get("receiptPayload").cloned().ok_or_else(|| {
@@ -753,7 +767,7 @@ async fn dispatch(
     }
     let body = project_response(declaration, &receipt)
         .map_err(|signal| {
-            let failure = DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal).with_witness(receipt.clone(), changed);
+            let failure = DoorFailure::from_error(signal).with_witness(receipt.clone(), changed);
             if is_chord { failure } else { failure.after_attempt() }
         })?;
     let status = status_from_declaration(declaration, &receipt)
@@ -820,25 +834,26 @@ fn status_from_declaration(declaration: &Value, receipt: &Value) -> Option<Statu
     StatusCode::from_u16(code).ok()
 }
 
-fn project_response(declaration: &Value, source: &Value) -> Result<Value, &'static str> {
+fn project_response(declaration: &Value, source: &Value) -> Result<Value, CaduceusError> {
+    let invalid = || CaduceusError::unavailable("caduceus-http-response-project-invalid");
     let Some(project) = declaration.get("project").or_else(|| declaration.get("projection")) else {
         return Ok(source.clone());
     };
     if let Some(path) = project.as_str() {
-        return lookup_project_path(source, path).ok_or("caduceus-http-response-project-invalid");
+        return lookup_project_path(source, path).ok_or_else(invalid);
     }
     if let Some(path) = project.get("path").and_then(Value::as_str) {
-        return lookup_project_path(source, path).ok_or("caduceus-http-response-project-invalid");
+        return lookup_project_path(source, path).ok_or_else(invalid);
     }
     let fields = project.get("fields").and_then(Value::as_object)
         .or_else(|| project.as_object())
-        .ok_or("caduceus-http-response-project-invalid")?;
+        .ok_or_else(invalid)?;
     let mut output = Map::new();
     for (name, path) in fields {
         if name == "fields" || name == "path" { continue; }
-        let path = path.as_str().ok_or("caduceus-http-response-project-invalid")?;
+        let path = path.as_str().ok_or_else(invalid)?;
         let value = lookup_project_path(source, path)
-            .ok_or("caduceus-http-response-project-invalid")?;
+            .ok_or_else(invalid)?;
         output.insert(name.clone(), value);
     }
     Ok(Value::Object(output))
@@ -923,7 +938,7 @@ fn finish_failure(
     step: &str,
     failure: DoorFailure,
 ) -> Response {
-    error_response(failure.status, namespace, method, command, &failure.signal, Some(step))
+    error_response(failure.error.status_code(), namespace, method, command, failure.error.wire_message(), Some(step))
 }
 
 fn routing_refusal(status: StatusCode, signal: &str, method: Method, uri: Uri) -> Response {

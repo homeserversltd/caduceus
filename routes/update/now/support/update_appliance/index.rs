@@ -162,7 +162,7 @@ fn update_service_receipt(action: &str) -> (Value, bool) {
         Err(signal) => {
             // The executor's error is only a string: it cannot distinguish a
             // pre-spawn refusal from a failure after the crossing started.
-            let mut receipt = service_native(action, &signal, false, "crossing");
+            let mut receipt = service_native(action, signal.wire_message(), false, "crossing");
             receipt["attempt"]["attempted"] = Value::Null;
             if action != "status" {
                 receipt["mutation"] = Value::Null;

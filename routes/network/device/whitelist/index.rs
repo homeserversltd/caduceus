@@ -26,7 +26,7 @@ pub fn invoke(intent: Value) -> Result<Value, Value> {
     match crate::gate::snake::crossing_path_receipt(path, &Value::Object(payload)) {
         Ok(receipt) if crate::gate::receipt_succeeded(&receipt) => Ok(receipt),
         Ok(receipt) => Err(receipt),
-        Err(e) => Err(serde_json::json!({"error":e})),
+        Err(e) => Err(serde_json::json!({"error":e.wire_message()})),
     }
 }
 pub fn command_json(intent: Value) -> Result<Value, Value> {
@@ -260,7 +260,7 @@ async fn firewall_unregister_route(
         }
     }
     document_attendance_admits(&headers)
-        .map_err(|signal| firewall_refusal(StatusCode::FORBIDDEN, &signal))?;
+        .map_err(|signal| firewall_refusal(StatusCode::FORBIDDEN, signal.wire_message()))?;
     firewall_invoke_http(
         command,
         serde_json::json!({"action":"unregister", "mac":mac}),
@@ -307,7 +307,7 @@ async fn firewall_whitelist_set_route(
         }
     }
     document_attendance_admits(&headers)
-        .map_err(|signal| firewall_refusal(StatusCode::FORBIDDEN, &signal))?;
+        .map_err(|signal| firewall_refusal(StatusCode::FORBIDDEN, signal.wire_message()))?;
     firewall_invoke_http(
         command,
         serde_json::json!({

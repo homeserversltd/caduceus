@@ -52,7 +52,7 @@ fn execute_with_intent(raw: &Value, intent_id: Option<&str>) -> Result<Value, St
     let (declaration, serve) = declaration()?;
     let mut response = match crate::gate::receive(raw.clone(), &serve, &declaration, false) {
         Ok(response) => response,
-        Err(signal) => return Ok(crate::routes::canopy::receive_refusal(raw, NAMESPACE, signal)),
+        Err(signal) => return Ok(crate::routes::canopy::receive_refusal(raw, NAMESPACE, signal.into())),
     };
     let (exit_code, stdout) = harmonia::invoke_update_module_with_intent(&module, apply, intent_id);
     let parsed_receipt = serde_json::from_str::<Value>(stdout.trim())

@@ -45,7 +45,7 @@ fn refresh() -> Result<(), Value> {
     let stored = row().map_err(|_| json!({"ok":false,"error":"caduceus-stats-store-unavailable"}))?;
     let known = stored.as_ref().map(|r| r.1.clone()).unwrap_or_else(|| json!({}));
     let crossing = snake::crossing_path_with_timeout("local-ai/library", &json!({"known":known}), Duration::from_secs(30))
-        .map_err(|e| json!({"ok":false,"error":e}))?;
+        .map_err(|e| json!({"ok":false,"error":e.wire_message()}))?;
     let mut answer = crossing.get("receiptPayload").cloned().ok_or_else(|| json!({"ok":false,"error":"local-ai-staff-reply-missing"}))?;
     if crossing.get("ok").and_then(Value::as_bool) != Some(true)
         || answer.get("ok").and_then(Value::as_bool) != Some(true)

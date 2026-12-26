@@ -75,7 +75,7 @@ fn nap_status() -> Result<Value, Failure> {
 fn crossing(verb: &str, args: Value) -> Result<(bool, Value), Failure> {
     let reply = crate::gate::snake::crossing_path_with_timeout(
         &format!("local-ai/{verb}"), &json!({"args": args}), Duration::from_secs(30),
-    ).map_err(|signal| unavailable(&signal))?;
+    ).map_err(|signal| unavailable(signal.wire_message()))?;
     let payload = reply.get("receiptPayload").cloned()
         .ok_or_else(|| unavailable("local-ai-staff-reply-missing"))?;
     Ok((reply.get("ok").and_then(Value::as_bool) == Some(true), payload))

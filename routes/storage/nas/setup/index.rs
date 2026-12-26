@@ -144,7 +144,7 @@ async fn setup_route(
                 })
             })
             .await?;
-            let crossing = crossed.map_err(|signal| crate::gate::service_unavailable(COMMAND, &signal))?;
+            let crossing = crossed.map_err(|signal| crate::gate::service_unavailable(COMMAND, signal.wire_message()))?;
             let mut receipt = crossing
                 .get("receiptPayload")
                 .cloned()

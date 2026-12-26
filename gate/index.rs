@@ -1,6 +1,7 @@
 //! Generic HTTP gate kernel and live receiver.
 //! Route bodies live in selected route leaves.
 
+use crate::error::CaduceusError;
 use crate::shared::{attendance, policy};
 use axum::serve::IncomingStream;
 use axum::{
@@ -82,10 +83,10 @@ struct LivenessBody {
 }
 const CADUCEUS_BUILD_SHA: Option<&str> = option_env!("CADUCEUS_BUILD_SHA");
 
-pub(crate) fn roster_allows(method: &str, path: &str) -> Result<bool, String> {
-    let name = crate::shared::config::resolved_profile()?;
+pub(crate) fn roster_allows(method: &str, path: &str) -> Result<bool, CaduceusError> {
+    let name = crate::shared::config::resolved_profile().map_err(|message| CaduceusError::unavailable("caduceus-public-profile-invalid").with_wire_message(message))?;
     let routes = crate::routes::profile_routes::routes_for(&name)
-        .ok_or_else(|| "caduceus-public-profile-invalid".to_string())?;
+        .ok_or_else(|| CaduceusError::unavailable("caduceus-public-profile-invalid"))?;
     let key = format!("{method} {path}");
     Ok(routes.iter().any(|route| {
         *route == path
@@ -102,19 +103,23 @@ pub(crate) fn roster_allows(method: &str, path: &str) -> Result<bool, String> {
     }))
 }
 
-pub(crate) fn api_error_signal(command: &str, signal: &str) -> (StatusCode, Json<ApiErrorBody>) {
+fn api_error_from(command: &str, error: CaduceusError) -> (StatusCode, Json<ApiErrorBody>) {
     (
-        StatusCode::FORBIDDEN,
+        error.status_code(),
         Json(ApiErrorBody {
             ok: false,
             command: command.into(),
-            first_missing_signal: signal.into(),
+            first_missing_signal: error.wire_message().into(),
         }),
     )
 }
-pub(crate) fn api_error(command: &str) -> (StatusCode, Json<ApiErrorBody>) {
-    api_error_signal(command, "caduceus-public-action-not-allowed")
+pub(crate) fn api_error_signal(command: &str, signal: &str) -> (StatusCode, Json<ApiErrorBody>) {
+    api_error_from(command, CaduceusError::refusal(StatusCode::FORBIDDEN, signal.to_owned()))
 }
+pub(crate) fn api_error(command: &str) -> (StatusCode, Json<ApiErrorBody>) {
+    api_error_from(command, CaduceusError::forbidden("caduceus-public-action-not-allowed"))
+}
+// Compatibility only for untouched readers that still return free-form diagnostics.
 pub(crate) fn missing_signal(err: &str) -> &'static str {
     if err == "caduceus-pjlink-catalog-import-required" {
         "caduceus-pjlink-catalog-import-required"
@@ -124,19 +129,16 @@ pub(crate) fn missing_signal(err: &str) -> &'static str {
         "caduceus-operation-failed"
     }
 }
+pub(crate) fn legacy_read_error(message: String) -> CaduceusError {
+    CaduceusError::unavailable(missing_signal(&message)).caused_by(message)
+}
+
 pub(crate) fn service_unavailable(command: &str, signal: &str) -> (StatusCode, Json<ApiErrorBody>) {
-    (
-        StatusCode::SERVICE_UNAVAILABLE,
-        Json(ApiErrorBody {
-            ok: false,
-            command: command.into(),
-            first_missing_signal: signal.into(),
-        }),
-    )
+    api_error_from(command, CaduceusError::unavailable(signal.to_owned()))
 }
 pub(crate) async fn gated_json(
     command: &str,
-    read: fn() -> Result<Value, String>,
+    read: fn() -> Result<Value, CaduceusError>,
 ) -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
     match policy::allows_command(command) {
         Ok(true) => {
@@ -158,7 +160,7 @@ pub(crate) async fn gated_json(
                     crate::shared::load_trace::enrich_json(&mut value);
                     Ok(Json(value))
                 }
-                Ok(Err(error)) => Err(service_unavailable(command, missing_signal(&error))),
+                Ok(Err(error)) => Err(api_error_from(command, error)),
                 Err(error) => Err(error),
             }
         }
@@ -197,28 +199,28 @@ where
     } else {
         tokio::task::spawn_blocking(run)
     };
-    task.await.map_err(|_error: tokio::task::JoinError| {
-        service_unavailable(command, "caduceus-blocking-task-join-failed")
+    task.await.map_err(|error| {
+        api_error_from(command, CaduceusError::unavailable("caduceus-blocking-task-join-failed").caused_by(error))
     })
 }
 
-fn attendance_header<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>, String> {
+fn attendance_header<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>, CaduceusError> {
     let values = headers.get_all(name);
     let mut values = values.iter();
     let Some(value) = values.next() else { return Ok(None); };
     if values.next().is_some() {
-        return Err("caduceus-attendance-not-current".into());
+        return Err(CaduceusError::unauthorized("caduceus-attendance-not-current"));
     }
     value.to_str().ok().filter(|value| !value.trim().is_empty())
-        .map(Some).ok_or_else(|| "caduceus-attendance-not-current".into())
+        .map(Some).ok_or_else(|| CaduceusError::unauthorized("caduceus-attendance-not-current"))
 }
 
-pub(crate) fn attendance_origin(headers: &HeaderMap) -> Result<Option<&str>, String> {
+pub(crate) fn attendance_origin(headers: &HeaderMap) -> Result<Option<&str>, CaduceusError> {
     attendance_header(headers, "origin")
 }
 
-pub(crate) fn document_attendance_admits(headers: &HeaderMap) -> Result<(), String> {
-    let missing = || "caduceus-attendance-not-current".to_string();
+pub(crate) fn document_attendance_admits(headers: &HeaderMap) -> Result<(), CaduceusError> {
+    let missing = || CaduceusError::unauthorized("caduceus-attendance-not-current");
     let document = attendance_header(headers, "x-caduceus-document")?.ok_or_else(missing)?;
     let token = attendance_header(headers, "x-caduceus-attendance")?.ok_or_else(missing)?;
     let incarnation = attendance_header(headers, "x-caduceus-document-incarnation")?
@@ -295,32 +297,32 @@ fn open_nofollow_shelf_file(path: &Path) -> io::Result<File> {
     ))
 }
 
-fn bounded_json_nofollow(path: &Path, limit: usize) -> Result<Option<Value>, String> {
+fn bounded_json_nofollow(path: &Path, limit: usize) -> Result<Option<Value>, CaduceusError> {
     let file = match open_nofollow_shelf_file(path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err("caduceus-administrative-config-unavailable".to_string()),
+        Err(_) => return Err(CaduceusError::forbidden("caduceus-administrative-config-unavailable")),
     };
     if !file
         .metadata()
-        .map_err(|_| "caduceus-administrative-config-unavailable".to_string())?
+        .map_err(|_| CaduceusError::forbidden("caduceus-administrative-config-unavailable"))?
         .is_file()
     {
-        return Err("caduceus-administrative-config-invalid".to_string());
+        return Err(CaduceusError::forbidden("caduceus-administrative-config-invalid"));
     }
     let mut bytes = Vec::new();
     file.take(limit.saturating_add(1) as u64)
         .read_to_end(&mut bytes)
-        .map_err(|_| "caduceus-administrative-config-unavailable".to_string())?;
+        .map_err(|_| CaduceusError::forbidden("caduceus-administrative-config-unavailable"))?;
     if bytes.len() > limit {
-        return Err("caduceus-administrative-config-invalid".to_string());
+        return Err(CaduceusError::forbidden("caduceus-administrative-config-invalid"));
     }
     serde_json::from_slice(&bytes)
         .map(Some)
-        .map_err(|_| "caduceus-administrative-config-invalid".to_string())
+        .map_err(|_| CaduceusError::forbidden("caduceus-administrative-config-invalid"))
 }
 
-fn administrative_profile() -> Result<String, String> {
+fn administrative_profile() -> Result<String, CaduceusError> {
     let path = crate::shared::config::path("etc/appliance/profile.json");
     let Some(value) = bounded_json_nofollow(&path, ADMINISTRATIVE_PROFILE_MAX_BYTES)? else {
         return Ok("specula".to_string());
@@ -336,11 +338,11 @@ fn administrative_profile() -> Result<String, String> {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
         })
-        .ok_or_else(|| "caduceus-administrative-profile-invalid".to_string())?;
+        .ok_or_else(|| CaduceusError::forbidden("caduceus-administrative-profile-invalid"))?;
     Ok(profile.to_string())
 }
 
-fn configured_administrative_routes() -> Result<Option<Vec<String>>, String> {
+fn configured_administrative_routes() -> Result<Option<Vec<String>>, CaduceusError> {
     static ROUTES: OnceLock<Option<Vec<String>>> = OnceLock::new();
     if let Some(routes) = ROUTES.get() {
         return Ok(routes.clone());
@@ -350,7 +352,7 @@ fn configured_administrative_routes() -> Result<Option<Vec<String>>, String> {
     Ok(ROUTES.get().cloned().unwrap_or(routes))
 }
 
-fn load_configured_administrative_routes() -> Result<Option<Vec<String>>, String> {
+fn load_configured_administrative_routes() -> Result<Option<Vec<String>>, CaduceusError> {
     let profile = administrative_profile()?;
     let path = crate::shared::config::path(&format!(
         "usr/local/sbin/agathodaimon/crossings/{profile}.json"
@@ -363,7 +365,7 @@ fn load_configured_administrative_routes() -> Result<Option<Vec<String>>, String
     };
     let routes = routes
         .as_array()
-        .ok_or_else(|| "caduceus-administrative-routes-invalid".to_string())?;
+        .ok_or_else(|| CaduceusError::forbidden("caduceus-administrative-routes-invalid"))?;
     routes
         .iter()
         .map(|route| {
@@ -373,15 +375,15 @@ fn load_configured_administrative_routes() -> Result<Option<Vec<String>>, String
                 let method = route
                     .get("method")
                     .and_then(Value::as_str)
-                    .ok_or_else(|| "caduceus-administrative-routes-invalid".to_string())?;
+                    .ok_or_else(|| CaduceusError::forbidden("caduceus-administrative-routes-invalid"))?;
                 let path = route
                     .get("path")
                     .and_then(Value::as_str)
-                    .ok_or_else(|| "caduceus-administrative-routes-invalid".to_string())?;
+                    .ok_or_else(|| CaduceusError::forbidden("caduceus-administrative-routes-invalid"))?;
                 Ok(format!("{method} {path}"))
             }
         })
-        .collect::<Result<Vec<_>, String>>()
+        .collect::<Result<Vec<_>, CaduceusError>>()
         .map(Some)
 }
 
@@ -765,7 +767,7 @@ fn intent_seat_administrative(method: &str, path: &str) -> Option<bool> {
     table.get(&(method.to_owned(), path.to_owned())).copied().flatten()
 }
 
-fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool, String> {
+fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool, CaduceusError> {
     if let Some(answer) = method.and_then(|method| intent_seat_administrative(method, path)) {
         return Ok(answer);
     }
@@ -782,7 +784,7 @@ fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool,
     }))
 }
 
-fn administrative_pin_required() -> Result<bool, String> {
+fn administrative_pin_required() -> Result<bool, CaduceusError> {
     crate::shared::attendance::pin_mode_checked()
 }
 
@@ -790,7 +792,7 @@ fn administrative_attendance_admits(headers: &HeaderMap) -> bool {
     document_attendance_admits(headers).is_ok()
 }
 
-fn administrative_credentials_admit(headers: &HeaderMap, body: &Value) -> Result<(), String> {
+fn administrative_credentials_admit(headers: &HeaderMap, body: &Value) -> Result<(), CaduceusError> {
     if !administrative_pin_required()? || administrative_attendance_admits(headers) {
         return Ok(());
     }
@@ -798,7 +800,7 @@ fn administrative_credentials_admit(headers: &HeaderMap, body: &Value) -> Result
         .pointer("/flags/exousia/pin")
         .and_then(Value::as_str)
         .filter(|pin| !pin.is_empty() && pin.len() <= 512 && *pin != ADMINISTRATIVE_PIN_REDACTED)
-        .ok_or_else(|| "exousia-pin-required".to_string())?;
+        .ok_or_else(|| CaduceusError::forbidden("exousia-pin-required"))?;
     attendance::verify_administrative_pin(pin)
 }
 
@@ -811,7 +813,7 @@ pub(crate) fn administrative_admits(
     headers: &HeaderMap,
     body: &Value,
     route: &str,
-) -> Result<(), String> {
+) -> Result<(), CaduceusError> {
     if headers.contains_key(INTERNAL_ADMIN_GATE_HEADER) {
         return Ok(());
     }
@@ -1009,7 +1011,7 @@ async fn administrative_route_gate(mut request: Request<Body>, next: middleware:
     let administrative = match administrative_routes_match(Some(&method), &path) {
         Ok(administrative) => administrative,
         Err(signal) => {
-            return api_error_signal("administrative route gate", &signal).into_response();
+            return api_error_signal("administrative route gate", signal.wire_message()).into_response();
         }
     };
     let declaration = administrative
@@ -1050,7 +1052,7 @@ async fn administrative_route_gate(mut request: Request<Body>, next: middleware:
         if hyalos_read && !matches!(request_connection(&request), Some(ConnectionInfo::Unix { .. })) {
             // Existing attendance cannot make an untrusted config trustworthy.
             if let Err(signal) = administrative_pin_required() {
-                return api_error_signal("administrative route gate", &signal).into_response();
+                return api_error_signal("administrative route gate", signal.wire_message()).into_response();
             }
             if !administrative_attendance_admits(request.headers()) {
                 return api_error_signal(
@@ -1097,8 +1099,8 @@ async fn administrative_route_gate(mut request: Request<Body>, next: middleware:
     let empty_body = Value::Null;
     let admission_body = parsed_body.as_ref().unwrap_or(&empty_body);
     if let Err(signal) = administrative_credentials_admit(&parts.headers, admission_body) {
-        record_admission_refusal(&method, &path, &signal, started);
-        return api_error_signal("administrative route gate", &signal).into_response();
+        record_admission_refusal(&method, &path, signal.wire_message(), started);
+        return api_error_signal("administrative route gate", signal.wire_message()).into_response();
     }
 
     let mut stripped_pin = false;
@@ -1158,7 +1160,7 @@ pub(crate) fn vault_attendance_admits(
     route: &str,
 ) -> Result<(), (StatusCode, Json<ApiErrorBody>)> {
     administrative_admits(headers, body, route)
-        .map_err(|signal| api_error_signal(VAULT_ATTENDANCE_COMMAND, &signal))
+        .map_err(|signal| api_error_signal(VAULT_ATTENDANCE_COMMAND, signal.wire_message()))
 }
 pub(crate) fn access_attendance_admits(
     headers: &HeaderMap,
@@ -1205,18 +1207,18 @@ async fn doors_route() -> Result<Response, (StatusCode, Json<ApiErrorBody>)> {
         Err(_) => Err(api_error_signal("doors read", "caduceus-carapace-desync")),
     }
 }
-fn audit_native_commands() -> Result<(), String> {
+fn audit_native_commands() -> Result<(), CaduceusError> {
     for namespace in crate::routes::SELECTED_UNIVERSAL_DOORS {
         let source = crate::routes::selected_declaration(namespace)
-            .ok_or_else(|| format!("{namespace}: declaration missing"))?;
+            .ok_or_else(|| CaduceusError::unavailable("caduceus-schema-desync").with_wire_message(format!("{namespace}: declaration missing")))?;
         let declaration: serde_json::Value = serde_json::from_str(source)
-            .map_err(|error| format!("{namespace}: declaration invalid: {error}"))?;
+            .map_err(|error| CaduceusError::unavailable("caduceus-schema-desync").with_wire_message(format!("{namespace}: declaration invalid: {error}")))?;
         for group in ["serve", "rescue", "finally"] {
             if let Some(steps) = declaration.get(group).and_then(serde_json::Value::as_array) {
                 for step in steps {
                     if let Some(name) = step.get("rust").and_then(serde_json::Value::as_str) {
                         if !crate::shared::primitives::has_command(name) {
-                            return Err(format!("{namespace}: native command unavailable: {name}"));
+                            return Err(CaduceusError::unavailable("caduceus-serve-rust-primitive-unavailable").with_wire_message(format!("{namespace}: native command unavailable: {name}")));
                         }
                     }
                 }
@@ -1226,14 +1228,14 @@ fn audit_native_commands() -> Result<(), String> {
     Ok(())
 }
 
-fn audit_doors() -> Result<(), String> {
+fn audit_doors() -> Result<(), CaduceusError> {
     if crate::routes::SELECTED_DISCOVERY
         .iter()
         .filter(|route| **route == "/api/v1/beam")
         .count()
         != 1
     {
-        return Err("beam-door-bijection-failed".into());
+        return Err(CaduceusError::unavailable("beam-door-bijection-failed"));
     }
     if crate::routes::SELECTED_DISCOVERY
         .iter()
@@ -1241,7 +1243,7 @@ fn audit_doors() -> Result<(), String> {
         .count()
         != 1
     {
-        return Err("ruyi-door-bijection-failed".into());
+        return Err(CaduceusError::unavailable("ruyi-door-bijection-failed"));
     }
     Ok(())
 }
@@ -1401,20 +1403,20 @@ unsafe extern "C" {
     fn getsockopt(fd: i32, level: i32, name: i32, value: *mut u8, len: *mut u32) -> i32;
     fn dup(fd: i32) -> i32;
 }
-fn group_id(name: &str) -> Result<u32, String> {
+fn group_id(name: &str) -> Result<u32, CaduceusError> {
     if let Ok(gid) = name.parse::<u32>() {
         return Ok(gid);
     }
-    let c = std::ffi::CString::new(name).map_err(|_| "staff-group-invalid".to_string())?;
+    let c = std::ffi::CString::new(name).map_err(|_| CaduceusError::unavailable("staff-group-invalid"))?;
     // Group lookup is configuration, never an admission decision.
     let p = unsafe { getgrnam(c.as_ptr()) };
     if p.is_null() {
-        Err(format!("staff-group-not-found: {name}"))
+        Err(CaduceusError::unavailable("staff-group-not-found").with_wire_message(format!("staff-group-not-found: {name}")))
     } else {
         Ok(unsafe { (*p).gid })
     }
 }
-fn peer_credentials(stream: &UnixStream) -> Result<ConnectionInfo, String> {
+fn peer_credentials(stream: &UnixStream) -> Result<ConnectionInfo, CaduceusError> {
     #[repr(C)]
     struct Cred {
         pid: i32,
@@ -1439,7 +1441,8 @@ fn peer_credentials(stream: &UnixStream) -> Result<ConnectionInfo, String> {
         )
     };
     if rc != 0 {
-        return Err(std::io::Error::last_os_error().to_string());
+        let error = std::io::Error::last_os_error();
+        return Err(CaduceusError::unavailable("staff-peer-credentials-unavailable").with_wire_message(error.to_string()).caused_by(error));
     }
     Ok(ConnectionInfo::Unix {
         uid: cred.uid,
@@ -1447,49 +1450,49 @@ fn peer_credentials(stream: &UnixStream) -> Result<ConnectionInfo, String> {
         pid: cred.pid.max(0) as u32,
     })
 }
-pub fn prepare_staff_socket(path: &Path) -> Result<(UnixListener, SocketIdentity), String> {
+pub fn prepare_staff_socket(path: &Path) -> Result<(UnixListener, SocketIdentity), CaduceusError> {
     prepare_socket_parent(
         path.parent()
-            .ok_or_else(|| "staff-socket-parent-missing".to_string())?,
+            .ok_or_else(|| CaduceusError::unavailable("staff-socket-parent-missing"))?,
     )?;
     match fs::symlink_metadata(path) {
         Ok(meta) => {
             if meta.file_type().is_symlink() {
-                return Err("staff-socket-symlink-collision".into());
+                return Err(CaduceusError::unavailable("staff-socket-symlink-collision"));
             }
             if !meta.file_type().is_socket() {
-                return Err("staff-socket-non-socket-collision".into());
+                return Err(CaduceusError::unavailable("staff-socket-non-socket-collision"));
             }
             let observed = PathIdentity {
                 dev: meta.dev(),
                 ino: meta.ino(),
             };
             match std::os::unix::net::UnixStream::connect(path) {
-                Ok(_) => return Err("staff-socket-already-live".into()),
+                Ok(_) => return Err(CaduceusError::unavailable("staff-socket-already-live")),
                 Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
                     remove_stale_staff_socket(path, observed)
-                        .map_err(|x| format!("staff-socket-stale-remove: {x}"))?
+                        .map_err(|x| CaduceusError::unavailable("staff-socket-stale-remove").with_wire_message(format!("staff-socket-stale-remove: {x}")).caused_by(x))?
                 }
-                Err(e) => return Err(format!("staff-socket-probe: {e}")),
+                Err(e) => return Err(CaduceusError::unavailable("staff-socket-probe").with_wire_message(format!("staff-socket-probe: {e}")).caused_by(e)),
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("staff-socket-metadata: {e}")),
+        Err(e) => return Err(CaduceusError::unavailable("staff-socket-metadata").with_wire_message(format!("staff-socket-metadata: {e}")).caused_by(e)),
     }
-    let listener = UnixListener::bind(path).map_err(|e| format!("staff-socket-bind: {e}"))?;
+    let listener = UnixListener::bind(path).map_err(|e| CaduceusError::unavailable("staff-socket-bind").with_wire_message(format!("staff-socket-bind: {e}")).caused_by(e))?;
     let guard = match unsafe { dup(listener.as_raw_fd()) } {
         fd if fd >= 0 => unsafe { OwnedFd::from_raw_fd(fd) },
         _ => {
             let error = std::io::Error::last_os_error();
             let _ = fs::remove_file(path);
-            return Err(format!("staff-socket-identity-guard: {error}"));
+            return Err(CaduceusError::unavailable("staff-socket-identity-guard").with_wire_message(format!("staff-socket-identity-guard: {error}")).caused_by(error));
         }
     };
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) => {
             let _ = fs::remove_file(path);
-            return Err(format!("staff-socket-metadata: {error}"));
+            return Err(CaduceusError::unavailable("staff-socket-metadata").with_wire_message(format!("staff-socket-metadata: {error}")).caused_by(error));
         }
     };
     let id = SocketIdentity {
@@ -1507,7 +1510,7 @@ pub fn prepare_staff_socket(path: &Path) -> Result<(UnixListener, SocketIdentity
         Ok(value) => value,
         Err(_) => {
             let _ = cleanup_staff_socket(path, &id);
-            return Err("staff-socket-path-invalid".to_string());
+            return Err(CaduceusError::unavailable("staff-socket-path-invalid"));
         }
     };
     if unsafe { chown(cpath.as_ptr().cast(), uid, gid) } != 0 {
@@ -1528,20 +1531,20 @@ pub fn prepare_staff_socket(path: &Path) -> Result<(UnixListener, SocketIdentity
             );
         } else {
             let _ = cleanup_staff_socket(path, &id);
-            return Err(format!("staff-socket-owner: {e}"));
+            return Err(CaduceusError::unavailable("staff-socket-owner").with_wire_message(format!("staff-socket-owner: {e}")).caused_by(e));
         }
     }
     let mut perms = match fs::metadata(path) {
         Ok(m) => m.permissions(),
         Err(e) => {
             let _ = cleanup_staff_socket(path, &id);
-            return Err(e.to_string());
+            return Err(CaduceusError::unavailable("staff-socket-permissions-failed").with_wire_message(e.to_string()).caused_by(e));
         }
     };
     perms.set_mode(0o660);
     if let Err(e) = fs::set_permissions(path, perms) {
         let _ = cleanup_staff_socket(path, &id);
-        return Err(e.to_string());
+        return Err(CaduceusError::unavailable("staff-socket-permissions-failed").with_wire_message(e.to_string()).caused_by(e));
     }
     Ok((listener, id))
 }
@@ -1549,86 +1552,86 @@ unsafe extern "C" {
     fn geteuid() -> u32;
     fn getegid() -> u32;
 }
-fn prepare_socket_parent(parent: &Path) -> Result<(), String> {
+fn prepare_socket_parent(parent: &Path) -> Result<(), CaduceusError> {
     match fs::symlink_metadata(parent) {
         Ok(meta) => {
             if meta.file_type().is_symlink() {
-                return Err("staff-socket-parent-symlink".into());
+                return Err(CaduceusError::unavailable("staff-socket-parent-symlink"));
             }
             if !meta.is_dir() {
-                return Err("staff-socket-parent-not-directory".into());
+                return Err(CaduceusError::unavailable("staff-socket-parent-not-directory"));
             }
             validate_socket_parent(&meta)
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            fs::create_dir_all(parent).map_err(|e| format!("staff-socket-parent-create: {e}"))?;
+            fs::create_dir_all(parent).map_err(|e| CaduceusError::unavailable("staff-socket-parent-create").with_wire_message(format!("staff-socket-parent-create: {e}")).caused_by(e))?;
             let cpath = std::ffi::CString::new(parent.as_os_str().as_encoded_bytes())
-                .map_err(|_| "staff-socket-parent-invalid".to_string())?;
+                .map_err(|_| CaduceusError::unavailable("staff-socket-parent-invalid"))?;
             if unsafe { chown(cpath.as_ptr().cast(), geteuid(), getegid()) } != 0 {
-                return Err(format!(
+                return Err(CaduceusError::unavailable("staff-socket-parent-owner").with_wire_message(format!(
                     "staff-socket-parent-owner: {}",
                     std::io::Error::last_os_error()
-                ));
+                )));
             }
             if unsafe { chmod(cpath.as_ptr().cast(), 0o755) } != 0 {
-                return Err(format!(
+                return Err(CaduceusError::unavailable("staff-socket-parent-mode").with_wire_message(format!(
                     "staff-socket-parent-mode: {}",
                     std::io::Error::last_os_error()
-                ));
+                )));
             }
             let meta = fs::symlink_metadata(parent)
-                .map_err(|e| format!("staff-socket-parent-metadata: {e}"))?;
+                .map_err(|e| CaduceusError::unavailable("staff-socket-parent-metadata").with_wire_message(format!("staff-socket-parent-metadata: {e}")).caused_by(e))?;
             if meta.file_type().is_symlink() {
-                return Err("staff-socket-parent-symlink".into());
+                return Err(CaduceusError::unavailable("staff-socket-parent-symlink"));
             }
             if !meta.is_dir() {
-                return Err("staff-socket-parent-not-directory".into());
+                return Err(CaduceusError::unavailable("staff-socket-parent-not-directory"));
             }
             validate_socket_parent(&meta)
         }
-        Err(e) => Err(format!("staff-socket-parent-metadata: {e}")),
+        Err(e) => Err(CaduceusError::unavailable("staff-socket-parent-metadata").with_wire_message(format!("staff-socket-parent-metadata: {e}")).caused_by(e)),
     }
 }
-fn validate_socket_parent(meta: &std::fs::Metadata) -> Result<(), String> {
+fn validate_socket_parent(meta: &std::fs::Metadata) -> Result<(), CaduceusError> {
     if meta.uid() != unsafe { geteuid() } || meta.gid() != unsafe { getegid() } {
-        return Err("staff-socket-parent-owner-mismatch".into());
+        return Err(CaduceusError::unavailable("staff-socket-parent-owner-mismatch"));
     }
     if meta.permissions().mode() & 0o777 != 0o755 {
-        return Err("staff-socket-parent-mode-mismatch".into());
+        return Err(CaduceusError::unavailable("staff-socket-parent-mode-mismatch"));
     }
     Ok(())
 }
-fn remove_stale_staff_socket(path: &Path, identity: PathIdentity) -> Result<(), String> {
+fn remove_stale_staff_socket(path: &Path, identity: PathIdentity) -> Result<(), CaduceusError> {
     let meta =
-        fs::symlink_metadata(path).map_err(|e| format!("staff-socket-cleanup-metadata: {e}"))?;
+        fs::symlink_metadata(path).map_err(|e| CaduceusError::unavailable("staff-socket-cleanup-metadata").with_wire_message(format!("staff-socket-cleanup-metadata: {e}")).caused_by(e))?;
     if !meta.file_type().is_socket() {
-        return Err("staff-socket-cleanup-not-socket".into());
+        return Err(CaduceusError::unavailable("staff-socket-cleanup-not-socket"));
     }
     let current = PathIdentity {
         dev: meta.dev(),
         ino: meta.ino(),
     };
     if current != identity {
-        return Err("staff-socket-cleanup-identity-mismatch".into());
+        return Err(CaduceusError::unavailable("staff-socket-cleanup-identity-mismatch"));
     }
-    fs::remove_file(path).map_err(|e| format!("staff-socket-cleanup-remove: {e}"))
+    fs::remove_file(path).map_err(|e| CaduceusError::unavailable("staff-socket-cleanup-remove").with_wire_message(format!("staff-socket-cleanup-remove: {e}")).caused_by(e))
 }
 
-pub fn cleanup_staff_socket(path: &Path, identity: &SocketIdentity) -> Result<(), String> {
+pub fn cleanup_staff_socket(path: &Path, identity: &SocketIdentity) -> Result<(), CaduceusError> {
     match fs::symlink_metadata(path) {
-        Ok(meta) if !meta.file_type().is_socket() => Err("staff-socket-cleanup-not-socket".into()),
+        Ok(meta) if !meta.file_type().is_socket() => Err(CaduceusError::unavailable("staff-socket-cleanup-not-socket")),
         Ok(meta) => {
             if meta.dev() != identity.dev || meta.ino() != identity.ino {
-                return Err("staff-socket-cleanup-identity-mismatch".into());
+                return Err(CaduceusError::unavailable("staff-socket-cleanup-identity-mismatch"));
             }
-            fs::remove_file(path).map_err(|e| format!("staff-socket-cleanup-remove: {e}"))
+            fs::remove_file(path).map_err(|e| CaduceusError::unavailable("staff-socket-cleanup-remove").with_wire_message(format!("staff-socket-cleanup-remove: {e}")).caused_by(e))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("staff-socket-cleanup-metadata: {e}")),
+        Err(e) => Err(CaduceusError::unavailable("staff-socket-cleanup-metadata").with_wire_message(format!("staff-socket-cleanup-metadata: {e}")).caused_by(e)),
     }
 }
 
-pub async fn serve_staff_connection(stream: UnixStream, app: Router) -> Result<(), String> {
+pub async fn serve_staff_connection(stream: UnixStream, app: Router) -> Result<(), CaduceusError> {
     let info = peer_credentials(&stream)?;
     let io = TokioIo::new(stream);
     let service = hyper::service::service_fn(move |mut req| {
@@ -1641,14 +1644,14 @@ pub async fn serve_staff_connection(stream: UnixStream, app: Router) -> Result<(
     http1::Builder::new()
         .serve_connection(io, service)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| CaduceusError::unavailable("staff-socket-connection-failed").with_wire_message(e.to_string()).caused_by(e))
 }
 
 async fn serve_unix(
     listener: UnixListener,
     app: Router,
     mut stop: watch::Receiver<bool>,
-) -> Result<(), String> {
+) -> Result<(), CaduceusError> {
     let mut connections = JoinSet::new();
     let result = loop {
         tokio::select! {
@@ -1667,7 +1670,7 @@ async fn serve_unix(
                             }
                         });
                     }
-                    Err(error) => break Err(error.to_string()),
+                    Err(error) => break Err(CaduceusError::unavailable("staff-socket-accept-failed").with_wire_message(error.to_string()).caused_by(error)),
                 }
             }
         }
@@ -1709,7 +1712,7 @@ fn rebuild_shares_at_start() -> Value {
                 .unwrap_or_else(|| refusal("caduceus-staff-invalid-receipt")),
             crossing.get("ok").and_then(Value::as_bool) == Some(true),
         ),
-        Err(signal) => (refusal(&signal), false),
+        Err(error) => (refusal(error.wire_message()), false),
     };
 
     let bound = crate::routes::leaf_schema::bound(&receipt, STOP);
@@ -1842,14 +1845,14 @@ pub async fn run_async() -> i32 {
         axum::serve(tcp, make_tcp_app)
             .with_graceful_shutdown(tcp_shutdown)
             .await
-            .map_err(|error| error.to_string())
+            .map_err(|error| CaduceusError::unavailable("caduceus-tcp-serve-failed").with_wire_message(error.to_string()).caused_by(error))
     });
     let uds_task = tokio::spawn(serve_unix(uds, app, rx));
     let mut tcp_task = tcp_task;
     let mut uds_task = uds_task;
     let mut result = 1;
     let report =
-        |label: &str, outcome: Result<Result<(), String>, tokio::task::JoinError>| match outcome {
+        |label: &str, outcome: Result<Result<(), CaduceusError>, tokio::task::JoinError>| match outcome {
             Ok(Ok(())) => true,
             Ok(Err(error)) => {
                 eprintln!("caduceus-{label}-serve-failed: {error}");
@@ -1918,13 +1921,13 @@ pub fn receive(
     route_set: &[Value],
     declaration: &Value,
     attendance_witness: bool,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     let benchmark_started = if crate::protocol::benchmark_enabled(&raw) {
-        Some((Instant::now(), crate::protocol::benchmark_receive_locus()?))
+        Some((Instant::now(), crate::protocol::benchmark_receive_locus().map_err(|message| CaduceusError::unavailable("caduceus-benchmark-locus-unavailable").with_wire_message(message))?))
     } else {
         None
     };
-    let envelope = crate::protocol::Envelope::parse(raw)?;
+    let envelope = crate::protocol::Envelope::parse(raw).map_err(|message| CaduceusError::bad_request("caduceus-envelope-invalid").with_wire_message(message))?;
     let admittance = admittance::check_declared_admittance(declaration)?;
     let _ = discovery::walk_compiled_route_set(route_set)?;
     let mut receipt =

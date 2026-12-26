@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 fn invoke(band: &str, payload: Value) -> Result<Value, String> {
-    crate::gate::snake::crossing_path_receipt(band, &payload)
+    crate::gate::snake::crossing_path_receipt(band, &payload).map_err(String::from)
 }
 
 pub fn command_admission(args: &[String]) -> Option<(&'static str, &'static str)> {

@@ -20,7 +20,7 @@ pub(crate) async fn storage_categories_route(
         &Value::Null,
         "/api/v1/storage/categories",
     )
-    .map_err(|signal| api_error_signal(COMMAND, &signal))?;
+    .map_err(|signal| api_error_signal(COMMAND, signal.wire_message()))?;
     let result = crate::gate::blocking_task(COMMAND, storage_categories::cached_json).await?;
     result.map(Json).map_err(|err| {
         (
@@ -44,7 +44,7 @@ pub(crate) async fn storage_categories_scan_route(
         &Value::Null,
         "/api/v1/storage/categories/scan",
     )
-    .map_err(|signal| api_error_signal(COMMAND, &signal))?;
+    .map_err(|signal| api_error_signal(COMMAND, signal.wire_message()))?;
     match crate::shared::policy::allows_command(COMMAND) {
         Ok(true) => {
             let result = crate::gate::blocking_task(COMMAND, storage_categories::scan_json).await?;

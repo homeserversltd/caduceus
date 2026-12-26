@@ -140,7 +140,7 @@ fn cross_transmission_chord((band, timeout): (&str, Duration)) -> (Value, Option
     // The direct doors use a null payload when no chord arguments are supplied.
     let mut crossing = match crossing_path_with_timeout(band, &Value::Null, timeout) {
         Ok(crossing) => crossing,
-        Err(signal) => return (Value::Null, Some(signal)),
+        Err(signal) => return (Value::Null, Some(signal.into())),
     };
     let Some(receipt) = crossing.get_mut("receiptPayload").map(Value::take) else {
         return (Value::Null, Some("caduceus-snake-receipt-missing".into()));

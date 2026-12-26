@@ -427,7 +427,7 @@ async fn cross(action: &'static str, payload: Value, secret: Option<String>) -> 
     };
     let crossing = match crossed {
         Ok(crossing) => crossing,
-        Err(signal) if signal == "caduceus-agathodaimon-timeout" => {
+        Err(signal) if signal.signal() == "caduceus-agathodaimon-timeout" => {
             return Ok((
                 StatusCode::SERVICE_UNAVAILABLE,
                 Json(unknown_receipt(action, "caduceus-network-tailscale-timeout")),

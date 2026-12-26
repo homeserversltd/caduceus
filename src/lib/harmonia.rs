@@ -934,7 +934,7 @@ fn start_update_now(deadline: Option<Instant>, engine_pid: &mut Option<u32>) -> 
                 1,
                 false,
                 "failed",
-                &signal.replace('\n', " ").replace('\r', " "),
+                &signal.wire_message().replace('\n', " ").replace('\r', " "),
                 None,
                 None,
             );

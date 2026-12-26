@@ -1,3 +1,4 @@
+use crate::error::CaduceusError;
 use serde_json::{json, Map, Value};
 use std::{collections::{HashMap, HashSet}, io::{Read, Write}, os::unix::process::CommandExt, process::{Command, Stdio}, time::{Duration, Instant}};
 
@@ -68,8 +69,11 @@ fn failure(verb: &str, signal: &str, planned: bool, attempt: Value, changed: Val
     if dispatched { value["attempted-operation"] = json!(verb); }
     value
 }
-fn valid_string<'a>(payload: &'a Value, name: &str) -> Result<&'a str, ()> {
-    payload.get(name).and_then(Value::as_str).filter(|s| !s.trim().is_empty() && !s.contains('\0')).ok_or(())
+fn invalid_field() -> CaduceusError {
+    CaduceusError::bad_request("keyman-field-invalid")
+}
+fn valid_string<'a>(payload: &'a Value, name: &str) -> Result<&'a str, CaduceusError> {
+    payload.get(name).and_then(Value::as_str).filter(|s| !s.trim().is_empty() && !s.contains('\0')).ok_or_else(invalid_field)
 }
 fn device_valid(s: &str) -> bool {
     let first = |b: u8| b.is_ascii_alphanumeric();
@@ -77,14 +81,14 @@ fn device_valid(s: &str) -> bool {
     let segment = |part: &str| !part.is_empty() && part.len() <= 255 && first(part.as_bytes()[0]) && part.bytes().all(|b| token(b) || b == b'+');
     (!s.is_empty() && s.len() <= 128 && first(s.as_bytes()[0]) && s.bytes().all(token)) || s.strip_prefix("/dev/").is_some_and(|p| p.split('/').all(segment))
 }
-fn plan(verb: &str, payload: &Value) -> Result<(Vec<String>, Option<Value>, bool), ()> {
-    let planned = match payload.get("planned") { None | Some(Value::Null) => false, Some(Value::Bool(b)) => *b, _ => return Err(()) };
-    let strategy = || -> Result<&str, ()> { let s = valid_string(payload, "strategy")?; if matches!(s, "safe_rotation" | "replace_primary" | "flexible_addition") { Ok(s) } else { Err(()) } };
+fn plan(verb: &str, payload: &Value) -> Result<(Vec<String>, Option<Value>, bool), CaduceusError> {
+    let planned = match payload.get("planned") { None | Some(Value::Null) => false, Some(Value::Bool(b)) => *b, _ => return Err(invalid_field()) };
+    let strategy = || -> Result<&str, CaduceusError> { let s = valid_string(payload, "strategy")?; if matches!(s, "safe_rotation" | "replace_primary" | "flexible_addition") { Ok(s) } else { Err(invalid_field()) } };
     match verb {
         "key-status" => Ok((vec![], None, planned)),
         "create-key" => {
             let target = valid_string(payload, "target")?;
-            if !matches!(target, "vault" | "external" | "both") { return Err(()); }
+            if !matches!(target, "vault" | "external" | "both") { return Err(invalid_field()); }
             let strategy = strategy()?;
             let password = valid_string(payload, "password")?;
             let mut body = Map::new();
@@ -96,7 +100,7 @@ fn plan(verb: &str, payload: &Value) -> Result<(Vec<String>, Option<Value>, bool
             }
             if matches!(target, "external" | "both") {
                 let Some(Value::Object(passwords)) = payload.get("old_device_passwords") else {
-                    return Err(());
+                    return Err(invalid_field());
                 };
                 if passwords.is_empty()
                     || !passwords.iter().all(|(device, password)| {
@@ -107,7 +111,7 @@ fn plan(verb: &str, payload: &Value) -> Result<(Vec<String>, Option<Value>, bool
                             })
                     })
                 {
-                    return Err(());
+                    return Err(invalid_field());
                 }
                 body.insert("old_device_passwords".into(), Value::Object(passwords.clone()));
             }
@@ -118,12 +122,12 @@ fn plan(verb: &str, payload: &Value) -> Result<(Vec<String>, Option<Value>, bool
             ))
         },
         "update-key" => {
-            let device = valid_string(payload, "device")?; if !device_valid(device) { return Err(()); }
+            let device = valid_string(payload, "device")?; if !device_valid(device) { return Err(invalid_field()); }
             let strategy = strategy()?; let password = valid_string(payload, "current_password")?;
             Ok((vec!["--device".into(),device.into(),"--strategy".into(),strategy.into()], Some(json!({"current_password":password,"planned":planned})), planned))
         },
         "admin-password" => Ok((vec![], Some(json!({"old_password":valid_string(payload,"old_password")?,"new_password":valid_string(payload,"new_password")?,"planned":planned})),planned)),
-        _ => Err(())
+        _ => Err(invalid_field())
     }
 }
 fn finish(verb: &str, mut result: Value, payload: &Value, backend: Option<&Value>) -> Value {
@@ -158,7 +162,7 @@ fn valid_signal(s: &str) -> bool { !s.is_empty() && s.len() <= 128 && s.as_bytes
 trait LowerOrDigit { fn is_ascii_lowercase_or_digit(&self) -> bool; }
 impl LowerOrDigit for u8 { fn is_ascii_lowercase_or_digit(&self) -> bool { self.is_ascii_lowercase() || self.is_ascii_digit() } }
 
-pub fn execute(verb: &str, payload: &Value, timeout: Duration) -> Result<Value, String> {
+pub fn execute(verb: &str, payload: &Value, timeout: Duration) -> Result<Value, CaduceusError> {
     let started = Instant::now();
     let planned = payload.get("planned").and_then(Value::as_bool) == Some(true);
     let result = execute_inner(verb, payload, timeout);
@@ -193,10 +197,10 @@ pub fn execute(verb: &str, payload: &Value, timeout: Duration) -> Result<Value, 
     result
 }
 
-fn execute_inner(verb: &str, payload: &Value, timeout: Duration) -> Result<Value, String> {
+fn execute_inner(verb: &str, payload: &Value, timeout: Duration) -> Result<Value, CaduceusError> {
     let (args, document, planned) = match plan(verb, payload) {
         Ok(p) => p,
-        Err(()) => return Ok(finish(verb, failure(verb,"keyman-field-invalid",false,Value::Null,json!(false),false), payload,None)),
+        Err(error) => return Ok(finish(verb, failure(verb,error.signal(),false,Value::Null,json!(false),false), payload,None)),
     };
     let input = document.map(|v| serde_json::to_vec(&v).unwrap_or_default()).unwrap_or_default();
     if input.len() > INPUT_LIMIT { return Ok(finish(verb, failure(verb,"keyman-request-too-large",planned,Value::Null,json!(false),false),payload,None)); }

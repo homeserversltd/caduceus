@@ -191,7 +191,7 @@ pub fn mutate_command(family: &str) -> Option<String> {
 
 fn cross_settings(path: &str) -> Result<Value, String> {
     // Reads send no caller payload; only the gate's trace may accompany the request.
-    crate::gate::snake::crossing_path_with_timeout(path, &json!({}), Duration::from_secs(180))
+    crate::gate::snake::crossing_path_with_timeout(path, &json!({}), Duration::from_secs(180)).map_err(String::from)
 }
 
 fn crossing_signal(value: &Value) -> &str {

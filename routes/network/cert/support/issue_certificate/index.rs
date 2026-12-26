@@ -34,7 +34,7 @@ fn house_ca_crossing(verb: &str, payload: Value, seconds: u64) -> Result<Value, 
 fn house_ca_crossing_with_timeout(verb: &str, payload: Value, timeout: Duration) -> Result<Value, Value> {
     let path = house_ca_stop(verb).ok_or_else(|| json!({"ok":false,"firstMissingSignal":"agathodaimon-house-ca-refused"}))?;
     let wrapper = crate::gate::snake::crossing_path_with_timeout(path, &payload, timeout)
-        .map_err(|signal| json!({"ok":false,"firstMissingSignal":signal}))?;
+        .map_err(|signal| json!({"ok":false,"firstMissingSignal":signal.wire_message()}))?;
     let receipt = wrapper.get("receiptPayload").filter(|v| v.is_object()).cloned()
         .unwrap_or_else(|| json!({"ok":false,"firstMissingSignal":"caduceus-house-ca-refused"}));
     if receipt.get("ok").and_then(Value::as_bool) == Some(true) { Ok(receipt) } else { Err(receipt) }
@@ -377,7 +377,7 @@ pub fn legacy_refresh_root_json() -> Result<Value, String> {
     )
     .map_err(|signal| {
         if matches!(
-            signal.as_str(),
+            signal.signal(),
             "caduceus-agathodaimon-cli-missing" | "caduceus-agathodaimon-cli-unavailable"
         ) {
             "caduceus-cert-refresh-script-unavailable".to_string()

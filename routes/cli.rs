@@ -129,7 +129,7 @@ where
             eprintln!("{signal}");
             let (noun, verb) = namespace.rsplit_once('/').unwrap_or((namespace, ""));
             let walked: Vec<&str> = namespace.split('/').collect();
-            println!("{}", cli_refusal(&signal, noun, verb, &args, &walked, None, "receive", "receive", serde_json::Value::Null));
+            println!("{}", cli_refusal(signal.wire_message(), noun, verb, &args, &walked, None, "receive", "receive", serde_json::Value::Null));
             return 2;
         }
         if namespace == "storage/nas/role/swap" && args.len()==4 {

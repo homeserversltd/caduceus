@@ -40,7 +40,7 @@ async fn route(Json(payload): Json<Value>) -> Result<(StatusCode, Json<Value>), 
     let walked = crate::gate::blocking_task(COMMAND, move || {
         crate::gate::snake::crossing_path_with_timeout(NAMESPACE, &json!({"device": device}), Duration::from_secs(600))
     }).await.map_err(|_| native_refusal(StatusCode::SERVICE_UNAVAILABLE, "caduceus-blocking-task-join-failed", Value::Null, true))?
-      .map_err(|signal| native_refusal(StatusCode::SERVICE_UNAVAILABLE, &signal, Value::Null, true))?;
+      .map_err(|signal| native_refusal(StatusCode::SERVICE_UNAVAILABLE, signal.wire_message(), Value::Null, true))?;
     let mut receipt = walked.get("receiptPayload").cloned().filter(Value::is_object)
         .ok_or_else(|| native_refusal(StatusCode::SERVICE_UNAVAILABLE, "caduceus-staff-invalid-receipt", Value::Null, true))?;
     if !crate::routes::leaf_schema::bound(&receipt, NAMESPACE) {

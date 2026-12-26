@@ -82,7 +82,7 @@ pub(super) async fn status() -> Result<(StatusCode, Json<Value>), (StatusCode, J
                     }
                     (status, Json(value))
                 })
-                .map_err(|signal| staff_refusal("gaming provider-keys read", signal))
+                .map_err(|signal| staff_refusal("gaming provider-keys read", signal.into()))
         }
         Ok(false) => Err(crate::gate::api_error("gaming provider-keys read")),
         Err(_) => Err(crate::gate::api_error_signal(
@@ -118,7 +118,7 @@ pub(super) async fn save(
             .await?;
             result
                 .map(|value| (crate::gate::mutation_status(&value), Json(value)))
-                .map_err(|signal| staff_refusal("gaming provider-keys save", signal))
+                .map_err(|signal| staff_refusal("gaming provider-keys save", signal.into()))
         }
         Ok(false) => Err(crate::gate::api_error("gaming provider-keys save")),
         Err(_) => Err(crate::gate::api_error_signal(

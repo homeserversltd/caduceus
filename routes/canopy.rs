@@ -25,7 +25,7 @@ pub(crate) fn staff_route(
         refusal(StatusCode::INTERNAL_SERVER_ERROR, Some(namespace), &observed, &required, "declaration", "serve".into())
     })?;
     let mut receipt = crate::gate::receive(raw, route_set, &declaration, false)
-        .map_err(|signal| refusal(StatusCode::BAD_REQUEST, Some(namespace), &observed, &required, "receive", signal))?;
+        .map_err(|signal| refusal(StatusCode::BAD_REQUEST, Some(namespace), &observed, &required, "receive", signal.into()))?;
     let object = receipt.as_object_mut().ok_or_else(|| {
         refusal(StatusCode::INTERNAL_SERVER_ERROR, Some(namespace), &observed, &required, "receive", "receipt-not-object".into())
     })?;

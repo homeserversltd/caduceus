@@ -8,7 +8,7 @@ fn cross(stop: &str, input: Map<String, Value>) -> Result<Value, Value> {
     match crate::gate::snake::crossing_path_receipt(stop, &Value::Object(input)) {
         Ok(receipt) if crate::gate::receipt_succeeded(&receipt) => Ok(receipt),
         Ok(receipt) => Err(receipt),
-        Err(error) => Err(Value::String(error)),
+        Err(error) => Err(Value::String(error.into())),
     }
 }
 

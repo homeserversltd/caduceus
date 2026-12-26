@@ -26,7 +26,7 @@ fn admit_document(
             ResponseJson(crate::gate::ApiErrorBody {
                 ok: false,
                 command: COMMAND.into(),
-                first_missing_signal: signal,
+                first_missing_signal: signal.wire_message().to_owned(),
             }),
         )
     })
@@ -72,7 +72,7 @@ async fn cross(headers: HeaderMap, payload: Value) -> DoorReply {
             };
             Ok((status, ResponseJson(receipt_payload)))
         }
-        Err(signal) => Err(crate::gate::service_unavailable(COMMAND, &signal)),
+        Err(signal) => Err(crate::gate::service_unavailable(COMMAND, signal.wire_message())),
     }
 }
 

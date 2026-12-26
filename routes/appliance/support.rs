@@ -17,7 +17,7 @@ async fn registered_service_action_route(
     body: Value,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<ApiErrorBody>)> {
     document_attendance_admits(&headers)
-        .map_err(|signal| api_error_signal("staff intent", &signal))?;
+        .map_err(|signal| api_error_signal("staff intent", signal.wire_message()))?;
 
     if body != serde_json::json!({}) {
         return Err(api_error_signal(

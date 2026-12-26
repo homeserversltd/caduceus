@@ -1,3 +1,4 @@
+use crate::error::CaduceusError;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
@@ -47,12 +48,12 @@ fn evict_expired(current: &mut HashMap<String, Attendance>, now: Instant) {
     current.retain(|_, attendance| !expired(attendance, now));
 }
 
-pub(crate) fn text(body: &Value, field: &str) -> Result<String, String> {
+pub(crate) fn text(body: &Value, field: &str) -> Result<String, CaduceusError> {
     let value = body
         .get(field)
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty() && value.len() <= 512)
-        .ok_or_else(|| format!("caduceus-attendance-{field}-missing"))?;
+        .ok_or_else(|| CaduceusError::bad_request("caduceus-attendance-field-missing").with_wire_message(format!("caduceus-attendance-{field}-missing")))?;
     Ok(value.to_string())
 }
 
@@ -67,25 +68,25 @@ fn envelope(ok: bool, code: &'static str) -> Value {
 
 /// Only an explicit boolean can disable the switch. Missing and unreadable
 /// configuration both refuse admission and project as PIN required.
-pub(crate) fn pin_mode_checked() -> Result<bool, String> {
+pub(crate) fn pin_mode_checked() -> Result<bool, CaduceusError> {
     let path = crate::shared::config::path("/etc/appliance/config.json");
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return match fs::symlink_metadata(&path) {
                 Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => {
-                    Err("caduceus-access-pin-mode-unreadable".into())
+                    Err(CaduceusError::unavailable("caduceus-access-pin-mode-unreadable"))
                 }
-                _ => Err("exousia-config-unreadable".into()),
+                _ => Err(CaduceusError::unavailable("exousia-config-unreadable")),
             };
         }
-        Err(_) => return Err("exousia-config-unreadable".into()),
+        Err(_) => return Err(CaduceusError::unavailable("exousia-config-unreadable")),
     };
     let document: Value = serde_json::from_str(&text)
-        .map_err(|_| "exousia-config-unreadable".to_string())?;
+        .map_err(|error| CaduceusError::unavailable("exousia-config-unreadable").caused_by(error))?;
     match document.pointer("/global/admin/pin_required") {
-        None => Err("caduceus-access-pin-mode-unreadable".into()),
-        Some(value) => value.as_bool().ok_or_else(|| "exousia-config-unreadable".into()),
+        None => Err(CaduceusError::unavailable("caduceus-access-pin-mode-unreadable")),
+        Some(value) => value.as_bool().ok_or_else(|| CaduceusError::unavailable("exousia-config-unreadable")),
     }
 }
 
@@ -96,23 +97,23 @@ pub fn pin_mode_json() -> Value {
         "schema": "caduceus.access.pin.mode.v1",
         "ok": mode.is_ok(),
         "pin_required": pin_required,
-        "firstMissingSignal": mode.err().unwrap_or_else(|| "none".to_string()),
+        "firstMissingSignal": mode.as_ref().err().map_or("none", CaduceusError::wire_message),
     })
 }
 
-pub fn set_pin_mode_json(body: &Value) -> Result<Value, String> {
+pub fn set_pin_mode_json(body: &Value) -> Result<Value, CaduceusError> {
     let object = body
         .as_object()
         .filter(|object| object.len() == 1)
-        .ok_or_else(|| "caduceus-access-pin-mode-invalid".to_string())?;
+        .ok_or_else(|| CaduceusError::bad_request("caduceus-access-pin-mode-invalid"))?;
     let pin_required = object
         .get("pin_required")
         .and_then(Value::as_bool)
-        .ok_or_else(|| "caduceus-access-pin-mode-invalid".to_string())?;
+        .ok_or_else(|| CaduceusError::bad_request("caduceus-access-pin-mode-invalid"))?;
     crate::shared::config::patch_json(json!({
         "global": {"admin": {"pin_required": pin_required}}
     }))
-    .map_err(|_| "caduceus-access-pin-mode-unavailable".to_string())?;
+    .map_err(|_| CaduceusError::unavailable("caduceus-access-pin-mode-unavailable"))?;
     Ok(pin_mode_json())
 }
 
@@ -120,21 +121,21 @@ const PIN_NOT_PROVISIONED: &str = "exousia-pin-not-yet-provisioned";
 const PIN_DEFAULT_RESET_FAILED: &str = "exousia-pin-default-reset-failed";
 
 /// Read the live PIN seat for each operation; never cache or delegate verification.
-fn configured_pin() -> Result<String, String> {
+fn configured_pin() -> Result<String, CaduceusError> {
     pin_mode_checked()?;
     let value = crate::shared::config::get_json("global.admin.pin")
-        .map_err(|_| PIN_NOT_PROVISIONED.to_string())?;
+        .map_err(|_| CaduceusError::unavailable(PIN_NOT_PROVISIONED))?;
     value
         .get("value")
         .and_then(Value::as_str)
         .filter(|pin| !pin.is_empty() && pin.len() <= 512)
         .map(str::to_string)
-        .ok_or_else(|| PIN_NOT_PROVISIONED.to_string())
+        .ok_or_else(|| CaduceusError::unavailable(PIN_NOT_PROVISIONED))
 }
 
-fn pin_matches(pin: &str) -> Result<bool, String> {
+fn pin_matches(pin: &str) -> Result<bool, CaduceusError> {
     if pin == crate::gate::ADMINISTRATIVE_PIN_REDACTED {
-        return Err("exousia-pin-required".to_string());
+        return Err(CaduceusError::unauthorized("exousia-pin-required"));
     }
     Ok(pin == configured_pin()?)
 }
@@ -156,14 +157,14 @@ pub fn bind() {
     );
 }
 
-pub(crate) fn verify_administrative_pin(pin: &str) -> Result<(), String> {
+pub(crate) fn verify_administrative_pin(pin: &str) -> Result<(), CaduceusError> {
     if pin.is_empty() || pin.len() > 512 {
-        return Err("exousia-pin-required".to_string());
+        return Err(CaduceusError::unauthorized("exousia-pin-required"));
     }
     if pin_matches(pin)? {
         Ok(())
     } else {
-        Err("exousia-pin-wrong".to_string())
+        Err(CaduceusError::unauthorized("exousia-pin-wrong"))
     }
 }
 
@@ -171,17 +172,17 @@ fn mint_attendance() -> String {
     format!("attendance-{}", uuid::Uuid::new_v4().simple())
 }
 
-fn open_verified_json(body: &Value, origin: Option<&str>) -> Result<Value, String> {
+fn open_verified_json(body: &Value, origin: Option<&str>) -> Result<Value, CaduceusError> {
     let document_id = text(body, "documentId")?;
     let document_incarnation = text(body, "documentIncarnation")?;
-    let pin = text(body, "pin").map_err(|_| "exousia-pin-required".to_string())?;
+    let pin = text(body, "pin").map_err(|_| CaduceusError::unauthorized("exousia-pin-required"))?;
     if !pin_matches(&pin)? {
         return Ok(envelope(false, "exousia-pin-wrong"));
     }
     let now = Instant::now();
     let mut guard = state()
         .lock()
-        .map_err(|_| "caduceus-attendance-unavailable".to_string())?;
+        .map_err(|_| CaduceusError::unavailable("caduceus-attendance-unavailable"))?;
     evict_expired(&mut guard.current, now);
     let attendance = mint_attendance();
     guard.current.insert(
@@ -201,35 +202,35 @@ fn open_verified_json(body: &Value, origin: Option<&str>) -> Result<Value, Strin
     Ok(result)
 }
 
-fn agent_target(body: &Value) -> Result<(String, String, String, String), String> {
-    let envelope = crate::protocol::Envelope::parse(body.clone())?;
+fn agent_target(body: &Value) -> Result<(String, String, String, String), CaduceusError> {
+    let envelope = crate::protocol::Envelope::parse(body.clone()).map_err(|message| CaduceusError::bad_request("caduceus-envelope-invalid").with_wire_message(message))?;
     if envelope.transition() != "exousia.open" {
-        return Err("caduceus-attendance-transition-invalid".to_string());
+        return Err(CaduceusError::bad_request("caduceus-attendance-transition-invalid"));
     }
     let target = body
         .get("target")
         .and_then(Value::as_object)
-        .ok_or_else(|| "caduceus-attendance-target-missing".to_string())?;
+        .ok_or_else(|| CaduceusError::bad_request("caduceus-attendance-target-missing"))?;
     let document = target
         .get("document")
         .and_then(Value::as_str)
-        .ok_or_else(|| "caduceus-attendance-target-document-missing".to_string())?;
+        .ok_or_else(|| CaduceusError::bad_request("caduceus-attendance-target-document-missing"))?;
     let service = target
         .get("service")
         .and_then(Value::as_str)
         .filter(|value| crate::routes::control_service::safe_service_name(value))
-        .ok_or_else(|| "caduceus-attendance-target-service-invalid".to_string())?;
+        .ok_or_else(|| CaduceusError::bad_request("caduceus-attendance-target-service-invalid"))?;
     let action = target
         .get("action")
         .and_then(Value::as_str)
-        .ok_or_else(|| "caduceus-attendance-target-action-missing".to_string())?;
+        .ok_or_else(|| CaduceusError::bad_request("caduceus-attendance-target-action-missing"))?;
     let canonical = AGENT_SERVICE_DOCUMENT_TARGETS
         .iter()
         .find(|(candidate, _)| *candidate == action)
         .map(|(_, document)| *document)
-        .ok_or_else(|| "caduceus-attendance-target-action-invalid".to_string())?;
+        .ok_or_else(|| CaduceusError::bad_request("caduceus-attendance-target-action-invalid"))?;
     if document != canonical {
-        return Err("caduceus-attendance-target-document-invalid".to_string());
+        return Err(CaduceusError::bad_request("caduceus-attendance-target-document-invalid"));
     }
     let pin = body
         .pointer("/flags/exousia/pin")
@@ -237,7 +238,7 @@ fn agent_target(body: &Value) -> Result<(String, String, String, String), String
         .filter(|value| {
             !value.is_empty() && value.len() <= 512 && *value != crate::gate::ADMINISTRATIVE_PIN_REDACTED
         })
-        .ok_or_else(|| "exousia-pin-required".to_string())?;
+        .ok_or_else(|| CaduceusError::unauthorized("exousia-pin-required"))?;
     Ok((
         document.to_string(),
         service.to_string(),
@@ -246,7 +247,7 @@ fn agent_target(body: &Value) -> Result<(String, String, String, String), String
     ))
 }
 
-pub fn open_request_json(body: &Value, origin: Option<&str>) -> Result<Value, String> {
+pub fn open_request_json(body: &Value, origin: Option<&str>) -> Result<Value, CaduceusError> {
     if body.get("schema").and_then(Value::as_str) == Some("caduceus.staff.v1") {
         let (document, service, action, pin) = agent_target(body)?;
         if !pin_matches(&pin)? {
@@ -255,7 +256,7 @@ pub fn open_request_json(body: &Value, origin: Option<&str>) -> Result<Value, St
         let now = Instant::now();
         let mut guard = state()
             .lock()
-            .map_err(|_| "caduceus-attendance-unavailable".to_string())?;
+            .map_err(|_| CaduceusError::unavailable("caduceus-attendance-unavailable"))?;
         evict_expired(&mut guard.current, now);
         let attendance = mint_attendance();
         guard.current.insert(
@@ -279,7 +280,7 @@ pub fn open_request_json(body: &Value, origin: Option<&str>) -> Result<Value, St
     }
 }
 
-pub fn validate_json(body: &Value) -> Result<Value, String> {
+pub fn validate_json(body: &Value) -> Result<Value, CaduceusError> {
     // Validation is observation only: background transport must not renew human activity.
     // Only touch_json advances last_touch.
     let attendance = text(body, "attendance")?;
@@ -287,7 +288,7 @@ pub fn validate_json(body: &Value) -> Result<Value, String> {
     let document_incarnation = text(body, "documentIncarnation")?;
     let mut guard = state()
         .lock()
-        .map_err(|_| "caduceus-attendance-unavailable".to_string())?;
+        .map_err(|_| CaduceusError::unavailable("caduceus-attendance-unavailable"))?;
     evict_expired(&mut guard.current, Instant::now());
     let Some(current) = guard.current.get(&attendance) else {
         return Ok(envelope(false, "caduceus-attendance-not-current"));
@@ -301,14 +302,14 @@ pub fn validate_json(body: &Value) -> Result<Value, String> {
     Ok(envelope(true, "none"))
 }
 
-pub fn touch_json(body: &Value) -> Result<Value, String> {
+pub fn touch_json(body: &Value) -> Result<Value, CaduceusError> {
     let attendance = text(body, "attendance")?;
     let document_id = text(body, "documentId")?;
     let document_incarnation = text(body, "documentIncarnation")?;
     let now = Instant::now();
     let mut guard = state()
         .lock()
-        .map_err(|_| "caduceus-attendance-unavailable".to_string())?;
+        .map_err(|_| CaduceusError::unavailable("caduceus-attendance-unavailable"))?;
     evict_expired(&mut guard.current, now);
     let Some(current) = guard.current.get_mut(&attendance) else {
         return Ok(envelope(false, "caduceus-attendance-not-current"));
@@ -323,16 +324,16 @@ pub fn touch_json(body: &Value) -> Result<Value, String> {
     Ok(envelope(true, "none"))
 }
 
-pub fn change_pin_json(body: &Value) -> Result<Value, String> {
+pub fn change_pin_json(body: &Value) -> Result<Value, CaduceusError> {
     let document_id = text(body, "documentId")?;
     let document_incarnation = text(body, "documentIncarnation")?;
     let attendance = text(body, "attendance")?;
-    let current_pin = text(body, "currentPin").map_err(|_| "exousia-pin-required".to_string())?;
-    let new_pin = text(body, "newPin").map_err(|_| "exousia-pin-new-required".to_string())?;
+    let current_pin = text(body, "currentPin").map_err(|_| CaduceusError::unauthorized("exousia-pin-required"))?;
+    let new_pin = text(body, "newPin").map_err(|_| CaduceusError::bad_request("exousia-pin-new-required"))?;
     let now = Instant::now();
     let mut guard = state()
         .lock()
-        .map_err(|_| "caduceus-attendance-unavailable".to_string())?;
+        .map_err(|_| CaduceusError::unavailable("caduceus-attendance-unavailable"))?;
     evict_expired(&mut guard.current, now);
     let Some(current) = guard.current.get(&attendance) else {
         return Ok(envelope(false, "caduceus-attendance-not-current"));
@@ -357,38 +358,38 @@ pub fn change_pin_json(body: &Value) -> Result<Value, String> {
     Ok(envelope(true, "none"))
 }
 
-fn provisioned_default_pin() -> Result<String, String> {
+fn provisioned_default_pin() -> Result<String, CaduceusError> {
     let path = crate::shared::config::path("/etc/appliance/config.factory");
-    let text = fs::read_to_string(path).map_err(|_| PIN_DEFAULT_RESET_FAILED.to_string())?;
+    let text = fs::read_to_string(path).map_err(|_| CaduceusError::unavailable(PIN_DEFAULT_RESET_FAILED))?;
     let document: Value =
-        serde_json::from_str(&text).map_err(|_| PIN_DEFAULT_RESET_FAILED.to_string())?;
+        serde_json::from_str(&text).map_err(|_| CaduceusError::unavailable(PIN_DEFAULT_RESET_FAILED))?;
     document
         .pointer("/global/admin/pin")
         .and_then(Value::as_str)
         .filter(|pin| !pin.is_empty() && pin.len() <= 512)
         .map(str::to_string)
-        .ok_or_else(|| PIN_DEFAULT_RESET_FAILED.to_string())
+        .ok_or_else(|| CaduceusError::unavailable(PIN_DEFAULT_RESET_FAILED))
 }
 
-pub fn reset_default_pin_json(_body: &Value) -> Result<Value, String> {
+pub fn reset_default_pin_json(_body: &Value) -> Result<Value, CaduceusError> {
     // The request shape remains; the provisioned factory seat is the only reset value.
     let default_pin = provisioned_default_pin()?;
     let mut guard = state()
         .lock()
-        .map_err(|_| "caduceus-attendance-unavailable".to_string())?;
+        .map_err(|_| CaduceusError::unavailable("caduceus-attendance-unavailable"))?;
     crate::shared::config::set_json("global.admin.pin", Value::String(default_pin))
-        .map_err(|_| PIN_DEFAULT_RESET_FAILED.to_string())?;
+        .map_err(|_| CaduceusError::unavailable(PIN_DEFAULT_RESET_FAILED))?;
     guard.current.clear();
     Ok(envelope(true, "none"))
 }
 
-pub fn invalidate_json(body: &Value) -> Result<Value, String> {
+pub fn invalidate_json(body: &Value) -> Result<Value, CaduceusError> {
     let attendance = text(body, "attendance")?;
     let document_id = text(body, "documentId")?;
     let document_incarnation = text(body, "documentIncarnation")?;
     let mut guard = state()
         .lock()
-        .map_err(|_| "caduceus-attendance-unavailable".to_string())?;
+        .map_err(|_| CaduceusError::unavailable("caduceus-attendance-unavailable"))?;
     evict_expired(&mut guard.current, Instant::now());
     let Some(current) = guard.current.get(&attendance) else {
         return Ok(envelope(false, "caduceus-attendance-not-current"));
@@ -424,7 +425,7 @@ pub fn admits_target(
     })
 }
 
-pub fn posture_json() -> Result<Value, String> {
+pub fn posture_json() -> Result<Value, CaduceusError> {
     let bound = configured_pin().is_ok();
     let posture = if bound { "BOUND" } else { "UNBOUND" };
     Ok(json!({

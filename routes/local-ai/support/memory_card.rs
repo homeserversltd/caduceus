@@ -218,7 +218,7 @@ fn staff(verb: &str, args: Value) -> Result<Value, Failure> {
         &json!({"args":args}),
         Duration::from_secs(30),
     )
-    .map_err(|signal| unavailable(&signal))?;
+    .map_err(|signal| unavailable(signal.wire_message()))?;
     let payload = crossing
         .get("receiptPayload")
         .cloned()

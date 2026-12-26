@@ -181,7 +181,9 @@ pub(super) async fn history_http(
 
 pub(super) async fn pulse_http(
 ) -> Result<axum::Json<Value>, (axum::http::StatusCode, axum::Json<ApiErrorBody>)> {
-    gated_json(STATS_COMMAND, crate::stats::request_model_lane_pulse).await
+    gated_json(STATS_COMMAND, || {
+        crate::stats::request_model_lane_pulse().map_err(crate::gate::legacy_read_error)
+    }).await
 }
 
 pub fn register(router: axum::Router) -> axum::Router {

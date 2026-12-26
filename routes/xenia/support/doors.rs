@@ -337,7 +337,7 @@ pub async fn run(Path(id): Path<String>, body: Body) -> Reply {
         ];
         let mut value = crate::gate::snake::run_launcher(&argv, &envelope, Duration::from_secs(30))
             .map_err(|error| {
-                let message = match error.as_str() {
+                let message = match error.signal() {
                     "xenos-run-timeout" => "xenos-run-timeout",
                     "xenos-launcher-absent" => "xenos-launcher-absent",
                     _ => "xenos-launcher-refused",

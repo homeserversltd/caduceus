@@ -28,7 +28,7 @@ async fn down_route(
         crate::gate::snake::crossing_path_with_timeout(CROSSING, &payload, TIMEOUT)
     })
     .await?;
-    let crossing = crossed.map_err(|signal| crate::gate::service_unavailable(COMMAND, &signal))?;
+    let crossing = crossed.map_err(|signal| crate::gate::service_unavailable(COMMAND, signal.wire_message()))?;
     let mut receipt = crossing.get("receiptPayload").cloned().ok_or_else(|| {
         crate::gate::service_unavailable(COMMAND, "caduceus-transmission-down-receipt-missing")
     })?;
