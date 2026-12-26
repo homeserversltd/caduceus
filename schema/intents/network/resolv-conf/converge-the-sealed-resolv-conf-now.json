@@ -2,19 +2,7 @@
   "schema": "caduceus.staff.v1",
   "intent": "network/resolv-conf/converge-the-sealed-resolv-conf-now",
   "payload": {
-    "fields": {
-      "search": {
-        "type": "string",
-        "meaning": "Expected resolver search value; defaults to the HomeServer value, home.arpa."
-      },
-      "nameservers": {
-        "type": "array",
-        "meaning": "Expected nameserver addresses in order; defaults to the HomeServer loopback resolver, 127.0.0.1.",
-        "items": {
-          "type": "string"
-        }
-      }
-    },
+    "fields": {},
     "required": []
   },
   "exousia": true,

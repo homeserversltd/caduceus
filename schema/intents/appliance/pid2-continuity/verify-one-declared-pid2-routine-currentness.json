@@ -3,14 +3,20 @@
   "intent": "appliance/pid2-continuity/verify-one-declared-pid2-routine-currentness",
   "payload": {
     "fields": {
-      "routine_path": {
+      "routine_name": {
         "type": "string",
-        "meaning": "Path of the declared PID 2 routine to inspect or converge.",
-        "minLength": 1
+        "meaning": "Name of the declared PID 2 routine. The stop resolves only /etc/appliance/routines/<routine_name>.json and requires a regular, non-symlink file owned by root:root; it never accepts a caller-supplied path.",
+        "enum": [
+          "routine-nas",
+          "routine-nas-backup",
+          "routine-vault-portals",
+          "routine-calibre-upload",
+          "routine-vpn"
+        ]
       }
     },
     "required": [
-      "routine_path"
+      "routine_name"
     ]
   },
   "exousia": false,
@@ -47,6 +53,7 @@
         "missing envelope kernel keys: timestamp",
         "pid2-routine-drifted",
         "pid2-routine-file-unreadable",
+        "pid2-routine-custody-invalid",
         "pid2-routine-invalid",
         "pid2-status-failed",
         "agathodaimon-stop-raised",
