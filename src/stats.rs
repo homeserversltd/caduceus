@@ -22,11 +22,8 @@ use std::{
 };
 
 #[cfg(leaf_storage_disk_census)]
-#[path = "disk_census.rs"]
 pub(crate) mod disk_census;
-#[path = "nas_drives.rs"]
 pub(crate) mod nas_drives;
-#[path = "disk_health.rs"]
 pub(crate) mod disk_health;
 
 const RAW_RETENTION_SECONDS: i64 = 3600;
@@ -60,9 +57,7 @@ static UPDATE_CHECK: OnceLock<Result<Mutex<Option<(i64, Value)>>, String>> = Onc
 const MODEL_LANE_PULSE_INTERVAL: u64 = 86_400;
 const MODEL_LANE_TIMEOUT: Duration = Duration::from_millis(400);
 
-#[path = "stats/indicators.rs"]
 pub(crate) mod indicators;
-#[path = "stats/hardware.rs"]
 mod hardware;
 
 #[derive(Clone, Copy, Debug)]

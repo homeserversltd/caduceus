@@ -1,9 +1,6 @@
 //! Native, independently cached blocks for the Coronatio indicator surface.
-#[path = "internet.rs"]
 pub(crate) mod internet;
-#[path = "../pid2/unit_state.rs"]
 pub(crate) mod unit_state;
-#[path = "unit_subscription.rs"]
 mod unit_subscription;
 
 use serde_json::{json, Value};
@@ -1731,7 +1728,6 @@ enum PortalDraft {
 }
 
 #[cfg(not(leaf_portals))]
-#[path = "../../routes/portals/index.rs"]
 mod portals_registry;
 #[cfg(leaf_portals)]
 use crate::routes::leaf_portals as portals_registry;

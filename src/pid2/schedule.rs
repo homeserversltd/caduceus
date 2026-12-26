@@ -4,7 +4,6 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
-#[path = "conductor.rs"]
 mod conductor;
 
 const SCHEMA: &str = "caduceus.pid2.schedule.v1";

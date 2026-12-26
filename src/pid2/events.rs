@@ -23,9 +23,7 @@ use zbus::{
     Connection, MatchRule, Message, MessageStream, Proxy,
 };
 
-#[path = "hermes_sense.rs"]
 pub(crate) mod hermes_sense;
-#[path = "kernel_senses.rs"]
 pub(super) mod kernel_senses;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
