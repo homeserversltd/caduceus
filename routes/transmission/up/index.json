@@ -1,1 +1,1 @@
-{"namespace":"transmission/up","admittance":"open","flags":{},"serve":[{"snake":"transmission/up","verb":["transmission","up"]}],"commands":["transmission up"],"needs":["transmission"]}
+{"namespace":"transmission/up","http_method":"POST","administrative":true,"admittance":"open","flags":{},"serve":[{"snake":"transmission/up","verb":["transmission","up"]}],"commands":["transmission up"],"needs":["transmission"]}
