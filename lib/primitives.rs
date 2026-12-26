@@ -56,7 +56,8 @@ fn update_headline() -> serde_json::Value {
     } else if outcome.and_then(Value::as_str) == Some("failed") {
         ("failed", "Last update failed".to_string())
     } else if let Some(count) = waiting.filter(|count| *count > 0) {
-        ("waiting", format!("{count} updates waiting"))
+        let noun = if count == 1 { "update" } else { "updates" };
+        ("waiting", format!("{count} {noun} waiting"))
     } else {
         ("current", "Up to date".to_string())
     };

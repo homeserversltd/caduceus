@@ -64,14 +64,18 @@ struct InstalledState {
     essential: bool,
     protected_field: bool,
     important: bool,
+    pre_depends: String,
     depends: String,
+    provides: String,
     architecture: String,
+    multi_arch: String,
 }
+
+type InstalledStates = HashMap<String, Vec<InstalledState>>;
 
 impl InstalledState {
     fn is_installed(&self) -> bool {
         self.status.split_whitespace().last() == Some("installed")
-            && self.status.split_whitespace().next() == Some("install")
     }
 
     fn is_config_only(&self) -> bool {
@@ -523,11 +527,11 @@ fn read_candidates() -> HashMap<String, Candidate> {
     candidates
 }
 
-fn read_installed_states() -> (HashMap<String, InstalledState>, bool) {
+fn read_installed_states() -> (InstalledStates, bool) {
     let Ok(reader) = File::open(STATUS_PATH).map(BufReader::new) else {
         return (HashMap::new(), false);
     };
-    let mut states = HashMap::new();
+    let mut states = InstalledStates::new();
     let mut interrupted = false;
     if visit_control_paragraphs(reader, |fields| {
         let name = text_field(&fields, "Package");
@@ -543,8 +547,11 @@ fn read_installed_states() -> (HashMap<String, InstalledState>, bool) {
             essential: bool_yes(&text_field(&fields, "Essential")),
             protected_field: bool_yes(&text_field(&fields, "Protected")),
             important: bool_yes(&text_field(&fields, "Important")),
+            pre_depends: text_field(&fields, "Pre-Depends"),
             depends: text_field(&fields, "Depends"),
+            provides: text_field(&fields, "Provides"),
             architecture: text_field(&fields, "Architecture"),
+            multi_arch: text_field(&fields, "Multi-Arch"),
         };
         let actual = state.status.split_whitespace().last().unwrap_or_default();
         if matches!(
@@ -557,7 +564,7 @@ fn read_installed_states() -> (HashMap<String, InstalledState>, bool) {
         ) {
             interrupted = true;
         }
-        states.insert(name, state);
+        states.entry(name).or_default().push(state);
     })
     .is_err()
     {
@@ -982,7 +989,7 @@ fn protection(
     name: &str,
     spine: &HashSet<&str>,
     kernel: Option<&str>,
-) -> (bool, Option<String>, bool) {
+) -> (Option<&'static str>, bool) {
     let priority = candidate
         .map(|value| value.priority.as_str())
         .filter(|value| !value.is_empty())
@@ -994,44 +1001,199 @@ fn protection(
         || candidate.is_some_and(|value| value.protected);
     let important_field = state.is_some_and(|value| value.important)
         || candidate.is_some_and(|value| value.important);
-    let core_priority = matches!(
-        priority.to_ascii_lowercase().as_str(),
-        "required" | "important" | "standard"
-    );
+    let core_priority = ["required", "important", "standard"]
+        .iter()
+        .any(|value| priority.eq_ignore_ascii_case(value));
     let reason = if essential {
-        Some("essential".to_owned())
+        Some("essential")
     } else if protected_field {
-        Some("protected".to_owned())
+        Some("protected")
     } else if important_field {
-        Some("important".to_owned())
-    } else if priority.eq_ignore_ascii_case("required") {
-        Some("priority-required".to_owned())
+        Some("important")
+    } else if priority.eq_ignore_ascii_case("required")
+        || state.is_some_and(|value| value.priority.eq_ignore_ascii_case("required"))
+    {
+        Some("priority-required")
     } else if kernel == Some(name) {
-        Some("running-kernel".to_owned())
+        Some("running-kernel")
     } else if spine.contains(name) {
-        Some("os-desktop-spine".to_owned())
+        Some("os-desktop-spine")
     } else {
         None
     };
     let core = reason.is_some() || core_priority;
-    (reason.is_some(), reason, core)
+    (reason, core)
+}
+
+fn dependency_name(token: &str) -> &str {
+    let end = token
+        .find(|ch: char| {
+            !(ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '+' | '.' | '-'))
+        })
+        .unwrap_or(token.len());
+    &token[..end]
 }
 
 fn parse_dependency_names(raw: &str) -> Vec<String> {
     let mut result = Vec::new();
     for alternative in raw.split([',', '|']) {
-        let token = alternative.trim_start();
-        let name: String = token
-            .chars()
-            .take_while(|ch| {
-                ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '+' | '.' | '-')
-            })
-            .collect();
-        if !name.is_empty() && !result.contains(&name) {
-            result.push(name);
+        let name = dependency_name(alternative.trim_start());
+        if !name.is_empty() && !result.iter().any(|existing| existing == name) {
+            result.push(name.to_owned());
         }
     }
     result
+}
+
+fn version_constraint(clause: &str) -> Option<(&str, &str)> {
+    let (_, rest) = clause.split_once('(')?;
+    let (constraint, _) = rest.split_once(')')?;
+    let constraint = constraint.trim();
+    let end = constraint.find(|ch| !matches!(ch, '<' | '=' | '>'))?;
+    let (op, version) = constraint.split_at(end);
+    Some((op, version.trim()))
+}
+
+fn satisfies_version(constraint: Option<(&str, &str)>, version: Option<&str>) -> bool {
+    let Some((op, required)) = constraint else {
+        return true;
+    };
+    let Some(order) = version.map(|version| version_cmp(version, required)) else {
+        return false;
+    };
+    match op {
+        "<<" => order.is_lt(),
+        "<=" => order.is_le(),
+        "=" => order.is_eq(),
+        ">=" => order.is_ge(),
+        ">>" => order.is_gt(),
+        _ => false,
+    }
+}
+
+fn native_debian_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "x86" => "i386",
+        "aarch64" => "arm64",
+        "powerpc64" if cfg!(target_endian = "little") => "ppc64el",
+        arch => arch,
+    }
+}
+
+fn package_arch(state: &InstalledState) -> &str {
+    match state.architecture.as_str() {
+        "all" | "" => native_debian_arch(),
+        arch => arch,
+    }
+}
+
+fn installed_satisfiers<'a>(
+    clause: &str,
+    parent_arch: &str,
+    installed: &'a InstalledStates,
+    providers: &HashMap<&str, Vec<Provider<'a>>>,
+    matches: &mut Vec<(&'a str, &'a InstalledState)>,
+) {
+    let name = dependency_name(clause);
+    if name.is_empty() {
+        return;
+    }
+    let qualifier = clause[name.len()..].strip_prefix(':').and_then(|tail| {
+        tail.split(|ch: char| ch.is_whitespace() || ch == '(').next()
+    });
+    let constraint = version_constraint(clause);
+    let eligible = |target: &InstalledState, version| {
+        let arch = package_arch(target);
+        let matches_arch = match qualifier {
+            Some("any") => target.multi_arch == "allowed",
+            Some("native") => arch == native_debian_arch(),
+            Some(required) => arch == required,
+            None => arch == parent_arch || target.multi_arch == "foreign",
+        };
+        matches_arch && satisfies_version(constraint, version)
+    };
+    if let Some((package, variants)) = installed.get_key_value(name) {
+        if let Some(target) = variants
+            .iter()
+            .filter(|target| target.is_installed() && eligible(target, Some(&target.version)))
+            .min_by_key(|target| {
+                let arch = package_arch(target);
+                (arch != parent_arch, arch != native_debian_arch(), arch)
+            })
+        {
+            matches.push((package, target));
+            return;
+        }
+    }
+    if let Some(options) = providers.get(name) {
+        // A virtual name has no recorded provider binding in dpkg status.
+        matches.extend(options.iter().filter_map(|&(package, target, version)| {
+            eligible(target, version).then_some((package, target))
+        }));
+    }
+}
+
+type Provider<'a> = (&'a str, &'a InstalledState, Option<&'a str>);
+
+fn spine_closure<'a>(
+    installed: &'a InstalledStates,
+    candidates: &HashMap<String, Candidate>,
+    spine: &HashSet<&str>,
+    kernel: Option<&str>,
+) -> HashMap<&'a str, &'static str> {
+    let mut protected = HashMap::new();
+    let mut seen = HashSet::new();
+    let mut pending = Vec::new();
+    let mut providers: HashMap<&str, Vec<Provider<'a>>> = HashMap::new();
+    for (name, variants) in installed {
+        for state in variants.iter().filter(|state| state.is_installed()) {
+            let entry = (name.as_str(), state);
+            if let (Some(reason), _) = protection(Some(state), candidates.get(name), name, spine, kernel)
+            {
+                protected.insert(entry.0, reason);
+                if seen.insert((entry.0, state.architecture.as_str())) {
+                    pending.push(state);
+                }
+            }
+            for clause in state.provides.split(',').map(str::trim) {
+                let alias = dependency_name(clause);
+                if !alias.is_empty() {
+                    let version = version_constraint(clause)
+                        .filter(|(op, _)| *op == "=")
+                        .map(|(_, version)| version);
+                    providers
+                        .entry(alias)
+                        .or_default()
+                        .push((entry.0, state, version));
+                }
+            }
+        }
+    }
+
+    let mut matches = Vec::new();
+    while let Some(state) = pending.pop() {
+        // A comma starts a new required group. Within each group, take the first
+        // installed satisfiable term, not every package named after a pipe.
+        for group in [&state.pre_depends, &state.depends]
+            .into_iter()
+            .flat_map(|raw| raw.split(','))
+        {
+            for clause in group.split('|').map(str::trim) {
+                installed_satisfiers(clause, package_arch(state), installed, &providers, &mut matches);
+                if !matches.is_empty() {
+                    break;
+                }
+            }
+            for (package, target) in matches.drain(..) {
+                if seen.insert((package, target.architecture.as_str())) {
+                    protected.entry(package).or_insert("os-spine-dependency");
+                    pending.push(target);
+                }
+            }
+        }
+    }
+    protected
 }
 
 fn run_read_only_autoremove() -> HashSet<String> {
@@ -1072,9 +1234,7 @@ fn run_read_only_autoremove() -> HashSet<String> {
     names
 }
 
-fn desktop_infos(
-    installed: &HashMap<String, InstalledState>,
-) -> HashMap<String, (String, String, String, Option<String>)> {
+fn desktop_infos(installed: &InstalledStates) -> HashMap<String, (String, String, String, Option<String>)> {
     let mut owners: HashMap<String, String> = HashMap::new();
     if let Ok(read_dir) = fs::read_dir("/var/lib/dpkg/info") {
         for entry in read_dir.flatten() {
@@ -1089,7 +1249,7 @@ fn desktop_infos(
             let package = stem.split(':').next().unwrap_or(stem);
             if !installed
                 .get(package)
-                .is_some_and(InstalledState::is_installed)
+                .is_some_and(|states| states.iter().any(InstalledState::is_installed))
             {
                 continue;
             }
@@ -1116,7 +1276,7 @@ fn desktop_infos(
         };
         if !installed
             .get(package)
-            .is_some_and(InstalledState::is_installed)
+            .is_some_and(|states| states.iter().any(InstalledState::is_installed))
         {
             continue;
         }
@@ -1219,6 +1379,7 @@ fn build_catalog() -> Result<Catalog, ()> {
     let profile = read_profile();
     let spine = spine_set(&profile);
     let kernel = running_kernel_package();
+    let protected_spine = spine_closure(&installed, &candidates, &spine, kernel.as_deref());
     let mut orphan_names = run_read_only_autoremove();
     orphan_names.retain(|name| !spine.contains(name.as_str()) && kernel.as_deref() != Some(name));
     let desktop_fallback = desktop_infos(&installed);
@@ -1228,18 +1389,26 @@ fn build_catalog() -> Result<Catalog, ()> {
     let mut packages = Vec::with_capacity(names.len());
     for name in names {
         let candidate = candidates.get(&name);
-        let state = installed.get(&name);
+        let variants = installed.get(&name);
+        let state = variants.and_then(|states| {
+            states
+                .iter()
+                .rev()
+                .find(|state| state.is_installed())
+                .or_else(|| states.last())
+        });
         let app = appstream.get(&name).cloned().unwrap_or_default();
         let desktop = desktop_fallback.get(&name);
         let status = state.map(|value| value.status.clone()).unwrap_or_default();
         let status_version = state.map(|value| value.version.clone()).unwrap_or_default();
         let installed_now = state.is_some_and(InstalledState::is_installed);
         let config_only = state.is_some_and(InstalledState::is_config_only);
-        let (protected, protected_reason, core) =
-            protection(state, candidate, &name, &spine, kernel.as_deref());
+        let (direct_reason, core) = protection(state, candidate, &name, &spine, kernel.as_deref());
+        let protected_reason = direct_reason.or_else(|| protected_spine.get(name.as_str()).copied());
+        let protected = protected_reason.is_some();
         let tier = if config_only {
             "configs"
-        } else if installed_now && core {
+        } else if installed_now && (core || protected) {
             "core"
         } else if installed_now && orphan_names.contains(&name) {
             "orphans"
@@ -1373,7 +1542,7 @@ fn build_catalog() -> Result<Catalog, ()> {
             icon_name,
             is_app,
             protected,
-            protected_reason,
+            protected_reason: protected_reason.map(str::to_owned),
             tier: tier.to_owned(),
             lower_name,
             lower_display_name,
@@ -1399,11 +1568,12 @@ fn build_catalog() -> Result<Catalog, ()> {
     }
 
     let mut required_by: HashMap<String, Vec<String>> = HashMap::new();
-    for (dependent, state) in &installed {
-        if !state.is_installed() {
-            continue;
-        }
-        for dependency in parse_dependency_names(&state.depends) {
+    for (dependent, variants) in &installed {
+        for dependency in variants
+            .iter()
+            .filter(|state| state.is_installed())
+            .flat_map(|state| parse_dependency_names(&state.depends))
+        {
             required_by
                 .entry(dependency)
                 .or_default()
