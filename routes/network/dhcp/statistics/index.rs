@@ -2,9 +2,10 @@
 pub const NAMESPACE: &str = "network/dhcp/statistics";
 
 
-use axum::{response::Json, Router};
-use serde_json::Value;
 use crate::gate::ApiErrorBody;
+use crate::routes::network_read_route;
+use axum::{http::StatusCode, response::Json, Router};
+use serde_json::Value;
 
 async fn dhcp_statistics_read_route() -> Result<(StatusCode, Json<Value>), (StatusCode, Json<ApiErrorBody>)> {
     network_read_route("network dhcp statistics").await

@@ -1,3 +1,4 @@
+use crate::routes::profile_routes;
 use crate::shared::policy;
 use axum::{http::StatusCode, Json, Router};
 use serde_json::{json, Value};

@@ -1,4 +1,5 @@
 // Firewall staff command, crossed through its stops network/firewall/*.
+use crate::gate::document_attendance_admits;
 use serde_json::Value;
 
 fn firewall_stop(action: Option<&str>) -> Option<(&'static str, &'static [&'static str])> {

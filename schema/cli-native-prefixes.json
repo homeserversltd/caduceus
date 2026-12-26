@@ -1,0 +1,84 @@
+[
+  {
+    "prefixes": [
+      "carapace",
+      "cert bundle create",
+      "cert bundle-export",
+      "cert ensure-root",
+      "cert issue-leaf",
+      "cert refresh-root",
+      "cert status",
+      "cert trust-fetch",
+      "cert trust-install",
+      "config get",
+      "config patch",
+      "config path",
+      "config set",
+      "config show",
+      "disk census",
+      "health",
+      "help",
+      "hyalos",
+      "identity show",
+      "logs read",
+      "network device",
+      "network dhcp",
+      "network dns",
+      "network status",
+      "profile module toggle",
+      "profile show",
+      "profile sources reseed",
+      "serve",
+      "staff actuators",
+      "staff crossings",
+      "staff status",
+      "storage categories scan",
+      "sync now",
+      "sync status",
+      "update check",
+      "update now",
+      "update service status",
+      "update service toggle",
+      "update status"
+    ]
+  },
+  {
+    "cfg": "leaf_portals_admit",
+    "prefixes": [
+      "cert apply",
+      "cert apply-nginx",
+      "cert constituent-lock",
+      "cert portal-admit",
+      "cert portal-retire"
+    ]
+  },
+  {
+    "cfg": "any(leaf_settings_appearance, leaf_settings_datetime, leaf_settings_default_apps, leaf_settings_display, leaf_settings_input, leaf_settings_notifications, leaf_settings_pin, leaf_settings_sound, leaf_settings_ssh)",
+    "prefixes": ["settings"]
+  },
+  {
+    "cfg": "leaf_time",
+    "prefixes": ["time ensure-ntp", "time resolve", "time set-timezone", "time state"]
+  },
+  {
+    "cfg": "any(leaf_display_projector_power, leaf_display_projector_products, leaf_display_projector_scan)",
+    "prefixes": [
+      "pjlink catalog import",
+      "pjlink devices",
+      "pjlink known add",
+      "pjlink known remove",
+      "pjlink known-products",
+      "pjlink power set",
+      "pjlink power status",
+      "pjlink scan"
+    ]
+  },
+  {
+    "cfg": "leaf_update_module",
+    "prefixes": ["update module"]
+  },
+  {
+    "cfg": "leaf_local_ai_query",
+    "prefixes": ["local-ai runtime status", "local-ai runtime update"]
+  }
+]

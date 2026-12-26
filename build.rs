@@ -567,133 +567,47 @@ fn cfg_expression_is_active(expression: &str, active_cfgs: &BTreeSet<String>) ->
     active_cfgs.contains(expression)
 }
 
-fn native_guard_values(guard: &str, binding: &str) -> BTreeSet<String> {
-    let mut values = BTreeSet::new();
-    let mut offset = 0usize;
-    while let Some(relative) = guard[offset..].find("==") {
-        let operator = offset + relative;
-        let left = guard[..operator].trim_end();
-        let name_start = left
-            .char_indices()
-            .rev()
-            .take_while(|(_, character)| character.is_ascii_alphanumeric() || *character == '_')
-            .last()
-            .map(|(index, _)| index)
-            .unwrap_or(left.len());
-        let name = &left[name_start..];
-        let before_name = left[..name_start].chars().next_back();
-        let mut right = operator + 2;
-        while guard.as_bytes().get(right).is_some_and(u8::is_ascii_whitespace) {
-            right += 1;
-        }
-        if name == binding
-            && !before_name.is_some_and(|character| character.is_ascii_alphanumeric() || character == '_')
-            && guard.as_bytes().get(right) == Some(&b'"')
-        {
-            let mut end = right + 1;
-            let mut escaped = false;
-            while let Some(byte) = guard.as_bytes().get(end) {
-                if *byte == b'"' && !escaped {
-                    end += 1;
-                    break;
-                }
-                if *byte == b'\\' && !escaped {
-                    escaped = true;
-                } else {
-                    escaped = false;
-                }
-                end += 1;
-            }
-            if let Ok(value) = serde_json::from_str::<String>(&guard[right..end]) {
-                values.insert(value);
-            }
-        }
-        offset = operator + 2;
-    }
-    values
+fn read_build_table(path: &str) -> String {
+    println!("cargo:rerun-if-changed={path}");
+    fs::read_to_string(path).unwrap_or_else(|error| panic!("{path}: {error}"))
 }
 
-fn native_cli_dispatch_paths(source: &str, active_cfgs: &BTreeSet<String>) -> BTreeSet<String> {
-    let marker = "match args.as_slice() {";
-    let start = source
-        .find(marker)
-        .expect("CLI callable projection requires its live args dispatch match");
-    let mut paths = BTreeSet::new();
-    let mut pending_cfg = String::new();
-    let mut lines = source[start + marker.len()..].lines().peekable();
-    while let Some(line) = lines.next() {
-        let indent = line.chars().take_while(|character| *character == ' ').count();
-        let trimmed = line.trim();
-        if indent == 8 && trimmed.starts_with("_ =>") {
-            break;
-        }
-        if indent == 8 && trimmed.starts_with("#[cfg(") {
-            pending_cfg.push_str(trimmed.strip_prefix("#[cfg(").unwrap_or(trimmed));
-            while !pending_cfg.contains(")]" ) {
-                let Some(next) = lines.next() else {
-                    panic!("unterminated cfg on live CLI dispatch arm");
-                };
-                pending_cfg.push_str(next.trim());
+fn selected_native_cli_prefixes(active_cfgs: &BTreeSet<String>) -> BTreeSet<String> {
+    // These are the guarded legacy dispatch prefixes in routes/cli.rs, not
+    // commands or HTTP doors. The resolved profile still selects commands.
+    let path = "schema/cli-native-prefixes.json";
+    let groups: Vec<serde_json::Map<String, serde_json::Value>> =
+        serde_json::from_str(&read_build_table(path))
+            .unwrap_or_else(|error| panic!("{path}: {error}"));
+    let mut active = BTreeSet::new();
+    for (index, mut group) in groups.into_iter().enumerate() {
+        let cfg = group.remove("cfg");
+        let prefixes: Vec<String> = group
+            .remove("prefixes")
+            .and_then(|value| serde_json::from_value(value).ok())
+            .filter(|prefixes: &Vec<String>| !prefixes.is_empty())
+            .unwrap_or_else(|| panic!("{path}: group {index} needs a nonempty string prefix list"));
+        assert!(group.is_empty(), "{path}: unknown field in group {index}");
+        let enabled = cfg.as_ref().is_none_or(|value| {
+            let expression = value
+                .as_str()
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| panic!("{path}: invalid cfg in group {index}"));
+            cfg_expression_is_active(expression, active_cfgs)
+        });
+        for prefix in prefixes {
+            assert!(
+                prefix
+                    .split(' ')
+                    .all(|word| !word.is_empty() && !word.contains(char::is_whitespace)),
+                "{path}: invalid command prefix {prefix:?} in group {index}"
+            );
+            if enabled {
+                active.insert(prefix);
             }
-            if let Some(end) = pending_cfg.find(")]" ) {
-                pending_cfg.truncate(end);
-            }
-            continue;
-        }
-        if indent != 8 || !trimmed.starts_with('[') {
-            if !trimmed.is_empty() && indent == 8 {
-                pending_cfg.clear();
-            }
-            continue;
-        }
-        let mut arm = trimmed.to_owned();
-        while !arm.contains("=>") {
-            let Some(next) = lines.next() else {
-                panic!("unterminated live CLI dispatch arm");
-            };
-            arm.push(' ');
-            arm.push_str(next.trim());
-        }
-        let Some((head, _)) = arm.split_once("=>") else { continue };
-        let cfg_active = pending_cfg.is_empty() || cfg_expression_is_active(&pending_cfg, active_cfgs);
-        pending_cfg.clear();
-        if !cfg_active {
-            continue;
-        }
-        let Some(guard_at) = head.find(" if ") else { continue };
-        let pattern = &head[..guard_at];
-        let guard = &head[guard_at + 4..];
-        let Some(open) = pattern.find('[') else { continue };
-        let Some(close) = pattern[open + 1..].find(']').map(|index| open + 1 + index) else { continue };
-        let bindings = pattern[open + 1..close]
-            .split(',')
-            .map(str::trim)
-            .collect::<Vec<_>>();
-        let mut prefixes = vec![Vec::<String>::new()];
-        for binding in bindings {
-            if binding.contains('@') || binding == ".." || binding.is_empty() {
-                break;
-            }
-            let values = native_guard_values(guard, binding);
-            if values.is_empty() {
-                break;
-            }
-            prefixes = prefixes
-                .into_iter()
-                .flat_map(|prefix| {
-                    values.iter().map(move |value| {
-                        let mut next = prefix.clone();
-                        next.push(value.clone());
-                        next
-                    })
-                })
-                .collect();
-        }
-        for prefix in prefixes.into_iter().filter(|prefix| !prefix.is_empty()) {
-            paths.insert(prefix.join(" "));
         }
     }
-    paths
+    active
 }
 
 fn main() {
@@ -1564,73 +1478,7 @@ fn main() {
         if registration != HttpRegistration::Handwritten {
             continue;
         }
-        let source_text =
-            fs::read_to_string(format!("routes/{path}")).expect("leaf source readable");
-        let mut prelude = String::from("#[allow(unused_imports)] use super::*; ");
-        if source_text.contains("HeaderMap")
-            && !source_text.contains("use axum::http::{HeaderMap")
-            && !source_text.contains("http::{HeaderMap")
-        {
-            prelude.push_str("#[allow(unused_imports)] use axum::http::HeaderMap; ");
-        }
-        if source_text.contains("StatusCode")
-            && !source_text.contains("http::StatusCode")
-            && !source_text.contains("http::{HeaderMap, StatusCode")
-        {
-            prelude.push_str("#[allow(unused_imports)] use axum::http::StatusCode; ");
-        }
-        if source_text.contains("OriginalUri")
-            && !source_text.contains("extract::{Json, OriginalUri")
-            && !source_text.contains("extract::OriginalUri")
-        {
-            prelude.push_str("#[allow(unused_imports)] use axum::extract::OriginalUri; ");
-        }
-        if (source_text.contains("Path<")
-            || source_text
-                .lines()
-                .any(|line| line.contains("Path(") && !line.contains("Path::new(")))
-            && !source_text.contains("extract::Path")
-            && !source_text.contains("extract::{Json, Path")
-            && !source_text.contains("extract::{ConnectInfo, Json, OriginalUri, Path")
-        {
-            prelude.push_str("#[allow(unused_imports)] use axum::extract::Path; ");
-        }
-        if source_text.contains("Method") && !source_text.contains("http::Method") {
-            prelude.push_str("#[allow(unused_imports)] use axum::http::Method; ");
-        }
-        if source_text.contains("#[derive(Deserialize)]")
-            && !source_text.contains("use serde::Deserialize")
-        {
-            prelude.push_str("#[allow(unused_imports)] use serde::Deserialize; ");
-        }
-        if source_text.contains("policy::")
-            && !source_text
-                .lines()
-                .any(|line| line.contains("use crate::shared") && line.contains("policy"))
-        {
-            prelude.push_str("#[allow(unused_imports)] use crate::shared::policy; ");
-        }
-        for name in [
-            "api_error",
-            "api_error_signal",
-            "document_attendance_admits",
-            "mutation_status",
-            "gated_json",
-        ] {
-            if source_text.contains(name)
-                && !source_text
-                    .lines()
-                    .any(|line| line.contains("use crate::gate") && line.contains(name))
-            {
-                prelude.push_str(&format!("#[allow(unused_imports)] use crate::gate::{name}; "));
-            }
-        }
-        if source_text.contains("network_read_route(")
-            && !source_text.contains("async fn network_read_route")
-        {
-            prelude.push_str("#[allow(unused_imports)] use crate::routes::network_read_route; ");
-        }
-        modules.push_str(&format!("#[allow(non_snake_case)] pub mod {ident} {{ {prelude} include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/routes/{path}\")); }}\n"));
+        modules.push_str(&format!("#[allow(non_snake_case)] pub mod {ident} {{ include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/routes/{path}\")); }}\n"));
     }
     modules.push_str(&format!(
         "pub const SELECTED_LEAF_MODULES: &[&str] = &[{}];\n",
@@ -1691,9 +1539,7 @@ fn main() {
     let mut callable_native_cli_paths = BTreeSet::new();
     let mut active_cli_cfgs: BTreeSet<String> = selected.iter().map(|name| module_ident(name)).collect();
     active_cli_cfgs.extend(active.sclerites.iter().map(|feature| feature_cfg_ident(feature)));
-    println!("cargo:rerun-if-changed=routes/cli.rs");
-    let cli_source = fs::read_to_string("routes/cli.rs").expect("CLI dispatch source must be readable");
-    let native_dispatch_paths = native_cli_dispatch_paths(&cli_source, &active_cli_cfgs);
+    let native_dispatch_paths = selected_native_cli_prefixes(&active_cli_cfgs);
     for command in &active.commands {
         if native_dispatch_paths.iter().any(|prefix| {
             command == prefix || command.strip_prefix(prefix).is_some_and(|rest| rest.starts_with(' '))
@@ -1728,31 +1574,33 @@ fn main() {
     ));
     fs::write(Path::new(&out_dir).join("selected_leaves.rs"), modules)
         .expect("generated selected leaves writable");
-    // The enumerable registry is the sole source of valid Rust serve primitives.
-    let registry_source =
-        fs::read_to_string("lib/primitives.rs").expect("primitive registry must be readable");
-    let registry = registry_source
-        .lines()
-        .filter_map(|line| {
-            line.trim()
-                .strip_prefix("\"")
-                .and_then(|v| v.strip_suffix("\","))
-        })
-        .collect::<Vec<_>>();
-    for entry in walk_json_leaves(Path::new("routes")) {
+    // One registry supplies both build-time validation and runtime membership.
+    let path = "schema/rust-primitives.json";
+    let registry: Vec<String> = serde_json::from_str(&read_build_table(path))
+        .unwrap_or_else(|error| panic!("{path}: {error}"));
+    let names: BTreeSet<&str> = registry.iter().map(String::as_str).collect();
+    assert!(
+        !names.is_empty() && !names.contains("") && names.len() == registry.len(),
+        "{path}: primitive names must be nonempty and unique"
+    );
+    for entry in &leaf_entries {
         for stage_group in ["serve", "rescue", "finally"] {
-        if let Some(serve) = entry.get(stage_group).and_then(serde_json::Value::as_array) {
-            for step in serve {
-                if let Some(name) = step.get("rust").and_then(serde_json::Value::as_str) {
-                    assert!(
-                        registry.contains(&name),
-                        "dangling route Rust primitive: {name}"
-                    );
+            if let Some(stages) = entry.get(stage_group).and_then(serde_json::Value::as_array) {
+                for step in stages {
+                    if let Some(name) = step.get("rust").and_then(serde_json::Value::as_str) {
+                        assert!(names.contains(name), "dangling route Rust primitive: {name}");
+                    }
                 }
             }
         }
-        }
     }
+    let mut primitive_source = String::from("pub const RUST_PRIMITIVES: &[&str] = &[\n");
+    for name in &registry {
+        primitive_source.push_str(&format!("    {},\n", rust_string(name)));
+    }
+    primitive_source.push_str("];\n");
+    fs::write(Path::new(&out_dir).join("rust_primitives.rs"), primitive_source)
+        .expect("generated Rust primitive registry writable");
     // Validate declared snake bands only when a local shelf is supplied.
     if let Ok(sbin) = env::var("CADUCEUS_SBIN_PATH") {
         let shelf = Path::new(&sbin);
