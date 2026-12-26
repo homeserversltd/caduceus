@@ -25,8 +25,19 @@ const DEFAULT_SEARCH_LIMIT: usize = 80;
 const MAX_INSTALLED_LIMIT: usize = 500;
 const DEFAULT_INSTALLED_LIMIT: usize = 200;
 
-const COMMON_SPINE: &str = "sway swaybg swayidle waybar dunst wofi fuzzel sddm sddm-theme-maldives xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk xdg-desktop-portal-kde xdg-user-dirs desktop-file-utils appstream apt-config-icons pipewire wireplumber pipewire-pulse pipewire-alsa rtkit alsa-utils bluez blueman network-manager network-manager-gnome gir1.2-gtk-4.0 gir1.2-adw-1 libgtk-4-1 libadwaita-1-0 libgtk-3-bin libglib2.0-bin libnotify-bin python3-gi breeze breeze-icon-theme breeze-cursor-theme breeze-gtk-theme kde-style-breeze plasma-integration qt6-wayland kwallet6 polkit-kde-agent-1 power-profiles-daemon openssh-server openssl ca-certificates curl git sudo python3 python3-apt apt apt-utils dpkg systemd systemd-sysv systemd-timesyncd udev dbus dbus-bin dbus-user-session xwayland xfsprogs rsync util-linux procps wayvnc wl-clipboard wtype autotiling playerctl libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 libva2 libva-drm2 intel-media-va-driver-non-free grub-efi-amd64 grub-pc grub2-common initramfs-tools locales zsh bash";
-const HOMESI_SPINE: &str = "nginx nftables avahi-daemon wsdd2 smartmontools python3-yaml fontconfig fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji";
+const COMMON_SPINE: &str = "sway swaybg swayidle waybar dunst wofi fuzzel sddm sddm-theme-maldives xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk xdg-desktop-portal-kde xdg-user-dirs desktop-file-utils appstream apt-config-icons pipewire wireplumber pipewire-pulse pipewire-alsa rtkit alsa-utils bluez blueman network-manager network-manager-gnome gir1.2-gtk-4.0 gir1.2-adw-1 libgtk-4-1 libadwaita-1-0 libgtk-3-bin libglib2.0-bin libnotify-bin python3-gi breeze breeze-icon-theme breeze-cursor-theme breeze-gtk-theme kde-style-breeze plasma-integration qt6-wayland kwallet6 polkit-kde-agent-1 power-profiles-daemon openssh-server openssl ca-certificates curl git sudo python3 python3-apt apt apt-utils dpkg systemd systemd-sysv systemd-timesyncd udev dbus dbus-bin dbus-user-session xwayland xfsprogs rsync util-linux procps wayvnc wl-clipboard wtype autotiling playerctl libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 libva2 libva-drm2 intel-media-va-driver-non-free grub-efi-amd64 grub-pc grub2-common initramfs-tools locales zsh bash \
+    at-spi2-core gir1.2-atspi-2.0 busybox atuin bat btop eza fastfetch grim slurp satty swappy kitty tailscale \
+    firmware-intel-graphics firmware-amd-graphics firmware-iwlwifi firmware-realtek firmware-mediatek \
+    intel-microcode amd64-microcode";
+// These factory packages are shared by HomeTV and HomeSI, but not by Specula.
+const HOMETV_HOMESI_SPINE: &str = "nftables avahi-daemon fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji";
+const HOMETV_SPINE: &str = "chromium mpv moonlight-qt dolphin gwenview kate kcalc okular konsole ark \
+    libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 fonts-noto-extra \
+    fonts-font-awesome fonts-liberation fonts-cantarell vulkan-tools vainfo foot jq ripgrep fd-find \
+    fzf tmux nano less unzip zip p7zip-full zstd cryptsetup lvm2 efibootmgr dmidecode pciutils usbutils \
+    lshw ethtool iproute2 iputils-ping dnsutils net-tools wget gnupg openssh-client avahi-utils libnss-mdns \
+    chrony zram-tools";
+const HOMESI_SPINE: &str = "nginx wsdd2 smartmontools python3-yaml fontconfig";
 
 static CATALOG: OnceLock<RwLock<Option<CachedCatalog>>> = OnceLock::new();
 
@@ -969,8 +980,13 @@ fn spine_set(profile: &str) -> HashSet<&'static str> {
     if matches!(profile, "hometv" | "homesi" | "specula") {
         set.extend(COMMON_SPINE.split_ascii_whitespace());
     }
-    if profile == "homesi" {
-        set.extend(HOMESI_SPINE.split_ascii_whitespace());
+    if matches!(profile, "hometv" | "homesi") {
+        set.extend(HOMETV_HOMESI_SPINE.split_ascii_whitespace());
+    }
+    match profile {
+        "hometv" => set.extend(HOMETV_SPINE.split_ascii_whitespace()),
+        "homesi" => set.extend(HOMESI_SPINE.split_ascii_whitespace()),
+        _ => {}
     }
     set
 }
