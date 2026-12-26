@@ -262,7 +262,10 @@ pub(crate) fn existing_db() -> Option<&'static Mutex<Connection>> {
 }
 
 fn open_db_once() -> Result<Connection, String> {
-    let path = db_path();
+    open_db_at(&db_path())
+}
+
+pub(crate) fn open_db_at(path: &std::path::Path) -> Result<Connection, String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }

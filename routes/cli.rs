@@ -1,19 +1,3 @@
-pub fn show() -> i32 {
-    println!("caduceus 0.1.0 — Hermes public staff on this appliance");
-    println!();
-    println!("Operator aliases (deployable-owned shell shortcuts):");
-    println!("  sync              caduceus sync now");
-    println!("  sync-no-restart   caduceus sync now --no-restart");
-    println!("  update            caduceus update now");
-    println!("  update-check      caduceus update status");
-    println!("  health            caduceus health");
-    println!("  disk-census       caduceus disk census");
-    println!();
-    println!("Caduceus routes to Harmonia; Harmonia converges profile state.");
-    println!("Private tooling stays off the appliance.");
-    0
-}
-
 #[cfg(any(
     leaf_display_projector_power,
     leaf_display_projector_products,
@@ -155,14 +139,11 @@ where
     }
     // Legacy dispatch remains below; the declaration pass is admission only.
     match args.as_slice() {
-        [] => {
-            print_help();
-            0
-        }
+        [] => print_help(),
         [domain, profile, flag] if domain == "carapace" && flag == "--tree" => {
             crate::routes::profile_routes::show_tree(profile)
         }
-        [domain] if domain == "help" => { let result = show(); print_help(); result },
+        [domain] if domain == "help" => print_help(),
         [domain, verb] if domain == "identity" && verb == "show" => identity::show(),
         [domain, verb] if domain == "profile" && verb == "show" => profile::show(),
         [domain, object, verb, rest @ ..]
@@ -1271,8 +1252,7 @@ fn canonical_help_prefix(args: &[String]) -> Vec<String> {
 fn help_request(args: &[String]) -> Option<i32> {
     let help_at = args.iter().position(|arg| arg == "--help" || arg == "-h")?;
     if help_at == 0 {
-        print_help();
-        return Some(0);
+        return Some(print_help());
     }
     let prefix = canonical_help_prefix(&args[..help_at]);
     let root = callable_cli_prefixes();
@@ -1315,10 +1295,13 @@ fn callable_intermediate_refusal(args: &[String]) -> Option<i32> {
     Some(2)
 }
 
-fn print_help() {
+fn print_help() -> i32 {
     let root = callable_cli_prefixes();
     let children = callable_children(&root);
-    println!("caduceus");
+    println!("caduceus {} — inspect and control this appliance", env!("CARGO_PKG_VERSION"));
     println!("Callable children: {}", children.join(", "));
-    println!("Use `caduceus <child> --help` for a command branch.");
+    if let Some(child) = children.iter().find(|child| child.as_str() != "help") {
+        println!("Try: caduceus {child} --help");
+    }
+    0
 }

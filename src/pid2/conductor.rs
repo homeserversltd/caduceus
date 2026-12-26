@@ -2,7 +2,9 @@
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
-fn remaining(deadline: Instant) -> Duration { deadline.saturating_duration_since(Instant::now()) }
+fn remaining(deadline: Instant) -> Duration {
+    deadline.saturating_duration_since(Instant::now())
+}
 
 #[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
 pub(super) use crate::routes::leaf_ruyi::road::BOX_SYNC_PUSH_LIMIT as COLLECT_LIMIT;
@@ -11,20 +13,39 @@ pub(super) const COLLECT_LIMIT: Duration = Duration::ZERO;
 
 // External diagnostics are projected to a bounded signal, never an error body.
 fn signal(value: Option<&str>, fallback: &'static str, secret: Option<&str>) -> String {
-    value.filter(|s| (1..=64).contains(&s.len())
-        && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        && *s != "none" && !secret.is_some_and(|pin| !pin.is_empty() && s.contains(pin)))
-        .unwrap_or(fallback).to_owned()
+    value
+        .filter(|s| {
+            (1..=64).contains(&s.len())
+                && s.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                && *s != "none"
+                && !secret.is_some_and(|pin| !pin.is_empty() && s.contains(pin))
+        })
+        .unwrap_or(fallback)
+        .to_owned()
 }
 
 pub(super) fn export(deadline: Instant) -> Option<String> {
     let left = remaining(deadline);
-    if left.is_zero() { return Some("no-time-remaining".into()); }
-    match crate::gate::snake::schedule_crossing("storage/backup/forgejo/nas-export", &json!({"wait":true}), left) {
+    if left.is_zero() {
+        return Some("no-time-remaining".into());
+    }
+    match crate::gate::snake::schedule_crossing(
+        "storage/backup/forgejo/nas-export",
+        &json!({"wait":true}),
+        left,
+    ) {
         Ok(answer) => {
             let payload = answer.get("receiptPayload").unwrap_or(&Value::Null);
-            if answer["ok"] == true && payload["ok"] == true && payload["status"] == "done" { None }
-            else { Some(signal(payload.get("firstMissingSignal").and_then(Value::as_str), "forgejo-nas-export-run-failed", None)) }
+            if answer["ok"] == true && payload["ok"] == true && payload["status"] == "done" {
+                None
+            } else {
+                Some(signal(
+                    payload.get("firstMissingSignal").and_then(Value::as_str),
+                    "forgejo-nas-export-run-failed",
+                    None,
+                ))
+            }
         }
         Err(_) => Some("forgejo-nas-export-run-failed".into()),
     }
@@ -46,32 +67,50 @@ mod collection {
         deadline: Instant,
         future: impl Future<Output = T> + Send + 'static,
     ) -> Option<T> {
-        if remaining(deadline).is_zero() { return None; }
+        if remaining(deadline).is_zero() {
+            return None;
+        }
         let (send, receive) = mpsc::sync_channel(1);
-        let task = runtime.spawn(async move { let _ = send.send(future.await); });
+        let task = runtime.spawn(async move {
+            let _ = send.send(future.await);
+        });
         match receive.recv_timeout(remaining(deadline)) {
             Ok(result) => Some(result),
-            Err(_) => { task.abort(); None }
+            Err(_) => {
+                task.abort();
+                None
+            }
         }
     }
 
     struct InletPin(Vec<u8>);
     impl Drop for InletPin {
         fn drop(&mut self) {
-            for byte in &mut self.0 { unsafe { std::ptr::write_volatile(byte, 0) }; }
+            for byte in &mut self.0 {
+                unsafe { std::ptr::write_volatile(byte, 0) };
+            }
             std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
         }
     }
 
     fn inlet_pin(mac: &str, inlet: &str, deadline: Instant) -> Option<InletPin> {
         let left = remaining(deadline).min(Duration::from_secs(30));
-        if left.is_zero() { return None; }
+        if left.is_zero() {
+            return None;
+        }
         let mut crossing = crate::gate::snake::crossing_path_with_timeout(
-            "storage/backup/pin-inlet/export", &json!({"name":inlet}), left,
-        ).ok()?;
-        if crossing["ok"] != true { return None; }
+            "storage/backup/pin-inlet/export",
+            &json!({"name":inlet}),
+            left,
+        )
+        .ok()?;
+        if crossing["ok"] != true {
+            return None;
+        }
         let mut result = crossing.as_object_mut()?.remove("receiptPayload")?;
-        if result["ok"] != true || result["username"].as_str() != Some(mac) { return None; }
+        if result["ok"] != true || result["username"].as_str() != Some(mac) {
+            return None;
+        }
         match result.as_object_mut()?.remove("password")? {
             Value::String(pin) if !pin.is_empty() => Some(InletPin(pin.into_bytes())),
             _ => None,
@@ -103,12 +142,18 @@ mod collection {
 
     async fn push(mac: String, inlet: String, deadline: Instant) -> Outcome {
         let identity = mac.clone();
-        let Ok(Some(pin)) = tokio::task::spawn_blocking(move || inlet_pin(&identity, &inlet, deadline)).await else {
+        let Ok(Some(pin)) =
+            tokio::task::spawn_blocking(move || inlet_pin(&identity, &inlet, deadline)).await
+        else {
             return ("skipped", "pin-inlet-missing");
         };
         let timeout_ms = remaining(deadline).as_millis() as u64;
-        if timeout_ms == 0 { return ("skipped", "timeout"); }
-        let Ok(text) = std::str::from_utf8(&pin.0) else { return FAILED; };
+        if timeout_ms == 0 {
+            return ("skipped", "timeout");
+        }
+        let Ok(text) = std::str::from_utf8(&pin.0) else {
+            return FAILED;
+        };
         let request = json!({"schema":leaf_schema::row_schema(),"target":mac,"thing":road::BOX_SYNC_PUSH_ACT,
             "flags":{"exousia":{"pin":text}},"payload":{"timeout_ms":timeout_ms}});
         let response = road::post_value(request).await;
@@ -118,42 +163,67 @@ mod collection {
             Err((_, axum::Json(error))) => return outcome(&error.first_missing_signal),
         };
         let entry = &reply["answers"][0];
-        if !status.is_success() || reply["thing"] != road::BOX_SYNC_PUSH_ACT || entry["mac"] != mac { return FAILED; }
+        if !status.is_success() || reply["thing"] != road::BOX_SYNC_PUSH_ACT || entry["mac"] != mac
+        {
+            return FAILED;
+        }
         if let Some(signal) = entry["signal"].as_str().filter(|s| *s != "none") {
             return outcome(signal);
         }
-        let Some(receipt) = entry.pointer("/answer/answers/0/answer")
-            .filter(|value| leaf_schema::bound(value, road::BOX_SYNC_PUSH_STOP)) else {
+        let Some(receipt) = entry
+            .pointer("/answer/answers/0/answer")
+            .filter(|value| leaf_schema::bound(value, road::BOX_SYNC_PUSH_STOP))
+        else {
             return FAILED;
         };
-        if let Some(signal) = receipt["firstMissingSignal"].as_str().filter(|s| *s != "none") {
+        if let Some(signal) = receipt["firstMissingSignal"]
+            .as_str()
+            .filter(|s| *s != "none")
+        {
             return outcome(signal);
         }
         if entry["proven"] == true
-            && entry["peerStatus"].as_u64().is_some_and(|status| (200..300).contains(&status))
-            && receipt["ok"] == true && receipt["outcome"] == "ok" && receipt["converged"] != false
-        { ("ok", "none") } else { FAILED }
+            && entry["peerStatus"]
+                .as_u64()
+                .is_some_and(|status| (200..300).contains(&status))
+            && receipt["ok"] == true
+            && receipt["outcome"] == "ok"
+            && receipt["converged"] != false
+        {
+            ("ok", "none")
+        } else {
+            FAILED
+        }
     }
 
     pub(super) fn run(until: Instant) {
-        let Ok(runtime) = Handle::try_current() else { return; };
+        let Ok(runtime) = Handle::try_current() else {
+            return;
+        };
         let Some(Ok(Ok(pairs))) = wait(&runtime, until, async {
             tokio::task::spawn_blocking(pair::conductor_pairs).await
-        }) else { return; };
+        }) else {
+            return;
+        };
         // Do not export an inlet if a mixed-version seat lacks this ACT.
         let declared = leaf_schema::declaration(leaf_schema::row_schema())
             .and_then(|seat| seat.pointer("/fields/thing/declared_names"))
             .and_then(Value::as_array)
             .is_some_and(|names| names.iter().any(|name| name == road::BOX_SYNC_PUSH_ACT));
         for pair in pairs {
-            if remaining(until).is_zero() { break; }
+            if remaining(until).is_zero() {
+                break;
+            }
             let started = Instant::now();
-            let (outcome, signal) = match (declared, pair.inlet_name.filter(|name| !name.is_empty())) {
-                (false, _) => ("skipped", "thing-undeclared"),
-                (true, None) => ("skipped", "pin-inlet-missing"),
-                (true, Some(inlet)) => wait(&runtime, until, push(pair.mac.clone(), inlet, until))
-                    .unwrap_or(("skipped", "timeout")),
-            };
+            let (outcome, signal) =
+                match (declared, pair.inlet_name.filter(|name| !name.is_empty())) {
+                    (false, _) => ("skipped", "thing-undeclared"),
+                    (true, None) => ("skipped", "pin-inlet-missing"),
+                    (true, Some(inlet)) => {
+                        wait(&runtime, until, push(pair.mac.clone(), inlet, until))
+                            .unwrap_or(("skipped", "timeout"))
+                    }
+                };
             let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
             let deed = runtime.spawn_blocking(move || {
                 let hostname = pair.hostname;
@@ -176,7 +246,9 @@ mod collection {
 }
 
 #[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
-pub(super) fn collect(deadline: Instant) { collection::run(deadline); }
+pub(super) fn collect(deadline: Instant) {
+    collection::run(deadline);
+}
 
 #[cfg(not(all(leaf_storage_backup_pair, leaf_ruyi)))]
 pub(super) fn collect(_deadline: Instant) {}
@@ -185,7 +257,9 @@ pub(super) fn collect(_deadline: Instant) {}
 fn pull(mac: &str, inlet: Option<&str>, deadline: Instant) -> Result<(), String> {
     use crate::routes::leaf_storage_backup_pair as pair;
     let (seen, start, act_started) = pair::queue_pull(mac, inlet, deadline)?;
-    match pair::wait_report(mac, seen, start, act_started, deadline).map_err(|_| "backup-pair-unavailable".to_owned())? {
+    match pair::wait_report(mac, seen, start, act_started, deadline)
+        .map_err(|_| "backup-pair-unavailable".to_owned())?
+    {
         Some(report) if report.outcome == "ok" => Ok(()),
         Some(report) => Err(report.signal),
         None => Err("no-report".into()),
@@ -195,25 +269,31 @@ fn pull(mac: &str, inlet: Option<&str>, deadline: Instant) -> Result<(), String>
 #[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
 pub(super) fn has_backup_drive_pairs() -> Result<bool, String> {
     Ok(crate::routes::leaf_storage_backup_pair::conductor_pairs()?
-        .into_iter().any(|pair| pair.has_backup_drive))
+        .into_iter()
+        .any(|pair| pair.has_backup_drive))
 }
 
 #[cfg(not(all(leaf_storage_backup_pair, leaf_ruyi)))]
-pub(super) fn has_backup_drive_pairs() -> Result<bool, String> { Err("backup-pair-unavailable".into()) }
+pub(super) fn has_backup_drive_pairs() -> Result<bool, String> {
+    Err("backup-pair-unavailable".into())
+}
 
 #[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
 pub(super) fn boxes(deadline: Instant) -> Result<Option<String>, String> {
-    let pairs = crate::routes::leaf_storage_backup_pair::conductor_pairs().map_err(|_| "backup-pair-unavailable".to_owned())?;
+    let pairs = crate::routes::leaf_storage_backup_pair::conductor_pairs()
+        .map_err(|_| "backup-pair-unavailable".to_owned())?;
     let mut rows = Vec::with_capacity(pairs.len());
     for pair in pairs.into_iter().filter(|pair| pair.has_backup_drive) {
         let started = Instant::now();
         let result = pull(&pair.mac, pair.inlet_name.as_deref(), deadline);
-        rows.push((pair,result,started.elapsed()));
+        rows.push((pair, result, started.elapsed()));
     }
     let mut first_missed = None;
-    for (pair,result,duration) in rows {
+    for (pair, result, duration) in rows {
         let miss = result.as_ref().err().map(String::as_str);
-        if miss.is_some() && first_missed.is_none() { first_missed = Some(pair.mac.clone()); }
+        if miss.is_some() && first_missed.is_none() {
+            first_missed = Some(pair.mac.clone());
+        }
         let notified = tell(&pair.mac, &pair.hostname, miss);
         let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
             "organ":"backup-conduct", "kind":"deed", "ok":miss.is_none(), "message":"backup box conduct",
@@ -225,22 +305,32 @@ pub(super) fn boxes(deadline: Instant) -> Result<Option<String>, String> {
 }
 
 #[cfg(not(all(leaf_storage_backup_pair, leaf_ruyi)))]
-pub(super) fn boxes(_deadline: Instant) -> Result<Option<String>, String> { Err("backup-pair-unavailable".into()) }
+pub(super) fn boxes(_deadline: Instant) -> Result<Option<String>, String> {
+    Err("backup-pair-unavailable".into())
+}
 
 #[cfg(all(leaf_storage_backup_pair, leaf_ruyi, leaf_notifications))]
 fn tell(mac: &str, hostname: &str, miss: Option<&str>) -> bool {
     let id = format!("backup-box-missed:{mac}");
     if let Some(reason) = miss {
         // Bound the encoded row even for a pathological externally supplied hostname.
-        let name: String = hostname.chars().take(80).filter(|c| !c.is_control()).collect();
+        let name: String = hostname
+            .chars()
+            .take(80)
+            .filter(|c| !c.is_control())
+            .collect();
         let envelope = json!({"repost":true,"notification":{"id":id,"kind":"backup-box-missed","color":"amber",
             "title":format!("{name}'s backup drive missed last night's copy"),"body":format!("Backup signal: {reason}"),
             "actions":[{"label":"Dismiss","verb":"dismiss"}],
             "act":{"verb":"copy-now","label":"Copy now","target":{"mac":mac,"hostname":name}}}});
         crate::routes::leaf_notifications::post_update_check(envelope)
     } else {
-        crate::routes::leaf_notifications::clear_update_check(json!({"clear":true,"notification":{"id":id,"kind":"backup-box-missed"}}))
+        crate::routes::leaf_notifications::clear_update_check(
+            json!({"clear":true,"notification":{"id":id,"kind":"backup-box-missed"}}),
+        )
     }
 }
 #[cfg(all(leaf_storage_backup_pair, leaf_ruyi, not(leaf_notifications)))]
-fn tell(_mac: &str, _hostname: &str, _miss: Option<&str>) -> bool { false }
+fn tell(_mac: &str, _hostname: &str, _miss: Option<&str>) -> bool {
+    false
+}

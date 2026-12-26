@@ -6,13 +6,14 @@ use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 const INPUT_LIMIT: u64 = 1024 * 1024;
+const INPUT_TOO_LARGE: &str = "caduceus-cli-envelope-too-large";
 const RESPONSE_LIMIT: u64 = 32 * 1024 * 1024;
 
 fn input(required: bool) -> Result<Option<Vec<u8>>, String> {
     let mut bytes = Vec::new();
     io::stdin().take(INPUT_LIMIT + 1).read_to_end(&mut bytes)
         .map_err(|_| "caduceus-cli-stdin-unreadable".to_string())?;
-    if bytes.len() as u64 > INPUT_LIMIT { return Err("pid2-envelope-too-large".into()); }
+    if bytes.len() as u64 > INPUT_LIMIT { return Err(INPUT_TOO_LARGE.into()); }
     if bytes.is_empty() && !required { return Ok(None); }
     Ok(Some(bytes))
 }
@@ -160,7 +161,7 @@ pub(crate) fn one_name(namespace: &str, path: &str, declaration: &Value, exousia
             return input_refusal("caduceus-cli-stdin-unreadable", noun, verb, &walked, "input-read");
         }
         if raw.len() as u64 > INPUT_LIMIT {
-            return input_refusal("pid2-envelope-too-large", noun, verb, &walked, "input-read");
+            return input_refusal(INPUT_TOO_LARGE, noun, verb, &walked, "input-read");
         }
     }
     if !no_body {

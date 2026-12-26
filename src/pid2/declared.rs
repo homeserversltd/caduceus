@@ -79,7 +79,10 @@ pub(super) fn project(value: Value, seat: &Value) -> Value {
             None => Default::default(),
         }),
         Value::Array(array) => Value::Array(match seat.get("items") {
-            Some(item) => array.into_iter().map(|value| project(value, item)).collect(),
+            Some(item) => array
+                .into_iter()
+                .map(|value| project(value, item))
+                .collect(),
             None if fields.is_none() && allows_container(seat, "array") => array,
             None => Vec::new(),
         }),
