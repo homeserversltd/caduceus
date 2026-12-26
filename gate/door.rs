@@ -303,7 +303,12 @@ async fn handle_request(
         None => None,
     };
     let mut caller_headers = HeaderMap::new();
-    for name in ["x-caduceus-document", "x-caduceus-attendance"] {
+    for name in [
+        "x-caduceus-document",
+        "x-caduceus-document-incarnation",
+        "x-caduceus-attendance",
+        "origin",
+    ] {
         for value in parts.headers.get_all(name) {
             caller_headers.append(name, value.clone());
         }
