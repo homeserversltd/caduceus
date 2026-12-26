@@ -54,6 +54,14 @@ pub mod control_projector;
 pub use leaf_network_dns_status as control_resolver;
 #[path = "appliance/service/support/control_service/index.rs"]
 pub mod control_service;
+#[cfg(any(
+    leaf_appliance_service__colon_service_disable,
+    leaf_appliance_service__colon_service_enable,
+    leaf_appliance_service__colon_service_restart,
+    leaf_appliance_service__colon_service_start,
+    leaf_appliance_service__colon_service_status,
+    leaf_appliance_service__colon_service_stop
+))]
 #[path = "appliance/support.rs"]
 pub(crate) mod appliance_support;
 #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
@@ -69,6 +77,12 @@ pub(crate) mod config_support;
 pub mod gate_receipts;
 #[path = "log/support.rs"]
 pub(crate) mod log_support;
+#[cfg(any(
+    leaf_storage_backup_ledger,
+    leaf_storage_categories,
+    leaf_storage_categories_scan,
+    leaf_storage_nas_prefire
+))]
 #[path = "storage/support.rs"]
 pub(crate) mod storage_support;
 #[path = "update/support.rs"]
@@ -178,5 +192,11 @@ pub use write_appliance_log as hyalos;
 
 // Small CLI compatibility adapters retained at the leaf boundary.
 
+#[cfg(any(
+    leaf_appliance_restart,
+    leaf_settings_ssh_authorized_keys,
+    leaf_settings_ssh_config,
+    leaf_update_module
+))]
 #[path = "canopy.rs"]
 pub(crate) mod canopy;

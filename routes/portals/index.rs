@@ -1,18 +1,25 @@
 use crate::shared::config;
-use axum::extract::rejection::JsonRejection;
-use axum::extract::Path;
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use axum::Json;
-use serde_json::{json, Value};
+#[cfg(leaf_portals)]
+use axum::{
+    extract::{rejection::JsonRejection, Path},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
+#[cfg(leaf_portals)]
 use std::time::Instant;
 
 const SCHEMA: &str = "caduceus.portals.v2";
+const REGISTRY_INVALID: &str = "caduceus-portals-registry-invalid";
+const ENTRY_INVALID: &str = "caduceus-portals-entry-invalid";
+#[cfg(leaf_portals)]
 const HOMESERVER_PORTALS: &str = "tabs.portals.data.portals";
 const FACTORY_UNREADABLE: &str = "caduceus-portals-factory-unreadable";
 const FACTORY_INVALID: &str = "caduceus-portals-factory-invalid";
 
+#[cfg(leaf_portals)]
 fn homeserver_profile() -> bool {
     crate::routes::profile_routes::ACTIVE_PROFILE == "homeserver"
 }
@@ -32,6 +39,7 @@ fn name_slug(name: &str) -> String {
     slug
 }
 
+#[cfg(leaf_portals)]
 fn valid_slug(slug: &str) -> bool {
     !slug.is_empty() && name_slug(slug) == slug
 }
@@ -60,7 +68,7 @@ fn entry(value: &Value) -> Result<Value, String> {
     let mut object = value
         .as_object()
         .cloned()
-        .ok_or("caduceus-portals-entry-invalid")?;
+        .ok_or(ENTRY_INVALID)?;
     let seat =
         crate::routes::leaf_schema::declaration(SCHEMA).ok_or("caduceus-portals-schema-desync")?;
     let required = seat["forms"]["entry"]["required"]
@@ -86,7 +94,7 @@ fn entry(value: &Value) -> Result<Value, String> {
         object.entry(field).or_insert_with(|| default.clone());
     }
     if !object["description"].is_string() || !object["type"].is_string() {
-        return Err("caduceus-portals-entry-invalid".into());
+        return Err(ENTRY_INVALID.into());
     }
     if !object["services"]
         .as_array()
@@ -122,7 +130,7 @@ fn legacy_entry(value: &Value) -> Result<Value, String> {
     let mut object = value
         .as_object()
         .cloned()
-        .ok_or("caduceus-portals-entry-invalid")?;
+        .ok_or(ENTRY_INVALID)?;
     let name = object.remove("title").ok_or("caduceus-portals-name-invalid")?;
     let local_url = object.remove("url").ok_or("caduceus-portals-url-invalid")?;
     for field in ["slug", "kind", "health"] {
@@ -134,6 +142,11 @@ fn legacy_entry(value: &Value) -> Result<Value, String> {
     entry(&Value::Object(object))
 }
 
+fn entry_slug(value: &Value) -> Result<String, String> {
+    value.get("name").and_then(Value::as_str).map(name_slug)
+        .ok_or_else(|| "caduceus-portals-name-invalid".into())
+}
+
 fn registry(block: Option<&Value>) -> Result<Value, String> {
     let mut object = match block {
         None | Some(Value::Null) => {
@@ -141,10 +154,10 @@ fn registry(block: Option<&Value>) -> Result<Value, String> {
                 .ok_or("caduceus-portals-schema-desync")?;
             let factory = seat["storage"].get("factory_entry")
                 .ok_or("caduceus-portals-schema-desync")?;
-            json!({"entries":[factory]}).as_object().unwrap().clone()
+            Map::from_iter([("entries".into(), Value::Array(vec![factory.clone()]))])
         }
         Some(value) => value.as_object().cloned()
-            .ok_or("caduceus-portals-registry-invalid")?,
+            .ok_or(REGISTRY_INVALID)?,
     };
     let legacy = !object.contains_key("entries") && object.contains_key("tiles");
     if object.get("schema").is_some_and(|schema| {
@@ -156,12 +169,12 @@ fn registry(block: Option<&Value>) -> Result<Value, String> {
     }
     let raw = object.get(if legacy { "tiles" } else { "entries" })
         .and_then(Value::as_array)
-        .ok_or("caduceus-portals-registry-invalid")?;
+        .ok_or(REGISTRY_INVALID)?;
     let mut slugs = BTreeSet::new();
     let mut entries = Vec::with_capacity(raw.len());
     for value in raw {
         let checked = if legacy { legacy_entry(value)? } else { entry(value)? };
-        let slug = name_slug(checked["name"].as_str().unwrap());
+        let slug = entry_slug(&checked)?;
         if !slugs.insert(slug) {
             return Err("caduceus-portals-slug-duplicate".into());
         }
@@ -177,9 +190,23 @@ fn registry(block: Option<&Value>) -> Result<Value, String> {
 
 fn slugs(block: Option<&Value>) -> Result<BTreeSet<String>, String> {
     let value = registry(block)?;
-    Ok(value["entries"].as_array().unwrap().iter()
-        .map(|entry| name_slug(entry["name"].as_str().unwrap()))
-        .collect())
+    value.get("entries").and_then(Value::as_array).ok_or(REGISTRY_INVALID)?
+        .iter().map(entry_slug).collect()
+}
+
+fn registry_entries_mut(registry: &mut Value) -> Result<&mut Vec<Value>, String> {
+    registry.get_mut("entries").and_then(Value::as_array_mut)
+        .ok_or_else(|| REGISTRY_INVALID.into())
+}
+
+#[cfg(leaf_portals)]
+fn entry_index(entries: &[Value], slug: &str) -> Result<Option<usize>, String> {
+    for (index, entry) in entries.iter().enumerate() {
+        if entry_slug(entry)? == slug {
+            return Ok(Some(index));
+        }
+    }
+    Ok(None)
 }
 
 fn read_factory() -> Result<Option<Value>, &'static str> {
@@ -197,6 +224,7 @@ fn native_slugs() -> Result<BTreeSet<String>, String> {
         .or_else(|_| slugs(None))
 }
 
+#[cfg(leaf_portals)]
 fn homeserver_native_slugs() -> Result<BTreeSet<String>, String> {
     let birth = read_factory()?.ok_or(FACTORY_UNREADABLE)?;
     let entries = HOMESERVER_PORTALS
@@ -217,6 +245,7 @@ fn homeserver_native_slugs() -> Result<BTreeSet<String>, String> {
         .collect()
 }
 
+#[cfg(leaf_portals)]
 pub(crate) fn guard_native_portals(before: &Value, after: &Value) -> Result<(), String> {
     if homeserver_profile() {
         let before = HOMESERVER_PORTALS.split('.').try_fold(before, |v, key| v.get(key));
@@ -250,17 +279,19 @@ pub(crate) fn guard_native_portals(before: &Value, after: &Value) -> Result<(), 
 fn projection(block: Option<&Value>, changed: Option<bool>) -> Result<Value, String> {
     let mut value = registry(block)?;
     let native = native_slugs()?;
-    for entry in value["entries"].as_array_mut().unwrap() {
-        let slug = name_slug(entry["name"].as_str().unwrap());
-        entry["native"] = json!(native.contains(&slug));
-        entry["slug"] = json!(slug);
+    for entry in registry_entries_mut(&mut value)? {
+        let slug = entry_slug(entry)?;
+        let object = entry.as_object_mut().ok_or(ENTRY_INVALID)?;
+        object.insert("native".into(), Value::Bool(native.contains(&slug)));
+        object.insert("slug".into(), Value::String(slug));
     }
-    value["schema"] = json!(SCHEMA);
-    value["ok"] = json!(true);
+    let object = value.as_object_mut().ok_or(REGISTRY_INVALID)?;
+    object.insert("schema".into(), json!(SCHEMA));
+    object.insert("ok".into(), Value::Bool(true));
     if let Some(changed) = changed {
-        value["changed"] = json!(changed);
+        object.insert("changed".into(), Value::Bool(changed));
     } else {
-        value.as_object_mut().unwrap().remove("changed");
+        object.remove("changed");
     }
     if !crate::routes::leaf_schema::accepts(SCHEMA, &value) {
         return Err("caduceus-portals-schema-desync".into());
@@ -277,6 +308,7 @@ pub(crate) fn read() -> Result<Value, String> {
     }
 }
 
+#[cfg(leaf_portals)]
 fn homeserver_projection(mut entries: Vec<Value>, changed: Option<bool>) -> Result<Value, String> {
     for entry in &mut entries {
         if let Some(name) = entry.get("name").and_then(Value::as_str) {
@@ -294,14 +326,15 @@ fn homeserver_projection(mut entries: Vec<Value>, changed: Option<bool>) -> Resu
     Ok(reply)
 }
 
+#[cfg(leaf_portals)]
 fn read_door() -> Result<Value, String> {
     if !homeserver_profile() {
         return read();
     }
     let entries = match config::get_json(HOMESERVER_PORTALS) {
-        Ok(mut value) => match value["value"].take() {
-            Value::Array(entries) => entries,
-            _ => return Err("caduceus-portals-registry-invalid".into()),
+        Ok(mut value) => match value.get_mut("value").map(Value::take) {
+            Some(Value::Array(entries)) => entries,
+            _ => return Err(REGISTRY_INVALID.into()),
         },
         Err(signal) if signal == "caduceus-household-config-key-missing" => Vec::new(),
         Err(signal) => return Err(signal),
@@ -309,9 +342,10 @@ fn read_door() -> Result<Value, String> {
     homeserver_projection(entries, None)
 }
 
+#[cfg(leaf_portals)]
 fn upsert_homeserver(slug: &str, body: &Value, offered: Value, refuse_existing: bool) -> Result<Value, String> {
     // Check the response seat before touching the configuration.
-    let mut reply = homeserver_projection(Vec::new(), Some(false))?;
+    homeserver_projection(Vec::new(), Some(false))?;
     let (entries, changed) = config::update_array_entry_json(HOMESERVER_PORTALS, |entries| {
         let mut matches = entries.iter().enumerate().filter(|(_, value)| {
             value["name"].as_str().is_some_and(|name| name_slug(name) == slug)
@@ -325,27 +359,27 @@ fn upsert_homeserver(slug: &str, body: &Value, offered: Value, refuse_existing: 
         if matches.next().is_some() {
             return Err("caduceus-portals-slug-duplicate".into());
         }
-        let mut merged = existing.as_object().unwrap().clone();
+        let mut merged = existing.as_object().cloned().ok_or(ENTRY_INVALID)?;
         merged.remove("slug");
         // Defaults apply on append, not to omitted fields of a stored entry.
         merged.extend(
             offered
                 .as_object()
-                .unwrap()
+                .ok_or(ENTRY_INVALID)?
                 .iter()
                 .filter(|(key, _)| body.get(*key).is_some())
                 .map(|(key, value)| (key.clone(), value.clone())),
         );
         Ok((index, Value::Object(merged)))
     })?;
-    reply = homeserver_projection(entries, Some(changed))?;
-    Ok(reply)
+    homeserver_projection(entries, Some(changed))
 }
 
+#[cfg(leaf_portals)]
 fn upsert(slug: &str, body: Value, refuse_existing: bool) -> Result<Value, String> {
     // The central administrative gate removes its PIN, not additive entry fields.
     let offered = entry(&body)?;
-    if name_slug(offered["name"].as_str().unwrap()) != slug {
+    if entry_slug(&offered)? != slug {
         return Err("caduceus-portals-slug-mismatch".into());
     }
     if homeserver_profile() {
@@ -353,22 +387,21 @@ fn upsert(slug: &str, body: Value, refuse_existing: bool) -> Result<Value, Strin
     }
     let (block, changed) = config::update_block_json("portals", |current| {
         let mut block = registry(current)?;
-        let entries = block["entries"].as_array_mut().unwrap();
-        if let Some(existing) = entries
-            .iter_mut()
-            .find(|value| name_slug(value["name"].as_str().unwrap()) == slug)
-        {
+        let entries = registry_entries_mut(&mut block)?;
+        if let Some(index) = entry_index(entries, slug)? {
             if refuse_existing {
                 return Err("caduceus-portals-slug-exists".into());
             }
-            let mut merged = existing.as_object().unwrap().clone();
+            let existing = entries.get_mut(index).ok_or(REGISTRY_INVALID)?;
+            let mut merged = existing.as_object().cloned().ok_or(ENTRY_INVALID)?;
+            let offered = offered.as_object().ok_or(ENTRY_INVALID)?;
             // A missing optional PortalEntry value is absent, not the old value.
             for field in ["port", "remoteURL"] {
-                if !offered.as_object().unwrap().contains_key(field) {
+                if !offered.contains_key(field) {
                     merged.remove(field);
                 }
             }
-            merged.extend(offered.as_object().unwrap().clone());
+            merged.extend(offered.clone());
             *existing = entry(&Value::Object(merged))?;
         } else {
             entries.push(offered);
@@ -379,11 +412,12 @@ fn upsert(slug: &str, body: Value, refuse_existing: bool) -> Result<Value, Strin
     projection(block.as_ref(), Some(changed))
 }
 
+#[cfg(leaf_portals)]
 fn remove_homeserver(slug: &str) -> Result<Value, String> {
     if homeserver_native_slugs()?.contains(slug) {
         return Err("caduceus-portals-native-entry".into());
     }
-    let mut reply = homeserver_projection(Vec::new(), Some(false))?;
+    homeserver_projection(Vec::new(), Some(false))?;
     let (entries, changed) = config::remove_array_entry_json(HOMESERVER_PORTALS, |entries| {
         let mut matches = entries.iter().enumerate().filter(|(_, entry)| {
             entry["name"].as_str().is_some_and(|name| name_slug(name) == slug)
@@ -394,10 +428,10 @@ fn remove_homeserver(slug: &str) -> Result<Value, String> {
         }
         Ok(index)
     })?;
-    reply = homeserver_projection(entries, Some(changed))?;
-    Ok(reply)
+    homeserver_projection(entries, Some(changed))
 }
 
+#[cfg(leaf_portals)]
 fn remove(slug: &str) -> Result<Value, String> {
     if !valid_slug(slug) {
         return Err("caduceus-portals-slug-invalid".into());
@@ -410,17 +444,18 @@ fn remove(slug: &str) -> Result<Value, String> {
     }
     let (block, changed) = config::update_block_json("portals", |current| {
         let mut block = registry(current)?;
-        let entries = block["entries"].as_array_mut().unwrap();
-        if !entries.iter().any(|value| name_slug(value["name"].as_str().unwrap()) == slug) {
+        let entries = registry_entries_mut(&mut block)?;
+        let Some(index) = entry_index(entries, slug)? else {
             return Ok(current.cloned());
-        }
-        entries.retain(|value| name_slug(value["name"].as_str().unwrap()) != slug);
+        };
+        entries.remove(index);
         projection(Some(&block), Some(true))?;
         Ok(Some(block))
     })?;
     projection(block.as_ref(), Some(changed))
 }
 
+#[cfg(leaf_portals)]
 fn response(result: Result<Value, String>) -> Response {
     match result {
         Ok(value) => Json(value).into_response(),
@@ -455,6 +490,7 @@ fn response(result: Result<Value, String>) -> Response {
     }
 }
 
+#[cfg(leaf_portals)]
 fn deed(verb: &'static str, started: Instant, result: Result<Value, String>) -> Response {
     let signal = result.as_ref().err().map(String::as_str).unwrap_or("none");
     let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
@@ -472,6 +508,7 @@ fn deed(verb: &'static str, started: Instant, result: Result<Value, String>) -> 
 }
 
 // Match the crown's PortalEntry deserialization, including optional field types.
+#[cfg(leaf_portals)]
 #[derive(serde::Deserialize)]
 #[allow(dead_code)]
 struct FactoryPortal {
@@ -494,6 +531,7 @@ struct FactoryPortal {
     visible: bool,
 }
 
+#[cfg(leaf_portals)]
 fn factory_names() -> Value {
     match read_factory() {
         Ok(Some(birth)) => {
@@ -512,6 +550,7 @@ fn factory_names() -> Value {
     }
 }
 
+#[cfg(leaf_portals)]
 pub(crate) async fn factory_names_named() -> Response {
     match crate::gate::blocking_task("factory portal names", factory_names).await {
         Ok(value) => Json(value).into_response(),
@@ -519,6 +558,7 @@ pub(crate) async fn factory_names_named() -> Response {
     }
 }
 
+#[cfg(leaf_portals)]
 pub(crate) async fn read_named() -> Response {
     match crate::gate::blocking_task("portals read", read_door).await {
         Ok(result) => response(result),
@@ -526,6 +566,7 @@ pub(crate) async fn read_named() -> Response {
     }
 }
 
+#[cfg(leaf_portals)]
 pub(crate) async fn put_named(slug: String, body: Result<Value, ()>, started: Instant) -> Response {
     let body = match body {
         Ok(body) => body,
@@ -537,6 +578,7 @@ pub(crate) async fn put_named(slug: String, body: Result<Value, ()>, started: In
     }
 }
 
+#[cfg(leaf_portals)]
 pub(crate) async fn add_named(body: Result<Value, ()>, started: Instant) -> Response {
     let body = match body {
         Ok(body) => body,
@@ -551,6 +593,7 @@ pub(crate) async fn add_named(body: Result<Value, ()>, started: Instant) -> Resp
     }
 }
 
+#[cfg(leaf_portals)]
 pub(crate) async fn delete_named(slug: String) -> Response {
     let started = Instant::now();
     match crate::gate::blocking_task("portals delete", move || remove(&slug)).await {
@@ -559,19 +602,23 @@ pub(crate) async fn delete_named(slug: String) -> Response {
     }
 }
 
+#[cfg(leaf_portals)]
 async fn get() -> Response {
     read_named().await
 }
 
+#[cfg(leaf_portals)]
 async fn put(Path(slug): Path<String>, body: Result<Json<Value>, JsonRejection>) -> Response {
     let started = Instant::now();
     put_named(slug, body.map(|Json(value)| value).map_err(|_| ()), started).await
 }
 
+#[cfg(leaf_portals)]
 async fn delete(Path(slug): Path<String>) -> Response {
     delete_named(slug).await
 }
 
+#[cfg(leaf_portals)]
 pub fn register(router: axum::Router) -> axum::Router {
     router
         .route("/api/v1/portals", axum::routing::get(get))

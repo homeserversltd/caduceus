@@ -1,5 +1,5 @@
 use serde_json::{json, Map, Value};
-use std::{collections::HashSet, io::{Read, Write}, os::unix::process::CommandExt, process::{Command, Stdio}, time::{Duration, Instant}};
+use std::{collections::{HashMap, HashSet}, io::{Read, Write}, os::unix::process::CommandExt, process::{Command, Stdio}, time::{Duration, Instant}};
 
 const LIMIT: usize = 1024 * 1024;
 const INPUT_LIMIT: usize = 64 * 1024;
@@ -25,16 +25,33 @@ fn collect_secrets(value: &Value, secrets: &mut HashSet<String>) {
         _ => {}
     }
 }
+fn scrub_text(text: &str, secrets: &[String]) -> String {
+    secrets.iter().fold(text.to_owned(), |v, secret| v.replace(secret, REDACTED))
+}
+
 fn scrub(value: &Value, secrets: &[String]) -> Value {
     match value {
-        Value::String(s) => Value::String(secrets.iter().fold(s.clone(), |v, secret| v.replace(secret, REDACTED))),
+        Value::String(s) => Value::String(scrub_text(s, secrets)),
         Value::Array(a) => Value::Array(a.iter().map(|v| scrub(v, secrets)).collect()),
         Value::Object(o) => {
             let mut out = Map::new();
-            for (k, v) in o {
-                let mut key = scrub(&json!(k), secrets).as_str().unwrap_or("").to_owned();
-                let marker = (0xe000..0xf8ff).filter_map(char::from_u32).find(|c| secrets.iter().all(|s| !s.contains(*c))).unwrap_or('_');
-                while out.contains_key(&key) { key.push(marker); }
+            let keys: Vec<_> = o.keys().map(|k| scrub_text(k, secrets)).collect();
+            // Reserve plain redacted keys so a suffix never displaces another field.
+            let reserved: HashSet<_> = keys.iter().map(String::as_str).collect();
+            let mut ordinals = HashMap::new();
+            for ((k, v), base) in o.iter().zip(&keys) {
+                let key = if out.contains_key(base) {
+                    let next = ordinals.entry(base.as_str()).or_insert(2_usize);
+                    loop {
+                        let candidate = format!("{base}[redacted#{next}]");
+                        *next += 1;
+                        if !reserved.contains(candidate.as_str()) && !out.contains_key(&candidate) {
+                            break candidate;
+                        }
+                    }
+                } else {
+                    base.clone()
+                };
                 out.insert(key, if secret_name(k) { json!(REDACTED) } else { scrub(v, secrets) });
             }
             Value::Object(out)
@@ -115,7 +132,8 @@ fn finish(verb: &str, mut result: Value, payload: &Value, backend: Option<&Value
     result["final_receipt"] = json!({"ok":result["ok"], "firstMissingSignal":result["firstMissingSignal"]});
     let mut secret_set = HashSet::new(); collect_secrets(payload, &mut secret_set);
     if let Some(backend) = backend { collect_secrets(backend, &mut secret_set); }
-    let mut secrets: Vec<_> = secret_set.into_iter().collect(); secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    let mut secrets: Vec<_> = secret_set.into_iter().collect();
+    secrets.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     let mut envelope = crate::gate::snake::crossing_envelope(&format!("keyman/{verb}"), payload);
     envelope["version"] = json!(env!("CARGO_PKG_VERSION"));
     envelope["timestamp"] = json!(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));

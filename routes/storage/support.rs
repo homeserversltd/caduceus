@@ -1,13 +1,16 @@
-use crate::gate::{
-    administrative_admits, api_error, api_error_signal, ApiErrorBody,
-};
+#[cfg(leaf_storage_categories_scan)]
+use crate::gate::api_error;
+#[cfg(any(leaf_storage_categories, leaf_storage_categories_scan))]
+use crate::gate::{administrative_admits, api_error_signal, ApiErrorBody};
+#[cfg(any(leaf_storage_categories, leaf_storage_categories_scan))]
 use crate::storage_categories;
-use axum::{
-    extract::Json,
-    http::{HeaderMap, StatusCode},
-};
+#[cfg(any(leaf_storage_categories, leaf_storage_categories_scan))]
+use axum::{extract::Json, http::HeaderMap};
+#[cfg(any(leaf_storage_categories, leaf_storage_categories_scan, leaf_storage_backup_ledger))]
+use axum::http::StatusCode;
 use serde_json::Value;
 
+#[cfg(leaf_storage_categories)]
 pub(crate) async fn storage_categories_route(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
@@ -31,6 +34,7 @@ pub(crate) async fn storage_categories_route(
     })
 }
 
+#[cfg(leaf_storage_categories_scan)]
 pub(crate) async fn storage_categories_scan_route(
     headers: HeaderMap,
 ) -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {

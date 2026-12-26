@@ -7,6 +7,7 @@ use std::fs;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::net::SocketAddr;
+#[cfg(leaf_portals)]
 use std::ops::Range;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -815,6 +816,7 @@ where
     Ok((next, true))
 }
 
+#[cfg(leaf_portals)]
 fn skip_json_space(bytes: &[u8], mut offset: usize) -> usize {
     while matches!(bytes.get(offset), Some(b' ' | b'\t' | b'\r' | b'\n')) {
         offset += 1;
@@ -822,6 +824,7 @@ fn skip_json_space(bytes: &[u8], mut offset: usize) -> usize {
     offset
 }
 
+#[cfg(leaf_portals)]
 fn spanned_json<T: serde::de::DeserializeOwned>(
     bytes: &[u8],
     offset: usize,
@@ -837,6 +840,7 @@ fn spanned_json<T: serde::de::DeserializeOwned>(
 
 /// Find the effective member and the insertion point after the last member.
 /// The last occurrence wins, just as in the parsed household document.
+#[cfg(leaf_portals)]
 fn json_member(
     bytes: &[u8],
     object: usize,
@@ -874,6 +878,7 @@ fn json_member(
 /// Replace or append one array entry under the household writer lock. Preserve
 /// the source bytes of every sibling, including entries outside the edited row.
 /// Only the final member may be absent; never reshape its parent objects.
+#[cfg(leaf_portals)]
 pub(crate) fn update_array_entry_json(
     path: &str,
     edit: impl FnOnce(&[Value]) -> Result<(usize, Value), String>,
@@ -954,6 +959,7 @@ pub(crate) fn update_array_entry_json(
 
 /// Remove one array entry under the household writer lock without rewriting
 /// the array or even discarding whitespace around the entry and its comma.
+#[cfg(leaf_portals)]
 pub(crate) fn remove_array_entry_json(
     path: &str,
     select: impl FnOnce(&[Value]) -> Result<Option<usize>, String>,

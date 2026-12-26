@@ -314,6 +314,7 @@ pub fn read_reservations() -> Result<Vec<ReservationRow>, String> {
 }
 
 /// Read each reservation independently without changing the strict legacy reader.
+#[cfg(leaf_network_devices)]
 pub(crate) fn read_reservations_partial() -> Result<(Vec<ReservationRow>, Vec<Value>), String> {
     let root = read_config()?;
     let dhcp = &root["Dhcp4"];

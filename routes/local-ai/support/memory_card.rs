@@ -237,6 +237,7 @@ pub async fn read_http(verb: &'static str) -> Response {
     if !crate::gate::roster_allows("GET", &namespace).unwrap_or(false) {
         return crate::gate::api_error(&namespace).into_response();
     }
+    #[cfg(leaf_local_ai_library)]
     if verb == "library" {
         return match crate::gate::blocking_task(&namespace, crate::shared::local_ai_library::read).await {
             Ok(Ok(value)) => Json(value).into_response(),

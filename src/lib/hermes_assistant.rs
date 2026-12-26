@@ -119,6 +119,7 @@ pub(crate) fn warm_once() {
     if hermes_present() && !STARTED.swap(true, Ordering::AcqRel) { trigger(false); }
 }
 pub(crate) fn refresh_now() { trigger(true); }
+#[cfg(leaf_hermes_assistant_status)]
 pub(crate) fn read() -> Result<Value, Value> {
     let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
     let stored = row(true).map_err(|_| json!({"ok":false,"firstMissingSignal":"caduceus-stats-store-unavailable"}))?;

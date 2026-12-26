@@ -9,6 +9,11 @@ pub mod hyalos;
 pub mod load_trace;
 pub mod local_ai_library;
 pub mod packages_index;
+#[cfg(any(
+    leaf_display_projector_power,
+    leaf_display_projector_products,
+    leaf_display_projector_scan
+))]
 pub mod pjlink;
 pub mod policy;
 pub mod receipts;

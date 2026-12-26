@@ -108,6 +108,7 @@ pub(crate) fn warm_once() {
     if let Ok(Some(_)) = declaration() { trigger(); }
 }
 
+#[cfg(leaf_local_ai_library)]
 pub(crate) fn read() -> Result<Value, Value> {
     let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
     let stored = row().map_err(|_| json!({"ok":false,"error":"caduceus-stats-store-unavailable"}))?;
