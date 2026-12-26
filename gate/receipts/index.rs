@@ -25,7 +25,7 @@ pub fn append_stamp(
     receipt.insert("registers_lit".into(), Value::Bool(registers_lit));
     receipt.insert("ok".into(), Value::Bool(ok));
     if let Some(signal) = first_missing_signal {
-        receipt.insert("first_missing_signal".into(), Value::String(signal.into()));
+        receipt.insert("firstMissingSignal".into(), Value::String(signal.into()));
     }
     Value::Object(receipt)
 }

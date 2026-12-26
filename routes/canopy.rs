@@ -58,9 +58,9 @@ fn declaration_namespace(source: &str) -> Option<&'static str> {
 fn stamp(object: &mut serde_json::Map<String, Value>, namespace: Option<&str>, observed: &Value, required: &Value, step: &str, signal: &str) {
     let stop = namespace.map(|path| path.rsplit_once('/').unwrap_or((path, "")));
     object.remove("changed");
+    object.remove("first_missing_signal");
     object.insert("schema".into(), json!("caduceus.staff.receipt.v1"));
     object.insert("ok".into(), json!(false));
-    object.insert("first_missing_signal".into(), json!(signal));
     object.insert("firstMissingSignal".into(), json!(signal));
     object.insert("stop".into(), json!({"noun": stop.map(|s| s.0), "verb": stop.map(|s| s.1)}));
     object.insert("observed".into(), observed.clone());

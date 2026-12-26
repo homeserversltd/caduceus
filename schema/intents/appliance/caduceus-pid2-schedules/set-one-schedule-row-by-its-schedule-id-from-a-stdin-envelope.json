@@ -186,30 +186,6 @@
         "pid2-schedule-weekday-unusable",
         "pid2-database-lock-poisoned"
       ]
-    },
-    "first_missing_signal": {
-      "type": "string",
-      "meaning": "HTTP refusal field, identical to firstMissingSignal on that refusal. Open forms are the same HTTP refusal forms described for firstMissingSignal.",
-      "enum": [
-        "pid2-door-busy",
-        "pid2-door-task-failed",
-        "pid2-schedule-seat-absent",
-        "pid2-schedule-seat-invalid",
-        "pid2-schedule-seat-foreign",
-        "pid2-schedule-seat-fields-invalid",
-        "pid2-schedule-schema-desync",
-        "pid2-schedule-schema-kernel-missing",
-        "pid2-schedule-schema-kernel-invalid",
-        "pid2-schedule-unusable",
-        "pid2-schedule-id-unusable",
-        "pid2-schedule-band-unusable",
-        "pid2-schedule-action-unusable",
-        "pid2-schedule-deadline-unusable",
-        "pid2-schedule-frequency-unusable",
-        "pid2-schedule-time-unusable",
-        "pid2-schedule-weekday-unusable",
-        "pid2-database-lock-poisoned"
-      ]
     }
   }
 }

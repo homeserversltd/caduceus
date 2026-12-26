@@ -41,7 +41,7 @@
       }
     },
     "mutation_performed": {"type": "boolean", "meaning": "True when start was dispatched from inactive or failed; not confirmation of success."},
-    "first_missing_signal": {
+    "firstMissingSignal": {
       "type": "string",
       "meaning": "The stop's outcome token, with none on success.",
       "enum": ["invalid-envelope", "invalid-deadline", "invalid-unit", "invalid-scope", "hermes-scope-not-permitted", "unit-not-found", "unit-load-state-read-failed", "unit-not-loaded", "unit-active-state-read-failed", "unit-command-failed", "unit-readback-failed", "unit-readback-not-loaded", "none"]

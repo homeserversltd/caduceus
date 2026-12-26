@@ -34,7 +34,7 @@
         "object",
         "null"
       ],
-      "meaning": "Stored fire with fire_id, trigger, state, queued_at, started_at, finished_at, duration_ms, first_missing_signal, rsync_exit_code, final_file_count and final_total_bytes, or null."
+      "meaning": "Stored fire with fire_id, trigger, state, queued_at, started_at, finished_at, duration_ms, firstMissingSignal, rsync_exit_code, final_file_count and final_total_bytes, or null."
     },
     "baseline": {
       "type": [
@@ -48,18 +48,6 @@
       "meaning": "The enum lists fixed literal outcomes. Open forms can also appear: <raw SQLite or filesystem error text> and <stored JSON parser error text>.",
       "enum": [
         "none",
-        "pid2-door-busy",
-        "pid2-door-task-failed",
-        "pid2-schedule-seat-absent",
-        "pid2-schedule-seat-invalid",
-        "pid2-schedule-seat-foreign",
-        "pid2-schedule-seat-fields-invalid"
-      ]
-    },
-    "first_missing_signal": {
-      "type": "string",
-      "meaning": "HTTP refusal field, identical to firstMissingSignal on that refusal. Open forms are the same HTTP refusal forms described for firstMissingSignal.",
-      "enum": [
         "pid2-door-busy",
         "pid2-door-task-failed",
         "pid2-schedule-seat-absent",

@@ -14,7 +14,6 @@
     "ydotool_socket": {"type": "string", "meaning": "Path checked for the owner input service."},
     "timeout_seconds": {"type": "integer", "meaning": "Budget reported on a recorder stop or upload timeout.", "enum": [3, 30]},
     "http_status": {"type": "integer", "meaning": "Status returned by a refused transcription upload."},
-    "first_missing_signal": {"type": "string", "const": "face-dictate-speech-server-absent", "meaning": "Additional spelling emitted only for speech-service discovery failure."},
     "roster_signal": {
       "type": "string",
       "meaning": "Underlying error when speech-service discovery is refused.",

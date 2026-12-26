@@ -64,15 +64,16 @@ fn execute_with_intent(raw: &Value, intent_id: Option<&str>) -> Result<Value, St
         .unwrap_or(exit_code == 0);
     let ok = exit_code == 0 && child_ok;
     let first_missing_signal = parsed_receipt
-        .get("first_missing_signal")
+        .get("firstMissingSignal")
         .and_then(Value::as_str)
+        .or_else(|| parsed_receipt.get("first_missing_signal").and_then(Value::as_str))
         .unwrap_or(if ok { "none" } else { "caduceus-harmonia-command-failed" });
     response["ok"] = Value::Bool(ok);
     response["exitCode"] = json!(exit_code);
     response["receiptPayload"] = parsed_receipt.clone();
     response["rawChildStdout"] = Value::String(stdout);
     response["harmoniaReceipt"] = child;
-    response["first_missing_signal"] = Value::String(first_missing_signal.to_string());
+    response["firstMissingSignal"] = Value::String(first_missing_signal.to_string());
     Ok(response)
 }
 

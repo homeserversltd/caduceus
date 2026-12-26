@@ -43,7 +43,7 @@
       }
     },
     "mutation_performed": {"type": "boolean", "meaning": "True when restart was dispatched; false for a plan or a pre-dispatch refusal. Not confirmation of success."},
-    "first_missing_signal": {
+    "firstMissingSignal": {
       "type": "string",
       "meaning": "The stop's outcome token, with none on success.",
       "enum": ["invalid-envelope", "invalid-dry-run", "invalid-deadline", "invalid-unit", "invalid-scope", "hermes-scope-not-permitted", "unit-not-found", "unit-load-state-read-failed", "unit-not-loaded", "unit-command-failed", "unit-readback-failed", "unit-readback-not-loaded", "none"]

@@ -57,9 +57,9 @@
       ],
       "meaning": "Projector response, or null."
     },
-    "first_missing_signal": {
+    "firstMissingSignal": {
       "type": "string",
-      "meaning": "CLI spelling of the outcome or refusal signal. The enum lists fixed literal outcomes. Open forms can also appear: caduceus-pjlink-device-invalid:<serde error>, caduceus-pjlink-resolve-failed:<OS error>, caduceus-pjlink-connect-failed:<OS error>, caduceus-pjlink-read-timeout-set-failed:<OS error>, caduceus-pjlink-write-timeout-set-failed:<OS error>, caduceus-pjlink-stream-clone-failed:<OS error>, caduceus-pjlink-greeting-read-failed:<OS error>, caduceus-pjlink-write-failed:<OS error>, caduceus-pjlink-flush-failed:<OS error>, caduceus-pjlink-response-read-failed:<OS error> and caduceus-pjlink-receipt-invalid:<serialization error>.",
+      "meaning": "Outcome or refusal signal. The legacy key=value CLI prints it as first_missing_signal. The enum lists fixed literal outcomes. Open forms can also appear: caduceus-pjlink-device-invalid:<serde error>, caduceus-pjlink-resolve-failed:<OS error>, caduceus-pjlink-connect-failed:<OS error>, caduceus-pjlink-read-timeout-set-failed:<OS error>, caduceus-pjlink-write-timeout-set-failed:<OS error>, caduceus-pjlink-stream-clone-failed:<OS error>, caduceus-pjlink-greeting-read-failed:<OS error>, caduceus-pjlink-write-failed:<OS error>, caduceus-pjlink-flush-failed:<OS error>, caduceus-pjlink-response-read-failed:<OS error> and caduceus-pjlink-receipt-invalid:<serialization error>.",
       "enum": [
         "none",
         "caduceus-pjlink-device-missing",

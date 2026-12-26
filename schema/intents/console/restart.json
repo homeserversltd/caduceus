@@ -17,11 +17,6 @@
     "command_results": {"type": "array", "meaning": "Load-state, restart, and active-state results in execution order. Each has a 30-second command timeout and reports argv, ok, exit_code (integer or null), stdout and stderr; completed output is sliced to the last 1200 characters and stripped."},
     "mutation_performed": {"type": "boolean", "meaning": "Whether systemctl restart was dispatched, not whether it succeeded."},
     "mutationPerformed": {"type": "boolean", "const": false, "meaning": "Argument guard refusal spelling, before any restart."},
-    "first_missing_signal": {
-      "type": "string",
-      "meaning": "Restart or readback outcome; none only after active readback.",
-      "enum": ["console-restart-degree-required-one-of-stream-seat", "console-restart-stream-unit-absent", "console-restart-seat-unit-absent", "console-restart-stream-command-failed", "console-restart-seat-command-failed", "console-restart-stream-active-readback-failed", "console-restart-seat-active-readback-failed", "none"]
-    },
-    "firstMissingSignal": {"type": "string", "meaning": "Refusal of a nonempty argv before reading the request.", "enum": ["agathodaimon-console-restart-arguments-invalid"]}
+    "firstMissingSignal": {"type": "string", "meaning": "Restart or readback outcome, or refusal of a nonempty argv before reading the request. none is returned only after active readback.", "enum": ["agathodaimon-console-restart-arguments-invalid", "console-restart-degree-required-one-of-stream-seat", "console-restart-stream-unit-absent", "console-restart-seat-unit-absent", "console-restart-stream-command-failed", "console-restart-seat-command-failed", "console-restart-stream-active-readback-failed", "console-restart-seat-active-readback-failed", "none"]}
   }
 }

@@ -64,7 +64,7 @@ pub(crate) fn request_appliance_update() -> Result<ApplianceUpdateRequest, Strin
 }
 
 pub(super) fn fire_deed(id:&str,fire:&str,outcome:&str,duration_ms:i64,signal:Option<&str>) {
-    let _=crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({"organ":"pid2","kind":"schedule-fire","level":"info","ok":signal.is_none(),"message":"schedule fire","correlation_id":fire,"attributes_redacted":{"who":"caduceus","verb":"schedule-fire","target":id,"outcome":outcome,"duration_ms":duration_ms,"fire_id":fire,"first_missing_signal":signal}}));
+    let _=crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({"organ":"pid2","kind":"schedule-fire","level":"info","ok":signal.is_none(),"message":"schedule fire","correlation_id":fire,"attributes_redacted":{"who":"caduceus","verb":"schedule-fire","target":id,"outcome":outcome,"duration_ms":duration_ms,"fire_id":fire,"firstMissingSignal":signal}}));
 }
 
 #[derive(Clone)]
@@ -110,7 +110,7 @@ fn enabled_value(value:Option<&Value>) -> Option<bool> {
 fn fire_json(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     Ok(json!({"fire_id":row.get::<_,String>(0)?,"trigger":row.get::<_,String>(1)?,"state":row.get::<_,String>(2)?,
         "queued_at":row.get::<_,i64>(3)?,"started_at":row.get::<_,Option<i64>>(4)?,"finished_at":row.get::<_,Option<i64>>(5)?,
-        "duration_ms":row.get::<_,Option<i64>>(6)?,"first_missing_signal":row.get::<_,Option<String>>(7)?,
+        "duration_ms":row.get::<_,Option<i64>>(6)?,"firstMissingSignal":row.get::<_,Option<String>>(7)?,
         "rsync_exit_code":row.get::<_,Option<i64>>(8)?,"final_file_count":row.get::<_,Option<i64>>(9)?,"final_total_bytes":row.get::<_,Option<i64>>(10)?}))
 }
 
@@ -1131,7 +1131,7 @@ pub fn face(metadata:&Value) -> Result<Value,String> {
         "sync-now"=>{let fired=queue(id,"owner",None)?;Ok(face_receipt(json!({"schema":"caduceus.staff.receipt.v1","ok":true,"action":action,"jobHandle":fired["fire_id"],"status":"queued","progress":0,"firstMissingSignal":null}),json!({"schedule_id":id,"rows":["pid2_schedules","pid2_fires"]}),json!({"action":action,"pid2_fires":"one queued fire"}),json!({"attempted":true,"steps":[{"step":"queue","ok":true}]})))},
         "sync-job-status"=>{let handle=metadata.get("jobHandle").or_else(||metadata.get("handle")).and_then(Value::as_str).unwrap_or("");let view=status(id)?;let fire=&view["last_fire"];if fire.get("fire_id").and_then(Value::as_str)!=Some(handle) {return Err("agathodaimon-nas-job-not-found".into());}
             let state=fire["state"].as_str().unwrap_or("Failed");let s=match state {"Queued"=>"queued","Running"=>"running","Done"=>"completed","Refused"=>"refused",_=>"failed"};
-            Ok(face_receipt(json!({"schema":"caduceus.staff.receipt.v1","ok":true,"action":action,"jobHandle":handle,"status":s,"progress":if ["completed","failed","refused"].contains(&s){100}else{0},"exitCode":fire["rsync_exit_code"],"runOutcome":state,"reason":fire["first_missing_signal"],"runReceipt":null,"firstMissingSignal":null}),json!({"schedule_id":id,"rows":["pid2_schedules","pid2_fires","pid2_sync_baselines"],"fire_id":handle,"state":state}),Value::Null,json!({"attempted":false})))},
+            Ok(face_receipt(json!({"schema":"caduceus.staff.receipt.v1","ok":true,"action":action,"jobHandle":handle,"status":s,"progress":if ["completed","failed","refused"].contains(&s){100}else{0},"exitCode":fire["rsync_exit_code"],"runOutcome":state,"reason":fire["firstMissingSignal"],"runReceipt":null,"firstMissingSignal":null}),json!({"schedule_id":id,"rows":["pid2_schedules","pid2_fires","pid2_sync_baselines"],"fire_id":handle,"state":state}),Value::Null,json!({"attempted":false})))},
         "sync-schedule"|"sync-schedule-update"=>{if action=="sync-schedule-update" {update(id,metadata.get("schedule").unwrap_or(&Value::Null))?;}let view=status(id)?;let schedule=&view["schedule"];if schedule.is_null(){return Err("pid2-schedule-not-found".into());}
             let updating=action=="sync-schedule-update";
             Ok(face_receipt(json!({"schema":"caduceus.staff.receipt.v1","ok":true,"action":action,"schedule":{"frequency":schedule["frequency"],"time":schedule["time"],"weekday":schedule["weekday"],"enabled":schedule["enabled"]},"timerState":{"enabled":schedule["enabled"],"active":schedule["enabled"],"nextFire":view["next_fire"]},"unitPaths":null,"unitContents":null,"firstMissingSignal":null}),json!({"schedule_id":id,"rows":["pid2_schedules","pid2_fires","pid2_sync_baselines"]}),if updating {json!({"pid2_schedules":metadata.get("schedule")})} else {Value::Null},if updating {json!({"attempted":true,"steps":[{"step":"update","ok":true}]})} else {json!({"attempted":false})}))},

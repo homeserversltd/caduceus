@@ -491,7 +491,7 @@ fn perform_update_check(daily: bool) -> Option<Value> {
     if daily && !update_check_due() { return None; }
     let state = match update_check_state() {
         Ok(state) => state,
-        Err(error) => return Some(json!({"ok":false,"first_missing_signal":"caduceus-stats-store-unavailable","error":error})),
+        Err(error) => return Some(json!({"ok":false,"firstMissingSignal":"caduceus-stats-store-unavailable","error":error})),
     };
     let (code, body) = crate::shared::harmonia::invoke("update_check", &[], false);
     UPDATE_CHECK_LAST_ATTEMPT.store(now().max(0) as u64, Ordering::Release);
@@ -508,7 +508,7 @@ fn perform_update_check(daily: bool) -> Option<Value> {
     })();
     if let Err(error) = persisted {
         eprintln!("harmonia check store outcome=failed signal={error}");
-        return Some(json!({"ok":false,"first_missing_signal":"caduceus-stats-store-unavailable"}));
+        return Some(json!({"ok":false,"firstMissingSignal":"caduceus-stats-store-unavailable"}));
     }
     *state.lock().unwrap_or_else(|e| e.into_inner()) = Some((checked_at, answer.clone()));
     if answer.get("pending").and_then(Value::as_bool) == Some(true) {
@@ -579,8 +579,17 @@ fn record_update_notification_failure(verb: &str, signal: &str) {
     }));
 }
 
+fn canonical_update_check(mut answer: Value) -> Value {
+    if let Some(fields) = answer.as_object_mut() {
+        if let Some(legacy_signal) = fields.remove("first_missing_signal") {
+            fields.entry("firstMissingSignal").or_insert(legacy_signal);
+        }
+    }
+    answer
+}
+
 pub(crate) fn run_update_check() -> Value {
-    perform_update_check(false).unwrap_or(Value::Null)
+    canonical_update_check(perform_update_check(false).unwrap_or(Value::Null))
 }
 
 fn pulse_update_check() {
@@ -3449,7 +3458,7 @@ pub fn current() -> Result<String, String> {
         .ok_or_else(|| format!("{UNAVAILABLE}: no samples yet"))?;
     let mut sample = splice_model_lanes(latest, &guard.model_lanes);
     let update = update_check_state().ok().and_then(|state| state.lock().ok().and_then(|row|
-        row.as_ref().map(|(checked_at, answer)| json!({"checked_at": checked_at, "answer": answer}))))
+        row.as_ref().map(|(checked_at, answer)| json!({"checked_at": checked_at, "answer": canonical_update_check(answer.clone())}))))
         .unwrap_or(Value::Null);
     if let Some(end) = sample.rfind('}') {
         sample.insert_str(end, &format!(",\"update\":{update},\"local_ai_library\":{},\"hermes_assistant\":{}", crate::shared::local_ai_library::sample(), crate::shared::hermes_assistant::sample()));

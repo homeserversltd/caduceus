@@ -472,7 +472,7 @@ fn observe_programs(programs: &mut [Value]) {
         let scope=entry["scope"].as_str().unwrap_or("");
         let observed=match solver::unit_status(unit,scope) {
             Ok(value)=>json!({"observed":true,"readback":value.get("readback").cloned()}),
-            Err(signal)=>json!({"observed":false,"first_missing_signal":signal}),
+            Err(signal)=>json!({"observed":false,"firstMissingSignal":signal}),
         };
         entry["systemd"] = observed;
     }

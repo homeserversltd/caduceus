@@ -86,6 +86,11 @@ pub async fn execute(
             .map_err(|(status, Json(body))| (status, Json(serde_json::json!(body))))?;
             match result {
                 Ok(mut receipt_payload) => {
+                    if let Some(answer) = receipt_payload.as_object_mut() {
+                        if let Some(legacy_signal) = answer.remove("first_missing_signal") {
+                            answer.entry("firstMissingSignal").or_insert(legacy_signal);
+                        }
+                    }
                     let success = crate::gate::receipt_succeeded(&receipt_payload);
                     if let Some(answer) = receipt_payload.as_object_mut().filter(|_| success) {
                         // Check every door-owned key before adding any of them.
@@ -138,7 +143,7 @@ pub async fn execute(
         if let Some(v) = result {
             answer.entry("result").or_insert(v);
         }
-        answer.entry("first_missing_signal").or_insert_with(|| {
+        answer.entry("firstMissingSignal").or_insert_with(|| {
             Value::String(failure.unwrap_or_else(|| "wifi-nmcli-failed".into()))
         });
         receipt = Value::Object(answer);
@@ -156,7 +161,7 @@ pub async fn execute(
         }
         if !success {
             map.insert(
-                "first_missing_signal".into(),
+                "firstMissingSignal".into(),
                 Value::String(failure.unwrap_or_else(|| "wifi-nmcli-failed".into())),
             );
         }
@@ -431,7 +436,6 @@ fn refuse(
             "attempt": {"attempted": false},
             "final_receipt": {"ok": false, "firstMissingSignal": signal},
             "firstMissingSignal": signal,
-            "first_missing_signal": signal,
             "command": command,
         })),
     ))

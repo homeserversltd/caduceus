@@ -12,7 +12,7 @@ fn refusal_with_status(status: StatusCode, signal: String, noun: &str, verb: &st
     let attempted = if signal == "pid2-door-busy" { Some(false) } else { attempted };
     (status, Json(json!({
         "schema": RECEIPT_SCHEMA, "ok": false,
-        "firstMissingSignal": signal, "first_missing_signal": signal,
+        "firstMissingSignal": signal,
         "stop": {"noun": noun, "verb": verb}, "observed": {"route": route},
         "could_change_to": null,
         "attempt": {"attempted": attempted, "step": format!("{noun}/{verb}"), "outcome": signal},
@@ -96,7 +96,8 @@ pub(crate) fn unit_control_with_timeout(payload: &Value, timeout: std::time::Dur
     let receipt = result.get("receiptPayload").cloned().unwrap_or(Value::Null);
     if result.get("ok").and_then(Value::as_bool) != Some(true) || receipt.get("ok").and_then(Value::as_bool) != Some(true)
         || result.get("converged").and_then(Value::as_bool) == Some(false) || receipt.get("converged").and_then(Value::as_bool) == Some(false) {
-        return Err(receipt.get("first_missing_signal").and_then(Value::as_str)
+        return Err(receipt.get("firstMissingSignal").and_then(Value::as_str)
+            .or_else(|| receipt.get("first_missing_signal").and_then(Value::as_str))
             .or_else(|| result.get("firstMissingSignal").and_then(Value::as_str))
             .unwrap_or("pid2-unit-control-refused").to_owned());
     }

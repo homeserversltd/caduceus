@@ -313,7 +313,7 @@ pub fn invoke_body_to_json(route_key: &str, code: i32, body: &str) -> Value {
         "exitCode": code,
         "body": body,
         "intent_id": intent_id,
-        "firstMissingSignal": typed_string("first_missing_signal").unwrap_or(if ok { "none" } else { "caduceus-harmonia-command-failed" })
+        "firstMissingSignal": typed_string("firstMissingSignal").or_else(|| typed_string("first_missing_signal")).unwrap_or(if ok { "none" } else { "caduceus-harmonia-command-failed" })
     });
     if let Some(ref parsed) = json_fields {
         if parsed.get("schema").and_then(Value::as_str) == Some("harmonia.receipt.v1") {

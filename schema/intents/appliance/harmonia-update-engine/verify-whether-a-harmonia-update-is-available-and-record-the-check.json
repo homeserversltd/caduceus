@@ -19,23 +19,6 @@
       ],
       "meaning": "Whether the check found pending software."
     },
-    "first_missing_signal": {
-      "type": "string",
-      "meaning": "Fixed literals from the JSON child and the stats store; a non-JSON fallback returns the separate camel-case firstMissingSignal wrapper instead.",
-      "enum": [
-        "none",
-        "update-check-profile-unavailable",
-        "update-check-module-projection-failed",
-        "update-check-sidecar-unobserved",
-        "update-check-routine-unobserved",
-        "update-check-step-unobserved",
-        "update-check-index-refresh-failed",
-        "update-check-package-unobserved",
-        "update-check-ledger-unavailable",
-        "update-check-ledger-unobserved",
-        "caduceus-stats-store-unavailable"
-      ]
-    },
     "checked_at": {
       "type": "integer",
       "meaning": "Check time."
@@ -108,7 +91,7 @@
     },
     "firstMissingSignal": {
       "type": "string",
-      "meaning": "Gate-stamped refusal field when present. The non-JSON fallback may additionally carry caduceus-harmonia-command-failed:<error text> or another passed-through child signal. A gate refusal is a caduceus.staff.receipt.v1, not the successful leaf response; admission configuration errors are also fixed literals. On a non-JSON child response the wrapper contains schema, route, ok, exitCode, body and firstMissingSignal; the latter may be an open child first_missing_signal or caduceus-harmonia-command-failed:<error text>.",
+      "meaning": "Outcome signal from the gate, JSON child, stats store, or non-JSON fallback wrapper. The enum lists fixed literals. The fallback may additionally carry caduceus-harmonia-command-failed:<error text> or another passed-through child signal. A gate refusal is a caduceus.staff.receipt.v1. The non-JSON wrapper contains schema, route, ok, exitCode, body and firstMissingSignal.",
       "enum": [
         "caduceus-harmonia-command-failed",
         "caduceus-blocking-task-join-failed",
@@ -116,7 +99,17 @@
         "caduceus-administrative-config-unavailable",
         "caduceus-administrative-config-invalid",
         "caduceus-administrative-profile-invalid",
-        "caduceus-administrative-routes-invalid"
+        "caduceus-administrative-routes-invalid",
+        "update-check-profile-unavailable",
+        "update-check-module-projection-failed",
+        "update-check-sidecar-unobserved",
+        "update-check-routine-unobserved",
+        "update-check-step-unobserved",
+        "update-check-index-refresh-failed",
+        "update-check-package-unobserved",
+        "update-check-ledger-unavailable",
+        "update-check-ledger-unobserved",
+        "caduceus-stats-store-unavailable"
       ]
     },
     "route": {

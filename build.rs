@@ -299,6 +299,41 @@ fn walk_json_leaves(root: &Path) -> Vec<serde_json::Value> {
     out
 }
 
+fn has_legacy_signal_key(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(fields) => {
+            fields.contains_key("first_missing_signal") || fields.values().any(has_legacy_signal_key)
+        }
+        serde_json::Value::Array(items) => items.iter().any(has_legacy_signal_key),
+        _ => false,
+    }
+}
+
+fn check_intent_signal_keys(root: &Path) {
+    // This intent returns the profile's opaque JSON without renaming its fields.
+    const OPAQUE_PROFILE: &str = "schema/intents/appliance/appliance-identity/read-the-appliance-identity-from-its-profile-file.json";
+
+    for entry in fs::read_dir(root)
+        .unwrap_or_else(|error| panic!("intent-schema-directory:{}:{error}", root.display()))
+    {
+        let entry = entry.expect("intent schema directory entry readable");
+        let path = entry.path();
+        if entry.file_type().expect("intent schema entry type readable").is_dir() {
+            check_intent_signal_keys(&path);
+        } else if path.extension().and_then(|extension| extension.to_str()) == Some("json") {
+            let text = fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("intent-schema-unreadable:{}:{error}", path.display()));
+            let schema: serde_json::Value = serde_json::from_str(&text)
+                .unwrap_or_else(|error| panic!("intent-schema-invalid:{}:{error}", path.display()));
+            assert!(
+                path == Path::new(OPAQUE_PROFILE) || !has_legacy_signal_key(&schema),
+                "intent-schema-canonical-signal:{}: use firstMissingSignal instead of first_missing_signal",
+                path.display()
+            );
+        }
+    }
+}
+
 fn defconfig_for_profile(profile: &str) -> (Vec<String>, Option<String>) {
     let path = format!("schema/carapace/{profile}.json");
     let text = fs::read_to_string(&path)
@@ -803,6 +838,7 @@ fn main() {
 
     // Public seats have one source each. Preserve their exact bytes in the binary.
     println!("cargo:rerun-if-changed=schema");
+    check_intent_signal_keys(Path::new("schema/intents"));
     // Expose the contracted public seats, including release and update-set.
     let seats = [
         "caduceus.agathodaimon.crossings.v1",

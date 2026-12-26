@@ -35,9 +35,9 @@
       "type": "integer",
       "meaning": "Remaining catalog entries."
     },
-    "first_missing_signal": {
+    "firstMissingSignal": {
       "type": "string",
-      "meaning": "CLI spelling of the outcome or refusal signal. The enum lists fixed literal outcomes. The CLI can print <raw filesystem or SQLite error text>.",
+      "meaning": "Outcome or refusal signal. The legacy key=value CLI prints it as first_missing_signal. The enum lists fixed literal outcomes. The CLI can print <raw filesystem or SQLite error text>.",
       "enum": [
         "none",
         "caduceus-pjlink-catalog-import-required",

@@ -40,7 +40,7 @@
       }
     },
     "mutation_performed": {"type": "boolean", "const": false, "meaning": "Status does not perform a mutation."},
-    "first_missing_signal": {
+    "firstMissingSignal": {
       "type": "string",
       "meaning": "The stop's outcome token, with none on success.",
       "enum": ["invalid-envelope", "invalid-unit", "invalid-scope", "hermes-scope-not-permitted", "unit-not-found", "unit-load-state-read-failed", "unit-not-loaded", "unit-readback-failed", "unit-readback-not-loaded", "none"]
