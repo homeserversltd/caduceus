@@ -467,7 +467,7 @@ pub(crate) async fn complete_session(
     .await;
     match result {
         Ok(Ok(receipt)) => (crate::gate::mutation_status(&receipt), receipt),
-        Ok(Err(signal)) => upload_error(StatusCode::SERVICE_UNAVAILABLE, &signal),
+        Ok(Err(signal)) => upload_error(StatusCode::SERVICE_UNAVAILABLE, signal.wire_message()),
         Err(_) => upload_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "caduceus-file-ingress-complete-task-failed",

@@ -571,8 +571,8 @@ fn collect_loop(
         let elapsed = process_cache
             .sampled_at
             .map(|at| instant.saturating_duration_since(at));
-        if model_scan.as_ref().is_some_and(|scan| scan.is_finished()) {
-            let result = model_scan.take().unwrap().join();
+        if let Some(scan) = model_scan.take_if(|scan| scan.is_finished()) {
+            let result = scan.join();
             if let Ok(mut guard) = state.write() {
                 if let Ok(lanes) = result {
                     guard.model_lanes = lanes;

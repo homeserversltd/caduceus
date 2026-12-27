@@ -268,7 +268,7 @@ fn restore(
             StatusCode::INTERNAL_SERVER_ERROR,
             json!({
                 "ok":false, "error":"local-ai-slot-restore-failed",
-                "refusal":original.1, "restore_errors":failures
+                "refusal":original.1, "restore_errors":failures.iter().map(crate::error::CaduceusError::wire_message).collect::<Vec<_>>()
             }),
         );
     }
@@ -385,7 +385,7 @@ fn swap(slot: &str, body: &Value) -> Result<Value, Failure> {
         // The writer captures a token before its atomic write. A failed write
         // did not change that leaf; only earlier successful writes need undoing.
         if let Err(signal) = config::set_json_with_rollback(&path, value, &mut rollback) {
-            return Err(restore(tokens, unavailable(&signal), None));
+            return Err(restore(tokens, unavailable(signal.wire_message()), None));
         }
         if let Some(token) = rollback {
             tokens.push(token);

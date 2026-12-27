@@ -78,8 +78,8 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                     Ok(value)
                 }
                 Err(signal) => {
-                    let outcome = if signal.contains("config-path-invalid") { "request-invalid" } else { "forbidden" };
-                    Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome}))
+                    let outcome = if signal.wire_message().contains("config-path-invalid") { "request-invalid" } else { "forbidden" };
+                    Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal.wire_message(), "outcome": outcome}))
                 }
             }
         }

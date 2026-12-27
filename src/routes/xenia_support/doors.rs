@@ -97,7 +97,7 @@ fn finish(
                 "first_missing_field": value.get("firstMissingField").or_else(|| value.get("field")),
             }
         })) {
-            let signal = error.split(':').next().unwrap_or("hyalos-reflection-failed");
+            let signal = error.signal();
             let _ = writeln!(
                 std::io::stderr().lock(),
                 "hyalos-deed-failed xenia/{door}: {signal}"

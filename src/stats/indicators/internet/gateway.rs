@@ -7,12 +7,13 @@
 //! interruption, receive loss, truncation, or ambiguous delete discards the
 //! whole connection and takes a fresh baseline; events are never silently
 //! dropped or repaired with a periodic read.
+use crate::shared::os;
 use super::{named_signal, now_ts, InternetObservation};
 use std::{
     collections::{HashMap, VecDeque},
     io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
-    os::fd::{AsRawFd, FromRawFd, OwnedFd},
+    os::fd::{AsFd, AsRawFd, OwnedFd},
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
@@ -84,26 +85,7 @@ pub(in crate::stats::indicators) struct Gateway {
 
 impl Drop for Gateway {
     fn drop(&mut self) {
-        let value = 1u64.to_ne_bytes();
-        loop {
-            let written = unsafe {
-                libc::write(
-                    self.cancel.as_raw_fd(),
-                    value.as_ptr().cast(),
-                    value.len(),
-                )
-            };
-            if written == value.len() as isize {
-                break;
-            }
-            if written < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            // A single eventfd write cannot fill the counter. If it is already
-            // readable, cancellation is already pending; other errors cannot
-            // be repaired by writing again.
-            break;
-        }
+        let _ = os::signal_eventfd(self.cancel.as_fd());
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -115,16 +97,8 @@ impl Drop for Gateway {
 pub(in crate::stats::indicators) fn start(
     publish: impl Fn(InternetObservation) + Send + 'static,
 ) -> io::Result<Gateway> {
-    let raw = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
-    if raw < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let cancel = unsafe { OwnedFd::from_raw_fd(raw) };
-    let reader = unsafe { libc::fcntl(cancel.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
-    if reader < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let reader = unsafe { OwnedFd::from_raw_fd(reader) };
+    let cancel = os::eventfd()?;
+    let reader = os::duplicate_cloexec(cancel.as_fd())?;
     let worker = thread::Builder::new()
         .name("caduceus-internet-netlink".to_owned())
         .spawn(move || worker_loop(publish, reader))?;
@@ -196,11 +170,9 @@ fn unavailable() -> InternetObservation {
 /// Seed once on demand; no subscriber survives the returned observation.
 pub(super) fn snapshot_once() -> InternetObservation {
     let deadline = Instant::now() + SNAPSHOT_TIMEOUT;
-    let raw = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
-    if raw < 0 {
+    let Ok(cancel) = os::eventfd() else {
         return unavailable();
-    }
-    let cancel = unsafe { OwnedFd::from_raw_fd(raw) };
+    };
     let mut receive_buffer = vec![0u8; MAX_DATAGRAM];
     match connect_and_seed(&cancel, Some(deadline), &mut receive_buffer) {
         Ok(Some((socket, state))) => {
@@ -240,14 +212,10 @@ fn wait_backoff(cancel: &OwnedFd, duration: Duration) -> io::Result<bool> {
             events: libc::POLLIN,
             revents: 0,
         };
-        let result = unsafe { libc::poll(&mut descriptor, 1, millis) };
-        if result < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(error);
-        }
+        let result = match os::poll(std::slice::from_mut(&mut descriptor), millis) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
         if result == 0 {
             return Ok(true);
         }
@@ -262,14 +230,10 @@ fn cancel_requested(cancel: &OwnedFd) -> io::Result<bool> {
         revents: 0,
     };
     loop {
-        let result = unsafe { libc::poll(&mut descriptor, 1, 0) };
-        if result < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(error);
-        }
+        let result = match os::poll(std::slice::from_mut(&mut descriptor), 0) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
         return Ok(result > 0 && descriptor.revents != 0);
     }
 }
@@ -296,14 +260,10 @@ fn wait_for_socket(socket: &OwnedFd, cancel: &OwnedFd, deadline: Option<Instant>
                 .saturating_add(1)
                 .min(i32::MAX as u128) as i32
         });
-        let result = unsafe { libc::poll(descriptors.as_mut_ptr(), descriptors.len() as _, timeout) };
-        if result < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(error);
-        }
+        let result = match os::poll(&mut descriptors, timeout) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
         check_deadline(deadline)?;
         if result == 0 {
             return Err(io::Error::new(io::ErrorKind::TimedOut, "rtnetlink snapshot deadline"));
@@ -322,34 +282,6 @@ fn wait_for_socket(socket: &OwnedFd, cancel: &OwnedFd, deadline: Option<Instant>
             return Ok(true);
         }
     }
-}
-
-fn route_socket() -> io::Result<OwnedFd> {
-    let raw = unsafe {
-        libc::socket(
-            libc::AF_NETLINK,
-            libc::SOCK_RAW | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
-            libc::NETLINK_ROUTE,
-        )
-    };
-    if raw < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let socket = unsafe { OwnedFd::from_raw_fd(raw) };
-    let mut address: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
-    address.nl_family = libc::AF_NETLINK as _;
-    address.nl_groups = RTMGRP_LINK | RTMGRP_IPV4_ROUTE | RTMGRP_IPV6_ROUTE | RTMGRP_NEIGH;
-    let result = unsafe {
-        libc::bind(
-            socket.as_raw_fd(),
-            (&address as *const libc::sockaddr_nl).cast(),
-            std::mem::size_of::<libc::sockaddr_nl>() as _,
-        )
-    };
-    if result < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(socket)
 }
 
 #[derive(Clone, Copy)]
@@ -388,82 +320,14 @@ fn send_dump(socket: &OwnedFd, request: DumpRequest, sequence: u32) -> io::Resul
     // AF_UNSPEC requests one full dump across both IP families. The remaining
     // ifinfomsg/rtmsg/ndmsg bytes are the kernel ABI's required zero values.
     message[NLMSG_HEADER_LEN] = libc::AF_UNSPEC as u8;
-    let mut kernel: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
-    kernel.nl_family = libc::AF_NETLINK as _;
-    let sent = unsafe {
-        libc::sendto(
-            socket.as_raw_fd(),
-            message.as_ptr().cast(),
-            message.len(),
-            0,
-            (&kernel as *const libc::sockaddr_nl).cast(),
-            std::mem::size_of::<libc::sockaddr_nl>() as _,
-        )
-    };
-    if sent < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if sent as usize != message.len() {
+    let sent = os::send_netlink_kernel(socket.as_fd(), &message)?;
+    if sent != message.len() {
         return Err(io::Error::new(
             io::ErrorKind::WriteZero,
             "short rtnetlink dump request",
         ));
     }
     Ok(())
-}
-
-fn receive_datagram(socket: &OwnedFd, bytes: &mut [u8]) -> io::Result<Option<usize>> {
-    let mut sender: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
-    let mut vector = libc::iovec {
-        iov_base: bytes.as_mut_ptr().cast(),
-        iov_len: bytes.len(),
-    };
-    loop {
-        let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
-        message.msg_name = (&mut sender as *mut libc::sockaddr_nl).cast();
-        message.msg_namelen = std::mem::size_of::<libc::sockaddr_nl>() as _;
-        message.msg_iov = &mut vector;
-        message.msg_iovlen = 1;
-        let received = unsafe {
-            libc::recvmsg(
-                socket.as_raw_fd(),
-                &mut message,
-                libc::MSG_DONTWAIT | libc::MSG_TRUNC,
-            )
-        };
-        if received < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            if error.kind() == io::ErrorKind::WouldBlock {
-                return Ok(None);
-            }
-            return Err(error);
-        }
-        if received == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "empty rtnetlink datagram",
-            ));
-        }
-        if received as usize > bytes.len() || message.msg_flags & libc::MSG_TRUNC != 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "truncated rtnetlink datagram",
-            ));
-        }
-        if message.msg_namelen < std::mem::size_of::<libc::sockaddr_nl>() as _
-            || sender.nl_family as i32 != libc::AF_NETLINK
-            || sender.nl_pid != 0
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "rtnetlink datagram was not sent by the kernel",
-            ));
-        }
-        return Ok(Some(received as usize));
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -558,7 +422,7 @@ fn connect_and_seed(
     receive_buffer: &mut [u8],
 ) -> io::Result<Option<(OwnedFd, State)>> {
     check_deadline(deadline)?;
-    let socket = route_socket()?;
+    let socket = os::route_netlink(RTMGRP_LINK | RTMGRP_IPV4_ROUTE | RTMGRP_IPV6_ROUTE | RTMGRP_NEIGH)?;
     let mut state = State::default();
     let mut pending = VecDeque::<Vec<u8>>::new();
     let mut pending_bytes = 0usize;
@@ -577,7 +441,7 @@ fn connect_and_seed(
             if !wait_for_socket(&socket, cancel, deadline)? {
                 return Ok(None);
             }
-            let Some(length) = receive_datagram(&socket, receive_buffer)? else {
+            let Some(length) = os::receive_route_datagram(socket.as_fd(), receive_buffer)? else {
                 continue;
             };
             let datagram = &receive_buffer[..length];
@@ -657,7 +521,7 @@ fn connect_and_seed(
         if cancel_requested(cancel)? {
             return Ok(None);
         }
-        let Some(length) = receive_datagram(&socket, receive_buffer)? else {
+        let Some(length) = os::receive_route_datagram(socket.as_fd(), receive_buffer)? else {
             break;
         };
         let datagram = &receive_buffer[..length];
@@ -744,7 +608,7 @@ fn watch_session(
             if cancel_requested(cancel)? {
                 return Ok(false);
             }
-            let Some(length) = receive_datagram(socket, receive_buffer)? else {
+            let Some(length) = os::receive_route_datagram(socket.as_fd(), receive_buffer)? else {
                 break;
             };
             let datagram = &receive_buffer[..length];

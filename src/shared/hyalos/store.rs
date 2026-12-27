@@ -447,7 +447,7 @@ pub(super) fn set_level(level: i64) -> Result<Option<Value>, String> {
         let mut hyalos = match block {
             None => Map::new(),
             Some(Value::Object(hyalos)) => hyalos.clone(),
-            _ => return Err("caduceus-household-config-path-invalid".into()),
+            _ => return Err(crate::error::CaduceusError::bad_request("caduceus-household-config-path-invalid")),
         };
         hyalos.insert("level".into(), json!(level));
         Ok(Some(Value::Object(hyalos)))

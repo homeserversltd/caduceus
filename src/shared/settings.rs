@@ -329,7 +329,7 @@ fn restore_display_config(
     if failures.is_empty() {
         Ok(())
     } else {
-        Err(failures.join(";"))
+        Err(failures.iter().map(CaduceusError::wire_message).collect::<Vec<_>>().join(";"))
     }
 }
 
@@ -508,7 +508,7 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
                     family,
                     &body,
                     "write-display-config",
-                    display_mutation_error(error, rollbacks),
+                    display_mutation_error(error.wire_message().to_owned(), rollbacks),
                 )));
             }
         }

@@ -388,25 +388,25 @@ fn upsert_homeserver(slug: &str, body: &Value, offered: Value, refuse_existing: 
             return Ok((entries.len(), offered));
         };
         if refuse_existing {
-            return Err("caduceus-portals-slug-exists".into());
+            return Err(portal_error("caduceus-portals-slug-exists"));
         }
         if matches.next().is_some() {
-            return Err("caduceus-portals-slug-duplicate".to_owned());
+            return Err(portal_error("caduceus-portals-slug-duplicate"));
         }
-        let mut merged = existing.as_object().cloned().ok_or(ENTRY_INVALID)?;
+        let mut merged = existing.as_object().cloned().ok_or_else(|| portal_error(ENTRY_INVALID))?;
         merged.remove("slug");
         // Defaults apply on append, not to omitted fields of a stored entry.
         merged.extend(
             offered
                 .as_object()
-                .ok_or(ENTRY_INVALID)?
+                .ok_or_else(|| portal_error(ENTRY_INVALID))?
                 .iter()
                 .filter(|(key, _)| body.get(*key).is_some())
                 .map(|(key, value)| (key.clone(), value.clone())),
         );
         Ok((index, Value::Object(merged)))
     })
-    .map_err(|message| portal_error(message))?;
+    .map_err(|error| portal_error(error.wire_message()))?;
     homeserver_projection(entries, Some(changed))
 }
 
@@ -421,15 +421,15 @@ fn upsert(slug: &str, body: Value, refuse_existing: bool) -> Result<Value, Caduc
         return upsert_homeserver(slug, &body, offered, refuse_existing);
     }
     let (block, changed) = config::update_block_json("portals", |current| {
-        let mut block = registry(current).map_err(|error| error.wire_message().to_owned())?;
-        let entries = registry_entries_mut(&mut block).map_err(|error| error.wire_message().to_owned())?;
-        if let Some(index) = entry_index(entries, slug).map_err(|error| error.wire_message().to_owned())? {
+        let mut block = registry(current)?;
+        let entries = registry_entries_mut(&mut block)?;
+        if let Some(index) = entry_index(entries, slug)? {
             if refuse_existing {
-                return Err("caduceus-portals-slug-exists".into());
+                return Err(portal_error("caduceus-portals-slug-exists"));
             }
-            let existing = entries.get_mut(index).ok_or(REGISTRY_INVALID)?;
-            let mut merged = existing.as_object().cloned().ok_or(ENTRY_INVALID)?;
-            let offered = offered.as_object().ok_or(ENTRY_INVALID)?;
+            let existing = entries.get_mut(index).ok_or_else(|| portal_error(REGISTRY_INVALID))?;
+            let mut merged = existing.as_object().cloned().ok_or_else(|| portal_error(ENTRY_INVALID))?;
+            let offered = offered.as_object().ok_or_else(|| portal_error(ENTRY_INVALID))?;
             // A missing optional PortalEntry value is absent, not the old value.
             for field in ["port", "remoteURL"] {
                 if !offered.contains_key(field) {
@@ -437,16 +437,14 @@ fn upsert(slug: &str, body: Value, refuse_existing: bool) -> Result<Value, Caduc
                 }
             }
             merged.extend(offered.clone());
-            *existing = entry(&Value::Object(merged))
-                .map_err(|error| error.wire_message().to_owned())?;
+            *existing = entry(&Value::Object(merged))?;
         } else {
             entries.push(offered);
         }
-        projection(Some(&block), Some(true))
-            .map_err(|error| error.wire_message().to_owned())?;
+        projection(Some(&block), Some(true))?;
         Ok(Some(block))
     })
-    .map_err(|message| portal_error(message))?;
+    .map_err(|error| portal_error(error.wire_message()))?;
     projection(block.as_ref(), Some(changed))
 }
 
@@ -462,11 +460,11 @@ fn remove_homeserver(slug: &str) -> Result<Value, CaduceusError> {
         });
         let index = matches.next().map(|(index, _)| index);
         if matches.next().is_some() {
-            return Err("caduceus-portals-slug-duplicate".to_owned());
+            return Err(portal_error("caduceus-portals-slug-duplicate"));
         }
         Ok(index)
     })
-    .map_err(|message| portal_error(message))?;
+    .map_err(|error| portal_error(error.wire_message()))?;
     homeserver_projection(entries, Some(changed))
 }
 
@@ -482,17 +480,16 @@ fn remove(slug: &str) -> Result<Value, CaduceusError> {
         return Err(portal_error("caduceus-portals-native-entry"));
     }
     let (block, changed) = config::update_block_json("portals", |current| {
-        let mut block = registry(current).map_err(|error| error.wire_message().to_owned())?;
-        let entries = registry_entries_mut(&mut block).map_err(|error| error.wire_message().to_owned())?;
-        let Some(index) = entry_index(entries, slug).map_err(|error| error.wire_message().to_owned())? else {
+        let mut block = registry(current)?;
+        let entries = registry_entries_mut(&mut block)?;
+        let Some(index) = entry_index(entries, slug)? else {
             return Ok(current.cloned());
         };
         entries.remove(index);
-        projection(Some(&block), Some(true))
-            .map_err(|error| error.wire_message().to_owned())?;
+        projection(Some(&block), Some(true))?;
         Ok(Some(block))
     })
-    .map_err(|message| portal_error(message))?;
+    .map_err(|error| portal_error(error.wire_message()))?;
     projection(block.as_ref(), Some(changed))
 }
 

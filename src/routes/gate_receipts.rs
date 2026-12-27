@@ -4,11 +4,27 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::error::CaduceusError;
 use crate::shared::hyalos;
 
-pub fn status_json() -> Result<Value, String> {
-    let declaration = crate::crossings::declaration()?;
-    let observed_profile = crate::crossings::observed_profile()?;
+fn gate_error(message: impl Into<String>) -> CaduceusError {
+    let message = message.into();
+    let signal = message.split_once(": ").map_or(message.as_str(), |(signal, _)| signal);
+    let status = if signal.ends_with("-invalid")
+        || signal.ends_with("-outside-root")
+        || signal.ends_with("-unmapped")
+        || signal == "operation-invalid"
+    {
+        axum::http::StatusCode::BAD_REQUEST
+    } else {
+        axum::http::StatusCode::SERVICE_UNAVAILABLE
+    };
+    CaduceusError::refusal(status, signal.to_owned()).with_wire_message(message)
+}
+
+pub fn status_json() -> Result<Value, CaduceusError> {
+    let declaration = crate::crossings::declaration().map_err(gate_error)?;
+    let observed_profile = crate::crossings::observed_profile().map_err(gate_error)?;
     let band_count = declaration
         .get("bands")
         .and_then(Value::as_array)
@@ -176,14 +192,14 @@ fn resolve_manifest_entry(noun: &str, verb: &str) -> Value {
     json!({"ok":true,"class":Value::Null,"exit":null,"stderr":"","seat":seat})
 }
 
-pub fn crossings_json() -> Result<Value, String> {
+pub fn crossings_json() -> Result<Value, CaduceusError> {
     let manifest = crate::routes::leaf_schema::declaration("caduceus.agathodaimon.crossings.v1")
         .and_then(|value| value.get("entries"))
         .and_then(Value::as_array)
         .cloned()
-        .ok_or_else(|| "caduceus-crossings-manifest-missing".to_string())?;
+        .ok_or_else(|| gate_error("caduceus-crossings-manifest-missing".to_string()))?;
     if manifest.is_empty() {
-        return Err("caduceus-crossings-manifest-empty".to_string());
+        return Err(gate_error("caduceus-crossings-manifest-empty".to_string()));
     }
     let sentinel = crate::gate::snake::probe_cli();
     let mut observed = Vec::new();
@@ -191,20 +207,20 @@ pub fn crossings_json() -> Result<Value, String> {
     for (index, entry) in manifest.into_iter().enumerate() {
         let object = entry
             .as_object()
-            .ok_or_else(|| format!("caduceus-crossings-manifest-entry-invalid:{index}"))?;
+            .ok_or_else(|| gate_error(format!("caduceus-crossings-manifest-entry-invalid:{index}")))?;
         if object.len() != 2 || !object.contains_key("noun") || !object.contains_key("verb") {
-            return Err(format!("caduceus-crossings-manifest-entry-invalid:{index}"));
+            return Err(gate_error(format!("caduceus-crossings-manifest-entry-invalid:{index}")));
         }
         let noun = object
             .get("noun")
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty())
-            .ok_or_else(|| format!("caduceus-crossings-manifest-entry-invalid:{index}:noun"))?;
+            .ok_or_else(|| gate_error(format!("caduceus-crossings-manifest-entry-invalid:{index}:noun")))?;
         let verb = object
             .get("verb")
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty())
-            .ok_or_else(|| format!("caduceus-crossings-manifest-entry-invalid:{index}:verb"))?;
+            .ok_or_else(|| gate_error(format!("caduceus-crossings-manifest-entry-invalid:{index}:verb")))?;
         let result = resolve_manifest_entry(noun, verb);
         let ok = result.get("ok").and_then(Value::as_bool) == Some(true);
         all_ok &= ok;
@@ -227,7 +243,7 @@ pub fn crossings_json() -> Result<Value, String> {
         "message":"agathodaimon crossings self-check",
         "attributes_redacted":{"entryCount":observed.len(),"ok":all_ok}
     }))
-    .unwrap_or_else(|error| json!({"ok":false,"firstMissingSignal":error}));
+    .unwrap_or_else(|error| json!({"ok":false,"firstMissingSignal":error.wire_message()}));
     Ok(json!({
         "schema":"caduceus.staff.crossings.v1",
         "observed":observed,
@@ -265,11 +281,11 @@ pub fn crossings() -> i32 {
     }
 }
 
-pub fn named_actuator_json(actuator_id: &str, metadata: Value) -> Result<Value, String> {
+pub fn named_actuator_json(actuator_id: &str, metadata: Value) -> Result<Value, CaduceusError> {
     match actuator_id {
         "backblaze-status" => staff_actuator_receipt("backblaze-status", "storage/backup/backblaze/status", metadata),
         "backblaze-snapshots" => staff_actuator_receipt("backblaze-snapshots", "storage/backup/backblaze/snapshots", metadata),
-        _ => Err("caduceus-staff-actuator-unmapped".to_string()),
+        _ => Err(gate_error("caduceus-staff-actuator-unmapped".to_string())),
     }
 }
 
@@ -283,19 +299,19 @@ fn selected_fields(metadata: &Value, names: &[&str]) -> Value {
     Value::Object(fields)
 }
 
-pub fn wake_stop_json(metadata: Value) -> Result<Value, String> {
+pub fn wake_stop_json(metadata: Value) -> Result<Value, CaduceusError> {
     let (stop, names): (&str, &[&str]) = match metadata.get("action").and_then(Value::as_str) {
         Some("send") => ("network/wake-on-lan/send-a-wake-on-lan-magic-packet-to-one-lan-device-by-its-mac-and-broadcast", &["mac", "broadcast"]),
         Some("probe") => ("network/wake-on-lan/ask-one-lan-device-by-its-ip-whether-it-answers-by-ping", &["ip"]),
-        _ => return Err("caduceus-network-wake-action-invalid".into()),
+        _ => return Err(gate_error("caduceus-network-wake-action-invalid")),
     };
     stop_receipt(stop, selected_fields(&metadata, names))
 }
 
-pub fn stop_receipt(stop: &str, fields: Value) -> Result<Value, String> {
+pub fn stop_receipt(stop: &str, fields: Value) -> Result<Value, CaduceusError> {
     let walked = crate::gate::snake::crossing_path_with_timeout(stop, &fields, Duration::from_secs(30))?;
     let mut receipt = walked.get("receiptPayload").cloned().filter(Value::is_object)
-        .ok_or_else(|| "caduceus-staff-invalid-receipt".to_string())?;
+        .ok_or_else(|| gate_error("caduceus-staff-invalid-receipt".to_string()))?;
     if walked.get("ok").and_then(Value::as_bool) != Some(true)
         && receipt.get("ok").and_then(Value::as_bool) != Some(false)
         && receipt.get("doorSignal").is_none()
@@ -308,10 +324,10 @@ pub fn stop_receipt(stop: &str, fields: Value) -> Result<Value, String> {
     Ok(receipt)
 }
 
-pub fn disk_wipe_payload(metadata: &Value, require_action: bool) -> Result<Value, String> {
+pub fn disk_wipe_payload(metadata: &Value, require_action: bool) -> Result<Value, CaduceusError> {
     match metadata.get("action") {
-        Some(value) if value.as_str() != Some("wipe") => return Err("agathodaimon-disk-action-invalid".into()),
-        None if require_action => return Err("agathodaimon-disk-action-invalid".into()),
+        Some(value) if value.as_str() != Some("wipe") => return Err(gate_error("agathodaimon-disk-action-invalid")),
+        None if require_action => return Err(gate_error("agathodaimon-disk-action-invalid")),
         _ => {}
     }
     let mut planned = false;
@@ -319,7 +335,7 @@ pub fn disk_wipe_payload(metadata: &Value, require_action: bool) -> Result<Value
     for key in ["dryRun", "planned", "dry-run"] {
         if let Some(value) = metadata.get(key) {
             present = true;
-            planned |= value.as_bool().ok_or_else(|| "agathodaimon-disk-planned-invalid".to_string())?;
+            planned |= value.as_bool().ok_or_else(|| gate_error("agathodaimon-disk-planned-invalid".to_string()))?;
         }
     }
     let mut payload = selected_fields(metadata, &["device"]);
@@ -329,7 +345,7 @@ pub fn disk_wipe_payload(metadata: &Value, require_action: bool) -> Result<Value
     Ok(payload)
 }
 
-fn staff_actuator_receipt(actuator_id: &str, band: &str, metadata: Value) -> Result<Value, String> {
+fn staff_actuator_receipt(actuator_id: &str, band: &str, metadata: Value) -> Result<Value, CaduceusError> {
     let mut bind_forgejo = false;
     let mut crossed_stop = band.to_owned();
     let walked = if actuator_id == "disk-doors" {
@@ -363,7 +379,7 @@ fn staff_actuator_receipt(actuator_id: &str, band: &str, metadata: Value) -> Res
             "backblaze-status" | "backblaze-snapshots" => 600,
             "backblaze-bucket-add" | "backblaze-bucket-credentials" | "backblaze-bucket-verify" => 300,
             "backblaze-bucket-remove" | "backblaze-bucket-items" | "backblaze-bucket-save" | "backblaze-bucket-run" => 60,
-            _ => return Err("caduceus-staff-actuator-unmapped".into()),
+            _ => return Err(gate_error("caduceus-staff-actuator-unmapped")),
         };
         let input = json!({"actuator": actuator_id, "metadata": metadata});
         let envelope = json!({
@@ -376,7 +392,7 @@ fn staff_actuator_receipt(actuator_id: &str, band: &str, metadata: Value) -> Res
             "metadata": input["metadata"].clone(),
         });
         let runtime = tokio::runtime::Handle::try_current()
-            .map_err(|_| "caduceus-runtime-unavailable".to_string())?;
+            .map_err(|_| gate_error("caduceus-runtime-unavailable".to_string()))?;
         runtime.block_on(crate::gate::snake::execute_ordered_serve_with_timeout(
             &[json!({"snake": band})], &envelope, Some(Duration::from_secs(timeout)),
         ))?
@@ -397,7 +413,7 @@ fn staff_actuator_receipt(actuator_id: &str, band: &str, metadata: Value) -> Res
         .get("receiptPayload")
         .cloned()
         .filter(Value::is_object)
-        .ok_or_else(|| "caduceus-staff-invalid-receipt".to_string())?;
+        .ok_or_else(|| gate_error("caduceus-staff-invalid-receipt".to_string()))?;
     if bind_forgejo {
         if !crate::routes::leaf_schema::bound(&receipt, &crossed_stop) {
             if receipt.get("doorSignal").is_none() {
@@ -417,7 +433,7 @@ fn staff_actuator_receipt(actuator_id: &str, band: &str, metadata: Value) -> Res
     if actuator_id == "backblaze-bucket-items" {
         match band {
             "storage/backup/backblaze/bucket-items/add" | "storage/backup/backblaze/bucket-items/remove" => {},
-            _ => return Err("operation-invalid".into()),
+            _ => return Err(gate_error("operation-invalid")),
         };
         if !crate::routes::leaf_schema::bound(&receipt, &crossed_stop) {
             if receipt.get("doorSignal").is_none() {
@@ -435,7 +451,7 @@ pub fn ingress_root() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/mnt/nas"))
 }
 
-pub fn file_ingress_target(path: &str) -> Result<PathBuf, String> {
+pub fn file_ingress_target(path: &str) -> Result<PathBuf, CaduceusError> {
     let root = ingress_root();
     let relative = if path == "/mnt/nas" || path == root.to_string_lossy() {
         Path::new("")
@@ -444,14 +460,14 @@ pub fn file_ingress_target(path: &str) -> Result<PathBuf, String> {
     } else if let Ok(value) = Path::new(path).strip_prefix(&root) {
         value
     } else {
-        return Err("caduceus-file-ingress-destination-outside-root".to_string());
+        return Err(gate_error("caduceus-file-ingress-destination-outside-root".to_string()));
     };
     if relative.as_os_str().is_empty()
         || relative
             .components()
             .any(|part| !matches!(part, std::path::Component::Normal(_)))
     {
-        return Err("caduceus-file-ingress-destination-invalid".to_string());
+        return Err(gate_error("caduceus-file-ingress-destination-invalid".to_string()));
     }
     Ok(root.join(relative))
 }
@@ -508,18 +524,18 @@ fn staff_band_receipt(band: &str, metadata: Value) -> Value {
     receipt
 }
 
-fn file_ingress_reflection(target: &Path, bytes: impl TryInto<u64>) -> Result<Value, String> {
+fn file_ingress_reflection(target: &Path, bytes: impl TryInto<u64>) -> Result<Value, CaduceusError> {
     let filename = target
         .file_name()
         .and_then(|value| value.to_str())
-        .ok_or_else(|| "caduceus-file-ingress-filename-invalid".to_string())?;
+        .ok_or_else(|| gate_error("caduceus-file-ingress-filename-invalid".to_string()))?;
     let destination = target
         .parent()
         .and_then(Path::to_str)
-        .ok_or_else(|| "caduceus-file-ingress-destination-invalid".to_string())?;
+        .ok_or_else(|| gate_error("caduceus-file-ingress-destination-invalid".to_string()))?;
     let bytes = bytes
         .try_into()
-        .map_err(|_| "caduceus-file-ingress-byte-count-invalid".to_string())?;
+        .map_err(|_| gate_error("caduceus-file-ingress-byte-count-invalid".to_string()))?;
     hyalos::reflect_json(json!({
         "organ": "file-ingress",
         "kind": "upload",
@@ -607,7 +623,7 @@ fn decorate_ingress(mut receipt: Value, target: &Path, bytes: u64) -> Value {
     if ok {
         if let Err(error) = file_ingress_reflection(&actual_target, bytes) {
             // Hyalos itself reports store failures; only diagnose a rejected deed here.
-            let signal = error.split_ascii_whitespace().next().unwrap_or("unknown");
+            let signal = error.wire_message().split_ascii_whitespace().next().unwrap_or("unknown");
             let _ = writeln!(std::io::stderr().lock(), "hyalos-upload-deed-failed: {signal:.96}");
         }
     }
@@ -632,7 +648,7 @@ fn decorate_ingress(mut receipt: Value, target: &Path, bytes: u64) -> Value {
 
 pub fn execute_spooled_file_ingress(
     mut metadata: Value, spool_path: &Path, target: &Path, bytes: u64,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     let band = "storage/upload/ingress";
     let mode = metadata.get("mode").and_then(Value::as_u64).unwrap_or(0o664);
     let supplied_uid = metadata.get("uid").and_then(Value::as_u64);
@@ -664,12 +680,12 @@ pub fn execute_spooled_file_ingress(
     Ok(decorate_ingress(staff, target, bytes))
 }
 
-pub fn execute_registered_service(service: &str, action: &str) -> Result<Value, String> {
-    crate::routes::control_service::execute_registered_service(service, action)
+pub fn execute_registered_service(service: &str, action: &str) -> Result<Value, CaduceusError> {
+    crate::routes::control_service::execute_registered_service(service, action).map_err(gate_error)
 }
 
-pub fn write_admitted_receipt(value: &Value) -> Result<(), String> {
+pub fn write_admitted_receipt(value: &Value) -> Result<(), CaduceusError> {
     let body = serde_json::to_string(value)
-        .map_err(|_| "caduceus-receipt-serialize-failed".to_string())?;
-    crate::shared::receipts::write_latest(&body)
+        .map_err(|_| gate_error("caduceus-receipt-serialize-failed".to_string()))?;
+    crate::shared::receipts::write_latest(&body).map_err(gate_error)
 }

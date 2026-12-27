@@ -1,5 +1,4 @@
 use std::cmp::Reverse;
-use std::ffi::CStr;
 use std::fs;
 use std::net::Ipv4Addr;
 
@@ -68,49 +67,16 @@ fn interface_mac(interface: &str) -> Option<String> {
         .and_then(|mac| normalized_mac(&mac))
 }
 
-fn ipv4_from_sockaddr(address: *const libc::sockaddr) -> Option<Ipv4Addr> {
-    if address.is_null() || unsafe { (*address).sa_family as i32 } != libc::AF_INET {
-        return None;
-    }
-    let address = unsafe { *(address as *const libc::sockaddr_in) };
-    Some(Ipv4Addr::from(u32::from_be(address.sin_addr.s_addr)))
-}
-
 pub(crate) fn local_ipv4_interfaces() -> Vec<InterfaceAddress> {
-    let mut head = std::ptr::null_mut();
-    if unsafe { libc::getifaddrs(&mut head) } != 0 {
-        return Vec::new();
-    }
-
-    let mut interfaces = Vec::new();
-    let mut current = head;
-    while !current.is_null() {
-        let address = unsafe { (*current).ifa_addr };
-        if let Some(address) = ipv4_from_sockaddr(address) {
-            let interface = unsafe {
-                if (*current).ifa_name.is_null() {
-                    None
-                } else {
-                    CStr::from_ptr((*current).ifa_name)
-                        .to_str()
-                        .ok()
-                        .map(str::to_owned)
-                }
-            };
-            if let Some(interface) = interface {
-                let netmask = ipv4_from_sockaddr(unsafe { (*current).ifa_netmask });
-                interfaces.push(InterfaceAddress {
-                    mac: interface_mac(&interface),
-                    interface,
-                    address,
-                    netmask,
-                });
-            }
-        }
-        current = unsafe { (*current).ifa_next };
-    }
-    unsafe { libc::freeifaddrs(head) };
-
+    let mut interfaces: Vec<_> = super::os::ipv4_interfaces()
+        .into_iter()
+        .map(|entry| InterfaceAddress {
+            mac: interface_mac(&entry.name),
+            interface: entry.name,
+            address: entry.address,
+            netmask: entry.netmask,
+        })
+        .collect();
     interfaces.sort_by(|left, right| interface_sort_key(left).cmp(&interface_sort_key(right)));
     interfaces
 }

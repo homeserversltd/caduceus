@@ -1,10 +1,11 @@
 //! One disk collector beside CPU telemetry; HTTP only clones held state.
+use crate::shared::os;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::io::{self, Read, Seek};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 
@@ -57,7 +58,7 @@ pub(crate) fn request_refresh() {
     let mut event = EVENT_FD.lock().unwrap_or_else(|error| error.into_inner());
     match event.fd.as_ref() {
         Some(fd) => {
-            if let Err(error) = signal_event_fd(fd.as_raw_fd()) {
+            if let Err(error) = os::signal_eventfd(fd.as_fd()) {
                 event.fd = None;
                 schedule_eventfd_retry(&mut event, Instant::now());
                 state.degraded = true;
@@ -594,21 +595,13 @@ fn collect_loop() {
     }
 }
 
-fn create_eventfd() -> io::Result<OwnedFd> {
-    let raw = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
-    if raw < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(unsafe { OwnedFd::from_raw_fd(raw) })
-}
-
 fn ensure_eventfd() {
     let now = Instant::now();
     let mut event = EVENT_FD.lock().unwrap_or_else(|error| error.into_inner());
     if event.fd.is_some() || event.retry_at.is_some_and(|retry_at| now < retry_at) {
         return;
     }
-    match create_eventfd() {
+    match os::eventfd() {
         Ok(fd) => {
             event.fd = Some(fd);
             event.retry_at = None;
@@ -643,7 +636,7 @@ fn generation_snapshot() -> u64 {
     let mut state = STATE.lock().unwrap_or_else(|error| error.into_inner());
     let mut event = EVENT_FD.lock().unwrap_or_else(|error| error.into_inner());
     if let Some(fd) = event.fd.as_ref() {
-        if let Err(error) = drain_eventfd(fd.as_raw_fd()) {
+        if let Err(error) = os::drain_eventfd(fd.as_fd()) {
             event.fd = None;
             schedule_eventfd_retry(&mut event, Instant::now());
             state.degraded = true;
@@ -658,11 +651,7 @@ fn duplicate_eventfd() -> io::Result<Option<OwnedFd>> {
     let Some(fd) = event.fd.as_ref() else {
         return Ok(None);
     };
-    let duplicate = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
-    if duplicate < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(Some(unsafe { OwnedFd::from_raw_fd(duplicate) }))
+    os::duplicate_cloexec(fd.as_fd()).map(Some)
 }
 
 fn fail_eventfd(error: io::Error) {
@@ -677,55 +666,6 @@ fn fail_eventfd(error: io::Error) {
         state.generation = state.generation.wrapping_add(1);
     }
     eprintln!("{UNAVAILABLE}: eventfd failure: {error}");
-}
-
-fn signal_event_fd(event_fd: RawFd) -> io::Result<()> {
-    let value = 1u64.to_ne_bytes();
-    loop {
-        let written = unsafe { libc::write(event_fd, value.as_ptr().cast(), value.len()) };
-        if written == value.len() as isize {
-            return Ok(());
-        }
-        if written < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            // A saturated eventfd is already readable, so the wake is pending.
-            if error.kind() == io::ErrorKind::WouldBlock {
-                return Ok(());
-            }
-            return Err(error);
-        }
-        return Err(io::Error::new(
-            io::ErrorKind::WriteZero,
-            "short eventfd write",
-        ));
-    }
-}
-
-fn drain_eventfd(event_fd: RawFd) -> io::Result<()> {
-    let mut value = [0u8; std::mem::size_of::<u64>()];
-    loop {
-        let count = unsafe { libc::read(event_fd, value.as_mut_ptr().cast(), value.len()) };
-        if count == value.len() as isize {
-            continue;
-        }
-        if count < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            if error.kind() == io::ErrorKind::WouldBlock {
-                return Ok(());
-            }
-            return Err(error);
-        }
-        return Err(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "short eventfd read",
-        ));
-    }
 }
 
 struct Watchers {
@@ -753,7 +693,7 @@ impl Watchers {
     fn ensure(&mut self) {
         let now = Instant::now();
         if self.uevent.is_none() && now >= self.uevent_retry_at {
-            match uevent_socket() {
+            match os::block_uevent_socket() {
                 Ok(socket) => {
                     self.uevent = Some(socket);
                 }
@@ -798,35 +738,6 @@ impl Watchers {
     }
 }
 
-fn uevent_socket() -> io::Result<OwnedFd> {
-    let raw = unsafe {
-        libc::socket(
-            libc::AF_NETLINK,
-            libc::SOCK_DGRAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
-            libc::NETLINK_KOBJECT_UEVENT,
-        )
-    };
-    if raw < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let socket = unsafe { OwnedFd::from_raw_fd(raw) };
-    let mut address: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
-    address.nl_family = libc::AF_NETLINK as u16;
-    // Group 2 is the libudev monitor multicast group used by PID 2.
-    address.nl_groups = 2;
-    let bound = unsafe {
-        libc::bind(
-            socket.as_raw_fd(),
-            (&address as *const libc::sockaddr_nl).cast(),
-            std::mem::size_of::<libc::sockaddr_nl>() as libc::socklen_t,
-        )
-    };
-    if bound < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(socket)
-}
-
 fn open_mountinfo() -> io::Result<File> {
     let mut file = File::open("/proc/self/mountinfo")?;
     drain_mountinfo(&mut file)?;
@@ -834,29 +745,15 @@ fn open_mountinfo() -> io::Result<File> {
 }
 
 fn drain_mountinfo(file: &mut File) -> io::Result<()> {
-    if unsafe { libc::lseek(file.as_raw_fd(), 0, libc::SEEK_SET) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
+    file.rewind()?;
     let mut buffer = [0u8; 8192];
     loop {
-        let count = unsafe {
-            libc::read(
-                file.as_raw_fd(),
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-            )
-        };
-        if count > 0 {
-            continue;
+        match file.read(&mut buffer) {
+            Ok(0) => return Ok(()),
+            Ok(_) => continue,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
         }
-        if count == 0 {
-            return Ok(());
-        }
-        let error = io::Error::last_os_error();
-        if error.kind() == io::ErrorKind::Interrupted {
-            continue;
-        }
-        return Err(error);
     }
 }
 
@@ -933,21 +830,14 @@ fn wait_for_activity(
             });
             descriptors.len() - 1
         });
-        let ready = unsafe {
-            libc::poll(
-                descriptors.as_mut_ptr(),
-                descriptors.len() as libc::nfds_t,
-                timeout_ms,
-            )
-        };
-        if ready < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
+        let ready = match os::poll(&mut descriptors, timeout_ms) {
+            Ok(ready) => ready,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => {
+                fail_eventfd(error);
+                return WaitOutcome::Refresh;
             }
-            fail_eventfd(error);
-            return WaitOutcome::Refresh;
-        }
+        };
         if ready == 0 {
             if event_poll_fd.is_some() {
                 let mut event = EVENT_FD.lock().unwrap_or_else(|error| error.into_inner());
@@ -968,7 +858,7 @@ fn wait_for_activity(
             } else if revents & libc::POLLIN != 0 {
                 let drained = event_poll_fd.as_ref()
                     .ok_or_else(|| io::Error::other("event poll descriptor unavailable"))
-                    .and_then(|fd| drain_eventfd(fd.as_raw_fd()));
+                    .and_then(|fd| os::drain_eventfd(fd.as_fd()));
                 match drained {
                     Ok(()) => refresh = true,
                     Err(error) => {
@@ -985,7 +875,7 @@ fn wait_for_activity(
                 let result = watchers
                     .uevent
                     .as_ref()
-                    .map(|socket| drain_uevents(socket.as_raw_fd()));
+                    .map(|socket| drain_uevents(socket.as_fd()));
                 if let Some(result) = result {
                     match result {
                         Ok(changed) => kernel_change |= changed,
@@ -1044,37 +934,26 @@ fn note_refresh_generation() {
     state.generation = state.generation.wrapping_add(1);
 }
 
-fn drain_uevents(fd: RawFd) -> io::Result<bool> {
+fn drain_uevents(fd: BorrowedFd<'_>) -> io::Result<bool> {
     let mut buffer = [0u8; 16 * 1024];
     let mut changed = false;
     loop {
-        let count = unsafe {
-            libc::recv(
-                fd,
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-                libc::MSG_TRUNC,
-            )
-        };
-        if count > 0 {
-            if count as usize > buffer.len() {
-                // A truncated frame cannot be filtered safely; refresh conservatively.
-                changed = true;
-            } else {
-                match uevent_is_block(&buffer[..count as usize]) {
-                    Ok(is_block) => changed |= is_block,
-                    Err(()) => changed = true,
+        let error = match os::receive_uevent(fd, &mut buffer) {
+            Ok(0) => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "empty uevent datagram")),
+            Ok(count) => {
+                if count > buffer.len() {
+                    // A truncated frame cannot be filtered safely; refresh conservatively.
+                    changed = true;
+                } else {
+                    match uevent_is_block(&buffer[..count]) {
+                        Ok(is_block) => changed |= is_block,
+                        Err(()) => changed = true,
+                    }
                 }
+                continue;
             }
-            continue;
-        }
-        if count == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "empty uevent datagram",
-            ));
-        }
-        let error = io::Error::last_os_error();
+            Err(error) => error,
+        };
         if error.kind() == io::ErrorKind::Interrupted {
             continue;
         }

@@ -1,4 +1,5 @@
 use crate::shared::paths;
+use crate::error::CaduceusError;
 use crate::shared::config;
 use chrono::{TimeZone, Utc};
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,21 @@ pub(crate) use store::{
 use store::{Disposition, OfferMode};
 
 pub const EVENT_SCHEMA: &str = crate::protocol::hyalos_event_schema();
+
+fn hyalos_error(message: impl Into<String>) -> CaduceusError {
+    let message = message.into();
+    let signal = message.split_once(": ").map_or(message.as_str(), |(signal, _)| signal);
+    let status = if signal.contains("invalid")
+        || signal.ends_with("-missing")
+        || signal.ends_with("-too-large")
+        || signal == "hyalos-tail-world-unavailable"
+    {
+        axum::http::StatusCode::BAD_REQUEST
+    } else {
+        axum::http::StatusCode::INTERNAL_SERVER_ERROR
+    };
+    CaduceusError::refusal(status, signal.to_owned()).with_wire_message(message)
+}
 
 const LEVELS: &[&str] = &["trace", "debug", "info", "warn", "error", "fatal"];
 const MAX_LINE_BYTES: usize = 1024;
@@ -159,7 +175,7 @@ fn project_failures(source: &Value, include_diagnostics: bool) -> (Vec<Value>, u
     (failures, omitted)
 }
 
-fn project_attributes(event: &ChannelEvent, run_profile: bool) -> Result<Value, String> {
+fn project_attributes(event: &ChannelEvent, run_profile: bool) -> Result<Value, CaduceusError> {
     let source = &event.attributes_redacted;
     // Fit "deleted " and the full decimal count in the seated outcome word.
     let outcome_limit = if event.organ == "caduceus" && event.kind == CLEAR_DEED {
@@ -340,7 +356,7 @@ fn project_attributes(event: &ChannelEvent, run_profile: bool) -> Result<Value, 
         let run_id = metadata_alias(source, &["run_id"], 64)
             .or_else(|| event.correlation_id.clone())
             .or_else(|| metadata_alias(source, &["correlation_id"], 64))
-            .ok_or_else(|| "hyalos-run-profile-run-id-missing".to_string())?;
+            .ok_or_else(|| hyalos_error("hyalos-run-profile-run-id-missing".to_string()))?;
         let outcome = metadata_alias(source, &["outcome"], 16)
             .filter(|value| {
                 matches!(
@@ -381,7 +397,7 @@ fn project_attributes(event: &ChannelEvent, run_profile: bool) -> Result<Value, 
     Ok(attributes)
 }
 
-fn project_event(mut event: ChannelEvent) -> Result<ChannelEvent, String> {
+fn project_event(mut event: ChannelEvent) -> Result<ChannelEvent, CaduceusError> {
     let run_profile = is_run_profile_kind(&event.kind);
     if event.timestamp.len() > 40
         || !event.timestamp.chars().all(|character| {
@@ -533,19 +549,19 @@ fn now_timestamp() -> String {
     Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-fn stamp_to_timestamp(stamp: &str) -> Result<String, String> {
+fn stamp_to_timestamp(stamp: &str) -> Result<String, CaduceusError> {
     let millis = stamp
         .parse::<i64>()
-        .map_err(|err| format!("hyalos-stamp-invalid: {err}"))?;
+        .map_err(|err| hyalos_error(format!("hyalos-stamp-invalid: {err}")).caused_by(err))?;
     let seconds = millis / 1000;
     let nanos = ((millis % 1000) * 1_000_000) as u32;
     Utc.timestamp_opt(seconds, nanos)
         .single()
         .map(|dt| dt.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
-        .ok_or_else(|| "hyalos-stamp-invalid".to_string())
+        .ok_or_else(|| hyalos_error("hyalos-stamp-invalid".to_string()))
 }
 
-fn resolve_timestamp(timestamp: Option<String>, stamp: Option<String>) -> Result<String, String> {
+fn resolve_timestamp(timestamp: Option<String>, stamp: Option<String>) -> Result<String, CaduceusError> {
     if let Some(timestamp) = timestamp {
         return Ok(timestamp);
     }
@@ -555,13 +571,13 @@ fn resolve_timestamp(timestamp: Option<String>, stamp: Option<String>) -> Result
     Ok(now_timestamp())
 }
 
-fn normalize_level(level: Option<String>) -> Result<String, String> {
+fn normalize_level(level: Option<String>) -> Result<String, CaduceusError> {
     let level = level.unwrap_or_else(|| "info".to_string());
     let lowered = level.to_ascii_lowercase();
     if LEVELS.contains(&lowered.as_str()) {
         Ok(lowered)
     } else {
-        Err("hyalos-level-invalid".to_string())
+        Err(hyalos_error("hyalos-level-invalid".to_string()))
     }
 }
 
@@ -588,12 +604,12 @@ fn profile_defaults() -> (String, String) {
     (body_id, world)
 }
 
-fn reflection_event(input: Reflection) -> Result<ChannelEvent, String> {
+fn reflection_event(input: Reflection) -> Result<ChannelEvent, CaduceusError> {
     if input.organ.trim().is_empty()
         || input.kind.trim().is_empty()
         || input.message.trim().is_empty()
     {
-        return Err("hyalos-reflection-required-field-missing".to_string());
+        return Err(hyalos_error("hyalos-reflection-required-field-missing".to_string()));
     }
     let (default_body_id, default_world) = profile_defaults();
     let event = ChannelEvent {
@@ -616,20 +632,20 @@ fn reflection_event(input: Reflection) -> Result<ChannelEvent, String> {
     Ok(event)
 }
 
-pub fn reflect(input: Reflection) -> Result<ChannelEvent, String> {
+pub fn reflect(input: Reflection) -> Result<ChannelEvent, CaduceusError> {
     reflect_and_offer(input).map(|(event, _)| event)
 }
 
-fn reflect_and_offer(input: Reflection) -> Result<(ChannelEvent, Disposition), String> {
+fn reflect_and_offer(input: Reflection) -> Result<(ChannelEvent, Disposition), CaduceusError> {
     let mode = offer_mode(input.debug.as_bool());
     let event = reflection_event(input)?;
     let stored = record(&event, mode)?;
     Ok((event, stored))
 }
 
-pub fn reflect_json(input: Value) -> Result<Value, String> {
+pub fn reflect_json(input: Value) -> Result<Value, CaduceusError> {
     let reflection: Reflection =
-        serde_json::from_value(input).map_err(|_| "hyalos-reflection-invalid".to_string())?;
+        serde_json::from_value(input).map_err(|_| hyalos_error("hyalos-reflection-invalid"))?;
     let (event, stored) = reflect_and_offer(reflection)?;
     Ok(json!({
         "schema": "caduceus.hyalos.reflect.v1",
@@ -643,15 +659,15 @@ pub fn reflect_json(input: Value) -> Result<Value, String> {
 
 /// A lawful drop is handled, but a failed write remains visible to callers
 /// that report a deed advisory. `record` owns the single stderr diagnostic.
-pub(crate) fn reflect_json_with_stderr_fallback(input: Value) -> Result<bool, String> {
+pub(crate) fn reflect_json_with_stderr_fallback(input: Value) -> Result<bool, CaduceusError> {
     let reflection: Reflection =
-        serde_json::from_value(input).map_err(|err| format!("hyalos-reflection-invalid: {err}"))?;
+        serde_json::from_value(input).map_err(|err| hyalos_error(format!("hyalos-reflection-invalid: {err}")).caused_by(err))?;
     reflect_and_offer(reflection).map(|(_, stored)| !matches!(stored, Disposition::Failed))
 }
 
-pub fn project_json(input: Value) -> Result<Value, String> {
+pub fn project_json(input: Value) -> Result<Value, CaduceusError> {
     let reflection: Reflection =
-        serde_json::from_value(input).map_err(|err| format!("hyalos-reflection-invalid: {err}"))?;
+        serde_json::from_value(input).map_err(|err| hyalos_error(format!("hyalos-reflection-invalid: {err}")).caused_by(err))?;
     let event = reflection_event(reflection)?;
     Ok(json!({
         "schema": "caduceus.hyalos.reflect.v1",
@@ -662,18 +678,18 @@ pub fn project_json(input: Value) -> Result<Value, String> {
     }))
 }
 
-pub fn append_json(input: Value) -> Result<Value, String> {
+pub fn append_json(input: Value) -> Result<Value, CaduceusError> {
     if input.get("schema").and_then(Value::as_str) != Some(EVENT_SCHEMA) {
-        return Err("hyalos-channel-event-schema-invalid".to_string());
+        return Err(hyalos_error("hyalos-channel-event-schema-invalid".to_string()));
     }
     let mode = offer_mode(input.get("debug").and_then(Value::as_bool));
     let mut event: ChannelEvent = serde_json::from_value(input)
-        .map_err(|err| format!("hyalos-channel-event-invalid: {err}"))?;
+        .map_err(|err| hyalos_error(format!("hyalos-channel-event-invalid: {err}")).caused_by(err))?;
     if event.organ.trim().is_empty()
         || event.kind.trim().is_empty()
         || event.message.trim().is_empty()
     {
-        return Err("hyalos-channel-event-required-field-missing".to_string());
+        return Err(hyalos_error("hyalos-channel-event-required-field-missing".to_string()));
     }
     event.level = normalize_level(Some(event.level))?;
     event.attributes_redacted = redact(event.attributes_redacted);
@@ -688,10 +704,10 @@ pub fn append_json(input: Value) -> Result<Value, String> {
     }))
 }
 
-fn projected_size(event: &ChannelEvent) -> Result<usize, String> {
+fn projected_size(event: &ChannelEvent) -> Result<usize, CaduceusError> {
     serde_json::to_vec(event)
         .map(|bytes| bytes.len() + 1)
-        .map_err(|_| "hyalos-channel-serialize-failed".to_string())
+        .map_err(|_| hyalos_error("hyalos-channel-serialize-failed"))
 }
 
 fn projected_failures(event: &ChannelEvent) -> Vec<Value> {
@@ -747,7 +763,7 @@ fn compact_duplicate_run_ids(event: &mut ChannelEvent) {
     compact_duplicate_id(&mut event.strike_id, &mut seen);
 }
 
-fn bounded_projection(event: &ChannelEvent) -> Result<ChannelEvent, String> {
+fn bounded_projection(event: &ChannelEvent) -> Result<ChannelEvent, CaduceusError> {
     let run_profile = is_run_profile_kind(&event.kind);
     let failed_run = is_failed_history_run(event);
     // Normal deeds retain their existing strict less-than-1024 byte bound.
@@ -762,13 +778,13 @@ fn bounded_projection(event: &ChannelEvent) -> Result<ChannelEvent, String> {
     }
     if size >= limit {
         if projected.kind == "generic-http-door" || !run_profile {
-            return Err("hyalos-channel-event-too-large".into());
+            return Err(hyalos_error("hyalos-channel-event-too-large"));
         }
         compact_duplicate_run_ids(&mut projected);
         let mut failures = projected_failures(&projected);
         let mut omitted = projected_failures_more(&projected);
         while projected_size(&projected)? >= limit {
-            let attributes = projected.attributes_redacted.as_object_mut().ok_or("caduceus-hyalos-attributes-invalid")?;
+            let attributes = projected.attributes_redacted.as_object_mut().ok_or_else(|| hyalos_error("caduceus-hyalos-attributes-invalid"))?;
             if attributes.get_mut("updated").and_then(Value::as_array_mut).and_then(Vec::pop).is_some() {
                 let more = attributes.get("updated_more").and_then(Value::as_u64).unwrap_or(0);
                 attributes.insert("updated_more".into(), json!(more.saturating_add(1)));
@@ -795,7 +811,7 @@ fn bounded_projection(event: &ChannelEvent) -> Result<ChannelEvent, String> {
         }
         while projected_size(&projected)? >= limit {
             if failures.pop().is_none() {
-                return Err("hyalos-channel-event-too-large".into());
+                return Err(hyalos_error("hyalos-channel-event-too-large"));
             }
             omitted += 1;
             set_projected_failures(&mut projected, &failures, omitted);
@@ -808,7 +824,7 @@ fn offer_mode(debug: Option<bool>) -> OfferMode {
     if debug == Some(true) { OfferMode::Debug } else { OfferMode::Normal }
 }
 
-fn record(event: &ChannelEvent, mode: OfferMode) -> Result<Disposition, String> {
+fn record(event: &ChannelEvent, mode: OfferMode) -> Result<Disposition, CaduceusError> {
     let projected = bounded_projection(event)?;
     Ok(match store::offer(event, &projected, mode) {
         Ok(disposition) => disposition,
@@ -820,7 +836,7 @@ fn record(event: &ChannelEvent, mode: OfferMode) -> Result<Disposition, String> 
     })
 }
 
-pub(crate) fn record_prune(deleted: usize, freed_bytes: u64) -> Result<(), String> {
+pub(crate) fn record_prune(deleted: usize, freed_bytes: u64) -> Result<(), CaduceusError> {
     if deleted == 0 {
         return Ok(());
     }
@@ -983,7 +999,7 @@ pub(crate) fn set_level_json(body: &Value) -> DoorResult {
     Ok(answer)
 }
 
-pub fn tail_json(filters: TailFilters) -> Result<Value, String> {
+pub fn tail_json(filters: TailFilters) -> Result<Value, CaduceusError> {
     let context = crate::shared::load_trace::current();
     let invocation = context
         .as_ref()
@@ -1004,15 +1020,15 @@ pub fn tail_json(filters: TailFilters) -> Result<Value, String> {
     result
 }
 
-fn tail_json_inner(filters: TailFilters) -> Result<Value, String> {
+fn tail_json_inner(filters: TailFilters) -> Result<Value, CaduceusError> {
     // `world` was event metadata; the seated row has no such field. Do not
     // silently broaden an old world-filtered request to the whole Hyalos.
     if filters.world.is_some() {
-        return Err("hyalos-tail-world-unavailable".into());
+        return Err(hyalos_error("hyalos-tail-world-unavailable"));
     }
     const RESULT_MAX_BYTES: usize = 1024 * 1024;
     let keep = filters.count.clamp(1, 1000);
-    let (rows, file_size) = store::read_tail(&filters, keep + 1)?;
+    let (rows, file_size) = store::read_tail(&filters, keep + 1).map_err(hyalos_error)?;
     let lines_scanned = rows.len();
     let count_limit_reached = lines_scanned > keep;
     let mut result_bytes = 0;

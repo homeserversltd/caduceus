@@ -4,7 +4,7 @@
 
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::{CString, OsStr};
+use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
@@ -673,12 +673,7 @@ fn receipt(
 }
 
 fn stat_space(target: &[u8]) -> Option<Value> {
-    let path = CString::new(target).ok()?;
-    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-    if unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) } != 0 {
-        return None;
-    }
-    let stat = unsafe { stat.assume_init() };
+    let stat = crate::shared::os::filesystem_stat(target).ok()?;
     let unit = stat.f_frsize as u64;
     let size = (stat.f_blocks as u64).checked_mul(unit)?;
     let used = (stat.f_blocks as u64)

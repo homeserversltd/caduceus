@@ -3,16 +3,14 @@ pub(crate) mod internet;
 pub(crate) mod unit_state;
 mod unit_subscription;
 
+use crate::shared::os::connect_unix_stream;
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, Read, Write},
     net::{Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs},
-    os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd, RawFd},
-        unix::{ffi::OsStrExt, net::UnixStream},
-    },
+    os::unix::net::UnixStream,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -1200,130 +1198,6 @@ fn tailscale_localapi(path: &Path) -> Result<Value, &'static str> {
         return Err("caduceus-stats-tailscale-localapi-http-failed");
     }
     serde_json::from_slice(&body).map_err(|_| "caduceus-stats-tailscale-localapi-response-invalid")
-}
-
-fn connect_unix_stream(path: &Path, deadline: Instant) -> io::Result<UnixStream> {
-    let pathname = path.as_os_str().as_bytes();
-    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
-    if pathname.is_empty()
-        || pathname.len() >= address.sun_path.len()
-        || pathname.contains(&0)
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Unix socket pathname is invalid or too long",
-        ));
-    }
-    address.sun_family = libc::AF_UNIX as libc::sa_family_t;
-    for (destination, source) in address.sun_path.iter_mut().zip(pathname) {
-        *destination = *source as libc::c_char;
-    }
-
-    let raw_fd = unsafe {
-        libc::socket(
-            libc::AF_UNIX,
-            libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
-            0,
-        )
-    };
-    if raw_fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let socket = unsafe { OwnedFd::from_raw_fd(raw_fd) };
-    let address_len = (std::mem::size_of::<libc::sa_family_t>() + pathname.len() + 1)
-        as libc::socklen_t;
-    let result = unsafe {
-        libc::connect(
-            socket.as_raw_fd(),
-            (&address as *const libc::sockaddr_un).cast::<libc::sockaddr>(),
-            address_len,
-        )
-    };
-    if result < 0 {
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() == Some(libc::EINPROGRESS) {
-            wait_for_unix_connect(socket.as_raw_fd(), deadline)?;
-        } else {
-            // AF_UNIX EAGAIN means the listen backlog is full; do not wait or retry.
-            return Err(error);
-        }
-    }
-
-    let flags = unsafe { libc::fcntl(socket.as_raw_fd(), libc::F_GETFL) };
-    if flags < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if flags & libc::O_NONBLOCK != 0
-        && unsafe {
-            libc::fcntl(
-                socket.as_raw_fd(),
-                libc::F_SETFL,
-                flags & !libc::O_NONBLOCK,
-            )
-        } < 0
-    {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(UnixStream::from(socket))
-}
-
-fn wait_for_unix_connect(fd: RawFd, deadline: Instant) -> io::Result<()> {
-    loop {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "Unix socket connect deadline elapsed",
-            ));
-        }
-        let fractional_millisecond = remaining.subsec_nanos() % 1_000_000 != 0;
-        let timeout_ms = remaining
-            .as_millis()
-            .saturating_add(if fractional_millisecond { 1 } else { 0 })
-            .max(1)
-            .min(i32::MAX as u128) as i32;
-        let mut descriptor = libc::pollfd {
-            fd,
-            events: libc::POLLOUT,
-            revents: 0,
-        };
-        let ready = unsafe { libc::poll(&mut descriptor, 1, timeout_ms) };
-        if ready < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(error);
-        }
-        if ready == 0 {
-            continue;
-        }
-        if Instant::now() >= deadline {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "Unix socket connect deadline elapsed",
-            ));
-        }
-
-        let mut socket_error: libc::c_int = 0;
-        let mut option_length = std::mem::size_of_val(&socket_error) as libc::socklen_t;
-        let result = unsafe {
-            libc::getsockopt(
-                fd,
-                libc::SOL_SOCKET,
-                libc::SO_ERROR,
-                (&mut socket_error as *mut libc::c_int).cast(),
-                &mut option_length,
-            )
-        };
-        if result < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if socket_error != 0 {
-            return Err(io::Error::from_raw_os_error(socket_error));
-        }
-        return Ok(());
-    }
 }
 
 fn set_read_deadline(stream: &UnixStream, deadline: Instant) -> io::Result<()> {

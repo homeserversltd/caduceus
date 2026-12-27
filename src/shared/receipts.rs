@@ -107,7 +107,7 @@ fn write_latest_inner(body: &str, duration_ms: Option<u64>) -> Result<(), String
             "first_missing_field": metadata.first_missing_field,
         }
     })) {
-        let signal = error.split(':').next().unwrap_or("hyalos-reflection-failed");
+        let signal = error.signal();
         let _ = writeln!(std::io::stderr().lock(), "hyalos-deed-failed receipt: {signal}");
     }
     Ok(())

@@ -388,7 +388,7 @@ fn record_scan_deed(run_id: &str, ok: bool, duration_ms: u64, signal: &str) {
             "signal": signal
         }
     })) {
-        let signal = error.split(':').next().unwrap_or("hyalos-reflection-failed");
+        let signal = error.signal();
         let _ = writeln!(std::io::stderr().lock(), "hyalos-deed-failed storage-scan: {signal}");
     }
 }

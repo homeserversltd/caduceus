@@ -110,7 +110,7 @@ fn deed(verb: &str, target: &str, started: Instant, ok: bool, signal: &str) {
     if let Err(error) =
         hyalos::reflect_json_with_stderr_fallback(deed_event(verb, target, started, ok, signal))
     {
-        let signal = error.split(':').next().unwrap_or("hyalos-reflection-failed");
+        let signal = error.signal();
         let _ = writeln!(std::io::stderr().lock(), "hyalos-deed-failed {verb}: {signal}");
     }
 }

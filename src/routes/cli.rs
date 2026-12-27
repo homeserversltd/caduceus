@@ -1088,7 +1088,7 @@ fn cert_profile_refused(command: &str, primitive: &str) -> serde_json::Value {
     })
 }
 
-fn cert_print(result: Result<serde_json::Value, String>) -> i32 {
+fn cert_print<E: std::fmt::Display>(result: Result<serde_json::Value, E>) -> i32 {
     match result {
         Ok(value) => {
             println!("{value}");

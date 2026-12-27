@@ -4,7 +4,6 @@ use flate2::{write::DeflateEncoder, Compression};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ffi::CString,
     fs::{self, File},
     io::{Read, Write},
     net::TcpStream,
@@ -83,13 +82,13 @@ fn record_raw(ts: i64, data: &str, collected_at: Instant, power: PowerWatts) -> 
     // Wall time and monotonic collection time can diverge on a clock step.
     // Evict from either ordered front without walking the live hour.
     while history.by_time.first_key_value().is_some_and(|(&ts, _)| ts < cutoff) {
-        let (ts, sample) = history.by_time.pop_first().unwrap();
+        let Some((ts, sample)) = history.by_time.pop_first() else { break };
         history.by_collection.remove(&(sample.collected_at, ts));
     }
     while history.by_collection.first().is_some_and(|&(collected_at, _)| {
         at.saturating_duration_since(collected_at).as_secs() >= RAW_RETENTION_SECONDS as u64
     }) {
-        let (_, ts) = history.by_collection.pop_first().unwrap();
+        let Some((_, ts)) = history.by_collection.pop_first() else { break };
         history.by_time.remove(&ts);
     }
     if ts >= cutoff && sample.is_recent(at) {
@@ -99,8 +98,9 @@ fn record_raw(ts: i64, data: &str, collected_at: Instant, power: PowerWatts) -> 
         }
         history.by_collection.insert((collected_at, ts));
         if history.by_time.len() > RAW_HISTORY_DEFAULT_LIMIT {
-            let (_, ts) = history.by_collection.pop_first().unwrap();
-            history.by_time.remove(&ts);
+            if let Some((_, ts)) = history.by_collection.pop_first() {
+                history.by_time.remove(&ts);
+            }
         }
     }
     Ok(())
@@ -898,12 +898,7 @@ pub(super) fn nvidia_gpu_output(output: &str) -> NvidiaGpuCache {
 }
 
 fn statvfs_bytes(path: &str) -> Option<(u64, u64, u64)> {
-    let path = CString::new(path).ok()?;
-    let mut st = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-    if unsafe { libc::statvfs(path.as_ptr(), st.as_mut_ptr()) } != 0 {
-        return None;
-    }
-    let st = unsafe { st.assume_init() };
+    let st = crate::shared::os::filesystem_stat(path.as_bytes()).ok()?;
     let block = st.f_frsize.max(1) as u64;
     Some((
         (st.f_blocks as u64).checked_mul(block)?,
@@ -1005,8 +1000,8 @@ fn processes(
     stat_buffer: &mut Vec<u8>,
     statm_buffer: &mut String,
 ) -> (Value, BTreeMap<u32, u64>) {
-    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as f64;
-    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(1) as u64;
+    let hz = crate::shared::os::clock_ticks_per_second() as f64;
+    let page = crate::shared::os::page_size() as u64;
     let mut next = BTreeMap::new();
     let mut candidates = Vec::new();
     if let Ok(es) = fs::read_dir("/proc") {
@@ -1339,7 +1334,7 @@ fn self_sample(
     cache.refresh_if_due();
     let status = read_text("/proc/self/status").unwrap_or_default();
     let stat = read_text("/proc/self/stat").and_then(|value| proc_stat_fields(&value));
-    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as f64;
+    let hz = crate::shared::os::clock_ticks_per_second() as f64;
     let (user_ticks, system_ticks, start_ticks) = stat.unwrap_or((0, 0, 0));
     let total_ticks = user_ticks.saturating_add(system_ticks);
     let cpu_percent = match (previous_ticks, elapsed) {

@@ -1,3 +1,4 @@
+use crate::error::CaduceusError;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -6,19 +7,26 @@ pub struct Resolution {
     pub lit: BTreeSet<String>,
 }
 
-fn feature_map(model: &Value) -> Result<&serde_json::Map<String, Value>, String> {
+fn carapace_error(message: impl Into<String>) -> CaduceusError {
+    let message = message.into();
+    let signal = message.split(':').next().unwrap_or("carapace-error").to_owned();
+    CaduceusError::refusal(http::StatusCode::INTERNAL_SERVER_ERROR, signal)
+        .with_wire_message(message)
+}
+
+fn feature_map(model: &Value) -> Result<&serde_json::Map<String, Value>, CaduceusError> {
     model
         .get("features")
         .and_then(Value::as_object)
-        .ok_or_else(|| "carapace-model-features-invalid".to_string())
+        .ok_or_else(|| carapace_error("carapace-model-features-invalid".to_string()))
 }
 
-fn strings(value: Option<&Value>) -> Result<Vec<String>, String> {
+fn strings(value: Option<&Value>) -> Result<Vec<String>, CaduceusError> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
     let Some(values) = value.as_array() else {
-        return Err("carapace-model-string-list-invalid".to_string());
+        return Err(carapace_error("carapace-model-string-list-invalid".to_string()));
     };
     values
         .iter()
@@ -26,25 +34,25 @@ fn strings(value: Option<&Value>) -> Result<Vec<String>, String> {
             value
                 .as_str()
                 .map(str::to_owned)
-                .ok_or_else(|| "carapace-model-string-list-invalid".to_string())
+                .ok_or_else(|| carapace_error("carapace-model-string-list-invalid".to_string()))
         })
         .collect()
 }
 
-fn string_groups(value: Option<&Value>) -> Result<Vec<Vec<String>>, String> {
+fn string_groups(value: Option<&Value>) -> Result<Vec<Vec<String>>, CaduceusError> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
     let Some(groups) = value.as_array() else {
-        return Err("carapace-model-string-groups-invalid".to_string());
+        return Err(carapace_error("carapace-model-string-groups-invalid".to_string()));
     };
     groups.iter().map(|group| strings(Some(group))).collect()
 }
 
-fn require_known(ids: &[String], known: &BTreeSet<String>, label: &str) -> Result<(), String> {
+fn require_known(ids: &[String], known: &BTreeSet<String>, label: &str) -> Result<(), CaduceusError> {
     for id in ids {
         if !known.contains(id) {
-            return Err(format!("{label}-unknown:{id}"));
+            return Err(carapace_error(format!("{label}-unknown:{id}")));
         }
     }
     Ok(())
@@ -55,16 +63,16 @@ fn walk_feature_tree(
     features: &serde_json::Map<String, Value>,
     visiting: &mut BTreeSet<String>,
     reached: &mut BTreeSet<String>,
-) -> Result<(), String> {
+) -> Result<(), CaduceusError> {
     if visiting.contains(id) {
-        return Err(format!("carapace-feature-tree-cycle:{id}"));
+        return Err(carapace_error(format!("carapace-feature-tree-cycle:{id}")));
     }
     if reached.contains(id) {
         return Ok(());
     }
     let feature = features
         .get(id)
-        .ok_or_else(|| format!("carapace-feature-unknown:{id}"))?;
+        .ok_or_else(|| carapace_error(format!("carapace-feature-unknown:{id}")))?;
     visiting.insert(id.to_owned());
     for child in strings(feature.get("children"))? {
         walk_feature_tree(&child, features, visiting, reached)?;
@@ -80,16 +88,16 @@ fn walk_feature_targets(
     features: &serde_json::Map<String, Value>,
     visiting: &mut BTreeSet<String>,
     visited: &mut BTreeSet<String>,
-) -> Result<(), String> {
+) -> Result<(), CaduceusError> {
     if visiting.contains(id) {
-        return Err(format!("carapace-{field}-cycle:{id}"));
+        return Err(carapace_error(format!("carapace-{field}-cycle:{id}")));
     }
     if visited.contains(id) {
         return Ok(());
     }
     let feature = features
         .get(id)
-        .ok_or_else(|| format!("carapace-feature-unknown:{id}"))?;
+        .ok_or_else(|| carapace_error(format!("carapace-feature-unknown:{id}")))?;
     visiting.insert(id.to_owned());
     for target in strings(feature.get(field))? {
         walk_feature_targets(&target, field, features, visiting, visited)?;
@@ -99,20 +107,20 @@ fn walk_feature_targets(
     Ok(())
 }
 
-fn validate_model(model: &Value) -> Result<(), String> {
+fn validate_model(model: &Value) -> Result<(), CaduceusError> {
     if model.get("schema").and_then(Value::as_str) != Some("caduceus.carapace.model.v1") {
-        return Err("carapace-model-schema-invalid".to_string());
+        return Err(carapace_error("carapace-model-schema-invalid".to_string()));
     }
     let features = feature_map(model)?;
     let known = features.keys().cloned().collect::<BTreeSet<_>>();
     if known.is_empty() {
-        return Err("carapace-model-features-empty".to_string());
+        return Err(carapace_error("carapace-model-features-empty".to_string()));
     }
 
     for (id, feature) in features {
         if let Some(mandatory) = feature.get("mandatory") {
             if mandatory.as_bool().is_none() {
-                return Err(format!("carapace-feature-mandatory-invalid:{id}"));
+                return Err(carapace_error(format!("carapace-feature-mandatory-invalid:{id}")));
             }
         }
         for field in ["children", "requires", "select", "imply", "default_if"] {
@@ -125,38 +133,38 @@ fn validate_model(model: &Value) -> Result<(), String> {
         if let Some(parent) = feature.get("parent") {
             let parent = parent
                 .as_str()
-                .ok_or_else(|| format!("carapace-feature-parent-invalid:{id}"))?;
+                .ok_or_else(|| carapace_error(format!("carapace-feature-parent-invalid:{id}")))?;
             if !known.contains(parent) {
-                return Err(format!("carapace-feature-parent-unknown:{id}:{parent}"));
+                return Err(carapace_error(format!("carapace-feature-parent-unknown:{id}:{parent}")));
             }
         }
     }
 
     let roots = strings(model.get("roots"))?;
     if roots.is_empty() {
-        return Err("carapace-model-roots-empty".to_string());
+        return Err(carapace_error("carapace-model-roots-empty".to_string()));
     }
     let mut root_set = BTreeSet::new();
     for root in &roots {
         if !root_set.insert(root.clone()) {
-            return Err(format!("carapace-model-root-duplicate:{root}"));
+            return Err(carapace_error(format!("carapace-model-root-duplicate:{root}")));
         }
         if !known.contains(root) {
-            return Err(format!("carapace-model-root-unknown:{root}"));
+            return Err(carapace_error(format!("carapace-model-root-unknown:{root}")));
         }
         if features
             .get(root)
             .and_then(|feature| feature.get("parent"))
             .is_some()
         {
-            return Err(format!("carapace-root-has-parent:{root}"));
+            return Err(carapace_error(format!("carapace-root-has-parent:{root}")));
         }
     }
     for (id, feature) in features {
         let children = strings(feature.get("children"))?;
         let child_set = children.iter().cloned().collect::<BTreeSet<_>>();
         if child_set.len() != children.len() {
-            return Err(format!("carapace-feature-child-duplicate:{id}"));
+            return Err(carapace_error(format!("carapace-feature-child-duplicate:{id}")));
         }
         for child in children {
             let observed_parent = features
@@ -164,14 +172,14 @@ fn validate_model(model: &Value) -> Result<(), String> {
                 .and_then(|child_feature| child_feature.get("parent"))
                 .and_then(Value::as_str);
             if observed_parent != Some(id.as_str()) {
-                return Err(format!("carapace-parent-child-mismatch:{id}:{child}"));
+                return Err(carapace_error(format!("carapace-parent-child-mismatch:{id}:{child}")));
             }
         }
         match feature.get("parent") {
             Some(parent) => {
-                let parent = parent.as_str().ok_or_else(|| format!("carapace-parent-not-string:{id}"))?;
+                let parent = parent.as_str().ok_or_else(|| carapace_error(format!("carapace-parent-not-string:{id}")))?;
                 if root_set.contains(id) {
-                    return Err(format!("carapace-parent-is-root:{id}"));
+                    return Err(carapace_error(format!("carapace-parent-is-root:{id}")));
                 }
                 let siblings = strings(
                     features
@@ -179,11 +187,11 @@ fn validate_model(model: &Value) -> Result<(), String> {
                         .and_then(|parent_feature| parent_feature.get("children")),
                 )?;
                 if !siblings.iter().any(|child| child == id) {
-                    return Err(format!("carapace-parent-child-mismatch:{parent}:{id}"));
+                    return Err(carapace_error(format!("carapace-parent-child-mismatch:{parent}:{id}")));
                 }
             }
             None if !root_set.contains(id) => {
-                return Err(format!("carapace-feature-disconnected:{id}"));
+                return Err(carapace_error(format!("carapace-feature-disconnected:{id}")));
             }
             None => {}
         }
@@ -195,7 +203,7 @@ fn validate_model(model: &Value) -> Result<(), String> {
     }
     if let Some(disconnected) = known.iter().find(|id| !reached.contains(*id)) {
         walk_feature_tree(disconnected, features, &mut visiting, &mut reached)?;
-        return Err(format!("carapace-feature-disconnected:{disconnected}"));
+        return Err(carapace_error(format!("carapace-feature-disconnected:{disconnected}")));
     }
     for field in ["select", "imply"] {
         let mut visited = BTreeSet::new();
@@ -208,18 +216,18 @@ fn validate_model(model: &Value) -> Result<(), String> {
     if let Some(relations) = model.get("relations") {
         let relations = relations
             .as_array()
-            .ok_or_else(|| "carapace-relations-invalid".to_string())?;
+            .ok_or_else(|| carapace_error("carapace-relations-invalid".to_string()))?;
         for relation in relations {
             match relation.get("kind").and_then(Value::as_str) {
                 Some("imply") => {
                     let from = relation
                         .get("from")
                         .and_then(Value::as_str)
-                        .ok_or_else(|| "carapace-imply-source-invalid".to_string())?;
+                        .ok_or_else(|| carapace_error("carapace-imply-source-invalid".to_string()))?;
                     let to = relation
                         .get("to")
                         .and_then(Value::as_str)
-                        .ok_or_else(|| "carapace-imply-target-invalid".to_string())?;
+                        .ok_or_else(|| carapace_error("carapace-imply-target-invalid".to_string()))?;
                     require_known(&[from.to_owned()], &known, "carapace-imply-source")?;
                     require_known(&[to.to_owned()], &known, "carapace-imply-target")?;
                 }
@@ -227,20 +235,20 @@ fn validate_model(model: &Value) -> Result<(), String> {
                     let feature = relation
                         .get("feature")
                         .and_then(Value::as_str)
-                        .ok_or_else(|| "carapace-default-feature-invalid".to_string())?;
+                        .ok_or_else(|| carapace_error("carapace-default-feature-invalid".to_string()))?;
                     require_known(&[feature.to_owned()], &known, "carapace-default-feature")?;
                     let required = strings(Some(
                         relation
                             .get("all")
-                            .ok_or_else(|| "carapace-default-all-missing".to_string())?,
+                            .ok_or_else(|| carapace_error("carapace-default-all-missing".to_string()))?,
                     ))?;
                     if required.is_empty() {
-                        return Err("carapace-default-all-empty".to_string());
+                        return Err(carapace_error("carapace-default-all-empty".to_string()));
                     }
                     require_known(&required, &known, "carapace-default-target")?;
                 }
-                Some(other) => return Err(format!("carapace-relation-kind-unsupported:{other}")),
-                None => return Err("carapace-relation-kind-invalid".to_string()),
+                Some(other) => return Err(carapace_error(format!("carapace-relation-kind-unsupported:{other}"))),
+                None => return Err(carapace_error("carapace-relation-kind-invalid".to_string())),
             }
         }
     }
@@ -248,32 +256,32 @@ fn validate_model(model: &Value) -> Result<(), String> {
     if let Some(choices) = model.get("choices") {
         let choices = choices
             .as_array()
-            .ok_or_else(|| "carapace-choices-invalid".to_string())?;
+            .ok_or_else(|| carapace_error("carapace-choices-invalid".to_string()))?;
         let mut owners = BTreeSet::new();
         let mut grouped = BTreeSet::new();
         for choice in choices {
             let owner = choice
                 .get("owner")
                 .and_then(Value::as_str)
-                .ok_or_else(|| "carapace-choice-owner-invalid".to_string())?;
+                .ok_or_else(|| carapace_error("carapace-choice-owner-invalid".to_string()))?;
             require_known(&[owner.to_owned()], &known, "carapace-choice-owner")?;
             if !owners.insert(owner.to_owned()) {
-                return Err(format!("carapace-choice-owner-duplicate:{owner}"));
+                return Err(carapace_error(format!("carapace-choice-owner-duplicate:{owner}")));
             }
             let kind = choice
                 .get("kind")
                 .and_then(Value::as_str)
-                .ok_or_else(|| "carapace-choice-kind-invalid".to_string())?;
+                .ok_or_else(|| carapace_error("carapace-choice-kind-invalid".to_string()))?;
             if kind != "or" && kind != "xor" {
-                return Err(format!("carapace-choice-kind-unsupported:{kind}"));
+                return Err(carapace_error(format!("carapace-choice-kind-unsupported:{kind}")));
             }
             let members = strings(choice.get("features"))?;
             if members.is_empty() {
-                return Err(format!("carapace-choice-empty:{owner}"));
+                return Err(carapace_error(format!("carapace-choice-empty:{owner}")));
             }
             let member_set = members.iter().cloned().collect::<BTreeSet<_>>();
             if member_set.len() != members.len() {
-                return Err(format!("carapace-choice-member-duplicate:{owner}"));
+                return Err(carapace_error(format!("carapace-choice-member-duplicate:{owner}")));
             }
             require_known(&members, &known, "carapace-choice-member")?;
             for member in &members {
@@ -283,27 +291,27 @@ fn validate_model(model: &Value) -> Result<(), String> {
                     .and_then(Value::as_str)
                     != Some(owner)
                 {
-                    return Err(format!("carapace-choice-owner-child-mismatch:{owner}:{member}"));
+                    return Err(carapace_error(format!("carapace-choice-owner-child-mismatch:{owner}:{member}")));
                 }
                 if !grouped.insert(member.clone()) {
-                    return Err(format!("carapace-choice-member-reused:{member}"));
+                    return Err(carapace_error(format!("carapace-choice-member-reused:{member}")));
                 }
             }
             let defaults = match choice.get("default") {
                 Some(Value::String(default)) => vec![default.clone()],
                 Some(value) => strings(Some(value))?,
-                None => return Err(format!("carapace-choice-default-missing:{owner}")),
+                None => return Err(carapace_error(format!("carapace-choice-default-missing:{owner}"))),
             };
             if defaults.is_empty() || (kind == "xor" && defaults.len() != 1) {
-                return Err(format!("carapace-choice-default-invalid:{owner}"));
+                return Err(carapace_error(format!("carapace-choice-default-invalid:{owner}")));
             }
             let default_set = defaults.iter().cloned().collect::<BTreeSet<_>>();
             if default_set.len() != defaults.len() {
-                return Err(format!("carapace-choice-default-duplicate:{owner}"));
+                return Err(carapace_error(format!("carapace-choice-default-duplicate:{owner}")));
             }
             for default in defaults {
                 if !members.contains(&default) {
-                    return Err(format!("carapace-choice-default-outside-group:{owner}:{default}"));
+                    return Err(carapace_error(format!("carapace-choice-default-outside-group:{owner}:{default}")));
                 }
             }
         }
@@ -311,7 +319,7 @@ fn validate_model(model: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn requirements_met(feature: &Value, lit: &BTreeSet<String>) -> Result<bool, String> {
+fn requirements_met(feature: &Value, lit: &BTreeSet<String>) -> Result<bool, CaduceusError> {
     let required = strings(feature.get("requires"))?;
     if !required.iter().all(|id| lit.contains(id)) {
         return Ok(false);
@@ -334,7 +342,7 @@ fn parent_is_lit(feature: &Value, lit: &BTreeSet<String>) -> bool {
 fn add_select_closure(
     model: &Value,
     lit: &mut BTreeSet<String>,
-) -> Result<bool, String> {
+) -> Result<bool, CaduceusError> {
     let features = feature_map(model)?;
     let mut changed = false;
     loop {
@@ -343,10 +351,10 @@ fn add_select_closure(
         for id in current {
             let feature = features
                 .get(&id)
-                .ok_or_else(|| format!("carapace-feature-unknown:{id}"))?;
+                .ok_or_else(|| carapace_error(format!("carapace-feature-unknown:{id}")))?;
             for selected in strings(feature.get("select"))? {
                 if !features.contains_key(&selected) {
-                    return Err(format!("carapace-select-target-unknown:{id}:{selected}"));
+                    return Err(carapace_error(format!("carapace-select-target-unknown:{id}:{selected}")));
                 }
                 lit.insert(selected);
             }
@@ -365,10 +373,10 @@ fn add_wildcard_tree(
     choice_members: &BTreeSet<String>,
     blocked: &BTreeSet<String>,
     lit: &mut BTreeSet<String>,
-) -> Result<bool, String> {
+) -> Result<bool, CaduceusError> {
     let feature = features
         .get(id)
-        .ok_or_else(|| format!("carapace-feature-unknown:{id}"))?;
+        .ok_or_else(|| carapace_error(format!("carapace-feature-unknown:{id}")))?;
     if !lit.contains(id) && (choice_members.contains(id) || blocked.contains(id)) {
         return Ok(false);
     }
@@ -390,7 +398,7 @@ fn add_wildcard_closure(
     choice_members: &BTreeSet<String>,
     blocked: &BTreeSet<String>,
     lit: &mut BTreeSet<String>,
-) -> Result<bool, String> {
+) -> Result<bool, CaduceusError> {
     let roots = strings(model.get("roots"))?;
     let mut changed = false;
     for root in roots {
@@ -403,52 +411,52 @@ fn choice_defaults(
     model: &Value,
     lit: &mut BTreeSet<String>,
     blocked: &BTreeSet<String>,
-) -> Result<bool, String> {
+) -> Result<bool, CaduceusError> {
     let mut changed = false;
     let Some(value) = model.get("choices") else {
         return Ok(false);
     };
     let choices = value
         .as_array()
-        .ok_or_else(|| "carapace-choices-invalid".to_string())?;
+        .ok_or_else(|| carapace_error("carapace-choices-invalid".to_string()))?;
     for choice in choices {
         let owner = choice
             .get("owner")
             .and_then(Value::as_str)
-            .ok_or_else(|| "carapace-choice-owner-invalid".to_string())?;
+            .ok_or_else(|| carapace_error("carapace-choice-owner-invalid".to_string()))?;
         if !lit.contains(owner) {
             continue;
         }
         let kind = choice
             .get("kind")
             .and_then(Value::as_str)
-            .ok_or_else(|| "carapace-choice-kind-invalid".to_string())?;
+            .ok_or_else(|| carapace_error("carapace-choice-kind-invalid".to_string()))?;
         if kind != "or" && kind != "xor" {
-            return Err(format!("carapace-choice-kind-unsupported:{kind}"));
+            return Err(carapace_error(format!("carapace-choice-kind-unsupported:{kind}")));
         }
         let members = strings(choice.get("features"))?;
         if members.is_empty() {
-            return Err(format!("carapace-choice-empty:{owner}"));
+            return Err(carapace_error(format!("carapace-choice-empty:{owner}")));
         }
         let active = members.iter().filter(|id| lit.contains(*id)).count();
         if kind == "xor" && active > 1 {
-            return Err(format!("carapace-choice-xor-conflict:{owner}"));
+            return Err(carapace_error(format!("carapace-choice-xor-conflict:{owner}")));
         }
         if active == 0 {
-            let defaults = choice.get("default").ok_or_else(|| {
-                format!("carapace-choice-default-missing:{owner}")
-            })?;
+            let defaults = choice
+                .get("default")
+                .ok_or_else(|| carapace_error(format!("carapace-choice-default-missing:{owner}")))?;
             let defaults = if let Some(default) = defaults.as_str() {
                 vec![default.to_owned()]
             } else {
                 strings(Some(defaults))?
             };
             if defaults.is_empty() || (kind == "xor" && defaults.len() != 1) {
-                return Err(format!("carapace-choice-default-invalid:{owner}"));
+                return Err(carapace_error(format!("carapace-choice-default-invalid:{owner}")));
             }
             for default in defaults {
                 if !members.contains(&default) {
-                    return Err(format!("carapace-choice-default-outside-group:{owner}:{default}"));
+                    return Err(carapace_error(format!("carapace-choice-default-outside-group:{owner}:{default}")));
                 }
                 if !blocked.contains(&default) && lit.insert(default) {
                     changed = true;
@@ -463,7 +471,7 @@ fn apply_defaults_and_implies(
     model: &Value,
     lit: &mut BTreeSet<String>,
     blocked: &BTreeSet<String>,
-) -> Result<bool, String> {
+) -> Result<bool, CaduceusError> {
     let features = feature_map(model)?;
     let mut changed = false;
     let mut implications = Vec::<(String, String)>::new();
@@ -473,7 +481,7 @@ fn apply_defaults_and_implies(
         }
         if feature.get("mandatory").and_then(Value::as_bool) == Some(true) {
             if blocked.contains(id) {
-                return Err(format!("carapace-mandatory-feature-disabled:{id}"));
+                return Err(carapace_error(format!("carapace-mandatory-feature-disabled:{id}")));
             }
             if lit.insert(id.clone()) {
                 changed = true;
@@ -493,29 +501,29 @@ fn apply_defaults_and_implies(
     if let Some(relations) = model.get("relations") {
         let relations = relations
             .as_array()
-            .ok_or_else(|| "carapace-relations-invalid".to_string())?;
+            .ok_or_else(|| carapace_error("carapace-relations-invalid".to_string()))?;
         for relation in relations {
             match relation.get("kind").and_then(Value::as_str) {
                 Some("imply") => {
                     let from = relation
                         .get("from")
                         .and_then(Value::as_str)
-                        .ok_or_else(|| "carapace-imply-source-invalid".to_string())?;
+                        .ok_or_else(|| carapace_error("carapace-imply-source-invalid".to_string()))?;
                     let to = relation
                         .get("to")
                         .and_then(Value::as_str)
-                        .ok_or_else(|| "carapace-imply-target-invalid".to_string())?;
+                        .ok_or_else(|| carapace_error("carapace-imply-target-invalid".to_string()))?;
                     implications.push((from.to_owned(), to.to_owned()));
                 }
                 Some("default_if") => {
                     let feature = relation
                         .get("feature")
                         .and_then(Value::as_str)
-                        .ok_or_else(|| "carapace-default-feature-invalid".to_string())?;
+                        .ok_or_else(|| carapace_error("carapace-default-feature-invalid".to_string()))?;
                     let required = strings(relation.get("all"))?;
                     let target = features
                         .get(feature)
-                        .ok_or_else(|| format!("carapace-default-feature-unknown:{feature}"))?;
+                        .ok_or_else(|| carapace_error(format!("carapace-default-feature-unknown:{feature}")))?;
                     if !blocked.contains(feature)
                         && parent_is_lit(target, lit)
                         && required.iter().all(|need| lit.contains(need))
@@ -524,8 +532,8 @@ fn apply_defaults_and_implies(
                         changed = true;
                     }
                 }
-                Some(other) => return Err(format!("carapace-relation-kind-unsupported:{other}")),
-                None => return Err("carapace-relation-kind-invalid".to_string()),
+                Some(other) => return Err(carapace_error(format!("carapace-relation-kind-unsupported:{other}"))),
+                None => return Err(carapace_error("carapace-relation-kind-invalid".to_string())),
             }
         }
     }
@@ -535,7 +543,7 @@ fn apply_defaults_and_implies(
         }
         let target_feature = features
             .get(&target)
-            .ok_or_else(|| format!("carapace-imply-target-unknown:{source}:{target}"))?;
+            .ok_or_else(|| carapace_error(format!("carapace-imply-target-unknown:{source}:{target}")))?;
         if !blocked.contains(&target)
             && parent_is_lit(target_feature, lit)
             && requirements_met(target_feature, lit)?
@@ -547,7 +555,7 @@ fn apply_defaults_and_implies(
     Ok(changed)
 }
 
-pub fn resolve(model: &Value, answers: &[String]) -> Result<Resolution, String> {
+pub fn resolve(model: &Value, answers: &[String]) -> Result<Resolution, CaduceusError> {
     validate_model(model)?;
     let features = feature_map(model)?;
     let mut lit = BTreeSet::new();
@@ -556,7 +564,7 @@ pub fn resolve(model: &Value, answers: &[String]) -> Result<Resolution, String> 
     for answer in answers {
         if answer == "*" {
             if wildcard {
-                return Err("carapace-defconfig-answer-duplicate:*".to_string());
+                return Err(carapace_error("carapace-defconfig-answer-duplicate:*".to_string()));
             }
             wildcard = true;
             continue;
@@ -564,15 +572,15 @@ pub fn resolve(model: &Value, answers: &[String]) -> Result<Resolution, String> 
         let (id, enabled) = match answer.split_once('=') {
             Some((id, "y")) => (id, true),
             Some((id, "n")) => (id, false),
-            Some(_) => return Err(format!("carapace-defconfig-answer-invalid:{answer}")),
+            Some(_) => return Err(carapace_error(format!("carapace-defconfig-answer-invalid:{answer}"))),
             None => (answer.as_str(), true),
         };
         if id.is_empty() || !features.contains_key(id) {
-            return Err(format!("carapace-defconfig-feature-unknown:{id}"));
+            return Err(carapace_error(format!("carapace-defconfig-feature-unknown:{id}")));
         }
         if let Some(previous) = explicit.insert(id.to_owned(), enabled) {
             let reason = if previous == enabled { "duplicate" } else { "conflict" };
-            return Err(format!("carapace-defconfig-answer-{reason}:{id}"));
+            return Err(carapace_error(format!("carapace-defconfig-answer-{reason}:{id}")));
         }
     }
     let mut blocked = BTreeSet::new();
@@ -586,7 +594,7 @@ pub fn resolve(model: &Value, answers: &[String]) -> Result<Resolution, String> 
                 .and_then(Value::as_bool)
                 == Some(true)
             {
-                return Err(format!("carapace-mandatory-feature-disabled:{id}"));
+                return Err(carapace_error(format!("carapace-mandatory-feature-disabled:{id}")));
             }
             blocked.insert(id.clone());
         }
@@ -624,40 +632,40 @@ pub fn resolve(model: &Value, answers: &[String]) -> Result<Resolution, String> 
         }
         if let Some(parent) = feature.get("parent").and_then(Value::as_str) {
             if !lit.contains(parent) {
-                return Err(format!("carapace-parent-not-lit:{id}:{parent}"));
+                return Err(carapace_error(format!("carapace-parent-not-lit:{id}:{parent}")));
             }
         }
         let required = strings(feature.get("requires"))?;
         if !required.iter().all(|need| lit.contains(need)) {
-            return Err(format!("carapace-requires-unsatisfied:{id}"));
+            return Err(carapace_error(format!("carapace-requires-unsatisfied:{id}")));
         }
         for members in string_groups(feature.get("requires_any"))? {
             if !members.iter().any(|need| lit.contains(need)) {
-                return Err(format!("carapace-requires-or-unsatisfied:{id}"));
+                return Err(carapace_error(format!("carapace-requires-or-unsatisfied:{id}")));
             }
         }
     }
     if let Some(choices) = model.get("choices").and_then(Value::as_array) {
         for choice in choices {
-            let owner = choice["owner"].as_str().ok_or("carapace-choice-owner-missing")?;
+            let owner = choice["owner"].as_str().ok_or_else(|| carapace_error("carapace-choice-owner-missing"))?;
             if !lit.contains(owner) {
                 continue;
             }
-            let kind = choice["kind"].as_str().ok_or("carapace-choice-kind-missing")?;
+            let kind = choice["kind"].as_str().ok_or_else(|| carapace_error("carapace-choice-kind-missing"))?;
             let members = strings(choice.get("features"))?;
             let active = members.iter().filter(|id| lit.contains(*id)).count();
             if kind == "xor" && active > 1 {
-                return Err(format!("carapace-choice-xor-conflict:{owner}"));
+                return Err(carapace_error(format!("carapace-choice-xor-conflict:{owner}")));
             }
             if active == 0 {
-                return Err(format!("carapace-choice-unselected:{owner}"));
+                return Err(carapace_error(format!("carapace-choice-unselected:{owner}")));
             }
         }
     }
     Ok(Resolution { lit })
 }
 
-pub fn needs_met(entry: &Value, resolution: &Resolution) -> Result<bool, String> {
+pub fn needs_met(entry: &Value, resolution: &Resolution) -> Result<bool, CaduceusError> {
     let needs = strings(entry.get("needs"))?;
     if !needs.iter().all(|id| resolution.lit.contains(id)) {
         return Ok(false);
@@ -666,17 +674,17 @@ pub fn needs_met(entry: &Value, resolution: &Resolution) -> Result<bool, String>
     Ok(any.is_empty() || any.iter().any(|id| resolution.lit.contains(id)))
 }
 
-fn operations(entry: &Value) -> Result<&[Value], String> {
+fn operations(entry: &Value) -> Result<&[Value], CaduceusError> {
     match entry.get("operations") {
         None => Ok(&[]),
         Some(value) => value
             .as_array()
             .map(Vec::as_slice)
-            .ok_or_else(|| "carapace-operations-invalid".to_string()),
+            .ok_or_else(|| carapace_error("carapace-operations-invalid".to_string())),
     }
 }
 
-pub fn route_is_lit(entry: &Value, resolution: &Resolution) -> Result<bool, String> {
+pub fn route_is_lit(entry: &Value, resolution: &Resolution) -> Result<bool, CaduceusError> {
     if needs_met(entry, resolution)? {
         return Ok(true);
     }
@@ -688,12 +696,12 @@ pub fn route_is_lit(entry: &Value, resolution: &Resolution) -> Result<bool, Stri
     Ok(false)
 }
 
-fn command_names(value: Option<&Value>, resolution: &Resolution) -> Result<Vec<String>, String> {
+fn command_names(value: Option<&Value>, resolution: &Resolution) -> Result<Vec<String>, CaduceusError> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
     let Some(commands) = value.as_array() else {
-        return Err("carapace-command-list-invalid".to_string());
+        return Err(carapace_error("carapace-command-list-invalid".to_string()));
     };
     let mut out = Vec::new();
     for command in commands {
@@ -702,7 +710,7 @@ fn command_names(value: Option<&Value>, resolution: &Resolution) -> Result<Vec<S
             continue;
         }
         let Some(object) = command.as_object() else {
-            return Err("carapace-command-invalid".to_string());
+            return Err(carapace_error("carapace-command-invalid".to_string()));
         };
         if !needs_met(command, resolution)? {
             continue;
@@ -710,13 +718,13 @@ fn command_names(value: Option<&Value>, resolution: &Resolution) -> Result<Vec<S
         let name = object
             .get("name")
             .and_then(Value::as_str)
-            .ok_or_else(|| "carapace-command-name-invalid".to_string())?;
+            .ok_or_else(|| carapace_error("carapace-command-name-invalid".to_string()))?;
         out.push(name.to_owned());
     }
     Ok(out)
 }
 
-pub fn commands_for_leaf(entry: &Value, resolution: &Resolution) -> Result<Vec<String>, String> {
+pub fn commands_for_leaf(entry: &Value, resolution: &Resolution) -> Result<Vec<String>, CaduceusError> {
     let mut commands = if needs_met(entry, resolution)? {
         command_names(entry.get("commands"), resolution)?
     } else {
@@ -745,7 +753,7 @@ fn attach_endpoint(
     label: &str,
     entry: &Value,
     resolution: &Resolution,
-) -> Result<(), String> {
+) -> Result<(), CaduceusError> {
     let needs = strings(entry.get("needs"))?;
     let any = strings(entry.get("needs_any"))?;
     let needs_lit = needs.iter().all(|id| resolution.lit.contains(id));
@@ -770,7 +778,7 @@ fn attach_endpoint(
     Ok(())
 }
 
-pub fn render_tree(model: &Value, resolution: &Resolution, leaves: &[Value]) -> Result<String, String> {
+pub fn render_tree(model: &Value, resolution: &Resolution, leaves: &[Value]) -> Result<String, CaduceusError> {
     validate_model(model)?;
     let features = feature_map(model)?;
     let mut doors = BTreeMap::<String, BTreeSet<String>>::new();
@@ -778,7 +786,7 @@ pub fn render_tree(model: &Value, resolution: &Resolution, leaves: &[Value]) -> 
         let namespace = entry
             .get("namespace")
             .and_then(Value::as_str)
-            .ok_or_else(|| "carapace-route-namespace-invalid".to_string())?;
+            .ok_or_else(|| carapace_error("carapace-route-namespace-invalid".to_string()))?;
         attach_endpoint(
             &mut doors,
             &format!("/api/v1/{namespace}"),
@@ -811,13 +819,13 @@ pub fn render_tree(model: &Value, resolution: &Resolution, leaves: &[Value]) -> 
         doors: &BTreeMap<String, BTreeSet<String>>,
         visited: &mut BTreeSet<String>,
         out: &mut String,
-    ) -> Result<(), String> {
+    ) -> Result<(), CaduceusError> {
         if !visited.insert(id.to_owned()) {
             return Ok(());
         }
         let feature = features
             .get(id)
-            .ok_or_else(|| format!("carapace-tree-feature-unknown:{id}"))?;
+            .ok_or_else(|| carapace_error(format!("carapace-tree-feature-unknown:{id}")))?;
         let lit = if resolution.lit.contains(id) { "lit" } else { "dark" };
         out.push_str(&format!("{}{} [{lit}]\n", "  ".repeat(depth), id));
         if let Some(feature_doors) = doors.get(id) {

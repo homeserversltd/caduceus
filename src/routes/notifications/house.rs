@@ -257,7 +257,7 @@ pub(super) async fn portals(deadline: Option<std::time::Instant>) -> Result<Valu
             None => Duration::from_secs(60),
         };
         let value = crate::routes::issue_certificate::status_json_with_timeout(bound)
-            .map_err(|signal| if deadline.is_some() && signal == "caduceus-agathodaimon-timeout" {
+            .map_err(|signal| if deadline.is_some() && signal.wire_message() == "caduceus-agathodaimon-timeout" {
                 unavailable("link-up-sweep-budget-exhausted")
             } else { unavailable("link-up-portal-status-unavailable") })?;
         if value["ok"] != true || !value["portals"].is_array() {

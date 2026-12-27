@@ -165,7 +165,10 @@ pub(super) fn with_db_read_only<T>(
         }
         *reader = Some(StatsReader { identity: current, connection });
     }
-    let result = query(&reader.as_ref().unwrap().connection);
+    let open_reader = reader.as_ref().ok_or_else(|| {
+        stats_store_error(std::io::Error::other("stats database reader unavailable"))
+    })?;
+    let result = query(&open_reader.connection);
     match identity() {
         Ok(after) if after == current => result,
         after => {

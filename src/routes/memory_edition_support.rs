@@ -125,11 +125,11 @@ fn choose(body: &Value) -> Result<Value, Failure> {
     // Update only the named leaf under the sole writer's lock, preserving the
     // entire existing declaration and every unknown sibling field.
     let (_, changed) = config::update_block_json("local_ai", |current| {
-        let mut local_ai = current.cloned().ok_or_else(|| "local-ai-declaration-missing".to_string())?;
-        let fields = local_ai.as_object_mut().ok_or_else(|| "local-ai-declaration-invalid".to_string())?;
+        let mut local_ai = current.cloned().ok_or_else(|| crate::error::CaduceusError::bad_request("local-ai-declaration-missing"))?;
+        let fields = local_ai.as_object_mut().ok_or_else(|| crate::error::CaduceusError::bad_request("local-ai-declaration-invalid"))?;
         fields.insert("edition".into(), wanted);
         Ok(Some(local_ai))
-    }).map_err(|signal| unavailable(&signal))?;
+    }).map_err(|signal| unavailable(signal.wire_message()))?;
     let (nap, signal) = if let Some(envelope) = nap_envelope {
         (crate::pid2::enable(&envelope), "nap-routine-enable-failed")
     } else {

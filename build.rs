@@ -6,6 +6,8 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[path = "src/error.rs"]
+pub mod error;
 mod carapace {
     include!("src/carapace/mod.rs");
 }

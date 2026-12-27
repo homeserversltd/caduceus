@@ -219,7 +219,7 @@ fn record_deed(ok: bool, signal: &str, first_missing_field: Option<&str>, starte
             "first_missing_field": first_missing_field
         }
     })) {
-        let signal = error.split(':').next().unwrap_or("hyalos-reflection-failed");
+        let signal = error.signal();
         let _ = writeln!(
             std::io::stderr().lock(),
             "hyalos-deed-failed transmission-vpn-settings/write: {signal}"
@@ -293,7 +293,7 @@ fn update_settings(
     rescan_update: Option<Value>,
 ) -> ApiResponse {
     let guard = crate::shared::config::transaction_lock()
-        .map_err(|error| unavailable(started, &error))?;
+        .map_err(|error| unavailable(started, error.wire_message()))?;
     let shown = crate::shared::config::show_json()
         .map_err(|_| unavailable(started, "caduceus-household-config-unavailable"))?;
     let before = shown
@@ -388,7 +388,7 @@ fn update_settings(
         &bytes,
         crate::shared::config::OWNED_FILE_MODE,
     ) {
-        let signal = if error == "caduceus-config-target-symlink" {
+        let signal = if error.signal() == "caduceus-config-target-symlink" {
             "caduceus-config-target-symlink"
         } else {
             "caduceus-household-config-write-failed"

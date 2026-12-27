@@ -15,6 +15,28 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::time::Instant;
 
+
+fn config_io_error(signal: &'static str, error: impl std::error::Error + Send + Sync + 'static) -> CaduceusError {
+    CaduceusError::unavailable(signal).with_wire_message(error.to_string()).caused_by(error)
+}
+
+fn config_error(message: impl Into<String>) -> CaduceusError {
+    let message = message.into();
+    let signal = message.split_once(": ").map_or(message.as_str(), |(signal, _)| signal);
+    let status = match signal {
+        "caduceus-household-config-key-missing" => axum::http::StatusCode::NOT_FOUND,
+        "caduceus-household-config-path-invalid"
+        | "caduceus-household-config-block-invalid"
+        | "caduceus-household-config-patch-object-required"
+        | "caduceus-household-config-array-invalid"
+        | "caduceus-household-config-array-index-invalid"
+        | "caduceus-birth-certificate-profile-invalid"
+        | "caduceus-public-profile-invalid" => axum::http::StatusCode::BAD_REQUEST,
+        _ => axum::http::StatusCode::SERVICE_UNAVAILABLE,
+    };
+    CaduceusError::refusal(status, signal.to_owned()).with_wire_message(message)
+}
+
 pub fn root() -> PathBuf {
     std::env::var_os("CADUCEUS_ROOT")
         .map(PathBuf::from)
@@ -25,9 +47,10 @@ pub fn path(relative: &str) -> PathBuf {
     root().join(relative.trim_start_matches('/'))
 }
 
-pub fn read_public_file(relative: &str) -> Result<String, String> {
+pub fn read_public_file(relative: &str) -> Result<String, CaduceusError> {
     let path = path(relative);
-    fs::read_to_string(&path).map_err(|err| format!("{}: {err}", path.display()))
+    fs::read_to_string(&path).map_err(|err| CaduceusError::unavailable("caduceus-public-file-read-failed")
+        .with_wire_message(format!("{}: {err}", path.display())).caused_by(err))
 }
 
 fn compiled_carapace() -> Result<&'static Value, CaduceusError> {
@@ -75,11 +98,11 @@ pub(crate) fn carapace_with_build_identity() -> Result<Value, CaduceusError> {
     Ok(value)
 }
 
-pub(crate) fn harmonia_profile_index_path() -> Result<String, String> {
+pub(crate) fn harmonia_profile_index_path() -> Result<String, CaduceusError> {
     let text = read_public_file(paths::APPLIANCE_PROFILE)
-        .map_err(|err| format!("caduceus-birth-certificate-missing: {err}"))?;
+        .map_err(|err| config_error(format!("caduceus-birth-certificate-missing: {}", err.wire_message())).caused_by(err))?;
     let birth: Value = serde_json::from_str(&text)
-        .map_err(|err| format!("caduceus-birth-certificate-invalid: {err}"))?;
+        .map_err(|err| config_error(format!("caduceus-birth-certificate-invalid: {err}")).caused_by(err))?;
     let profile = birth
         .get("kernel")
         .and_then(|kernel| kernel.get("profile"))
@@ -93,7 +116,7 @@ pub(crate) fn harmonia_profile_index_path() -> Result<String, String> {
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
         })
-        .ok_or_else(|| "caduceus-birth-certificate-profile-missing".to_string())?;
+        .ok_or_else(|| config_error("caduceus-birth-certificate-profile-missing".to_string()))?;
     let profile = crate::profile_id::canonical_profile_id(profile);
     let mut components = Path::new(profile).components();
     if profile.contains('/')
@@ -101,24 +124,24 @@ pub(crate) fn harmonia_profile_index_path() -> Result<String, String> {
         || !matches!(components.next(), Some(std::path::Component::Normal(_)))
         || components.next().is_some()
     {
-        return Err("caduceus-birth-certificate-profile-invalid".to_string());
+        return Err(config_error("caduceus-birth-certificate-profile-invalid".to_string()));
     }
     Ok(format!("{}/{profile}/index.json", paths::HARMONIA_PROFILES_DIR))
 }
 
-pub fn overlay_birth_profile_fields(value: &mut serde_json::Value) -> Result<(), String> {
+pub fn overlay_birth_profile_fields(value: &mut serde_json::Value) -> Result<(), CaduceusError> {
     let text = read_public_file(paths::APPLIANCE_PROFILE)
-        .map_err(|err| format!("caduceus-birth-certificate-missing: {err}"))?;
+        .map_err(|err| config_error(format!("caduceus-birth-certificate-missing: {}", err.wire_message())).caused_by(err))?;
     let birth: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|err| format!("caduceus-birth-certificate-invalid: {err}"))?;
+        .map_err(|err| config_error(format!("caduceus-birth-certificate-invalid: {err}")).caused_by(err))?;
     let profile = birth
         .get("profile")
         .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| "caduceus-birth-certificate-profile-missing".to_string())?;
+        .ok_or_else(|| config_error("caduceus-birth-certificate-profile-missing".to_string()))?;
     let profile = crate::profile_id::canonical_profile_id(profile).to_string();
     let object = value
         .as_object_mut()
-        .ok_or_else(|| "caduceus-public-profile-invalid".to_string())?;
+        .ok_or_else(|| config_error("caduceus-public-profile-invalid".to_string()))?;
     for field in ["device", "profile", "mode"] {
         object.insert(
             field.to_string(),
@@ -129,8 +152,9 @@ pub fn overlay_birth_profile_fields(value: &mut serde_json::Value) -> Result<(),
 }
 
 
-pub fn read_file_at(absolute: &str) -> Result<String, String> {
-    fs::read_to_string(absolute).map_err(|err| format!("{absolute}: {err}"))
+pub fn read_file_at(absolute: &str) -> Result<String, CaduceusError> {
+    fs::read_to_string(absolute).map_err(|err| CaduceusError::unavailable("caduceus-file-read-failed")
+        .with_wire_message(format!("{absolute}: {err}")).caused_by(err))
 }
 
 /// Only the Caduceus service account may read or write the household PIN seat.
@@ -346,7 +370,7 @@ fn deep_merge(target: &mut Value, patch: Value) {
     }
 }
 
-fn set_dotted(document: &mut Value, path: &str, value: Value) -> Result<(), String> {
+fn set_dotted(document: &mut Value, path: &str, value: Value) -> Result<(), CaduceusError> {
     validate_dotted(path)?;
     let mut parts = path.split('.');
     let last = parts.next_back().ok_or_else(|| CaduceusError::bad_request("caduceus-household-config-path-invalid"))?;
@@ -371,7 +395,7 @@ fn set_dotted(document: &mut Value, path: &str, value: Value) -> Result<(), Stri
     Ok(())
 }
 
-fn remove_dotted(document: &mut Value, path: &str) -> Result<(), String> {
+fn remove_dotted(document: &mut Value, path: &str) -> Result<(), CaduceusError> {
     validate_dotted(path)?;
     let mut parts = path.split('.');
     let last = parts.next_back().ok_or_else(|| CaduceusError::bad_request("caduceus-household-config-path-invalid"))?;
@@ -412,15 +436,15 @@ fn is_household_config_receipt_file(name: &str) -> bool {
         && bytes[24] == b'Z'
 }
 
-fn remove_legacy_household_config_receipts() -> Result<(), String> {
+fn remove_legacy_household_config_receipts() -> Result<(), CaduceusError> {
     let root = path(paths::CADUCEUS_RECEIPTS);
     let entries = match fs::read_dir(&root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(_) => return Err("caduceus-household-config-receipt-failed".to_string()),
+        Err(_) => return Err(config_error("caduceus-household-config-receipt-failed".to_string())),
     };
     for entry in entries {
-        let entry = entry.map_err(|_| "caduceus-household-config-receipt-failed")?;
+        let entry = entry.map_err(|_| config_error("caduceus-household-config-receipt-failed"))?;
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
@@ -429,10 +453,10 @@ fn remove_legacy_household_config_receipts() -> Result<(), String> {
         }
         let path = entry.path();
         let metadata = fs::symlink_metadata(&path)
-            .map_err(|_| "caduceus-household-config-receipt-failed")?;
+            .map_err(|_| config_error("caduceus-household-config-receipt-failed"))?;
         if metadata.file_type().is_file() {
             fs::remove_file(path)
-                .map_err(|_| "caduceus-household-config-receipt-failed")?;
+                .map_err(|_| config_error("caduceus-household-config-receipt-failed"))?;
         }
     }
     Ok(())
@@ -511,7 +535,7 @@ fn write_household_config_receipt(op: &str, run_id: &str, details: Value) {
         "message": "household configuration changed",
         "attributes_redacted": details
     })) {
-        let signal = error.split(':').next().unwrap_or("hyalos-reflection-failed");
+        let signal = error.signal();
         let _ = writeln!(
             std::io::stderr().lock(),
             "hyalos-deed-failed household-config/{op}: {signal}"
@@ -533,10 +557,10 @@ fn json_set_rollback(
     document: &Value,
     path: &str,
     expected: &Value,
-) -> Result<JsonSetRollback, String> {
+) -> Result<JsonSetRollback, CaduceusError> {
     validate_dotted(path)?;
     if !document.is_object() {
-        return Err("caduceus-household-config-path-invalid".to_string());
+        return Err(config_error("caduceus-household-config-path-invalid".to_string()));
     }
     let parts: Vec<&str> = path.split('.').collect();
     let mut current = Some(document);
@@ -545,7 +569,7 @@ fn json_set_rollback(
         let prefix = parts[..=index].join(".");
         match current.and_then(|value| value.get(*key)) {
             Some(value) if value.is_object() => current = Some(value),
-            Some(_) => return Err("caduceus-household-config-path-invalid".to_string()),
+            Some(_) => return Err(config_error("caduceus-household-config-path-invalid".to_string())),
             None => {
                 introduced_ancestors.push(prefix);
                 current = None;
@@ -560,7 +584,7 @@ fn json_set_rollback(
     })
 }
 
-fn prune_empty_ancestors(document: &mut Value, ancestors: &[String]) -> Result<(), String> {
+fn prune_empty_ancestors(document: &mut Value, ancestors: &[String]) -> Result<(), CaduceusError> {
     for path in ancestors.iter().rev() {
         let is_empty_object = get_dotted(document, path)
             .and_then(Value::as_object)
@@ -575,7 +599,7 @@ fn prune_empty_ancestors(document: &mut Value, ancestors: &[String]) -> Result<(
 /// Atomically replace a Caduceus-owned file with a fully synced, owner-created
 /// sibling. Callers validate and render before this boundary so a refusal never
 /// changes the prior durable bytes.
-pub fn atomic_write_owned(path: &Path, bytes: &[u8], mode: u32) -> Result<(), String> {
+pub fn atomic_write_owned(path: &Path, bytes: &[u8], mode: u32) -> Result<(), CaduceusError> {
     ensure_not_symlink_target(path)?;
     let file_name = path
         .file_name()
@@ -588,7 +612,7 @@ pub fn atomic_write_owned(path: &Path, bytes: &[u8], mode: u32) -> Result<(), St
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
         .open(&temporary)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| config_io_error("caduceus-household-config-write-failed", error))?;
     let config_path = self::path(paths::APPLIANCE_CONFIG);
     let is_household_config = path == config_path.as_path();
     let effective_mode = if is_household_config {
@@ -596,25 +620,25 @@ pub fn atomic_write_owned(path: &Path, bytes: &[u8], mode: u32) -> Result<(), St
     } else {
         mode
     };
-    let result = (|| -> Result<(), String> {
+    let result = (|| -> Result<(), CaduceusError> {
         if is_household_config && unsafe { libc::geteuid() } == 0 {
             let (uid, _) = super::os::passwd_ids_by_name(c"caduceus")
                 .map_err(|error| match error {
-                    super::os::NssError::Lookup(error) => format!("caduceus-config-user-lookup-failed: {error}"),
-                    _ => "caduceus-config-user-lookup-failed".to_owned(),
+                    super::os::NssError::Lookup(error) => config_error(format!("caduceus-config-user-lookup-failed: {error}")),
+                    _ => config_error("caduceus-config-user-lookup-failed"),
                 })?
-                .ok_or_else(|| "caduceus-config-user-missing".to_owned())?;
+                .ok_or_else(|| config_error("caduceus-config-user-missing".to_owned()))?;
             let gid = caduceus_group_id()?;
             if unsafe { libc::fchown(file.as_raw_fd(), uid, gid) } != 0 {
-                return Err(std::io::Error::last_os_error().to_string());
+                return Err(config_io_error("caduceus-household-config-write-failed", std::io::Error::last_os_error()));
             }
         }
         file.set_permissions(fs::Permissions::from_mode(effective_mode))
-            .map_err(|error| error.to_string())?;
-        file.write_all(bytes).map_err(|error| error.to_string())?;
-        file.sync_all().map_err(|error| error.to_string())?;
+            .map_err(|error| config_io_error("caduceus-household-config-write-failed", error))?;
+        file.write_all(bytes).map_err(|error| config_io_error("caduceus-household-config-write-failed", error))?;
+        file.sync_all().map_err(|error| config_io_error("caduceus-household-config-write-failed", error))?;
         ensure_not_symlink_target(path)?;
-        fs::rename(&temporary, path).map_err(|error| error.to_string())
+        fs::rename(&temporary, path).map_err(|error| config_io_error("caduceus-household-config-write-failed", error))
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
@@ -622,24 +646,24 @@ pub fn atomic_write_owned(path: &Path, bytes: &[u8], mode: u32) -> Result<(), St
     result
 }
 
-fn ensure_not_symlink_target(path: &Path) -> Result<(), String> {
+fn ensure_not_symlink_target(path: &Path) -> Result<(), CaduceusError> {
     match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() => Err(CONFIG_TARGET_SYMLINK.to_string()),
+        Ok(metadata) if metadata.file_type().is_symlink() => Err(config_error(CONFIG_TARGET_SYMLINK)),
         Ok(_) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.to_string()),
+        Err(error) => Err(config_io_error("caduceus-household-config-target-inspection-failed", error)),
     }
 }
 
-fn caduceus_group_id() -> Result<libc::gid_t, String> {
+fn caduceus_group_id() -> Result<libc::gid_t, CaduceusError> {
     // This lookup historically grows until the NSS record fits.
     match super::os::group_id_by_name(c"caduceus", usize::MAX) {
         Ok(Some(gid)) => Ok(gid),
-        Ok(None) => Err("caduceus-config-group-missing".to_string()),
+        Ok(None) => Err(config_error("caduceus-config-group-missing".to_string())),
         Err(super::os::NssError::Lookup(error)) => {
-            Err(format!("caduceus-config-group-lookup-failed: {error}"))
+            Err(config_error(format!("caduceus-config-group-lookup-failed: {error}")))
         }
-        Err(_) => Err("caduceus-config-group-lookup-failed".to_string()),
+        Err(_) => Err(config_error("caduceus-config-group-lookup-failed".to_string())),
     }
 }
 
@@ -651,26 +675,26 @@ pub struct TransactionGuard {
 
 /// Shared with paired Xenia transactions. Acquire before reading either document;
 /// callers must release it before network I/O and must not call mutate while held.
-pub fn transaction_lock() -> Result<TransactionGuard, String> {
+pub fn transaction_lock() -> Result<TransactionGuard, CaduceusError> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let mutex = LOCK.lock().map_err(|_| "caduceus-household-config-lock-unavailable".to_owned())?;
+    let mutex = LOCK.lock().map_err(|_| config_error("caduceus-household-config-lock-unavailable"))?;
     let directory = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW)
         .open(path(paths::APPLIANCE_DIR))
-        .map_err(|_| "caduceus-household-config-lock-unavailable".to_owned())?;
+        .map_err(|_| config_error("caduceus-household-config-lock-unavailable"))?;
     loop {
         if unsafe { libc::flock(directory.as_raw_fd(), libc::LOCK_EX) } == 0 {
             break;
         }
         if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-            return Err("caduceus-household-config-lock-unavailable".to_owned());
+            return Err(config_error("caduceus-household-config-lock-unavailable".to_owned()));
         }
     }
     Ok(TransactionGuard { _directory: directory, _mutex: mutex })
 }
 
-fn mutate(op: &str, target: &str, update: Value) -> Result<Value, String> {
+fn mutate(op: &str, target: &str, update: Value) -> Result<Value, CaduceusError> {
     mutate_with_rollback(op, target, update, None, None)
 }
 
@@ -680,13 +704,13 @@ fn mutate_with_rollback(
     update: Value,
     capture_rollback: Option<&mut Option<JsonSetRollback>>,
     restore: Option<JsonSetRollback>,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     let started = Instant::now();
     let _guard = transaction_lock()?;
     let resolved = resolve()?;
     ensure_not_symlink_target(&resolved.fs_path)?;
     if !resolved.fs_path.is_file() {
-        return Err("caduceus-household-config-installed-path-missing".to_string());
+        return Err(config_error("caduceus-household-config-installed-path-missing".to_string()));
     }
     let mut document = read_document(&resolved)?;
     let before = document.clone();
@@ -694,12 +718,12 @@ fn mutate_with_rollback(
     let restoring = restore.is_some();
     if let Some(rollback) = restore.as_ref() {
         if get_dotted(&document, &rollback.path) != Some(&rollback.expected) {
-            return Err("caduceus-household-config-rollback-conflict".to_string());
+            return Err(config_error("caduceus-household-config-rollback-conflict".to_string()));
         }
     }
     if let Some(capture) = capture_rollback {
         if op != "set" {
-            return Err("caduceus-household-config-rollback-set-required".to_string());
+            return Err(config_error("caduceus-household-config-rollback-set-required".to_string()));
         }
         *capture = Some(json_set_rollback(&before, target, &update)?);
     }
@@ -716,7 +740,7 @@ fn mutate_with_rollback(
         vec![target.to_string()]
     } else {
         let Value::Object(ref merge) = update else {
-            return Err("caduceus-household-config-patch-object-required".to_string());
+            return Err(config_error("caduceus-household-config-patch-object-required".to_string()));
         };
         let keys = merge.keys().cloned().collect();
         deep_merge(&mut document, update);
@@ -740,13 +764,13 @@ fn mutate_with_rollback(
     }
     let stamp = Utc::now().format("%Y%m%dT%H%M%S%9fZ").to_string();
     let mut rendered = serde_json::to_vec_pretty(&document)
-        .map_err(|_| "caduceus-household-config-render-failed".to_string())?;
+        .map_err(|_| config_error("caduceus-household-config-render-failed"))?;
     rendered.push(b'\n');
     atomic_write_owned(&resolved.fs_path, &rendered, OWNED_FILE_MODE).map_err(|error| {
-        if error == CONFIG_TARGET_SYMLINK {
+        if error.signal() == CONFIG_TARGET_SYMLINK {
             error
         } else {
-            "caduceus-household-config-write-failed".to_string()
+            config_error("caduceus-household-config-write-failed")
         }
     })?;
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -767,23 +791,23 @@ fn mutate_with_rollback(
 
 /// Update one declaration block under the same lock and owner-write boundary
 /// as the other household writers. The caller owns the metadata-only log line.
-pub(crate) fn update_block_json<F>(key: &str, update: F) -> Result<(Option<Value>, bool), String>
+pub(crate) fn update_block_json<F>(key: &str, update: F) -> Result<(Option<Value>, bool), CaduceusError>
 where
-    F: FnOnce(Option<&Value>) -> Result<Option<Value>, String>,
+    F: FnOnce(Option<&Value>) -> Result<Option<Value>, CaduceusError>,
 {
     validate_dotted(key)?;
     if key.contains('.') {
-        return Err("caduceus-household-config-block-invalid".into());
+        return Err(config_error("caduceus-household-config-block-invalid"));
     }
     let _guard = transaction_lock()?;
     let resolved = resolve()?;
     ensure_not_symlink_target(&resolved.fs_path)?;
     if !resolved.fs_path.is_file() {
-        return Err("caduceus-household-config-installed-path-missing".into());
+        return Err(config_error("caduceus-household-config-installed-path-missing"));
     }
     let mut document = read_document(&resolved)?;
     let object = document.as_object_mut()
-        .ok_or_else(|| "caduceus-household-config-invalid".to_string())?;
+        .ok_or_else(|| config_error("caduceus-household-config-invalid".to_string()))?;
     let next = update(object.get(key))?;
     if object.get(key) == next.as_ref() {
         return Ok((next, false));
@@ -793,10 +817,10 @@ where
         None => { object.remove(key); }
     }
     let mut bytes = serde_json::to_vec_pretty(&document)
-        .map_err(|_| "caduceus-household-config-render-failed".to_string())?;
+        .map_err(|_| config_error("caduceus-household-config-render-failed"))?;
     bytes.push(b'\n');
     atomic_write_owned(&resolved.fs_path, &bytes, OWNED_FILE_MODE)
-        .map_err(|_| "caduceus-household-config-write-failed".to_string())?;
+        .map_err(|_| config_error("caduceus-household-config-write-failed"))?;
     Ok((next, true))
 }
 
@@ -812,13 +836,13 @@ fn skip_json_space(bytes: &[u8], mut offset: usize) -> usize {
 fn spanned_json<T: serde::de::DeserializeOwned>(
     bytes: &[u8],
     offset: usize,
-) -> Result<(T, Range<usize>), String> {
+) -> Result<(T, Range<usize>), CaduceusError> {
     let start = skip_json_space(bytes, offset);
     let mut stream = serde_json::Deserializer::from_slice(&bytes[start..]).into_iter::<T>();
     let value = stream
         .next()
         .and_then(Result::ok)
-        .ok_or("caduceus-household-config-invalid")?;
+        .ok_or_else(|| config_error("caduceus-household-config-invalid"))?;
     Ok((value, start..start + stream.byte_offset()))
 }
 
@@ -829,10 +853,10 @@ fn json_member(
     bytes: &[u8],
     object: usize,
     wanted: &str,
-) -> Result<(Option<Range<usize>>, usize), String> {
+) -> Result<(Option<Range<usize>>, usize), CaduceusError> {
     let invalid = "caduceus-household-config-invalid";
     if bytes.get(object) != Some(&b'{') {
-        return Err(invalid.into());
+        return Err(config_error(invalid));
     }
     let mut offset = object + 1;
     let mut member = None;
@@ -843,7 +867,7 @@ fn json_member(
         let (key, key_span) = spanned_json::<String>(bytes, offset)?;
         let colon = skip_json_space(bytes, key_span.end);
         if bytes.get(colon) != Some(&b':') {
-            return Err(invalid.into());
+            return Err(config_error(invalid));
         }
         let (_, span) = spanned_json::<serde::de::IgnoredAny>(bytes, colon + 1)?;
         let end = span.end;
@@ -854,7 +878,7 @@ fn json_member(
         match bytes.get(delimiter) {
             Some(b'}') => return Ok((member, end)),
             Some(b',') => offset = delimiter + 1,
-            _ => return Err(invalid.into()),
+            _ => return Err(config_error(invalid)),
         }
     }
 }
@@ -865,32 +889,32 @@ fn json_member(
 #[cfg(leaf_portals)]
 pub(crate) fn update_array_entry_json(
     path: &str,
-    edit: impl FnOnce(&[Value]) -> Result<(usize, Value), String>,
-) -> Result<(Vec<Value>, bool), String> {
+    edit: impl FnOnce(&[Value]) -> Result<(usize, Value), CaduceusError>,
+) -> Result<(Vec<Value>, bool), CaduceusError> {
     validate_dotted(path)?;
     let parent_invalid = "caduceus-household-config-array-parent-invalid";
-    let (parent_path, key) = path.rsplit_once('.').ok_or(parent_invalid)?;
+    let (parent_path, key) = path.rsplit_once('.').ok_or_else(|| config_error(parent_invalid))?;
     let _guard = transaction_lock()?;
     let resolved = resolve()?;
     ensure_not_symlink_target(&resolved.fs_path)?;
     if !resolved.fs_path.is_file() {
-        return Err("caduceus-household-config-installed-path-missing".into());
+        return Err(config_error("caduceus-household-config-installed-path-missing"));
     }
     let mut bytes = fs::read(&resolved.fs_path)
-        .map_err(|_| "caduceus-household-config-missing".to_owned())?;
+        .map_err(|_| config_error("caduceus-household-config-missing"))?;
     let document: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| "caduceus-household-config-invalid".to_owned())?;
+        .map_err(|_| config_error("caduceus-household-config-invalid"))?;
     let parent = get_dotted(&document, parent_path)
         .and_then(Value::as_object)
-        .ok_or(parent_invalid)?;
+        .ok_or_else(|| config_error(parent_invalid))?;
     let mut entries = match parent.get(key) {
         Some(Value::Array(entries)) => entries.clone(),
         None => Vec::new(),
-        Some(_) => return Err("caduceus-household-config-array-invalid".into()),
+        Some(_) => return Err(config_error("caduceus-household-config-array-invalid")),
     };
     let (index, entry) = edit(&entries)?;
     if index > entries.len() {
-        return Err("caduceus-household-config-array-index-invalid".into());
+        return Err(config_error("caduceus-household-config-array-index-invalid"));
     }
     if entries.get(index) == Some(&entry) {
         return Ok((entries, false));
@@ -898,7 +922,7 @@ pub(crate) fn update_array_entry_json(
 
     let mut object = skip_json_space(&bytes, 0);
     for key in parent_path.split('.') {
-        object = json_member(&bytes, object, key)?.0.ok_or(parent_invalid)?.start;
+        object = json_member(&bytes, object, key)?.0.ok_or_else(|| config_error(parent_invalid))?.start;
     }
     let (array, insert_member_at) = json_member(&bytes, object, key)?;
     let mut replacement = Vec::new();
@@ -922,17 +946,17 @@ pub(crate) fn update_array_entry_json(
         if !parent.is_empty() {
             replacement.push(b',');
         }
-        serde_json::to_writer(&mut replacement, key).map_err(|_| render_failed)?;
+        serde_json::to_writer(&mut replacement, key).map_err(|_| config_error(render_failed))?;
         replacement.extend_from_slice(b":[");
         insert_member_at..insert_member_at
     };
-    serde_json::to_writer(&mut replacement, &entry).map_err(|_| render_failed)?;
+    serde_json::to_writer(&mut replacement, &entry).map_err(|_| config_error(render_failed))?;
     if array.is_none() {
         replacement.push(b']');
     }
     bytes.splice(span, replacement);
     atomic_write_owned(&resolved.fs_path, &bytes, OWNED_FILE_MODE)
-        .map_err(|_| "caduceus-household-config-write-failed".to_owned())?;
+        .map_err(|_| config_error("caduceus-household-config-write-failed"))?;
     if index == entries.len() {
         entries.push(entry);
     } else {
@@ -946,39 +970,39 @@ pub(crate) fn update_array_entry_json(
 #[cfg(leaf_portals)]
 pub(crate) fn remove_array_entry_json(
     path: &str,
-    select: impl FnOnce(&[Value]) -> Result<Option<usize>, String>,
-) -> Result<(Vec<Value>, bool), String> {
+    select: impl FnOnce(&[Value]) -> Result<Option<usize>, CaduceusError>,
+) -> Result<(Vec<Value>, bool), CaduceusError> {
     validate_dotted(path)?;
     let _guard = transaction_lock()?;
     let resolved = resolve()?;
     ensure_not_symlink_target(&resolved.fs_path)?;
     if !resolved.fs_path.is_file() {
-        return Err("caduceus-household-config-installed-path-missing".into());
+        return Err(config_error("caduceus-household-config-installed-path-missing"));
     }
     let mut bytes = fs::read(&resolved.fs_path)
-        .map_err(|_| "caduceus-household-config-missing".to_owned())?;
+        .map_err(|_| config_error("caduceus-household-config-missing"))?;
     let invalid = "caduceus-household-config-invalid";
-    let document: Value = serde_json::from_slice(&bytes).map_err(|_| invalid)?;
+    let document: Value = serde_json::from_slice(&bytes).map_err(|_| config_error(invalid))?;
     let Some(array) = get_dotted(&document, path) else {
         return Ok((Vec::new(), false));
     };
     let mut entries = array
         .as_array()
-        .ok_or("caduceus-household-config-array-invalid")?
+        .ok_or_else(|| config_error("caduceus-household-config-array-invalid"))?
         .clone();
     let Some(index) = select(&entries)? else {
         return Ok((entries, false));
     };
     if index >= entries.len() {
-        return Err("caduceus-household-config-array-index-invalid".into());
+        return Err(config_error("caduceus-household-config-array-index-invalid"));
     }
 
     let mut offset = skip_json_space(&bytes, 0);
     for key in path.split('.') {
-        offset = json_member(&bytes, offset, key)?.0.ok_or(invalid)?.start;
+        offset = json_member(&bytes, offset, key)?.0.ok_or_else(|| config_error(invalid))?.start;
     }
     if bytes.get(offset) != Some(&b'[') {
-        return Err(invalid.into());
+        return Err(config_error(invalid));
     }
     offset += 1;
     let mut preceding_comma = None;
@@ -986,7 +1010,7 @@ pub(crate) fn remove_array_entry_json(
         let (_, span) = spanned_json::<serde::de::IgnoredAny>(&bytes, offset)?;
         let comma = skip_json_space(&bytes, span.end);
         if bytes.get(comma) != Some(&b',') {
-            return Err(invalid.into());
+            return Err(config_error(invalid));
         }
         preceding_comma = Some(comma);
         offset = comma + 1;
@@ -1005,15 +1029,15 @@ pub(crate) fn remove_array_entry_json(
                 bytes.remove(comma);
             }
         }
-        _ => return Err(invalid.into()),
+        _ => return Err(config_error(invalid)),
     }
     atomic_write_owned(&resolved.fs_path, &bytes, OWNED_FILE_MODE)
-        .map_err(|_| "caduceus-household-config-write-failed".to_owned())?;
+        .map_err(|_| config_error("caduceus-household-config-write-failed"))?;
     entries.remove(index);
     Ok((entries, true))
 }
 
-pub fn set_json(path: &str, value: Value) -> Result<Value, String> {
+pub fn set_json(path: &str, value: Value) -> Result<Value, CaduceusError> {
     mutate("set", path, value)
 }
 
@@ -1021,16 +1045,16 @@ pub(crate) fn set_json_with_rollback(
     path: &str,
     value: Value,
     rollback: &mut Option<JsonSetRollback>,
-) -> Result<Value, String> {
+) -> Result<Value, CaduceusError> {
     *rollback = None;
     mutate_with_rollback("set", path, value, Some(rollback), None)
 }
 
-pub(crate) fn restore_json_set(rollback: JsonSetRollback) -> Result<Value, String> {
+pub(crate) fn restore_json_set(rollback: JsonSetRollback) -> Result<Value, CaduceusError> {
     let path = rollback.path.clone();
     mutate_with_rollback("restore", &path, Value::Null, None, Some(rollback))
 }
 
-pub fn patch_json(merge: Value) -> Result<Value, String> {
+pub fn patch_json(merge: Value) -> Result<Value, CaduceusError> {
     mutate("patch", "household-config", merge)
 }

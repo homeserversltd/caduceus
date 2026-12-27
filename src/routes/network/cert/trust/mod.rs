@@ -17,7 +17,7 @@ pub(crate) async fn trust_fetch_values(
     .await?;
     result
         .map(|value| (crate::gate::mutation_status(&value), value))
-        .map_err(|signal| crate::gate::api_error_signal("cert trust-fetch", &signal))
+        .map_err(|signal| crate::gate::api_error_signal("cert trust-fetch", signal.wire_message()))
 }
 
 /// Canonical registration seam for this leaf.

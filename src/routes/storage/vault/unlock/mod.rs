@@ -1,9 +1,21 @@
 use crate::shared::paths;
 use crate::shared::config;
+use crate::error::CaduceusError;
 use serde_json::{json, Value};
 use std::fs;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
+
+fn vault_error(message: impl Into<String>) -> CaduceusError {
+    let message = message.into();
+    let signal = message.split_once(": ").map_or(message.as_str(), |(signal, _)| signal);
+    let status = if signal.ends_with("-invalid") || signal.ends_with("-unconfigured") {
+        axum::http::StatusCode::BAD_REQUEST
+    } else {
+        axum::http::StatusCode::SERVICE_UNAVAILABLE
+    };
+    CaduceusError::refusal(status, signal.to_owned()).with_wire_message(message)
+}
 
 const CONFIG_MUTATION_SCHEMA: &str = "caduceus.household-config.mutation.v1";
 const AUTO_UNLOCK_CONFIG_PATH: &str = "global.mounts.vault.auto_unlock";
@@ -34,39 +46,39 @@ fn valid_partlabel(label: &str) -> bool {
     !label.is_empty() && label != "." && label != ".." && !label.contains('/')
 }
 
-fn resolve_device(device: &str) -> Result<String, String> {
+fn resolve_device(device: &str) -> Result<String, CaduceusError> {
     const PARTLABEL_PREFIX: &str = "/dev/disk/by-partlabel/";
 
     let logical_input = if let Some(label) = device.strip_prefix(PARTLABEL_PREFIX) {
         if !valid_partlabel(label) {
-            return Err(VAULT_DEVICE_UNRESOLVABLE_SIGNAL.to_string());
+            return Err(vault_error(VAULT_DEVICE_UNRESOLVABLE_SIGNAL));
         }
         device.to_string()
     } else if device.starts_with("/dev/") {
         device.to_string()
     } else if device.starts_with('/') || !valid_partlabel(device) {
-        return Err(VAULT_DEVICE_UNRESOLVABLE_SIGNAL.to_string());
+        return Err(vault_error(VAULT_DEVICE_UNRESOLVABLE_SIGNAL));
     } else {
         format!("{PARTLABEL_PREFIX}{device}")
     };
 
     let physical_path = fs::canonicalize(root_path(&logical_input))
-        .map_err(|_| VAULT_DEVICE_UNRESOLVABLE_SIGNAL.to_string())?;
+        .map_err(|_| vault_error(VAULT_DEVICE_UNRESOLVABLE_SIGNAL))?;
     let metadata = fs::metadata(&physical_path)
-        .map_err(|_| VAULT_DEVICE_UNRESOLVABLE_SIGNAL.to_string())?;
+        .map_err(|_| vault_error(VAULT_DEVICE_UNRESOLVABLE_SIGNAL))?;
     if !metadata.file_type().is_block_device() {
-        return Err(VAULT_DEVICE_UNRESOLVABLE_SIGNAL.to_string());
+        return Err(vault_error(VAULT_DEVICE_UNRESOLVABLE_SIGNAL));
     }
 
     let root = fs::canonicalize(config::root())
-        .map_err(|_| VAULT_DEVICE_UNRESOLVABLE_SIGNAL.to_string())?;
+        .map_err(|_| vault_error(VAULT_DEVICE_UNRESOLVABLE_SIGNAL))?;
     let logical_path = match physical_path.strip_prefix(&root) {
         Ok(relative_path) => Path::new("/").join(relative_path),
         Err(_) if physical_path.starts_with("/dev") => physical_path,
-        Err(_) => return Err(VAULT_DEVICE_UNRESOLVABLE_SIGNAL.to_string()),
+        Err(_) => return Err(vault_error(VAULT_DEVICE_UNRESOLVABLE_SIGNAL)),
     };
     if !logical_path.starts_with("/dev") {
-        return Err(VAULT_DEVICE_UNRESOLVABLE_SIGNAL.to_string());
+        return Err(vault_error(VAULT_DEVICE_UNRESOLVABLE_SIGNAL));
     }
 
     Ok(logical(&logical_path))
@@ -84,10 +96,10 @@ fn log_internal(operation: &str, error: &str) {
     eprintln!("vault-{operation}-failed: {error}");
 }
 
-fn config() -> Result<Value, String> {
+fn config() -> Result<Value, CaduceusError> {
     let text = fs::read_to_string(root_path(paths::APPLIANCE_CONFIG))
-        .map_err(|_| "vault-config-unavailable".to_string())?;
-    serde_json::from_str(&text).map_err(|_| "vault-config-invalid".to_string())
+        .map_err(|_| vault_error("vault-config-unavailable".to_string()))?;
+    serde_json::from_str(&text).map_err(|_| vault_error("vault-config-invalid".to_string()))
 }
 
 fn string_at<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
@@ -111,7 +123,7 @@ fn configured_auto_unlock(cfg: &Value) -> Option<bool> {
         })
 }
 
-fn vault_config_from(cfg: &Value) -> Result<Option<VaultConfig>, String> {
+fn vault_config_from(cfg: &Value) -> Result<Option<VaultConfig>, CaduceusError> {
     let top_level_vault = cfg.get("mounts").and_then(|v| v.get("vault"));
     let global_vault = cfg
         .get("global")
@@ -121,9 +133,9 @@ fn vault_config_from(cfg: &Value) -> Result<Option<VaultConfig>, String> {
         return Ok(None);
     };
     let mapper = string_at(mounts, &["mapper"])
-        .ok_or_else(|| "vault-mapper-unconfigured".to_string())?;
+        .ok_or_else(|| vault_error("vault-mapper-unconfigured".to_string()))?;
     let mountpoint = string_at(mounts, &["mountPoint", "mountpoint", "mount_point"])
-        .ok_or_else(|| "vault-mountpoint-unconfigured".to_string())?;
+        .ok_or_else(|| vault_error("vault-mountpoint-unconfigured".to_string()))?;
     let auto_unlock = configured_auto_unlock(cfg);
     let (device, keyfile) = if let Some(object) = mounts.as_object() {
         (
@@ -143,7 +155,7 @@ fn vault_config_from(cfg: &Value) -> Result<Option<VaultConfig>, String> {
         mapper: mapper.to_string(),
         mountpoint: mountpoint.to_string(),
         device: device
-            .ok_or_else(|| "vault-device-unconfigured".to_string())?
+            .ok_or_else(|| vault_error("vault-device-unconfigured".to_string()))?
             .to_string(),
         keyfile: keyfile
             .filter(|value| !value.is_empty())
@@ -153,10 +165,10 @@ fn vault_config_from(cfg: &Value) -> Result<Option<VaultConfig>, String> {
     }))
 }
 
-fn vault_config() -> Result<VaultConfig, String> {
+fn vault_config() -> Result<VaultConfig, CaduceusError> {
     let cfg = config()?;
     vault_config_from(&cfg)?
-        .ok_or_else(|| "vault-mount-config-unavailable".to_string())
+        .ok_or_else(|| vault_error("vault-mount-config-unavailable".to_string()))
 }
 
 fn safe_mapper(mapper: &str) -> bool {
@@ -169,18 +181,18 @@ fn safe_mapper(mapper: &str) -> bool {
 fn safe_mountpoint(path: &str) -> bool {
     path.starts_with('/') && !path.split('/').any(|p| p == "..")
 }
-fn mounted_read(cfg: &VaultConfig) -> Result<bool, String> {
+fn mounted_read(cfg: &VaultConfig) -> Result<bool, CaduceusError> {
     if !safe_mapper(&cfg.mapper) || !safe_mountpoint(&cfg.mountpoint) {
-        return Err("vault-mount-config-invalid".to_string());
+        return Err(vault_error("vault-mount-config-invalid".to_string()));
     }
     let mapper_present = mapper_path(cfg)
         .try_exists()
-        .map_err(|_| "vault-mapper-observation-unavailable".to_string())?;
+        .map_err(|_| vault_error("vault-mapper-observation-unavailable".to_string()))?;
     if !mapper_present {
         return Ok(false);
     }
     let text = fs::read_to_string("/proc/self/mountinfo")
-        .map_err(|_| "vault-mount-observation-unavailable".to_string())?;
+        .map_err(|_| vault_error("vault-mount-observation-unavailable".to_string()))?;
     let physical_mountpoint = logical(&mountpoint_path(cfg));
     Ok(text.lines().any(|line| {
         line.split(" - ")
@@ -201,19 +213,19 @@ fn decode_mountinfo(s: &str) -> String {
         .replace("\\012", "\n")
         .replace("\\134", "\\")
 }
-fn read_policy(cfg: &VaultConfig) -> Result<Value, String> {
+fn read_policy(cfg: &VaultConfig) -> Result<Value, CaduceusError> {
     let payload = json!({"mapper": &cfg.mapper});
     let receipt = crate::gate::snake::crossing_path_receipt("storage/vault/policy/read", &payload)
-        .map_err(|_| "vault-policy-missing".to_string())?;
+        .map_err(|_| vault_error("vault-policy-missing".to_string()))?;
     if !crate::routes::leaf_schema::bound(&receipt, "storage/vault/policy/read")
         || receipt.get("op").and_then(Value::as_str) != Some("read")
         || !crate::gate::receipt_succeeded(&receipt)
     {
-        return Err("vault-policy-invalid".into());
+        return Err(vault_error("vault-policy-invalid"));
     }
     Ok(receipt)
 }
-fn auto_unlock_state_read(cfg: &VaultConfig) -> Result<(bool, &'static str), String> {
+fn auto_unlock_state_read(cfg: &VaultConfig) -> Result<(bool, &'static str), CaduceusError> {
     match cfg.auto_unlock {
         Some(enabled) => Ok((enabled, "config")),
         None => {
@@ -221,7 +233,7 @@ fn auto_unlock_state_read(cfg: &VaultConfig) -> Result<(bool, &'static str), Str
             let unlock = receipt
                 .get("unlock")
                 .and_then(Value::as_str)
-                .ok_or_else(|| "vault-policy-invalid".to_string())?;
+                .ok_or_else(|| vault_error("vault-policy-invalid".to_string()))?;
             Ok((unlock == "crypttab_keyfile", "policy-marker"))
         }
     }
@@ -232,14 +244,14 @@ fn auto_unlock_state(cfg: &VaultConfig) -> (bool, &'static str) {
 fn auto_enabled(cfg: &VaultConfig) -> bool {
     auto_unlock_state(cfg).0
 }
-fn config_auto_unlock_value() -> Result<Option<Value>, String> {
+fn config_auto_unlock_value() -> Result<Option<Value>, CaduceusError> {
     let document = config()?;
     let mut current = &document;
     for key in ["global", "mounts", "vault"] {
         match current.get(key) {
             None => return Ok(None),
             Some(value) if value.is_object() => current = value,
-            Some(_) => return Err("vault-config-posture-path-invalid".to_string()),
+            Some(_) => return Err(vault_error("vault-config-posture-path-invalid".to_string())),
         }
     }
     Ok(current.get("auto_unlock").cloned())
@@ -260,24 +272,24 @@ fn config_mutation_accepted(receipt: &Value, operation: &str) -> bool {
 fn set_config_auto_unlock(
     enabled: bool,
     rollback: &mut Option<config::JsonSetRollback>,
-) -> Result<(), String> {
+) -> Result<(), CaduceusError> {
     let receipt = config::set_json_with_rollback(
         AUTO_UNLOCK_CONFIG_PATH,
         json!(enabled),
         rollback,
     )?;
     if !config_mutation_accepted(&receipt, "set") {
-        return Err("vault-config-posture-write-refused".to_string());
+        return Err(vault_error("vault-config-posture-write-refused".to_string()));
     }
     if config_auto_unlock_value()? != Some(json!(enabled)) {
-        return Err("vault-config-posture-write-unverified".to_string());
+        return Err(vault_error("vault-config-posture-write-unverified".to_string()));
     }
     Ok(())
 }
-fn restore_config_auto_unlock(rollback: config::JsonSetRollback) -> Result<(), String> {
+fn restore_config_auto_unlock(rollback: config::JsonSetRollback) -> Result<(), CaduceusError> {
     let receipt = config::restore_json_set(rollback)?;
     if !config_mutation_accepted(&receipt, "restore") {
-        return Err("vault-config-posture-restore-refused".to_string());
+        return Err(vault_error("vault-config-posture-restore-refused".to_string()));
     }
     Ok(())
 }
@@ -295,7 +307,7 @@ fn current_auto_enabled() -> bool {
 fn auto_decrypt_failure(rollback: Option<config::JsonSetRollback>) -> Value {
     if let Some(rollback) = rollback {
         if let Err(error) = restore_config_auto_unlock(rollback) {
-            log_internal("auto-decrypt-config-rollback", &error);
+            log_internal("auto-decrypt-config-rollback", error.wire_message());
         }
     }
     json!({
@@ -314,7 +326,7 @@ pub(crate) struct GateVaultPosture {
     pub(crate) auto_decrypt_enabled: bool,
 }
 
-pub(crate) fn gate_posture_read() -> Result<Option<GateVaultPosture>, String> {
+pub(crate) fn gate_posture_read() -> Result<Option<GateVaultPosture>, CaduceusError> {
     let document = config()?;
     let Some(cfg) = vault_config_from(&document)? else {
         return Ok(None);
@@ -356,12 +368,12 @@ pub fn status_json() -> Value {
         }
     }
 }
-fn open_vault(cfg: &VaultConfig, passphrase: Option<&str>) -> Result<Value, String> {
+fn open_vault(cfg: &VaultConfig, passphrase: Option<&str>) -> Result<Value, CaduceusError> {
     let declaration: Value = serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/routes/storage/vault/unlock/index.json")))
-        .map_err(|_| "vault-open-deadline-invalid".to_string())?;
+        .map_err(|_| vault_error("vault-open-deadline-invalid".to_string()))?;
     let seconds = declaration.get("deadline_seconds").and_then(Value::as_u64)
         .filter(|seconds| (1..=600).contains(seconds))
-        .ok_or_else(|| "vault-open-deadline-invalid".to_string())?;
+        .ok_or_else(|| vault_error("vault-open-deadline-invalid".to_string()))?;
     let device = resolve_device(&cfg.device)?;
     let mut payload = json!({
         "mapper": &cfg.mapper,
@@ -375,14 +387,14 @@ fn open_vault(cfg: &VaultConfig, passphrase: Option<&str>) -> Result<Value, Stri
         "storage/vault/open/unlock", &payload, std::time::Duration::from_secs(seconds),
     ).map_err(|signal| {
         if signal.signal() == "caduceus-agathodaimon-timeout" {
-            format!("vault-open-timeout: {seconds} seconds")
+            vault_error(format!("vault-open-timeout: {seconds} seconds"))
         } else {
-            "vault-open-crossing-unavailable".to_string()
+            vault_error("vault-open-crossing-unavailable")
         }
     })?;
     let receipt = crossing.get("receiptPayload")
         .filter(|receipt| receipt.is_object())
-        .ok_or_else(|| "vault-open-receipt-invalid".to_string())?;
+        .ok_or_else(|| vault_error("vault-open-receipt-invalid".to_string()))?;
     let receipt_ok = receipt.get("ok").and_then(Value::as_bool);
     let signal = ["error", "firstMissingSignal", "signal", "message"]
         .iter()
@@ -415,9 +427,9 @@ fn open_vault(cfg: &VaultConfig, passphrase: Option<&str>) -> Result<Value, Stri
         return Ok(answer);
     }
     if timeout_reported {
-        return Err(format!("vault-open-timeout: {seconds} seconds"));
+        return Err(vault_error(format!("vault-open-timeout: {seconds} seconds")));
     }
-    let receipt_ok = receipt_ok.ok_or_else(|| "vault-open-receipt-invalid".to_string())?;
+    let receipt_ok = receipt_ok.ok_or_else(|| vault_error("vault-open-receipt-invalid".to_string()))?;
     if crossing.get("ok").and_then(Value::as_bool) != Some(true) {
         let signal = signal.unwrap_or("caduceus-agathodaimon-refused");
         if signal == VAULT_OPEN_KEY_ABSENT_SIGNAL {
@@ -426,7 +438,7 @@ fn open_vault(cfg: &VaultConfig, passphrase: Option<&str>) -> Result<Value, Stri
         if signal == VAULT_OPEN_UNLOCK_REFUSED_SIGNAL || signal == VAULT_OPEN_MOUNTPOINT_REFUSED_SIGNAL || signal == VAULT_OPEN_MOUNT_REFUSED_SIGNAL {
             return Ok(result(false, "Unable to unlock the vault."));
         }
-        return Err("vault-open-crossing-unavailable".to_string());
+        return Err(vault_error("vault-open-crossing-unavailable".to_string()));
     }
     if !receipt_ok {
         return Ok(result(false, "Unable to unlock the vault."));
@@ -450,7 +462,7 @@ pub fn unlock_json(password: Option<&str>) -> Value {
     let cfg = match vault_config() {
         Ok(cfg) => cfg,
         Err(error) => {
-            log_internal("unlock", &error);
+            log_internal("unlock", error.wire_message());
             return result(false, "Unable to unlock the vault.");
         }
     };
@@ -461,12 +473,12 @@ pub fn unlock_json(password: Option<&str>) -> Value {
     let passphrase = password.filter(|value| !value.is_empty());
     match open_vault(&cfg, passphrase) {
         Ok(receipt) => receipt,
-        Err(error) if error.starts_with("vault-open-timeout:") => {
-            log_internal("unlock", &error);
-            result(false, &error)
+        Err(error) if error.wire_message().starts_with("vault-open-timeout:") => {
+            log_internal("unlock", error.wire_message());
+            result(false, error.wire_message())
         }
         Err(error) => {
-            log_internal("unlock", &error);
+            log_internal("unlock", error.wire_message());
             result(false, "Unable to unlock the vault.")
         }
     }
@@ -493,21 +505,21 @@ pub fn auto_decrypt_json(enabled: bool, passphrase: Option<&str>) -> Value {
     let cfg = match vault_config() {
         Ok(cfg) => cfg,
         Err(error) => {
-            log_internal("auto-decrypt", &error);
+            log_internal("auto-decrypt", error.wire_message());
             return no_stop(
                 "vault-config-unreadable",
-                json!({"config_error": error}),
+                json!({"config_error": error.wire_message()}),
                 false,
                 unreadable_words(),
             );
         }
     };
     let mount = mounted_read(&cfg);
-    if mount != Ok(true) {
+    if !matches!(&mount, Ok(true)) {
         log_internal("auto-decrypt", "vault-must-be-mounted");
         let observed = match mount {
             Ok(mounted) => json!({"mounted": mounted}),
-            Err(error) => json!({"mounted": null, "mount_error": error}),
+            Err(error) => json!({"mounted": null, "mount_error": error.wire_message()}),
         };
         return no_stop(
             "vault-must-be-mounted",
@@ -550,14 +562,14 @@ pub fn auto_decrypt_json(enabled: bool, passphrase: Option<&str>) -> Value {
         log_internal("auto-decrypt", "vault-policy-invalid");
         return no_stop(
             "vault-policy-invalid",
-            json!({"mounted": true, "policy_error": error}),
+            json!({"mounted": true, "policy_error": error.wire_message()}),
             false,
             unreadable_words(),
         );
     }
     let mut config_rollback = None;
     if let Err(error) = set_config_auto_unlock(enabled, &mut config_rollback) {
-        log_internal("auto-decrypt", &error);
+        log_internal("auto-decrypt", error.wire_message());
         return no_stop(
             "vault-auto-decrypt-config-write-failed",
             json!({"mounted": true, "policy_read": true, "auto_unlock_before": cfg.auto_unlock}),

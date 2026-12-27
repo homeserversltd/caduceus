@@ -1,4 +1,5 @@
 use crate::shared::hyalos::TailFilters;
+use crate::error::CaduceusError;
 use crate::shared::{hyalos, policy};
 use crate::routes::log_support::hand;
 use serde_json::{json, Value};
@@ -68,10 +69,13 @@ pub fn command(args: &[String]) -> i32 {
             hyalos::reflect_json(value)
         }
         [verb, event] if verb == "append" => serde_json::from_str::<Value>(event)
-            .map_err(|err| format!("hyalos-channel-event-invalid: {err}"))
+            .map_err(|err| CaduceusError::bad_request("hyalos-channel-event-invalid")
+                .with_wire_message(format!("hyalos-channel-event-invalid: {err}")))
             .and_then(hyalos::append_json),
-        [verb, rest @ ..] if verb == "tail" => parse_tail_filters(rest).and_then(hyalos::tail_json),
-        _ => Err("caduceus-hyalos-command-invalid".to_string()),
+        [verb, rest @ ..] if verb == "tail" => parse_tail_filters(rest)
+            .map_err(legacy_hyalos_error)
+            .and_then(hyalos::tail_json),
+        _ => Err(CaduceusError::bad_request("caduceus-hyalos-command-invalid")),
     };
 
     match result {
@@ -94,15 +98,21 @@ pub fn command(args: &[String]) -> i32 {
 }
 
 pub fn reflect_json(value: Value) -> Result<Value, String> {
-    hyalos::reflect_json(value)
+    hyalos::reflect_json(value).map_err(String::from)
 }
 
 pub fn append_json(value: Value) -> Result<Value, String> {
-    hyalos::append_json(value)
+    hyalos::append_json(value).map_err(String::from)
 }
 
 pub fn tail_json(filters: TailFilters) -> Result<Value, String> {
-    hyalos::tail_json(filters)
+    hyalos::tail_json(filters).map_err(String::from)
+}
+
+fn legacy_hyalos_error(message: String) -> CaduceusError {
+    let signal = message.split_once(": ").map_or(message.as_str(), |(signal, _)| signal);
+    CaduceusError::refusal(axum::http::StatusCode::BAD_REQUEST, signal.to_owned())
+        .with_wire_message(message)
 }
 
 fn clear_args(args: &[String]) -> Result<Value, &'static str> {

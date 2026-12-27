@@ -26,7 +26,7 @@ async fn route(Json(payload): Json<Value>) -> Result<(StatusCode, Json<Value>), 
     match crate::shared::policy::allows_command(COMMAND) {
         Ok(true) => {
             let fields = crate::routes::gate_receipts::disk_wipe_payload(&payload, false)
-                .map_err(|signal| native_refusal(&signal))?;
+                .map_err(|signal| native_refusal(signal.wire_message()))?;
             let receipt = blocking_task(COMMAND, move || -> Result<Value, String> {
                 let walked = crate::gate::snake::crossing_path_with_timeout(NAMESPACE, &fields, Duration::from_secs(30))?;
                 let mut receipt = walked.get("receiptPayload").cloned().filter(Value::is_object)

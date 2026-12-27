@@ -13,6 +13,7 @@ path = "src/main.rs"
 async-stream = "0.3"
 chrono = { version = "0.4", features = ["serde"] }
 axum = { version = "0.7", features = ["multipart"] }
+http = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
 futures-util = "0.3"
@@ -34,4 +35,5 @@ flate2 = "1.1.9"
 url = "2"
 
 [build-dependencies]
+http = "1"
 serde_json = "1"

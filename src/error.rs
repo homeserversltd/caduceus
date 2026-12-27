@@ -1,5 +1,5 @@
 //! Domain errors are projected by the owning door; they are not wire envelopes.
-use axum::http::StatusCode;
+use http::StatusCode;
 use std::{borrow::Cow, error::Error, fmt, sync::Arc};
 
 #[derive(Clone, Debug)]
@@ -139,6 +139,11 @@ impl CaduceusError {
             .wire_message
             .as_deref()
             .unwrap_or_else(|| self.signal())
+    }
+
+    /// Legacy boundary projection for callers that still split diagnostics.
+    pub fn split(&self, delimiter: char) -> std::str::Split<'_, char> {
+        self.wire_message().split(delimiter)
     }
 
     pub fn with_wire_message(mut self, message: impl Into<String>) -> Self {

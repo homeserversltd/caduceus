@@ -13,7 +13,7 @@ async fn route( ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<ApiErro
         Ok(true) => {
             let receipt = blocking_task(COMMAND, move || {
                 crate::routes::gate_receipts::named_actuator_json("backblaze-status", metadata)
-            }).await?.map_err(|signal| api_error_signal(COMMAND, &signal))?;
+            }).await?.map_err(|signal| api_error_signal(COMMAND, signal.wire_message()))?;
             Ok((mutation_status(&receipt), Json(receipt)))
         }
         Ok(false) => Err(api_error(COMMAND)),
