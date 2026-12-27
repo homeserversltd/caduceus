@@ -1,4 +1,4 @@
-//! The Hyalos store. Only the writer and bounded deletion passes open it for writing.
+//! The Hyalos store. Only the writer and bounded upkeep open it for writing.
 use crate::shared::paths;
 use super::{metadata_alias, ChannelEvent, TailFilters};
 use crate::shared::config;
@@ -784,6 +784,37 @@ fn existing_writer() -> StoreResult<Option<Connection>> {
         .execute_batch("PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY;")
         .map_err(|_| "sqlite-upkeep-open-failed")?;
     Ok(Some(connection))
+}
+
+pub(crate) fn checkpoint_wal_if_large(threshold_bytes: u64) -> StoreResult<()> {
+    let wal = config::path(paths::HYALOS_DB).with_extension("sqlite3-wal");
+    match fs::metadata(wal) {
+        Ok(metadata) if metadata.len() > threshold_bytes => {}
+        Ok(_) => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err("sqlite-wal-path-unavailable"),
+    }
+
+    let lease = WriterLease::acquire(Instant::now() + STORE_WAIT)?;
+    let cold_writer;
+    let writer = if let Some(writer) = &lease.0.writer {
+        writer
+    } else {
+        // A WAL can predate the daemon's first deed. Never create a store here.
+        cold_writer = existing_writer()?;
+        let Some(writer) = &cold_writer else {
+            return Ok(());
+        };
+        writer
+    };
+    // Do not hold the deed writer while waiting for other readers or writers.
+    writer
+        .busy_timeout(Duration::ZERO)
+        .map_err(|_| "sqlite-busy-timeout-failed")?;
+    // SQLite can return a busy row rather than an error; the next tick retries.
+    writer
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .map_err(|_| "sqlite-wal-checkpoint-failed")
 }
 
 // At service start, upgrade the March 1 database without waiting for a deed.

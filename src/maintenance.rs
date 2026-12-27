@@ -1,4 +1,4 @@
-//! Native maintenance for expired Hyalos deeds.
+//! Native maintenance for the Hyalos store.
 
 use crate::shared::paths;
 use crate::shared::hyalos;
@@ -130,6 +130,9 @@ fn maintenance_tick() -> Result<(), String> {
             }
         }
         Err(error) => errors.push(format!("hyalos-prune: {error}")),
+    }
+    if let Err(error) = hyalos::checkpoint_wal_if_large(512 * 1024) {
+        errors.push(format!("hyalos-checkpoint: {error}"));
     }
 
     if errors.is_empty() {

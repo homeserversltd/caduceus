@@ -8,7 +8,8 @@ use std::time::Instant;
 
 mod store;
 pub(crate) use store::{
-    body_level, prepare_existing, prune_expired, read_harmonia_runs, read_page, LogFilters,
+    body_level, checkpoint_wal_if_large, prepare_existing, prune_expired, read_harmonia_runs,
+    read_page, LogFilters,
 };
 use store::{Disposition, OfferMode};
 

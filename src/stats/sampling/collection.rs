@@ -104,6 +104,8 @@ impl MinuteAggregate {
     }
 }
 
+const MINUTE_MAINTENANCE_INTERVAL: Duration = Duration::from_secs(30 * 60);
+
 fn prune_retention(c: &Connection, timestamp: i64) -> Result<(), String> {
     let before = timestamp
         .saturating_div(60)
@@ -125,7 +127,12 @@ fn prune_retention(c: &Connection, timestamp: i64) -> Result<(), String> {
     Ok(())
 }
 
-fn persist_minute(c: &Connection, bucket: i64, data: &str, benchmark: &str) -> Result<(), String> {
+fn persist_minute(
+    c: &Connection,
+    bucket: i64,
+    data: &str,
+    benchmark: Option<&str>,
+) -> Result<(), String> {
     // Called inside the writer's IMMEDIATE transaction. The first persisted
     // slice of a cut minute wins; the next process never overwrites or appends
     // to it. The raw history of the next process still starts from its own tick.
@@ -135,12 +142,14 @@ fn persist_minute(c: &Connection, bucket: i64, data: &str, benchmark: &str) -> R
         params![bucket, data],
     )
         .map_err(|error| error.to_string())?;
-    c.execute(
-        "INSERT INTO self_benchmark(bucket,data) SELECT ?1,?2
-         WHERE NOT EXISTS (SELECT 1 FROM self_benchmark WHERE bucket=?1)",
-        params![bucket, benchmark],
-    )
+    if let Some(benchmark) = benchmark {
+        c.execute(
+            "INSERT INTO self_benchmark(bucket,data) SELECT ?1,?2
+             WHERE NOT EXISTS (SELECT 1 FROM self_benchmark WHERE bucket=?1)",
+            params![bucket, benchmark],
+        )
         .map_err(|error| error.to_string())?;
+    }
     Ok(())
 }
 
@@ -363,8 +372,14 @@ fn flush_rollover(
     skipped_ticks: u64,
     anon_mappings_over_64_mib: u64,
     doors: &crate::routes::leaf_appliance_stats::DoorSnapshot,
+    last_maintenance: &mut Instant,
 ) -> FlushResult {
-    let raw_rows = raw_rows_in_memory();
+    let first_retained_bucket = first_bucket.max(
+        through_bucket.saturating_sub(MINUTE_RETENTION_SECONDS / 60),
+    );
+    let raw_rows = (first_retained_bucket == first_bucket
+        && doors.requests.iter().any(|&requests| requests != 0))
+        .then(raw_rows_in_memory);
     let mut connection = match database.lock() {
         Ok(connection) => connection,
         Err(_) => {
@@ -385,55 +400,38 @@ fn flush_rollover(
             }
         }
     };
-    let first_bucket = first_bucket.max(
-        through_bucket.saturating_sub(MINUTE_RETENTION_SECONDS / 60),
-    );
+    let maintain = first_retained_bucket < through_bucket
+        && last_maintenance.elapsed() >= MINUTE_MAINTENANCE_INTERVAL;
     let write_result = (|| -> Result<(), String> {
-        let empty_histogram = [0u64; 8];
-        let empty_doors = crate::routes::leaf_appliance_stats::DoorSnapshot::default();
         let empty_minute = MinuteAggregate::default();
-        for bucket in first_bucket..through_bucket {
+        for bucket in first_retained_bucket..through_bucket {
             let minute = minutes
                 .get(&bucket)
                 .unwrap_or(&empty_minute)
                 .encode(bucket, cut_buckets.contains(&Some(bucket)));
-            let (ticks, persists, start, end, max, skipped, bucket_doors) = if bucket == first_bucket {
-                (
-                    tick_histogram,
-                    persist_histogram,
-                    rss_start,
-                    rss_end,
-                    rss_max,
-                    skipped_ticks,
-                    doors,
-                )
-            } else {
-                (
-                    &empty_histogram,
-                    &empty_histogram,
-                    0,
-                    0,
-                    0,
-                    0,
-                    &empty_doors,
-                )
-            };
-            let benchmark = benchmark(
-                bucket,
-                ticks,
-                persists,
-                start,
-                end,
-                max,
-                skipped,
-                anon_mappings_over_64_mib,
-                bucket_doors,
-                &transaction,
-                raw_rows,
-            )?;
-            persist_minute(&transaction, bucket, &minute, &benchmark)?;
+            let benchmark = raw_rows
+                .filter(|_| bucket == first_bucket)
+                .map(|raw_rows| {
+                    benchmark(
+                        bucket,
+                        tick_histogram,
+                        persist_histogram,
+                        rss_start,
+                        rss_end,
+                        rss_max,
+                        skipped_ticks,
+                        anon_mappings_over_64_mib,
+                        doors,
+                        &transaction,
+                        raw_rows,
+                    )
+                })
+                .transpose()?;
+            persist_minute(&transaction, bucket, &minute, benchmark.as_deref())?;
         }
-        prune_retention(&transaction, now())?;
+        if maintain {
+            prune_retention(&transaction, now())?;
+        }
         Ok(())
     })();
     if let Err(error) = write_result {
@@ -449,10 +447,16 @@ fn flush_rollover(
             error: Some(error.to_string()),
         };
     }
-    let checkpoint_error = connection
-        .execute_batch("PRAGMA incremental_vacuum(16); PRAGMA wal_checkpoint(PASSIVE);")
-        .err()
-        .map(|error| error.to_string());
+    let checkpoint_error = if maintain {
+        let error = connection
+            .execute_batch("PRAGMA incremental_vacuum(16); PRAGMA wal_checkpoint(PASSIVE);")
+            .err()
+            .map(|error| error.to_string());
+        *last_maintenance = Instant::now();
+        error
+    } else {
+        None
+    };
     #[cfg(target_os = "linux")]
     unsafe {
         libc::malloc_trim(0);
@@ -468,7 +472,8 @@ fn collect_loop(
     database: &'static Mutex<Connection>,
     stopping: Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let mut next = Instant::now() + Duration::from_secs(1);
+    let mut last_maintenance = Instant::now();
+    let mut next = last_maintenance + Duration::from_secs(1);
     let mut previous: Option<Value> = None;
     let mut previous_self_ticks: Option<u64> = None;
     let mut previous_cpu: Option<CpuCounters> = None;
@@ -520,6 +525,7 @@ fn collect_loop(
                 skipped_ticks,
                 self_cache.anon_mappings_over_64_mib,
                 &minute_doors,
+                &mut last_maintenance,
             );
             if let Some(error) = flush.error {
                 collector_error(&state, error.clone());
@@ -599,6 +605,7 @@ fn collect_loop(
                 skipped_ticks,
                 self_cache.anon_mappings_over_64_mib,
                 &minute_doors,
+                &mut last_maintenance,
             );
             if flush.committed {
                 bucket = current_bucket;

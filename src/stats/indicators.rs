@@ -25,7 +25,7 @@ use std::{
 const POWER_DISCOVERY_TTL: Duration = Duration::from_secs(60);
 const TAILSCALE_CADENCE: Duration = Duration::from_secs(5);
 
-const SERVICES_CADENCE: Duration = Duration::from_secs(5);
+const SERVICES_CADENCE: Duration = Duration::from_secs(30);
 
 const PUBLIC_IP_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const PUBLIC_IP_RETRY: Duration = Duration::from_secs(300);
@@ -1812,7 +1812,7 @@ fn knock_remaining(deadline: Instant) -> Option<Duration> {
 
 // One request, and only its status line. All I/O spends the same deadline.
 fn http_socket_status(mut stream: TcpStream, host: &str, path: &str, deadline: Instant) -> Option<bool> {
-    let request = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    let request = format!("HEAD {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
     let mut pending = request.as_bytes();
     while !pending.is_empty() {
         stream.set_write_timeout(Some(knock_remaining(deadline)?)).ok()?;
@@ -1843,6 +1843,7 @@ fn http_socket_status(mut stream: TcpStream, host: &str, path: &str, deadline: I
                 return None;
             }
             let code: u16 = code.parse().ok()?;
+            // A 405 still proves the service is listening; 5xx remains unhealthy.
             return Some((100..500).contains(&code));
         }
     }
