@@ -75,8 +75,15 @@ fn relevant(message: &Message, owner: &str, paths: &HashMap<String,String>, name
 
 // Drain the bounded stream while a manager call is outstanding, preserving
 // receive order and refusing overflow rather than silently losing state.
-#[derive(Debug)]
 enum CallError { Bus(zbus::Error), Stream(String) }
+impl std::fmt::Debug for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bus(error) => f.debug_tuple("Bus").field(error).finish(),
+            Self::Stream(error) => f.debug_tuple("Stream").field(error).finish(),
+        }
+    }
+}
 async fn call(conn: &Connection, events: &mut MessageStream, pending: &mut VecDeque<Message>, owner: &str, paths: &HashMap<String,String>, names: &HashSet<String>, member: &str, unit: Option<&str>) -> Result<Message,CallError> {
     let request = async {
         if let Some(unit) = unit {

@@ -1,3 +1,4 @@
+#[cfg(any(leaf_face_app, leaf_face_badge, leaf_face_bar, leaf_face_fetch, leaf_face_focus, leaf_face_launch, leaf_face_launcher_cache, leaf_face_meter, leaf_face_volume, leaf_face_workspace))]
 pub(crate) async fn face_post(
     declaration_source: &'static str,
     body: serde_json::Value,

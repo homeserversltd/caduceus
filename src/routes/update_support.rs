@@ -1,6 +1,5 @@
 use crate::gate::{
-    api_error, api_error_signal, blocking_task, missing_signal,
-    service_unavailable, ApiErrorBody,
+    api_error, api_error_signal, blocking_task, ApiErrorBody,
 };
 use crate::routes::update_appliance as update;
 use crate::shared::policy;

@@ -1,5 +1,5 @@
 use super::{observation, seat, Refusal, Result, XENIA};
-use crate::shared::config;
+use crate::shared::{config, os};
 use serde_json::{json, Value};
 use std::ffi::{CStr, CString};
 use std::fs;
@@ -9,188 +9,34 @@ use std::os::unix::fs::MetadataExt;
 pub const CONFIG: &str = "/etc/appliance/config.json";
 pub const REGISTER: &str = "/etc/appliance/xenia.json";
 
-const MAX_NSS_BUFFER_SIZE: usize = 1_048_576;
-
-fn nss_buffer(size_hint: libc::c_int) -> Vec<u8> {
-    let suggested = unsafe { libc::sysconf(size_hint) };
-    let size = if suggested > 0 {
-        usize::try_from(suggested).unwrap_or(16_384)
-    } else {
-        16_384
-    };
-    vec![0; size.min(MAX_NSS_BUFFER_SIZE)]
-}
-
-fn grow_nss_buffer(buffer: &mut Vec<u8>, component: &str, key: &str) -> Result<()> {
-    let next = buffer
-        .len()
-        .checked_mul(2)
-        .filter(|size| *size <= MAX_NSS_BUFFER_SIZE)
-        .ok_or_else(|| observation(component, key, "nss-lookup-buffer-exhausted"))?;
-    buffer.resize(next, 0);
-    Ok(())
-}
-
-fn passwd_ids_by_name(name: &CString, key: &str) -> Result<Option<(libc::uid_t, libc::gid_t)>> {
-    let mut buffer = nss_buffer(libc::_SC_GETPW_R_SIZE_MAX);
-    loop {
-        let mut record = std::mem::MaybeUninit::<libc::passwd>::uninit();
-        let mut found = std::ptr::null_mut();
-        let status = unsafe {
-            libc::getpwnam_r(
-                name.as_ptr(),
-                record.as_mut_ptr(),
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-                &mut found,
-            )
-        };
-        if status == libc::ERANGE {
-            grow_nss_buffer(&mut buffer, "G", key)?;
-            continue;
-        }
-        if status != 0 {
-            return Err(observation(
-                "G",
-                key,
-                format!(
-                    "passwd-lookup-failed: {}",
-                    std::io::Error::from_raw_os_error(status)
-                ),
-            ));
-        }
-        if found.is_null() {
-            return Ok(None);
-        }
-        let record = unsafe { record.assume_init() };
-        return Ok(Some((record.pw_uid, record.pw_gid)));
+fn nss_refusal(error: os::NssError, component: &str, key: &str, lookup: &str, missing_name: &str) -> Refusal {
+    match error {
+        os::NssError::BufferExhausted => observation(component, key, "nss-lookup-buffer-exhausted"),
+        os::NssError::Lookup(error) => observation(component, key, format!("{lookup}: {error}")),
+        os::NssError::NameAbsent => observation(component, key, missing_name),
     }
 }
 
-fn group_id_by_name(name: &CString, key: &str) -> Result<Option<libc::gid_t>> {
-    let mut buffer = nss_buffer(libc::_SC_GETGR_R_SIZE_MAX);
-    loop {
-        let mut record = std::mem::MaybeUninit::<libc::group>::uninit();
-        let mut found = std::ptr::null_mut();
-        let status = unsafe {
-            libc::getgrnam_r(
-                name.as_ptr(),
-                record.as_mut_ptr(),
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-                &mut found,
-            )
-        };
-        if status == libc::ERANGE {
-            grow_nss_buffer(&mut buffer, "G", key)?;
-            continue;
-        }
-        if status != 0 {
-            return Err(observation(
-                "G",
-                key,
-                format!(
-                    "group-lookup-failed: {}",
-                    std::io::Error::from_raw_os_error(status)
-                ),
-            ));
-        }
-        if found.is_null() {
-            return Ok(None);
-        }
-        let record = unsafe { record.assume_init() };
-        return Ok(Some(record.gr_gid));
-    }
+fn passwd_ids_by_name(name: &CStr, key: &str) -> Result<Option<(libc::uid_t, libc::gid_t)>> {
+    os::passwd_ids_by_name(name)
+        .map_err(|e| nss_refusal(e, "G", key, "passwd-lookup-failed", "passwd-name-absent"))
+}
+
+fn group_id_by_name(name: &CStr, key: &str) -> Result<Option<libc::gid_t>> {
+    os::group_id_by_name(name, os::MAX_NSS_BUFFER_SIZE)
+        .map_err(|e| nss_refusal(e, "G", key, "group-lookup-failed", "group-name-absent"))
 }
 
 fn passwd_name_by_uid(uid: libc::uid_t, key: &str) -> Result<String> {
-    let mut buffer = nss_buffer(libc::_SC_GETPW_R_SIZE_MAX);
-    loop {
-        let mut record = std::mem::MaybeUninit::<libc::passwd>::uninit();
-        let mut found = std::ptr::null_mut();
-        let status = unsafe {
-            libc::getpwuid_r(
-                uid,
-                record.as_mut_ptr(),
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-                &mut found,
-            )
-        };
-        if status == libc::ERANGE {
-            grow_nss_buffer(&mut buffer, "transaction", key)?;
-            continue;
-        }
-        if status != 0 {
-            return Err(observation(
-                "transaction",
-                key,
-                format!(
-                    "passwd-uid-lookup-failed: {}",
-                    std::io::Error::from_raw_os_error(status)
-                ),
-            ));
-        }
-        if found.is_null() {
-            return Err(observation(
-                "transaction",
-                key,
-                format!("passwd-uid-lookup-absent: {uid}"),
-            ));
-        }
-        let record = unsafe { record.assume_init() };
-        if record.pw_name.is_null() {
-            return Err(observation("transaction", key, "passwd-uid-name-absent"));
-        }
-        return Ok(unsafe { CStr::from_ptr(record.pw_name) }
-            .to_string_lossy()
-            .into_owned());
-    }
+    os::passwd_name_by_uid(uid)
+        .map_err(|e| nss_refusal(e, "transaction", key, "passwd-uid-lookup-failed", "passwd-uid-name-absent"))?
+        .ok_or_else(|| observation("transaction", key, format!("passwd-uid-lookup-absent: {uid}")))
 }
 
 fn group_name_by_gid(gid: libc::gid_t, key: &str) -> Result<String> {
-    let mut buffer = nss_buffer(libc::_SC_GETGR_R_SIZE_MAX);
-    loop {
-        let mut record = std::mem::MaybeUninit::<libc::group>::uninit();
-        let mut found = std::ptr::null_mut();
-        let status = unsafe {
-            libc::getgrgid_r(
-                gid,
-                record.as_mut_ptr(),
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-                &mut found,
-            )
-        };
-        if status == libc::ERANGE {
-            grow_nss_buffer(&mut buffer, "transaction", key)?;
-            continue;
-        }
-        if status != 0 {
-            return Err(observation(
-                "transaction",
-                key,
-                format!(
-                    "group-gid-lookup-failed: {}",
-                    std::io::Error::from_raw_os_error(status)
-                ),
-            ));
-        }
-        if found.is_null() {
-            return Err(observation(
-                "transaction",
-                key,
-                format!("group-gid-lookup-absent: {gid}"),
-            ));
-        }
-        let record = unsafe { record.assume_init() };
-        if record.gr_name.is_null() {
-            return Err(observation("transaction", key, "group-gid-name-absent"));
-        }
-        return Ok(unsafe { CStr::from_ptr(record.gr_name) }
-            .to_string_lossy()
-            .into_owned());
-    }
+    os::group_name_by_gid(gid)
+        .map_err(|e| nss_refusal(e, "transaction", key, "group-gid-lookup-failed", "group-gid-name-absent"))?
+        .ok_or_else(|| observation("transaction", key, format!("group-gid-lookup-absent: {gid}")))
 }
 
 fn owner_refusal(message: &str, suggestion: String) -> Refusal {

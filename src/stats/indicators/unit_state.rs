@@ -40,12 +40,15 @@ impl UnitState {
 }
 
 static STATES: OnceLock<RwLock<HashMap<(String, String), UnitState>>> = OnceLock::new();
+#[cfg(leaf_pid2)]
 static SYSTEM_ONLINE: AtomicBool = AtomicBool::new(false);
+#[cfg(leaf_pid2)]
 static OWNER_ONLINE: AtomicBool = AtomicBool::new(false);
 fn states() -> &'static RwLock<HashMap<(String, String), UnitState>> {
     STATES.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
+#[cfg(leaf_pid2)]
 pub(crate) fn set_online(scope: &str, online: bool) {
     match scope {
         "system" => &SYSTEM_ONLINE,
@@ -55,6 +58,7 @@ pub(crate) fn set_online(scope: &str, online: bool) {
     .store(online, Ordering::Release);
 }
 
+#[cfg(leaf_pid2)]
 pub(crate) fn observed(scope: &str, unit: &str) -> Option<UnitState> {
     let online = match scope {
         "system" => &SYSTEM_ONLINE,
@@ -82,6 +86,7 @@ pub(crate) fn get(scope: &str, unit: &str) -> Option<UnitState> {
         .cloned()
 }
 
+#[cfg(leaf_pid2)]
 pub(crate) fn set(scope: &str, unit: &str, state: UnitState) -> bool {
     let Ok(mut stored) = states().write() else {
         return false;
@@ -184,6 +189,7 @@ pub(crate) fn stats_retain(watched: &HashSet<String>) {
 }
 
 // Each sequencer subscription owns only its scope's rows.
+#[cfg(leaf_pid2)]
 pub(crate) fn retain_scope(scope: &str, watched: &HashSet<String>) {
     if let Ok(mut stored) = states().write() {
         stored.retain(|(row_scope, unit), _| row_scope != scope || watched.contains(unit));

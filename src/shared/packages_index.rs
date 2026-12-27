@@ -118,15 +118,12 @@ struct Package {
     candidate_version: String,
     section: String,
     priority: String,
-    source: String,
     source_primary: bool,
     architecture: String,
     origin: String,
     appstream_origin: Option<String>,
     homepage: Option<String>,
-    synopsis: String,
     description_md5: String,
-    tags: String,
     depends: Vec<String>,
     installed_size_kb: u64,
     download_size_bytes: u64,
@@ -134,11 +131,9 @@ struct Package {
     status: String,
     status_version: String,
     installed_version: Option<String>,
-    auto_installed: bool,
     app_type: String,
     display_name: String,
     summary: String,
-    keywords: Vec<String>,
     desktop_id: Option<String>,
     cached_icon: Option<String>,
     icon_name: Option<String>,
@@ -189,7 +184,6 @@ struct Candidate {
     homepage: Option<String>,
     synopsis: String,
     description_md5: String,
-    tags: String,
     essential: bool,
     protected: bool,
     important: bool,
@@ -375,7 +369,6 @@ fn parse_candidate(fields: &HashMap<String, String>, path: &Path) -> Option<Cand
             .cloned(),
         synopsis: first_line(&text_field(fields, "Description")),
         description_md5: text_field(fields, "Description-md5"),
-        tags: text_field(fields, "Tag"),
         essential: bool_yes(&text_field(fields, "Essential")),
         protected: bool_yes(&text_field(fields, "Protected")),
         important: bool_yes(&text_field(fields, "Important")),
@@ -1484,7 +1477,6 @@ fn build_catalog() -> Result<Catalog, ()> {
         let icon_name = stock_icon;
         let app_type = app.app_type.clone();
         let is_app = app_type == "desktop-application" || desktop_id.is_some();
-        let mut keywords = app.keywords.clone();
         let (installed_size_kb, download_size_bytes) = (
             state
                 .filter(|_| installed_now)
@@ -1520,9 +1512,6 @@ fn build_catalog() -> Result<Catalog, ()> {
         let description_md5 = candidate
             .map(|value| value.description_md5.clone())
             .unwrap_or_default();
-        let tags = candidate
-            .map(|value| value.tags.clone())
-            .unwrap_or_default();
         let source_primary = source.is_empty() || source == name;
         let lower_name = name.to_ascii_lowercase();
         let lower_display_name = display_name.to_ascii_lowercase();
@@ -1530,22 +1519,18 @@ fn build_catalog() -> Result<Catalog, ()> {
         let display_mask = byte_mask(&lower_display_name);
         let lower_synopsis = synopsis.to_ascii_lowercase();
         let lower_summary = summary.to_ascii_lowercase();
-        let lower_keywords = keywords.join(" ").to_ascii_lowercase();
-        let is_auto_installed = auto_installed.contains(&name);
+        let lower_keywords = app.keywords.join(" ").to_ascii_lowercase();
         packages.push(Package {
             name,
             candidate_version,
             section,
             priority,
-            source: source.clone(),
             source_primary,
             architecture,
             origin,
             appstream_origin: app.appstream_origin.clone(),
             homepage,
-            synopsis,
             description_md5,
-            tags,
             depends,
             installed_size_kb,
             download_size_bytes,
@@ -1553,11 +1538,9 @@ fn build_catalog() -> Result<Catalog, ()> {
             status,
             status_version,
             installed_version,
-            auto_installed: is_auto_installed,
             app_type,
             display_name,
             summary,
-            keywords: std::mem::take(&mut keywords),
             desktop_id,
             cached_icon,
             icon_name,

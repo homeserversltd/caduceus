@@ -153,9 +153,6 @@ impl Wake {
         self.tx.is_closed()
     }
 }
-fn wake(tx: &Wake) {
-    tx.push(DirtyKey::All);
-}
 fn sense(tx: &Wake, scope: &str) {
     tx.push(DirtyKey::Sense(scope.to_owned()));
 }

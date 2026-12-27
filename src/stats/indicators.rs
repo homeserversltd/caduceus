@@ -31,7 +31,6 @@ const PUBLIC_IP_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const PUBLIC_IP_RETRY: Duration = Duration::from_secs(300);
 const PUBLIC_IP_HOUSE_WAIT: Duration = Duration::from_secs(15 * 60);
 const PUBLIC_IP_HOUSE_RECHECK: Duration = Duration::from_secs(30);
-const CONFIG_MAX_BYTES: u64 = 1024 * 1024;
 const LOCAL_HTTP_HEADER_MAX: usize = 16 * 1024;
 const LOCAL_HTTP_BODY_MAX: usize = 256 * 1024;
 const LOCAL_HTTP_TIMEOUT: Duration = Duration::from_secs(2);

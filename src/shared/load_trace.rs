@@ -14,7 +14,6 @@ use std::{
     sync::{Arc, Mutex},
     time::Instant,
 };
-use tokio::task_local;
 use uuid::Uuid;
 
 const CORRELATION_HEADER: &str = "x-correlation-id";

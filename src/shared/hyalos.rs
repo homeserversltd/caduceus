@@ -437,7 +437,6 @@ pub struct ChannelEvent {
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TailFilters {
-    #[serde(default = "default_tail_count")]
     pub count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
@@ -451,10 +450,6 @@ pub struct TailFilters {
     pub level: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ok: Option<bool>,
-}
-
-fn default_tail_count() -> usize {
-    20
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

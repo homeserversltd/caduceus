@@ -681,12 +681,14 @@ async fn revoke(mac: String) -> Result<(Value, bool), Failure> {
         }).await?;
     }
     blocking(move || {
-        let (mut value, changed) = change(&mac, false)?;
+        let (value, changed) = change(&mac, false)?;
         #[cfg(leaf_storage_nas_locked_in_list)]
-        {
+        let value = {
+            let mut value = value;
             let signal = if crate::routes::leaf_storage_nas_locked_in_list::delete_by_holder(&mac).is_err() { "nas-lock-in-unavailable" } else { "none" };
             value["firstMissingSignal"] = json!(signal);
-        }
+            value
+        };
         Ok((value, changed))
     }).await
 }

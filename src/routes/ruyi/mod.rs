@@ -638,12 +638,6 @@ fn stream_member_payload(staff: RuyiStaff, perspective: Option<&Value>) -> Value
     })
 }
 
-fn response_status(response: &[u8]) -> Option<u16> {
-    let split = response.windows(4).position(|window| window == b"\r\n\r\n")?;
-    let headers = std::str::from_utf8(&response[..split]).ok()?;
-    headers.lines().next()?.split_whitespace().nth(1)?.parse().ok()
-}
-
 async fn fetch_peer_stats(host: &str, port: u16) -> (Option<Value>, Option<String>) {
     crate::stats::indicators::internet::fetch_peer_stats(host, port).await
 }
@@ -998,7 +992,7 @@ pub(crate) async fn put_row(path_mac: String, mut value: Value) -> Result<(Statu
         }
     }
     let perspective_json = perspective.map(Value::to_string);
-    let mut row: RuyiRow = serde_json::from_value(value)
+    let row: RuyiRow = serde_json::from_value(value)
         .map_err(|_| error(StatusCode::BAD_REQUEST, "caduceus-ruyi-row-invalid"))?;
     if !valid_row(&row, &path_mac) {
         return Err(error(StatusCode::BAD_REQUEST, "caduceus-ruyi-row-invalid"));
@@ -1081,7 +1075,7 @@ pub(crate) async fn list_roster(seat: bool, include_stats: bool) -> Result<RuyiL
             staves: Vec::new(), perspectives: BTreeMap::new(), trust: Vec::new(), dns_unresolved: Vec::new(),
         });
     }
-    let (mut announced, mut perspectives, mut received, identity) =
+    let (announced, mut perspectives, mut received, identity) =
         crate::gate::blocking_task("ruyi", || {
             let stored = crate::stats::ruyi_snapshot().map_err(|_| {
                 error(
@@ -1446,11 +1440,11 @@ async fn stream_list(
             }};
         }
         macro_rules! emit_event {
-            ($event:expr, $payload:expr) => {{
+            ($event:expr, $payload:expr $(, $advance:ident)?) => {{
                 let mut next_sequence = sequence;
                 match stream_event_line(&mut next_sequence, $event, $payload) {
                     Ok(frame) => match send_stream_frame(&sender, frame, deadline).await {
-                        Ok(()) => sequence = next_sequence,
+                        Ok(()) => { $( $advance = next_sequence; )? },
                         Err(StreamSendFailure::Closed) => return,
                         Err(StreamSendFailure::SweepTimeout) => {
                             store_stream_terminal(&producer_terminal, sequence, "sweep-timeout");
@@ -1470,7 +1464,7 @@ async fn stream_list(
             }};
         }
 
-        emit_event!("begin", begin_payload);
+        emit_event!("begin", begin_payload, sequence);
 
         let mut staves: Vec<RuyiStaff> = announced
             .iter()
@@ -1546,7 +1540,7 @@ async fn stream_list(
                 live_names.insert(mac.clone(), (peer.hostname, peer.canonical_name));
                 let payload =
                     stream_member_payload(RuyiStaff::Announced(observed), perspectives.get(&mac));
-                emit_event!("member", payload);
+                emit_event!("member", payload, sequence);
             }
             if let Some(row) = discovered_result {
                 let mac = row.mac.clone();
@@ -1555,7 +1549,7 @@ async fn stream_list(
                     RuyiStaff::Discovered(row.clone()),
                     perspectives.get(&mac),
                 );
-                emit_event!("member", payload);
+                emit_event!("member", payload, sequence);
                 staves.push(RuyiStaff::Discovered(row));
             }
         }

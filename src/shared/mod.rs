@@ -8,6 +8,7 @@ pub mod hermes_assistant;
 pub mod hyalos;
 pub mod load_trace;
 pub mod local_ai_library;
+pub(crate) mod os;
 pub mod packages_index;
 #[cfg(any(
     leaf_display_projector_power,

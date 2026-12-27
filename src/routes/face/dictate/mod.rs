@@ -1,4 +1,4 @@
-include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/routes/face/support.rs"));
+use crate::routes::face_support::face_post_with_timeout;
 
 async fn route(
     headers: axum::http::HeaderMap,

@@ -12,12 +12,23 @@ Caduceus is the local CLI and HTTP API behind [HOMESERVER LLC](https://arpaserve
 
 ![How Caduceus Handles an Action — Receive, Gate, Act, Receipt](assets/how-it-works.png)
 
-- **Receive:** Accepts requests from the local CLI (`caduceus ...`) or HTTP API (`:3014`).
+- **Receive:** Accepts requests from the local CLI (`caduceus ...`) or HTTP API (`:3014` on the HomeServer gateway; `:8787` on non-gateway HomeSI and HomeTV appliances).
 - **Gate:** Checks the product's compiled route carapace (`schema/carapace/<name>.json`) and PIN attendance. Undeclared routes do not exist in the binary.
 - **Act:** Executes fast native Rust doors (TLS certificates, stats, PID-2 routines, health) or delegates privileged system actions to typed staff bands.
 - **Receipt:** Returns a structured JSON receipt and records one short audit line.
 
 ---
+
+## Build profiles and protocol
+
+The Sovereign Three carapace profiles are `homeserver`, `homesi`, and `hometv`.
+`homeconsole` is a protected field-compatibility profile; `specula` is the lab profile.
+
+[`schema/caduceus.staff.v1.json`](schema/caduceus.staff.v1.json) defines the staff envelope;
+[`schema/intents/`](schema/intents/) holds the intent schemas. `build.rs` generates typed
+metadata in `OUT_DIR`, which [`src/protocol/mod.rs`](src/protocol/mod.rs) includes.
+Flags are presence-gated; the protocol retains the raw envelope so unknown fields
+survive round trips, including when the gate appends declared receipt stamps.
 
 ## Command & HTTP highlights
 
@@ -25,8 +36,9 @@ Caduceus is the local CLI and HTTP API behind [HOMESERVER LLC](https://arpaserve
 # Discover every command compiled into this device
 caduceus help
 
-# Inspect device identity, carapace, and available HTTP doors
-curl http://127.0.0.1:3014/api/v1/health
+# Inspect device identity, carapace, and doors on HomeServer.
+# Use port 8787 instead on HomeSI or HomeTV.
+curl http://127.0.0.1:3014/health
 curl http://127.0.0.1:3014/api/v1/carapace
 curl http://127.0.0.1:3014/api/v1/doors
 ```

@@ -2,7 +2,9 @@ use crate::shared::config;
 use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::AsRawFd;
+#[cfg(leaf_pid2)]
+use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -553,6 +555,7 @@ fn fire_engine_pid() -> Result<EngineLockObservation, &'static str> {
 
 /// Wait for the external engine itself, not the staff launcher that started it.
 /// `false` means the fire's deadline expired.
+#[cfg(leaf_pid2)]
 pub(crate) fn wait_for_update_pid(pid: u32, deadline: Instant) -> Result<bool, &'static str> {
     if Instant::now() >= deadline {
         return Ok(false);
@@ -582,12 +585,14 @@ pub(crate) fn wait_for_update_pid(pid: u32, deadline: Instant) -> Result<bool, &
     }
 }
 
+#[cfg(leaf_pid2)]
 pub(crate) enum UpdateWait {
     Idle,
     Exited,
     TimedOut,
 }
 
+#[cfg(leaf_pid2)]
 pub(crate) fn wait_for_live_update(deadline: Instant) -> Result<UpdateWait, &'static str> {
     if Instant::now() >= deadline {
         return Ok(UpdateWait::TimedOut);
@@ -818,6 +823,7 @@ pub fn start_update_now_json() -> Value {
     start_update_now(None, &mut None)
 }
 
+#[cfg(leaf_pid2)]
 pub(crate) fn start_update_now_for_fire(deadline: Instant) -> Result<(Value, Option<u32>), &'static str> {
     let mut pid = None;
     let receipt = start_update_now(Some(deadline), &mut pid);

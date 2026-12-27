@@ -6,7 +6,6 @@ use axum::{
     response::{IntoResponse, Response},
     Json, Router,
 };
-use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use std::{collections::BTreeSet, time::{Duration, Instant}};
 use tokio::sync::Semaphore;

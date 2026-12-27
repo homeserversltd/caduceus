@@ -4,7 +4,6 @@
 //! allowlist, then delegates config-file string manipulation to the staff
 //! actuator. Legacy transient receipt paths are validated and discarded.
 
-use axum::{http::StatusCode, Json};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -427,109 +426,6 @@ fn project_read(family: &str, allowed: &[&str], receipt: &Value) -> Result<Value
     Ok(result)
 }
 
-enum ReadRefusal {
-    Receipt(Value),
-    Crossing(String),
-}
-
-fn read_answer(family: &str) -> Result<Value, ReadRefusal> {
-    let allowed = fields(family)
-        .ok_or_else(|| ReadRefusal::Crossing("caduceus-settings-family-invalid".into()))?;
-    let path = format!("settings/{family}/read");
-    let crossing = cross_settings(&path).map_err(ReadRefusal::Crossing)?;
-    let crossing_ok = crossing.get("ok").and_then(Value::as_bool) == Some(true);
-    let receipt = crossing.get("receiptPayload");
-    if let Some((receipt, object)) = receipt.and_then(|value| value.as_object().map(|o| (value, o))) {
-        let ok = receipt.get("ok").and_then(Value::as_bool);
-        let door_signal = if !crossing_ok && ok != Some(false) {
-            Some(
-                crossing
-                    .get("firstMissingSignal")
-                    .and_then(Value::as_str)
-                    .filter(|signal| !signal.is_empty() && *signal != "none")
-                    .unwrap_or("caduceus-agathodaimon-refused"),
-            )
-        } else if !crate::routes::leaf_schema::bound(receipt, &path) {
-            Some("caduceus-schema-desync")
-        } else if ok.is_none() {
-            Some("caduceus-staff-invalid-receipt")
-        } else {
-            None
-        };
-        if door_signal.is_some() || !crate::gate::receipt_succeeded(receipt) {
-            let mut object = object.clone();
-            if let Some(signal) = door_signal {
-                object.entry("doorSignal").or_insert_with(|| json!(signal));
-            }
-            return Err(ReadRefusal::Receipt(Value::Object(object)));
-        }
-    } else if !crossing_ok {
-        return Err(ReadRefusal::Crossing(crossing_signal(&crossing).into()));
-    }
-
-    let receipt = receipt.unwrap_or(&crossing);
-    project_read(family, allowed, receipt).map_err(|signal| {
-        ReadRefusal::Receipt(json!({
-            "schema": "caduceus.staff.receipt.v1", "ok": false,
-            "stop": {"noun": format!("settings/{family}"), "verb": "read"},
-            "observed": {"family": family, "values": receipt.get("values")},
-            "could_change_to": null,
-            "attempt": {"attempted": true},
-            "final_receipt": {"ok": false, "firstMissingSignal": signal},
-            "firstMissingSignal": signal
-        }))
-    })
-}
-
-type GateRefusal = (StatusCode, Json<crate::gate::ApiErrorBody>);
-pub(crate) type HttpReply = Result<(StatusCode, Json<Value>), GateRefusal>;
-
-fn admit(command: &str) -> Result<(), GateRefusal> {
-    match crate::shared::policy::allows_command(command) {
-        Ok(true) => Ok(()),
-        Ok(false) => Err(crate::gate::api_error(command)),
-        Err(_) => Err(crate::gate::api_error_signal(command, "caduceus-carapace-desync")),
-    }
-}
-
-pub(crate) async fn read_http(family: &'static str) -> HttpReply {
-    use crate::shared::load_trace;
-
-    let command = read_command(family).expect("registered settings family has a read command");
-    admit(&command)?;
-    let context = load_trace::current();
-    let invocation = context.as_ref().map(load_trace::begin_invocation);
-    let result = crate::gate::blocking_task(&command, move || read_answer(family)).await;
-    if let (Some(context), Some(invocation)) = (context, invocation) {
-        let ok = result.as_ref().is_ok_and(load_trace::outcome_for_result);
-        load_trace::record_native_completion(&context, &command, invocation, ok);
-    }
-    match result? {
-        Ok(mut value) => {
-            load_trace::enrich_json(&mut value);
-            Ok((StatusCode::OK, Json(value)))
-        }
-        Err(ReadRefusal::Receipt(mut value)) => {
-            // Carry the gate's context beside the receipt, not into a staff-owned field.
-            if let (Some(context), Some(object)) =
-                (load_trace::response_context(), value.as_object_mut())
-            {
-                let field = if object.contains_key("load_context") {
-                    "caduceus_load_context"
-                } else {
-                    "load_context"
-                };
-                object.entry(field).or_insert(context);
-            }
-            Ok((StatusCode::SERVICE_UNAVAILABLE, Json(value)))
-        }
-        Err(ReadRefusal::Crossing(error)) => Err(crate::gate::service_unavailable(
-            &command,
-            crate::gate::missing_signal(&error),
-        )),
-    }
-}
-
 enum MutationReply {
     ValidationRefusal(Value),
     Answer(Value),
@@ -541,27 +437,6 @@ impl MutationReply {
             Self::ValidationRefusal(value) | Self::Answer(value) => value,
         }
     }
-
-    fn status(&self) -> StatusCode {
-        match self {
-            Self::ValidationRefusal(_) => StatusCode::BAD_REQUEST,
-            Self::Answer(value) => crate::gate::mutation_status(value),
-        }
-    }
-}
-
-fn protected_mutation_request(body: &Value) -> bool {
-    // Use the same carrier locations as the staff, including a gate-redacted PIN.
-    // Presence alone governs the echo; never inspect the credential value.
-    [Some(body), body.get("payload")]
-        .into_iter()
-        .flatten()
-        .any(|room| {
-            [Some(room), room.get("flags"), room.pointer("/flags/exousia")]
-                .into_iter()
-                .flatten()
-                .any(|carrier| ["pin", "oldPin", "newPin"].iter().any(|key| carrier.get(*key).is_some()))
-        })
 }
 
 fn validation_refusal(family: &str, body: &Value, signal: String, protected: bool) -> MutationReply {

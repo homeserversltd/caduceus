@@ -2,7 +2,7 @@
 //! Route bodies live in selected route leaves.
 
 use crate::error::CaduceusError;
-use crate::shared::{attendance, policy};
+use crate::shared::{attendance, os, policy};
 use axum::serve::IncomingStream;
 use axum::{
     body::{to_bytes, Body},
@@ -25,7 +25,7 @@ use std::{
     io::{self, Read},
     net::{IpAddr, SocketAddr},
     os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd},
+        fd::{AsFd, OwnedFd},
         unix::{
             ffi::OsStrExt,
             fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
@@ -273,16 +273,7 @@ fn open_nofollow_shelf_file(path: &Path) -> io::Result<File> {
             )
         })?;
         let last = index + 1 == components.len();
-        let flags = if last {
-            libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK
-        } else {
-            libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_DIRECTORY
-        };
-        let fd = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), flags) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let opened = unsafe { OwnedFd::from_raw_fd(fd) };
+        let opened = os::open_readonly_at_nofollow(parent.as_fd(), &name, !last)?;
         if last {
             return Ok(File::from(opened));
         }
@@ -1244,6 +1235,7 @@ fn audit_doors() -> Result<(), CaduceusError> {
     }
     Ok(())
 }
+#[cfg(leaf_pid2)]
 pub(crate) mod pid2_route;
 
 // Answer non-JSON client refusals at the gate, before the receipt stamp.
@@ -1386,67 +1378,31 @@ struct PathIdentity {
     ino: u64,
 }
 
-#[repr(C)]
-struct Group {
-    name: *mut i8,
-    passwd: *mut i8,
-    gid: u32,
-    members: *mut *mut i8,
-}
-unsafe extern "C" {
-    fn getgrnam(name: *const i8) -> *mut Group;
-    fn chown(path: *const i8, uid: u32, gid: u32) -> i32;
-    fn chmod(path: *const i8, mode: u32) -> i32;
-    fn getsockopt(fd: i32, level: i32, name: i32, value: *mut u8, len: *mut u32) -> i32;
-    fn dup(fd: i32) -> i32;
-}
 fn group_id(name: &str) -> Result<u32, CaduceusError> {
     if let Ok(gid) = name.parse::<u32>() {
         return Ok(gid);
     }
-    let c = std::ffi::CString::new(name).map_err(|_| CaduceusError::unavailable("staff-group-invalid"))?;
+    let c = CString::new(name).map_err(|_| CaduceusError::unavailable("staff-group-invalid"))?;
     // Group lookup is configuration, never an admission decision.
-    let p = unsafe { getgrnam(c.as_ptr()) };
-    if p.is_null() {
-        Err(CaduceusError::unavailable("staff-group-not-found").with_wire_message(format!("staff-group-not-found: {name}")))
-    } else {
-        Ok(unsafe { (*p).gid })
-    }
+    os::group_id_by_name(&c, usize::MAX).ok().flatten().ok_or_else(|| {
+        CaduceusError::unavailable("staff-group-not-found")
+            .with_wire_message(format!("staff-group-not-found: {name}"))
+    })
 }
+
 fn peer_credentials(stream: &UnixStream) -> Result<ConnectionInfo, CaduceusError> {
-    #[repr(C)]
-    struct Cred {
-        pid: i32,
-        uid: u32,
-        gid: u32,
-    }
-    let mut cred = Cred {
-        pid: 0,
-        uid: 0,
-        gid: 0,
-    };
-    let mut len = std::mem::size_of::<Cred>() as u32;
-    const SOL_SOCKET: i32 = 1;
-    const SO_PEERCRED: i32 = 17;
-    let rc = unsafe {
-        getsockopt(
-            stream.as_raw_fd(),
-            SOL_SOCKET,
-            SO_PEERCRED,
-            (&mut cred as *mut Cred).cast(),
-            &mut len,
-        )
-    };
-    if rc != 0 {
-        let error = std::io::Error::last_os_error();
-        return Err(CaduceusError::unavailable("staff-peer-credentials-unavailable").with_wire_message(error.to_string()).caused_by(error));
-    }
+    let cred = os::peer_credentials(stream.as_fd()).map_err(|error| {
+        CaduceusError::unavailable("staff-peer-credentials-unavailable")
+            .with_wire_message(error.to_string())
+            .caused_by(error)
+    })?;
     Ok(ConnectionInfo::Unix {
         uid: cred.uid,
         gid: cred.gid,
         pid: cred.pid.max(0) as u32,
     })
 }
+
 pub fn prepare_staff_socket(path: &Path) -> Result<(UnixListener, SocketIdentity), CaduceusError> {
     prepare_socket_parent(
         path.parent()
@@ -1477,10 +1433,9 @@ pub fn prepare_staff_socket(path: &Path) -> Result<(UnixListener, SocketIdentity
         Err(e) => return Err(CaduceusError::unavailable("staff-socket-metadata").with_wire_message(format!("staff-socket-metadata: {e}")).caused_by(e)),
     }
     let listener = UnixListener::bind(path).map_err(|e| CaduceusError::unavailable("staff-socket-bind").with_wire_message(format!("staff-socket-bind: {e}")).caused_by(e))?;
-    let guard = match unsafe { dup(listener.as_raw_fd()) } {
-        fd if fd >= 0 => unsafe { OwnedFd::from_raw_fd(fd) },
-        _ => {
-            let error = std::io::Error::last_os_error();
+    let guard = match os::duplicate_fd(listener.as_fd()) {
+        Ok(fd) => fd,
+        Err(error) => {
             let _ = fs::remove_file(path);
             return Err(CaduceusError::unavailable("staff-socket-identity-guard").with_wire_message(format!("staff-socket-identity-guard: {error}")).caused_by(error));
         }
@@ -1497,7 +1452,7 @@ pub fn prepare_staff_socket(path: &Path) -> Result<(UnixListener, SocketIdentity
         ino: metadata.ino(),
         _guard: guard,
     };
-    let uid = unsafe { geteuid() };
+    let uid = os::effective_uid();
     let group = env::var("CADUCEUS_STAFF_GROUP").unwrap_or_else(|_| "owner".into());
     let gid = group_id(&group).map_err(|e| {
         let _ = cleanup_staff_socket(path, &id);
@@ -1510,8 +1465,7 @@ pub fn prepare_staff_socket(path: &Path) -> Result<(UnixListener, SocketIdentity
             return Err(CaduceusError::unavailable("staff-socket-path-invalid"));
         }
     };
-    if unsafe { chown(cpath.as_ptr().cast(), uid, gid) } != 0 {
-        let e = std::io::Error::last_os_error();
+    if let Err(e) = os::chown(&cpath, uid, gid) {
         if e.kind() == std::io::ErrorKind::PermissionDenied {
             // The service account is not a member of the declared staff group, so the
             // kernel refuses the group change. The socket stays owned by this process's
@@ -1545,10 +1499,6 @@ pub fn prepare_staff_socket(path: &Path) -> Result<(UnixListener, SocketIdentity
     }
     Ok((listener, id))
 }
-unsafe extern "C" {
-    fn geteuid() -> u32;
-    fn getegid() -> u32;
-}
 fn prepare_socket_parent(parent: &Path) -> Result<(), CaduceusError> {
     match fs::symlink_metadata(parent) {
         Ok(meta) => {
@@ -1564,16 +1514,16 @@ fn prepare_socket_parent(parent: &Path) -> Result<(), CaduceusError> {
             fs::create_dir_all(parent).map_err(|e| CaduceusError::unavailable("staff-socket-parent-create").with_wire_message(format!("staff-socket-parent-create: {e}")).caused_by(e))?;
             let cpath = std::ffi::CString::new(parent.as_os_str().as_encoded_bytes())
                 .map_err(|_| CaduceusError::unavailable("staff-socket-parent-invalid"))?;
-            if unsafe { chown(cpath.as_ptr().cast(), geteuid(), getegid()) } != 0 {
+            if let Err(error) = os::chown(&cpath, os::effective_uid(), os::effective_gid()) {
                 return Err(CaduceusError::unavailable("staff-socket-parent-owner").with_wire_message(format!(
                     "staff-socket-parent-owner: {}",
-                    std::io::Error::last_os_error()
+                    error
                 )));
             }
-            if unsafe { chmod(cpath.as_ptr().cast(), 0o755) } != 0 {
+            if let Err(error) = os::chmod(&cpath, 0o755) {
                 return Err(CaduceusError::unavailable("staff-socket-parent-mode").with_wire_message(format!(
                     "staff-socket-parent-mode: {}",
-                    std::io::Error::last_os_error()
+                    error
                 )));
             }
             let meta = fs::symlink_metadata(parent)
@@ -1590,7 +1540,7 @@ fn prepare_socket_parent(parent: &Path) -> Result<(), CaduceusError> {
     }
 }
 fn validate_socket_parent(meta: &std::fs::Metadata) -> Result<(), CaduceusError> {
-    if meta.uid() != unsafe { geteuid() } || meta.gid() != unsafe { getegid() } {
+    if meta.uid() != os::effective_uid() || meta.gid() != os::effective_gid() {
         return Err(CaduceusError::unavailable("staff-socket-parent-owner-mismatch"));
     }
     if meta.permissions().mode() & 0o777 != 0o755 {

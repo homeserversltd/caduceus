@@ -242,7 +242,9 @@ pub struct BundleDownload {
 
 #[derive(Deserialize)]
 struct BundleReadReceipt {
-    schema: String,
+    // Keep requiring a string schema field while bound() checks the envelope.
+    #[serde(rename = "schema")]
+    _schema: String,
     ok: bool,
     platform: String,
     filename: String,
@@ -615,6 +617,7 @@ pub(crate) fn portal_admit_receipt(portal: &str, ip: &str, upstream: &str, alias
     house_ca_crossing_with_timeout("portal-admit", payload, timeout.unwrap_or(Duration::from_secs(600)))
 }
 
+#[cfg(leaf_notifications)]
 pub(crate) fn portal_owned_admit_receipt(portal: &str, ip: &str, upstream: &str, aliases: &[String], mac: &str, origin: &str, claim_tiles: &[String], dry_run: bool, timeout: Option<Duration>) -> Result<Value, Value> {
     let mut payload = json!({"portal":portal,"lan-ip":ip,"upstream":upstream,"owner-mac":mac,"origin":origin});
     if !aliases.is_empty() { payload["aliases"] = json!(aliases.join(",")); }

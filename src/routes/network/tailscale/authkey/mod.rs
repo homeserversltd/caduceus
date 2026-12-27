@@ -1,4 +1,4 @@
-pub(crate) mod tailscale_support;
+use crate::routes::tailscale_support;
 
 pub fn register(router: axum::Router) -> axum::Router {
     router.route(

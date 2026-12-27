@@ -1,4 +1,4 @@
-include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/routes/face/support.rs"));
+use crate::routes::face_support::face_post;
 
 async fn route(
     axum::Json(body): axum::Json<serde_json::Value>,

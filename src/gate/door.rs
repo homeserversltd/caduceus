@@ -19,8 +19,8 @@ use std::{
 #[derive(Clone, Default)]
 pub(crate) struct CallerContext {
     pub(crate) headers: HeaderMap,
+    #[cfg(leaf_storage_backup_pair)]
     pub(crate) peer: Option<crate::gate::ConnectionInfo>,
-    pub(crate) query: Option<String>,
     pub(crate) raw_body: Option<Arc<Mutex<Option<Body>>>>,
 }
 
@@ -124,6 +124,10 @@ struct DeedGuard {
 }
 
 impl DeedGuard {
+    fn suppress_abort_record(&mut self) {
+        self.recorded = true;
+    }
+
     fn record(&mut self, outcome: &str, signal: &str, witness: Option<&Value>) {
         if self.recorded {
             return;
@@ -329,9 +333,8 @@ async fn handle_request(
             caller_headers.append(CONTENT_TYPE, value.clone());
         }
     }
-    let query = raw.then(|| parts.uri.query().unwrap_or_default().to_owned());
     let (payload, raw_body) = if raw {
-        let payload = match raw_query_payload(query.as_deref().unwrap_or_default()) {
+        let payload = match raw_query_payload(parts.uri.query().unwrap_or_default()) {
             Ok(payload) => payload,
             Err(failure) => return finish_failure(namespace, method, &command, "payload", failure),
         };
@@ -345,8 +348,8 @@ async fn handle_request(
     };
     let caller = CallerContext {
         headers: caller_headers,
+        #[cfg(leaf_storage_backup_pair)]
         peer: parts.extensions.get::<axum::extract::ConnectInfo<crate::gate::ConnectionInfo>>().map(|c| c.0),
-        query,
         raw_body,
     };
 
@@ -412,11 +415,11 @@ async fn handle_request(
                         signal,
                         Some(&reply.receipt),
                     );
-                } else { deed.recorded = true; }
+                } else { deed.suppress_abort_record(); }
                 (reply.status, Json(reply.body)).into_response()
             }
             Err(failure) => {
-                if failure.no_change { deed.recorded = true; }
+                if failure.no_change { deed.suppress_abort_record(); }
                 else { deed.record("refused", failure.error.wire_message(), failure.witness.as_ref()); }
                 if let Some(witness) = failure.witness {
                     let mut response = (failure.error.status_code(), Json(witness)).into_response();
@@ -527,7 +530,7 @@ async fn execute_inline_pure_memory(
     };
     let status = status_from_declaration(declaration, &receipt)
         .unwrap_or_else(|| crate::gate::mutation_status(&receipt));
-    deed.recorded = true;
+    deed.suppress_abort_record();
     (status, Json(body)).into_response()
 }
 

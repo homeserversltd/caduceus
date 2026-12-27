@@ -2,6 +2,7 @@ use super::*;
 use axum::extract::Query;
 
 pub(crate) const BOX_SYNC_PUSH_ACT: &str = "box-sync-push";
+#[cfg(all(carapace_feature_backups, leaf_pid2))]
 pub(crate) const BOX_SYNC_PUSH_STOP: &str = "storage/backup/box-sync/push";
 pub(crate) const BOX_SYNC_PUSH_LIMIT: Duration = Duration::from_secs(240);
 
@@ -240,7 +241,7 @@ pub(crate) async fn post(body: Bytes) -> Result<(StatusCode, Json<Value>), Failu
 }
 
 pub(crate) async fn post_value(request: Value) -> Result<(StatusCode, Json<Value>), Failure> {
-    let mut request = DriveRequest(request);
+    let request = DriveRequest(request);
     let started = Instant::now();
     if !request.is_object() || request.get("schema").and_then(Value::as_str) != Some(row_schema()) {
         return Err(error(StatusCode::BAD_REQUEST, "road-act-body-invalid"));
@@ -260,7 +261,7 @@ pub(crate) async fn post_value(request: Value) -> Result<(StatusCode, Json<Value
         let pin = request.pointer(pin_path).and_then(|flags| flags.get("pin")).and_then(Value::as_str).unwrap_or("");
         crate::shared::attendance::verify_administrative_pin(pin)
             .map_err(|signal| crate::gate::api_error_signal("ruyi", signal.wire_message()))?;
-        let home = if thing == "backup-enroll" {
+        let enroll_home = if thing == "backup-enroll" {
             Some(enroll_mac(request.get("payload")).ok_or_else(|| error(StatusCode::BAD_REQUEST, "payload-invalid"))?.to_owned())
         } else {
             if box_sync_deadline.is_none() && request.get("payload").is_some() {
@@ -268,6 +269,8 @@ pub(crate) async fn post_value(request: Value) -> Result<(StatusCode, Json<Value
             }
             None
         };
+        #[cfg(not(leaf_pid2))]
+        drop(enroll_home);
         if thing == "update-now" { return update_self(self_mac).await; }
         let hostname = crate::shared::seat_identity::local_hostname();
         let (status, value) = match thing.as_str() {
@@ -275,7 +278,7 @@ pub(crate) async fn post_value(request: Value) -> Result<(StatusCode, Json<Value
             "pin-check" => (StatusCode::OK, json!({"ok":true,"verified":true})),
             #[cfg(leaf_pid2)]
             "backup-enroll" => {
-                let registration = json!({"schema":"caduceus.pid2.schedule.v1", "intent_id":"backup-pull-enroll", "transition":"register", "version":"1.0.0", "timestamp":"1970-01-01T00:00:00Z", "schedule":{"schedule_id":"backup-pull","enabled":true,"calendar":null,"job":{"band":"storage/backup/mirror/pull","action":"pull","max_seconds":86400,"payload":{"home":{"mac":home}}}}});
+                let registration = json!({"schema":"caduceus.pid2.schedule.v1", "intent_id":"backup-pull-enroll", "transition":"register", "version":"1.0.0", "timestamp":"1970-01-01T00:00:00Z", "schedule":{"schedule_id":"backup-pull","enabled":true,"calendar":null,"job":{"band":"storage/backup/mirror/pull","action":"pull","max_seconds":86400,"payload":{"home":{"mac":enroll_home}}}}});
                 crate::gate::blocking_task("ruyi", move || crate::pid2::schedule::register(registration.to_string().as_bytes())).await?
                     .map_err(|signal| crate::gate::api_error_signal("ruyi", &signal))?;
                 (StatusCode::OK, json!({"ok":true,"enrolled":true}))

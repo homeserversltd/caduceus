@@ -1,4 +1,5 @@
 //! Last explicit SMART observation. Reads never initialize the statistics store.
+#[cfg(leaf_storage_disk_health)]
 use rusqlite::params;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -8,6 +9,7 @@ fn key(serial: Option<&str>, whole_disk: Option<&str>) -> Option<String> {
         .or_else(|| whole_disk.filter(|s| !s.is_empty()).map(|s| format!("dev:{s}")))
 }
 
+#[cfg(leaf_storage_disk_health)]
 pub(crate) fn record(receipt: &Value) -> Option<String> {
     if receipt.get("ok").and_then(Value::as_bool) != Some(true) { return None; }
     let disk = receipt.get("wholeDisk").and_then(Value::as_str)?;

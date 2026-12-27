@@ -319,6 +319,7 @@ fn guard(action: &str) -> Result<(), (StatusCode, Json<Value>)> {
     }
 }
 
+#[cfg(leaf_network_tailscale_authkey)]
 pub(crate) async fn execute_authkey(value: Value) -> Result<(StatusCode, Value), (StatusCode, Value)> {
     let parts = |(status, Json(value))| (status, value);
     let action = "authkey";
@@ -465,18 +466,22 @@ async fn cross(action: &'static str, payload: Value, secret: Option<String>) -> 
     Ok((crate::gate::mutation_status(&receipt), Json(receipt)))
 }
 
-pub(super) async fn up_route(body: Result<Bytes, BytesRejection>) -> HttpResult {
+#[cfg(leaf_network_tailscale_up)]
+pub(crate) async fn up_route(body: Result<Bytes, BytesRejection>) -> HttpResult {
     execute("up", body).await
 }
 
-pub(super) async fn down_route(body: Result<Bytes, BytesRejection>) -> HttpResult {
+#[cfg(leaf_network_tailscale_down)]
+pub(crate) async fn down_route(body: Result<Bytes, BytesRejection>) -> HttpResult {
     execute("down", body).await
 }
 
-pub(super) async fn authkey_route(body: Result<Bytes, BytesRejection>) -> HttpResult {
+#[cfg(leaf_network_tailscale_authkey)]
+pub(crate) async fn authkey_route(body: Result<Bytes, BytesRejection>) -> HttpResult {
     execute("authkey", body).await
 }
 
-pub(super) async fn tailnet_route(body: Result<Bytes, BytesRejection>) -> HttpResult {
+#[cfg(leaf_network_tailscale_tailnet)]
+pub(crate) async fn tailnet_route(body: Result<Bytes, BytesRejection>) -> HttpResult {
     execute("tailnet", body).await
 }

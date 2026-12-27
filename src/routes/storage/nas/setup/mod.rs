@@ -156,9 +156,10 @@ async fn setup_route(
             if crate::routes::leaf_schema::accepts("caduceus.chord.receipt.v1", &receipt)
                 && receipt.get("routine_id").and_then(Value::as_str) == Some("storage/nas/setup")
             {
-                let mut face = project_chord(&receipt, &projection_request);
+                let face = project_chord(&receipt, &projection_request);
                 #[cfg(leaf_storage_nas_prefire)]
-                if receipt.get("ok").and_then(Value::as_bool) == Some(true) {
+                let face = if receipt.get("ok").and_then(Value::as_bool) == Some(true) {
+                    let mut face = face;
                     let device = projection_request["device"].as_str().unwrap_or("").to_owned();
                     let role = projection_request["role"].as_str().unwrap_or("").to_owned();
                     let verb = if prefire["blank"] == false && flash { "flash" } else { "stamp" };
@@ -175,7 +176,8 @@ async fn setup_route(
                     }).await.ok().flatten().is_some();
                     face["lockedIn"] = json!(written);
                     if written { face["prefire"] = prefire; }
-                }
+                    face
+                } else { face };
                 if let Some(object) = receipt.as_object_mut() {
                     object.entry("face").or_insert(face);
                 }

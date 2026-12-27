@@ -38,6 +38,11 @@ pub use leaf_settings_display as change_display;
 pub use leaf_settings_notifications as change_notifications;
 #[cfg(leaf_settings_sound)]
 pub use leaf_settings_sound as change_sound;
+#[cfg(any(leaf_face_app, leaf_face_badge, leaf_face_bar, leaf_face_dictate, leaf_face_fetch,
+    leaf_face_focus, leaf_face_launch, leaf_face_launcher_cache, leaf_face_meter,
+    leaf_face_screenshot, leaf_face_volume, leaf_face_workspace))]
+#[path = "face/support.rs"]
+mod face_support;
 pub mod cli;
 #[cfg(any(
     leaf_display_projector_power,
@@ -61,8 +66,9 @@ pub(crate) mod appliance_support;
 pub(crate) mod cartridges_route_support;
 pub(crate) mod exousia_support;
 pub use crate::gate;
-#[cfg(leaf_config)]
-pub(crate) mod config_support;
+#[cfg(any(leaf_network_tailscale_up, leaf_network_tailscale_down, leaf_network_tailscale_authkey, leaf_network_tailscale_tailnet))]
+#[path = "network/tailscale/support.rs"]
+pub(crate) mod tailscale_support;
 pub mod gate_receipts;
 pub(crate) mod log_support;
 #[cfg(any(

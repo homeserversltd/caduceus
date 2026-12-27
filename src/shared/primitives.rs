@@ -1480,7 +1480,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         #[cfg(leaf_network_tailscale_authkey)]
         Some(NativeCommand::TailscaleAuthkey) => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
-            let (status, value) = match Box::pin(crate::routes::leaf_network_tailscale_authkey::tailscale_support::execute_authkey(payload)).await {
+            let (status, value) = match Box::pin(crate::routes::tailscale_support::execute_authkey(payload)).await {
                 Ok(answer) | Err(answer) => answer,
             };
             value_with_status_outcome(status, value)

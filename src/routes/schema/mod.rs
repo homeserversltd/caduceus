@@ -279,10 +279,6 @@ pub(crate) fn aggregate_bound(value: &Value, routine: &str) -> bool {
         && value.get("routine_id").and_then(Value::as_str) == Some(routine)
 }
 
-pub(crate) fn accepts_bound(_id: &str, stop_path: &str, value: &Value) -> bool {
-    _id != "caduceus.chord.receipt.v1" && bound(value, stop_path)
-}
-
 pub(crate) fn accepts_form(id: &str, form: &str, value: &Value) -> bool {
     if !accepts(id, value) {
         return false;

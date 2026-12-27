@@ -1,7 +1,6 @@
 use crate::shared::config as paths;
 use chrono::Utc;
 use serde_json::{json, Map, Value};
-use std::ffi::CString;
 use std::collections::BTreeSet;
 use std::fs;
 use std::fs::OpenOptions;
@@ -620,42 +619,14 @@ fn ensure_not_symlink_target(path: &Path) -> Result<(), String> {
 }
 
 fn caduceus_group_id() -> Result<libc::gid_t, String> {
-    let name = CString::new("caduceus").expect("static group name contains no NUL");
-    let suggested_size = unsafe { libc::sysconf(libc::_SC_GETGR_R_SIZE_MAX) };
-    let mut buffer_size = if suggested_size > 0 {
-        suggested_size as usize
-    } else {
-        16 * 1024
-    };
-    loop {
-        let mut buffer = vec![0u8; buffer_size];
-        let mut group: libc::group = unsafe { std::mem::zeroed() };
-        let mut result: *mut libc::group = std::ptr::null_mut();
-        let status = unsafe {
-            libc::getgrnam_r(
-                name.as_ptr(),
-                &mut group,
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-                &mut result,
-            )
-        };
-        if status == libc::ERANGE {
-            buffer_size = buffer_size
-                .checked_mul(2)
-                .ok_or_else(|| "caduceus-config-group-lookup-failed".to_string())?;
-            continue;
+    // This lookup historically grows until the NSS record fits.
+    match super::os::group_id_by_name(c"caduceus", usize::MAX) {
+        Ok(Some(gid)) => Ok(gid),
+        Ok(None) => Err("caduceus-config-group-missing".to_string()),
+        Err(super::os::NssError::Lookup(error)) => {
+            Err(format!("caduceus-config-group-lookup-failed: {error}"))
         }
-        if status != 0 {
-            return Err(format!(
-                "caduceus-config-group-lookup-failed: {}",
-                std::io::Error::from_raw_os_error(status)
-            ));
-        }
-        if result.is_null() {
-            return Err("caduceus-config-group-missing".to_string());
-        }
-        return Ok(group.gr_gid);
+        Err(_) => Err("caduceus-config-group-lookup-failed".to_string()),
     }
 }
 

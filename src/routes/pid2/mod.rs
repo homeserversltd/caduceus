@@ -79,9 +79,6 @@ pub(crate) async fn command_payload(verb: String, payload: Value, request: Value
     }).await;
     respond(result,Some(request),&transition,noun,stop_verb,route,if stop_verb == "unplaced-verb" {Some(false)} else {None})
 }
-pub(crate) fn unit_control(payload: &Value) -> Result<Value,String> {
-    unit_control_with_timeout(payload,std::time::Duration::from_secs(300))
-}
 pub(crate) fn unit_control_with_timeout(payload: &Value, timeout: std::time::Duration) -> Result<Value,String> {
     // Existing PID 2 callers supply the legacy action internally; only nouns
     // cross the staff boundary. Restrict the path to the known unit verbs.

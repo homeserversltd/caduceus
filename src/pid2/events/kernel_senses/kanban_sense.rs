@@ -364,7 +364,7 @@ pub(super) async fn run(
     };
     let mut homes: HashMap<PathBuf, Home> = HashMap::new();
     let mut pids: HashMap<(PathBuf, i32), AsyncFd<OwnedFd>> = HashMap::new();
-    let mut deadline = None;
+    let mut deadline;
     loop {
         let requested = changes.borrow_and_update().clone();
         homes.retain(|h, _| requested.contains(h));

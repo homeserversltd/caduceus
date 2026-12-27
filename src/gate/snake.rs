@@ -1047,6 +1047,7 @@ pub fn crossing_path_with_timeout(
 }
 
 /// Cross a chord in its own group, leaving its rescue a bounded grace.
+#[cfg(leaf_storage_nas_setup)]
 pub(crate) fn crossing_path_with_chord_grace(
     path: &str,
     input: &Value,
@@ -1652,6 +1653,7 @@ async fn native_chord_run_steps(
             let acquired=resolved_arguments.get("acquired").and_then(Value::as_bool);
             let native = native.to_owned();
             let is_swap=routine_id=="storage/nas/role/swap";
+            #[cfg(leaf_pid2)]
             let deadline=Instant::now()+stage_timeout;
             tokio::task::spawn_blocking(move || {
                 #[cfg(leaf_pid2)]

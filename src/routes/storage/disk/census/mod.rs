@@ -340,6 +340,7 @@ fn read_blocks(mounts: &[Mount]) -> Result<Vec<Block>, String> {
 }
 
 /// Collector/explicit CLI observation, never called by the HTTP read path.
+#[cfg(leaf_storage_nas_locked_in_list)]
 fn block_devices(mounts: &[Mount]) -> Result<Vec<Value>, String> {
     let blocks = read_blocks(mounts)?;
     Ok(block_tree(&blocks))
@@ -401,6 +402,7 @@ fn block_relationships(blocks: &[Block]) -> Vec<Value> {
 
 // Adoption needs the real PARTLABEL and its own mount, not the projected
 // display label or a different partition's diskMounted flag.
+#[cfg(leaf_storage_nas_locked_in_list)]
 pub(crate) fn mounted_role_disk(partlabel: &str) -> Result<Option<String>, String> {
     let devices = block_devices(&read_mounts()?)?;
     let mut found = None;
