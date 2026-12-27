@@ -100,13 +100,51 @@ pub(crate) fn roster_allows(method: &str, path: &str) -> Result<bool, CaduceusEr
     }))
 }
 
-fn api_error_from(command: &str, error: CaduceusError) -> (StatusCode, Json<ApiErrorBody>) {
+pub(crate) struct RouteRefusalProjection {
+    pub(crate) status: StatusCode,
+    pub(crate) first_missing_signal: String,
+}
+
+/// Project a typed domain refusal at the HTTP boundary without losing its status or legacy wire text.
+pub(crate) fn project_route_refusal(error: CaduceusError) -> RouteRefusalProjection {
+    RouteRefusalProjection {
+        status: error.status_code(),
+        first_missing_signal: error.wire_message().to_owned(),
+    }
+}
+
+/// The legacy staff envelope used by routes that predate ApiErrorBody.
+#[cfg(any(leaf_portals, leaf_network_tailscale_up, leaf_network_tailscale_down, leaf_network_tailscale_authkey, leaf_network_tailscale_tailnet))]
+pub(crate) fn staff_refusal_fields(
+    command: &str,
+    stop: (&str, &str),
+    observed: serde_json::Value,
+    error: CaduceusError,
+) -> (StatusCode, serde_json::Map<String, serde_json::Value>) {
+    let refusal = project_route_refusal(error);
+    let signal = refusal.first_missing_signal;
+    let fields = serde_json::Map::from_iter([
+        ("schema".into(), serde_json::json!("caduceus.staff.receipt.v1")),
+        ("ok".into(), serde_json::Value::Bool(false)),
+        ("stop".into(), serde_json::json!({"noun": stop.0, "verb": stop.1})),
+        ("observed".into(), observed),
+        ("could_change_to".into(), serde_json::Value::Null),
+        ("attempt".into(), serde_json::Value::Null),
+        ("final_receipt".into(), serde_json::json!({"ok": false, "firstMissingSignal": signal})),
+        ("command".into(), serde_json::json!(command)),
+        ("firstMissingSignal".into(), serde_json::Value::String(signal)),
+    ]);
+    (refusal.status, fields)
+}
+
+pub(crate) fn api_error_from(command: &str, error: CaduceusError) -> (StatusCode, Json<ApiErrorBody>) {
+    let refusal = project_route_refusal(error);
     (
-        error.status_code(),
+        refusal.status,
         Json(ApiErrorBody {
             ok: false,
             command: command.into(),
-            first_missing_signal: error.wire_message().into(),
+            first_missing_signal: refusal.first_missing_signal,
         }),
     )
 }

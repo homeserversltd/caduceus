@@ -1,3 +1,4 @@
+use crate::error::CaduceusError;
 use axum::{
     extract::Json,
     http::StatusCode,
@@ -9,19 +10,6 @@ use std::time::Duration;
 const COMMAND: &str = "transmission keys replace";
 const SCHEMA: &str = "caduceus.transmission.keys.v1";
 const TIMEOUT: Duration = Duration::from_secs(600);
-
-fn bad_request(
-    signal: &'static str,
-) -> (StatusCode, Json<crate::gate::ApiErrorBody>) {
-    (
-        StatusCode::BAD_REQUEST,
-        Json(crate::gate::ApiErrorBody {
-            ok: false,
-            command: COMMAND.to_string(),
-            first_missing_signal: signal.to_string(),
-        }),
-    )
-}
 
 fn replacement_payload(body: Value) -> Result<Value, &'static str> {
     let Some(object) = body.as_object() else {
@@ -153,7 +141,9 @@ pub(crate) async fn replace_named(
         }
     }
 
-    let payload = replacement_payload(body).map_err(bad_request)?;
+    let payload = replacement_payload(body).map_err(|signal| {
+        crate::gate::api_error_from(COMMAND, CaduceusError::bad_request(signal))
+    })?;
     let crossed = crate::gate::blocking_task(COMMAND, move || {
         crate::gate::snake::crossing_path_with_timeout("network/transmission-service-keys/set-the-username-and-password-of-a-transmission-service-other-than-the-daemon", &payload, TIMEOUT)
     })

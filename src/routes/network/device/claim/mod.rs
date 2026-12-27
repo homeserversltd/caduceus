@@ -55,7 +55,7 @@ pub fn invoke(args: &[String]) -> Result<Value, String> {
                     "--mac" => "mac",
                     "--hostname" => "hostname",
                     "--ip" => "ip",
-                    _ => unreachable!("claim arguments already validated"),
+                    _ => return Err("caduceus-network-identity-claim-arguments-invalid".into()),
                 };
                 payload.insert(key.into(), Value::String(args[index + 1].clone()));
                 index += 2;
@@ -76,7 +76,14 @@ pub fn invoke(args: &[String]) -> Result<Value, String> {
 pub fn command(args: &[String]) -> i32 {
     match invoke(args) {
         Ok(receipt) => {
-            println!("{}", serde_json::to_string_pretty(&receipt).unwrap());
+            let output = match serde_json::to_string_pretty(&receipt) {
+                Ok(output) => output,
+                Err(_) => {
+                    eprintln!("caduceus-network-identity-claim-receipt-serialization-failed");
+                    return 1;
+                }
+            };
+            println!("{output}");
             if crate::gate::receipt_succeeded(&receipt) { 0 } else { 1 }
         }
         Err(err) => {

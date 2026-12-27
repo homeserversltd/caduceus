@@ -52,8 +52,16 @@ pub fn command_json(args: &[String]) -> Result<Value, String> {
 pub fn command(args: &[String]) -> i32 {
     match command_json(args) {
         Ok(value) => {
-            println!("{}", serde_json::to_string_pretty(&value).unwrap());
-            if crate::gate::receipt_succeeded(&value) { 0 } else { 1 }
+            let succeeded = crate::gate::receipt_succeeded(&value);
+            let output = match serde_json::to_string_pretty(&value) {
+                Ok(output) => output,
+                Err(_) => {
+                    eprintln!("caduceus-network-dns-receipt-serialization-failed");
+                    return 1;
+                }
+            };
+            println!("{output}");
+            if succeeded { 0 } else { 1 }
         }
         Err(err) => {
             eprintln!("{err}");

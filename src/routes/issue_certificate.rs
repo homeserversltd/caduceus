@@ -144,7 +144,14 @@ pub fn sign_csr_json(csr_pem: &str) -> Result<Value, String> {
 fn print(value: Result<Value, String>) -> i32 {
     match value {
         Ok(value) => {
-            println!("{}", serde_json::to_string(&value).unwrap());
+            let output = match serde_json::to_string(&value) {
+                Ok(output) => output,
+                Err(_) => {
+                    eprintln!("caduceus-cert-receipt-serialization-failed");
+                    return 1;
+                }
+            };
+            println!("{output}");
             0
         }
         Err(signal) => {
@@ -166,11 +173,25 @@ pub(crate) fn status_receipt(timeout: Duration) -> Result<Value, Value> {
 pub fn status() -> i32 {
     match status_receipt(Duration::from_secs(60)) {
         Ok(value) => {
-            println!("{}", serde_json::to_string(&value).unwrap());
+            let output = match serde_json::to_string(&value) {
+                Ok(output) => output,
+                Err(_) => {
+                    eprintln!("caduceus-cert-receipt-serialization-failed");
+                    return 1;
+                }
+            };
+            println!("{output}");
             0
         }
         Err(receipt) => {
-            println!("{}", serde_json::to_string(&receipt).unwrap());
+            let output = match serde_json::to_string(&receipt) {
+                Ok(output) => output,
+                Err(_) => {
+                    eprintln!("caduceus-cert-receipt-serialization-failed");
+                    return 1;
+                }
+            };
+            println!("{output}");
             1
         }
     }
@@ -644,8 +665,12 @@ pub(crate) fn portal_admit_cli_receipt(
         result
     } else {
         let mut answer = receipt.clone();
-        answer.as_object_mut().expect("receipt is an object")
-            .entry("caduceus_door_verdict").or_insert_with(|| json!({"signal":"caduceus-schema-desync",
+        let Some(answer_object) = answer.as_object_mut() else {
+            return Err(answer);
+        };
+        answer_object
+            .entry("caduceus_door_verdict")
+            .or_insert_with(|| json!({"signal":"caduceus-schema-desync",
                 "expected_stop":{"noun":"network/cert/house-ca","verb":"portal-admit"},
                 "received_schema":receipt.get("schema"),"received_stop":receipt.get("stop")}));
         Err(answer)

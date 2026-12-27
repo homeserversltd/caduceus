@@ -461,10 +461,10 @@ fn project_devices(devices: &[Value], space: &BTreeMap<String, Value>) -> Vec<Va
             if mounted.is_none() {
                 mounted = mounts.into_iter().next();
             }
-            if (entry == device || string(entry, "type") == Some("part"))
-                && string(entry, "fstype").is_some()
-            {
-                foreign.insert(string(entry, "fstype").unwrap().to_owned());
+            if entry == device || string(entry, "type") == Some("part") {
+                if let Some(fstype) = string(entry, "fstype") {
+                    foreign.insert(fstype.to_owned());
+                }
             }
         }
         if hidden {

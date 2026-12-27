@@ -8,7 +8,14 @@ pub fn command_json(metadata: Value) -> Result<Value, String> {
 pub fn command(metadata: Value) -> i32 {
     match command_json(metadata) {
         Ok(value) => {
-            println!("{}", serde_json::to_string_pretty(&value).unwrap());
+            let output = match serde_json::to_string_pretty(&value) {
+                Ok(output) => output,
+                Err(_) => {
+                    eprintln!("caduceus-network-wake-receipt-serialization-failed");
+                    return 1;
+                }
+            };
+            println!("{output}");
             0
         }
         Err(error) => {

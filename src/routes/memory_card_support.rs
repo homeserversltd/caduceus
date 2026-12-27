@@ -303,7 +303,7 @@ fn swap(slot: &str, body: &Value) -> Result<Value, Failure> {
         .try_lock()
         .map_err(|_| failure(StatusCode::CONFLICT, "A slot change is already in progress"))?;
     let local_ai =
-        config::get_json("local_ai").map_err(|signal| unavailable(&signal))?["value"].clone();
+        config::get_json("local_ai").map_err(|error| unavailable(error.wire_message()))?["value"].clone();
     if !crate::routes::leaf_schema::accepts(LOCAL_AI_SCHEMA, &local_ai) {
         return Err(unavailable("local-ai-declaration-schema-desync"));
     }

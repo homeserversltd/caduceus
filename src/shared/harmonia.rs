@@ -340,8 +340,10 @@ fn invoke_argv(
     argv: &[String],
     intent_id: Option<&str>,
 ) -> (i32, String) {
-    let bin = argv.first().unwrap();
-    let output = invoke_in_transient_service(argv, intent_id);
+    let (bin, output) = match argv.first() {
+        Some(bin) => (bin.as_str(), invoke_in_transient_service(argv, intent_id)),
+        None => ("", Err(io::Error::new(io::ErrorKind::InvalidInput, "empty argv"))),
+    };
     match output {
         Ok(result) => {
             let ok = result.success;

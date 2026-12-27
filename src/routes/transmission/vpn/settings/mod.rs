@@ -235,13 +235,9 @@ fn unavailable(started: Instant, signal: &str) -> ApiError {
 fn invalid_request(started: Instant, field: &str) -> ApiError {
     let signal = format!("caduceus-transmission-vpn-settings-invalid-{field}");
     record_deed(false, &signal, Some(field), started);
-    (
-        StatusCode::BAD_REQUEST,
-        Json(crate::gate::ApiErrorBody {
-            ok: false,
-            command: COMMAND.to_string(),
-            first_missing_signal: signal,
-        }),
+    crate::gate::api_error_from(
+        COMMAND,
+        crate::error::CaduceusError::refusal(StatusCode::BAD_REQUEST, signal),
     )
 }
 

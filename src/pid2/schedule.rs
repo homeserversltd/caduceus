@@ -1950,7 +1950,8 @@ pub fn cli(args: &[String]) -> i32 {
         None
     };
     if matches!(spec.command, CliCommand::Run) {
-        return run_cli(&args[1], run_options.expect("run shape has parsed options"));
+        let Some(run_options) = run_options else { return cli_refusal(args, "command-shape-invalid"); };
+        return run_cli(&args[1], run_options);
     }
 
     use std::io::Read;

@@ -1433,11 +1433,18 @@ fn udev_change(data: &[u8]) -> Result<Option<(String, String, String)>, ()> {
     if data.len() < 40 || &data[..8] != b"libudev\0" || &data[8..12] != [0xfe, 0xed, 0xca, 0xfe] {
         return Err(());
     }
-    let word =
-        |offset: usize| u32::from_ne_bytes(data[offset..offset + 4].try_into().unwrap()) as usize;
-    let header = word(12);
-    let offset = word(16);
-    let length = word(20);
+    let word = |offset: usize| -> Result<usize, ()> {
+        let end = offset.checked_add(4).ok_or(())?;
+        let bytes: [u8; 4] = data
+            .get(offset..end)
+            .ok_or(())?
+            .try_into()
+            .map_err(|_| ())?;
+        Ok(u32::from_ne_bytes(bytes) as usize)
+    };
+    let header = word(12)?;
+    let offset = word(16)?;
+    let length = word(20)?;
     if header < 40
         || offset < header
         || offset

@@ -10,13 +10,12 @@ fn cartridge_error(
     command: &str,
     error: crate::routes::cartridges_shared::CartridgeError,
 ) -> (StatusCode, Json<ApiErrorBody>) {
-    (
-        StatusCode::from_u16(error.status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
-        Json(ApiErrorBody {
-            ok: false,
-            command: command.to_string(),
-            first_missing_signal: error.signal.to_string(),
-        }),
+    crate::gate::api_error_from(
+        command,
+        crate::error::CaduceusError::refusal(
+            StatusCode::from_u16(error.status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
+            error.signal,
+        ),
     )
 }
 

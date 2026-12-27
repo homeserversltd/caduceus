@@ -1,3 +1,4 @@
+use crate::error::CaduceusError;
 use axum::{
     extract::Json,
     http::StatusCode,
@@ -9,19 +10,6 @@ use std::time::Duration;
 const COMMAND: &str = "transmission keys rotate";
 const SCHEMA: &str = "caduceus.transmission.keys.v1";
 const TIMEOUT: Duration = Duration::from_secs(600);
-
-fn bad_request(
-    signal: &'static str,
-) -> (StatusCode, Json<crate::gate::ApiErrorBody>) {
-    (
-        StatusCode::BAD_REQUEST,
-        Json(crate::gate::ApiErrorBody {
-            ok: false,
-            command: COMMAND.to_string(),
-            first_missing_signal: signal.to_string(),
-        }),
-    )
-}
 
 fn rotation_payload(body: Value) -> Result<Value, &'static str> {
     let Some(object) = body.as_object() else {
@@ -146,7 +134,9 @@ pub(crate) async fn rotate_named(
     }
 
     let body = if body.is_null() { json!({}) } else { body };
-    let payload = rotation_payload(body).map_err(bad_request)?;
+    let payload = rotation_payload(body).map_err(|signal| {
+        crate::gate::api_error_from(COMMAND, CaduceusError::bad_request(signal))
+    })?;
     let crossed = crate::gate::blocking_task(COMMAND, move || {
         crate::gate::snake::crossing_path_with_timeout("network/transmission-service-keys/rotate-the-transmission-daemon-login-password-to-a-newly-generated-one", &payload, TIMEOUT)
     })

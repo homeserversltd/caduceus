@@ -21,7 +21,14 @@ pub fn reseed_json() -> Result<Value, String> {
 pub fn command() -> i32 {
     match reseed_json() {
         Ok(value) => {
-            println!("{}", serde_json::to_string_pretty(&value).unwrap());
+            let output = match serde_json::to_string_pretty(&value) {
+                Ok(output) => output,
+                Err(_) => {
+                    eprintln!("caduceus-source-map-reseed-receipt-serialization-failed");
+                    return 1;
+                }
+            };
+            println!("{output}");
             0
         }
         Err(error) => {

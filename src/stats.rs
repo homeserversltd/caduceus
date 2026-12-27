@@ -1,4 +1,5 @@
 //! Native per-host appliance telemetry with volatile raw samples and durable rollups.
+use crate::error::CaduceusError;
 use crate::shared::config;
 use flate2::{read::DeflateDecoder, write::DeflateEncoder, Compression};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -42,7 +43,7 @@ struct StatsState {
     error: Option<String>,
 }
 static STATE: OnceLock<Arc<RwLock<StatsState>>> = OnceLock::new();
-static DATABASE: OnceLock<Result<Mutex<Connection>, String>> = OnceLock::new();
+static DATABASE: OnceLock<Result<Mutex<Connection>, CaduceusError>> = OnceLock::new();
 static RAW_HISTORY: Mutex<BTreeMap<i64, RawSample>> = Mutex::new(BTreeMap::new());
 static COLLECTOR: OnceLock<Mutex<Option<(Arc<AtomicBool>, JoinHandle<Result<(), String>>)>>> =
     OnceLock::new();
@@ -70,7 +71,7 @@ pub enum IndicatorBlock {
 }
 
 /// Request a block refresh; the stats collector consumes it on its next tick.
-pub fn poke(block: IndicatorBlock) -> Result<(), String> {
+pub fn poke(block: IndicatorBlock) -> Result<(), CaduceusError> {
     let name = match block {
         IndicatorBlock::Power => "power",
         IndicatorBlock::Tailscale => "tailscale",
@@ -78,9 +79,9 @@ pub fn poke(block: IndicatorBlock) -> Result<(), String> {
         IndicatorBlock::Services => "services",
         IndicatorBlock::Vpn => "vpn",
     };
-    let mask = indicators::poke_mask(name)?;
+    let mask = indicators::poke_mask(name).map_err(stats_unavailable)?;
     if STATE.get().is_none() {
-        return Err(format!("{UNAVAILABLE}: not started"));
+        return Err(stats_unavailable(format!("{UNAVAILABLE}: not started")));
     }
     INDICATOR_POKE_MASK.fetch_or(u64::from(mask), Ordering::Release);
     Ok(())
@@ -242,10 +243,20 @@ fn raw_rows_in_memory() -> usize {
         .count()
 }
 
+fn stats_unavailable(message: impl Into<String>) -> CaduceusError {
+    CaduceusError::unavailable(UNAVAILABLE).with_wire_message(message)
+}
+
+fn stats_store_error(error: impl std::error::Error + Send + Sync + 'static) -> CaduceusError {
+    CaduceusError::unavailable("caduceus-stats-store-unavailable")
+        .with_wire_message(error.to_string())
+        .caused_by(error)
+}
+
 pub(crate) fn db_path() -> PathBuf {
     config::path("var/lib/caduceus/stats.sqlite3")
 }
-pub(crate) fn open_db() -> Result<&'static Mutex<Connection>, String> {
+pub(crate) fn open_db() -> Result<&'static Mutex<Connection>, CaduceusError> {
     match DATABASE.get_or_init(|| open_db_once().map(Mutex::new)) {
         Ok(connection) => Ok(connection),
         Err(error) => Err(error.clone()),
@@ -256,15 +267,15 @@ pub(crate) fn existing_db() -> Option<&'static Mutex<Connection>> {
     DATABASE.get().and_then(|result| result.as_ref().ok())
 }
 
-fn open_db_once() -> Result<Connection, String> {
+fn open_db_once() -> Result<Connection, CaduceusError> {
     open_db_at(&db_path())
 }
 
-pub(crate) fn open_db_at(path: &std::path::Path) -> Result<Connection, String> {
+pub(crate) fn open_db_at(path: &std::path::Path) -> Result<Connection, CaduceusError> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        fs::create_dir_all(parent).map_err(stats_store_error)?;
     }
-    let mut c = Connection::open(path).map_err(|e| e.to_string())?;
+    let mut c = Connection::open(path).map_err(stats_store_error)?;
     // Setting the mode takes a write lock even if it is already incremental.
     // Only set it on a fresh store; existing stores can reuse freed pages.
     let configure_vacuum = (|| -> rusqlite::Result<()> {
@@ -287,17 +298,17 @@ pub(crate) fn open_db_at(path: &std::path::Path) -> Result<Connection, String> {
          CREATE INDEX IF NOT EXISTS minute_bucket ON minute_samples(bucket);
          CREATE INDEX IF NOT EXISTS self_benchmark_bucket ON self_benchmark(bucket);
          CREATE TABLE IF NOT EXISTS ruyi (mac TEXT PRIMARY KEY, row TEXT NOT NULL, last_seen INTEGER NOT NULL);",
-    ).map_err(|e| e.to_string())?;
+    ).map_err(stats_store_error)?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS ruyi_perspective (mac TEXT PRIMARY KEY, json TEXT NOT NULL, received_at INTEGER NOT NULL);")
-        .map_err(|e| e.to_string())?;
+        .map_err(stats_store_error)?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS harmonia_check (id INTEGER PRIMARY KEY CHECK(id=1), checked_at INTEGER NOT NULL, answer TEXT NOT NULL);")
-        .map_err(|e| e.to_string())?;
+        .map_err(stats_store_error)?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS local_ai_library (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, facts TEXT NOT NULL, answer TEXT NOT NULL, updated_at INTEGER NOT NULL);")
-        .map_err(|e| e.to_string())?;
+        .map_err(stats_store_error)?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS hermes_assistant (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, updated_at INTEGER NOT NULL, model_ok INTEGER NOT NULL, use_local_brain INTEGER, provider TEXT, model TEXT, base_url TEXT, auth_present INTEGER, saved_config_present INTEGER, brain_slot_model TEXT, model_signal TEXT, kanban_ok INTEGER NOT NULL, kanban_position TEXT, dispatch_in_gateway INTEGER, routine_enabled INTEGER, kanban_signal TEXT);")
-        .map_err(|e| e.to_string())?;
+        .map_err(stats_store_error)?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS harmonia_posture (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, updated_at INTEGER NOT NULL, waiting_count_ok INTEGER NOT NULL, waiting_count INTEGER, service_ok INTEGER NOT NULL, service_enabled INTEGER, timer_state TEXT, module_mode_ok INTEGER NOT NULL, schedule_ok INTEGER NOT NULL, schedule_calendar TEXT); CREATE TABLE IF NOT EXISTS harmonia_posture_safe_modules (module_id TEXT PRIMARY KEY);")
-        .map_err(|e| e.to_string())?;
+        .map_err(stats_store_error)?;
     c.execute_batch(
         "CREATE TABLE IF NOT EXISTS power_calibration (
              id INTEGER PRIMARY KEY CHECK(id=1),
@@ -315,7 +326,7 @@ pub(crate) fn open_db_at(path: &std::path::Path) -> Result<Connection, String> {
              updated_at INTEGER NOT NULL
          );",
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(stats_store_error)?;
     if let Err(error) = retire_raw_tier(&mut c) {
         // Do not cache a retirement failure as a failed store open. An intact
         // legacy table will be seen again on the next process start.
@@ -324,47 +335,47 @@ pub(crate) fn open_db_at(path: &std::path::Path) -> Result<Connection, String> {
     Ok(c)
 }
 
-pub(crate) fn tab_visibility_lkg_read(tab_id: &str) -> Result<Option<Vec<String>>, String> {
+pub(crate) fn tab_visibility_lkg_read(tab_id: &str) -> Result<Option<Vec<String>>, CaduceusError> {
     // A query must not initialize the store or run its startup migrations.
-    let db = existing_db().ok_or("caduceus-stats-store-unavailable")?
-        .lock().map_err(|e| e.to_string())?;
+    let db = existing_db().ok_or_else(|| CaduceusError::unavailable("caduceus-stats-store-unavailable"))?
+        .lock().map_err(|e| stats_unavailable(e.to_string()))?;
     let row: Option<String> = db.query_row(
         "SELECT elements_json FROM tab_visibility_lkg WHERE tab_id = ?1",
         [tab_id], |row| row.get(0),
-    ).optional().map_err(|e| e.to_string())?;
-    row.map(|value| serde_json::from_str(&value).map_err(|e| e.to_string())).transpose()
+    ).optional().map_err(stats_store_error)?;
+    row.map(|value| serde_json::from_str(&value).map_err(stats_store_error)).transpose()
 }
 
-pub(crate) fn tab_visibility_lkg_set(tab_id: &str, elements: &[String]) -> Result<(), String> {
-    let elements_json = serde_json::to_string(elements).map_err(|e| e.to_string())?;
-    open_db()?.lock().map_err(|e| e.to_string())?
+pub(crate) fn tab_visibility_lkg_set(tab_id: &str, elements: &[String]) -> Result<(), CaduceusError> {
+    let elements_json = serde_json::to_string(elements).map_err(stats_store_error)?;
+    open_db()?.lock().map_err(|e| stats_unavailable(e.to_string()))?
         .execute(
             "INSERT OR REPLACE INTO tab_visibility_lkg (tab_id, elements_json, updated_at) VALUES (?1, ?2, ?3)",
             params![tab_id, elements_json, now()],
-        ).map(|_| ()).map_err(|e| e.to_string())
+        ).map(|_| ()).map_err(stats_store_error)
 }
 
-pub(crate) fn tab_visibility_lkg_clear(tab_id: &str) -> Result<bool, String> {
-    open_db()?.lock().map_err(|e| e.to_string())?
+pub(crate) fn tab_visibility_lkg_clear(tab_id: &str) -> Result<bool, CaduceusError> {
+    open_db()?.lock().map_err(|e| stats_unavailable(e.to_string()))?
         .execute("DELETE FROM tab_visibility_lkg WHERE tab_id = ?1", [tab_id])
-        .map(|count| count > 0).map_err(|e| e.to_string())
+        .map(|count| count > 0).map_err(stats_store_error)
 }
 
-pub(crate) fn power_calibration_override_read() -> Result<Option<f64>, String> {
+pub(crate) fn power_calibration_override_read() -> Result<Option<f64>, CaduceusError> {
     read_calibration_override("SELECT factor FROM power_calibration WHERE id = 1")
 }
 
-pub(crate) fn gpu_power_calibration_override_read() -> Result<Option<f64>, String> {
+pub(crate) fn gpu_power_calibration_override_read() -> Result<Option<f64>, CaduceusError> {
     read_calibration_override("SELECT factor FROM gpu_power_calibration WHERE id = 1")
 }
 
-fn read_calibration_override(sql: &str) -> Result<Option<f64>, String> {
+fn read_calibration_override(sql: &str) -> Result<Option<f64>, CaduceusError> {
     use rusqlite::types::ValueRef;
 
-    let db = open_db()?.lock().map_err(|e| e.to_string())?;
+    let db = open_db()?.lock().map_err(|e| stats_unavailable(e.to_string()))?;
     let mut query = db
         .prepare_cached(sql)
-        .map_err(|e| e.to_string())?;
+        .map_err(stats_store_error)?;
     query
         .query_row([], |row| {
             Ok(match row.get_ref(0)? {
@@ -375,38 +386,38 @@ fn read_calibration_override(sql: &str) -> Result<Option<f64>, String> {
         })
         .optional()
         .map(Option::flatten)
-        .map_err(|e| e.to_string())
+        .map_err(stats_store_error)
 }
 
-pub(crate) fn power_calibration_override_set(factor: f64) -> Result<(), String> {
+pub(crate) fn power_calibration_override_set(factor: f64) -> Result<(), CaduceusError> {
     write_calibration_override(
         "INSERT OR REPLACE INTO power_calibration (id, factor, updated_at) VALUES (1, ?1, ?2)",
         params![factor, now()],
     )
 }
 
-pub(crate) fn gpu_power_calibration_override_set(factor: f64) -> Result<(), String> {
+pub(crate) fn gpu_power_calibration_override_set(factor: f64) -> Result<(), CaduceusError> {
     write_calibration_override(
         "INSERT OR REPLACE INTO gpu_power_calibration (id, factor, updated_at) VALUES (1, ?1, ?2)",
         params![factor, now()],
     )
 }
 
-pub(crate) fn power_calibration_override_reset() -> Result<(), String> {
+pub(crate) fn power_calibration_override_reset() -> Result<(), CaduceusError> {
     write_calibration_override("DELETE FROM power_calibration WHERE id = 1", [])
 }
 
-pub(crate) fn gpu_power_calibration_override_reset() -> Result<(), String> {
+pub(crate) fn gpu_power_calibration_override_reset() -> Result<(), CaduceusError> {
     write_calibration_override("DELETE FROM gpu_power_calibration WHERE id = 1", [])
 }
 
-fn write_calibration_override(sql: &str, params: impl rusqlite::Params) -> Result<(), String> {
+fn write_calibration_override(sql: &str, params: impl rusqlite::Params) -> Result<(), CaduceusError> {
     open_db()?
         .lock()
-        .map_err(|e| e.to_string())?
+        .map_err(|e| stats_unavailable(e.to_string()))?
         .execute(sql, params)
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(stats_store_error)
 }
 
 fn legacy_raw_tier_exists(c: &Connection) -> rusqlite::Result<bool> {
@@ -518,7 +529,7 @@ fn perform_update_check(daily: bool) -> Option<Value> {
     Some(answer)
 }
 
-fn update_notification_seat(verb: &str) -> Option<(String, crate::shared::seat_identity::SeatIdentity)> {
+fn update_notification_seat(verb: &str) -> Option<(String, String, Option<std::net::Ipv4Addr>)> {
     let hostname = crate::shared::seat_identity::local_hostname();
     let dns = crate::shared::seat_identity::resolve_home_arpa_ipv4(&hostname);
     let bind = config::declared_bind().ok().and_then(|address| match address.ip() {
@@ -526,23 +537,22 @@ fn update_notification_seat(verb: &str) -> Option<(String, crate::shared::seat_i
         _ => None,
     });
     let seat = crate::shared::seat_identity::current(dns, bind);
-    if seat.mac.is_none() {
+    let Some(mac) = seat.mac else {
         record_update_notification_failure(verb, "notification-body-mac-unavailable");
         return None;
-    }
-    Some((hostname, seat))
+    };
+    Some((hostname, mac, seat.ipv4))
 }
 
 fn post_update_available(answer: &Value) {
-    let Some((hostname, seat)) = update_notification_seat("post") else { return; };
-    let mac = seat.mac.as_ref().unwrap();
+    let Some((hostname, mac, ipv4)) = update_notification_seat("post") else { return; };
     let body = answer.pointer("/modules/pending").and_then(Value::as_u64)
         .map(|count| format!("{count} {} behind", if count == 1 { "module" } else { "modules" }))
         .unwrap_or_else(|| "Updates waiting".to_owned());
     let envelope = json!({"repost": true, "notification": {
         "id": format!("update-available:{mac}"), "kind": "update-available",
         "color": "blue", "title": "Update available", "body": body,
-        "from": {"body": hostname, "hostname": hostname, "mac": mac, "ipv4": seat.ipv4.map(|ip| ip.to_string())},
+        "from": {"body": hostname, "hostname": hostname, "mac": mac, "ipv4": ipv4.map(|ip| ip.to_string())},
         "ttl": "1d", "max_rows": 50,
         "actions": [{"label": "Dismiss", "verb": "dismiss"}],
         "act": {"verb": "update-now", "label": "Update now", "target": {"mac": mac, "hostname": hostname}}
@@ -557,9 +567,9 @@ fn post_update_available(answer: &Value) {
 }
 
 fn clear_update_available() {
-    let Some((_, seat)) = update_notification_seat("clear") else { return; };
+    let Some((_, mac, _)) = update_notification_seat("clear") else { return; };
     let envelope = json!({"clear": true, "notification": {
-        "id": format!("update-available:{}", seat.mac.as_ref().unwrap()), "kind": "update-available"
+        "id": format!("update-available:{mac}"), "kind": "update-available"
     }});
     #[cfg(leaf_notifications)]
     crate::routes::leaf_notifications::clear_update_check(envelope);
@@ -602,13 +612,13 @@ fn pulse_update_check() {
     }
 }
 
-fn open_db_read_only() -> Result<Connection, String> {
+fn open_db_read_only() -> Result<Connection, CaduceusError> {
     open_db()?;
     Connection::open_with_flags(db_path(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|error| error.to_string())
+        .map_err(stats_store_error)
 }
 
-pub fn ruyi_upsert(mac: &str, row_json: &str, last_seen: i64) -> Result<(), String> {
+pub fn ruyi_upsert(mac: &str, row_json: &str, last_seen: i64) -> Result<(), CaduceusError> {
     ruyi_put(mac, row_json, last_seen, None)
 }
 
@@ -617,28 +627,28 @@ pub fn ruyi_put(
     row_json: &str,
     received_at: i64,
     perspective: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(), CaduceusError> {
     let mut c = open_db()?
         .lock()
-        .map_err(|_| "stats database lock poisoned".to_string())?;
-    let tx = c.transaction().map_err(|e| e.to_string())?;
+        .map_err(|_| stats_unavailable("stats database lock poisoned"))?;
+    let tx = c.transaction().map_err(stats_store_error)?;
     tx.execute(
         "INSERT INTO ruyi(mac,row,last_seen) VALUES(?1,?2,?3) ON CONFLICT(mac) DO UPDATE SET row=excluded.row,last_seen=excluded.last_seen",
         params![mac, row_json, received_at],
-    ).map_err(|e| e.to_string())?;
+    ).map_err(stats_store_error)?;
     match perspective {
         Some(json) => {
             tx.execute(
             "INSERT INTO ruyi_perspective(mac,json,received_at) VALUES(?1,?2,?3) ON CONFLICT(mac) DO UPDATE SET json=excluded.json,received_at=excluded.received_at",
             params![mac, json, received_at],
-        ).map_err(|e| e.to_string())?;
+        ).map_err(stats_store_error)?;
         }
         None => {
             tx.execute("DELETE FROM ruyi_perspective WHERE mac=?1", [mac])
-                .map_err(|e| e.to_string())?;
+                .map_err(stats_store_error)?;
         }
     }
-    tx.commit().map_err(|e| e.to_string())
+    tx.commit().map_err(stats_store_error)
 }
 
 pub struct RuyiSnapshot {
@@ -647,77 +657,77 @@ pub struct RuyiSnapshot {
 }
 
 /// Both halves of a GET observe the same SQLite snapshot, even during PUT/DELETE.
-pub fn ruyi_snapshot() -> Result<RuyiSnapshot, String> {
+pub fn ruyi_snapshot() -> Result<RuyiSnapshot, CaduceusError> {
     let mut c = open_db()?
         .lock()
-        .map_err(|_| "stats database lock poisoned".to_string())?;
-    let tx = c.transaction().map_err(|e| e.to_string())?;
-    let read = |sql: &str| -> Result<Vec<(String, String, i64)>, String> {
-        let mut statement = tx.prepare(sql).map_err(|e| e.to_string())?;
+        .map_err(|_| stats_unavailable("stats database lock poisoned"))?;
+    let tx = c.transaction().map_err(stats_store_error)?;
+    let read = |sql: &str| -> Result<Vec<(String, String, i64)>, CaduceusError> {
+        let mut statement = tx.prepare(sql).map_err(stats_store_error)?;
         let rows = statement
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-            .map_err(|e| e.to_string())?;
-        rows.map(|row| row.map_err(|e| e.to_string())).collect()
+            .map_err(stats_store_error)?;
+        rows.map(|row| row.map_err(stats_store_error)).collect()
     };
     let rows = read("SELECT mac,row,last_seen FROM ruyi ORDER BY mac")?;
     let perspectives = read("SELECT mac,json,received_at FROM ruyi_perspective ORDER BY mac")?;
-    tx.commit().map_err(|e| e.to_string())?;
+    tx.commit().map_err(stats_store_error)?;
     Ok(RuyiSnapshot { rows, perspectives })
 }
 
-pub fn ruyi_row(mac: &str) -> Result<Option<String>, String> {
+pub fn ruyi_row(mac: &str) -> Result<Option<String>, CaduceusError> {
     open_db()?
         .lock()
-        .map_err(|_| "stats database lock poisoned".to_string())?
+        .map_err(|_| stats_unavailable("stats database lock poisoned"))?
         .query_row("SELECT row FROM ruyi WHERE mac=?1", [mac], |row| row.get(0))
         .optional()
-        .map_err(|e| e.to_string())
+        .map_err(stats_store_error)
 }
 
 /// Remove only the registered row and its author's perspective, never peer evidence.
-pub fn ruyi_delete(mac: &str) -> Result<Option<String>, String> {
+pub fn ruyi_delete(mac: &str) -> Result<Option<String>, CaduceusError> {
     let mut c = open_db()?
         .lock()
-        .map_err(|_| "stats database lock poisoned".to_string())?;
+        .map_err(|_| stats_unavailable("stats database lock poisoned"))?;
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
+        .map_err(stats_store_error)?;
     let row: Option<String> = tx
         .query_row("SELECT row FROM ruyi WHERE mac=?1", [mac], |row| row.get(0))
         .optional()
-        .map_err(|e| e.to_string())?;
+        .map_err(stats_store_error)?;
     let Some(row) = row else {
         return Ok(None);
     };
-    let value: Value = serde_json::from_str(&row).map_err(|e| e.to_string())?;
+    let value: Value = serde_json::from_str(&row).map_err(stats_store_error)?;
     let hostname = value
         .get("hostname")
         .and_then(Value::as_str)
-        .ok_or("caduceus-ruyi-row-invalid")?
+        .ok_or_else(|| CaduceusError::unavailable("caduceus-ruyi-row-invalid"))?
         .to_owned();
     tx.execute("DELETE FROM ruyi WHERE mac=?1", [mac])
-        .map_err(|e| e.to_string())?;
+        .map_err(stats_store_error)?;
     tx.execute("DELETE FROM ruyi_perspective WHERE mac=?1", [mac])
-        .map_err(|e| e.to_string())?;
-    tx.commit().map_err(|e| e.to_string())?;
+        .map_err(stats_store_error)?;
+    tx.commit().map_err(stats_store_error)?;
     Ok(Some(hostname))
 }
 
-fn ruyi_list_result() -> Result<Vec<(String, String, i64)>, String> {
+fn ruyi_list_result() -> Result<Vec<(String, String, i64)>, CaduceusError> {
     let c = open_db()?
         .lock()
-        .map_err(|_| "stats database lock poisoned".to_string())?;
+        .map_err(|_| stats_unavailable("stats database lock poisoned"))?;
     let mut statement = c
         .prepare("SELECT mac,row,last_seen FROM ruyi ORDER BY mac")
-        .map_err(|e| e.to_string())?;
+        .map_err(stats_store_error)?;
     let rows = statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-        .map_err(|e| e.to_string())?;
-    rows.map(|row| row.map_err(|e| e.to_string()))
+        .map_err(stats_store_error)?;
+    rows.map(|row| row.map_err(stats_store_error))
         .collect::<Result<Vec<_>, _>>()
 }
 
-pub fn ruyi_list() -> Result<Vec<(String, String, i64)>, String> {
+pub fn ruyi_list() -> Result<Vec<(String, String, i64)>, CaduceusError> {
     ruyi_list_result()
 }
 fn now() -> i64 {
@@ -2822,14 +2832,14 @@ pub fn start() {
                 Err(error) => collector_error(&state, error.to_string()),
             }
         }
-        Err(error) => collector_error(&state, error),
+        Err(error) => collector_error(&state, error.into()),
     }
     #[cfg(leaf_storage_disk_census)]
     disk_census::start();
     nas_drives::start();
 }
 
-pub fn stop() -> Result<(), String> {
+pub fn stop() -> Result<(), CaduceusError> {
     let Some(collector) = COLLECTOR.get() else {
         return Ok(());
     };
@@ -2846,16 +2856,17 @@ pub fn stop() -> Result<(), String> {
     match handle {
         Some(handle) => handle
             .join()
-            .map_err(|_| "stats collector thread panicked".to_owned())?,
+            .map_err(|_| CaduceusError::internal("stats collector thread panicked"))?
+            .map_err(stats_unavailable),
         None => Ok(()),
     }
 }
 
-fn state() -> Result<Arc<RwLock<StatsState>>, String> {
+fn state() -> Result<Arc<RwLock<StatsState>>, CaduceusError> {
     STATE
         .get()
         .cloned()
-        .ok_or_else(|| format!("{UNAVAILABLE}: not started"))
+        .ok_or_else(|| stats_unavailable(format!("{UNAVAILABLE}: not started")))
 }
 
 pub fn snapshot() -> Value {
@@ -2896,18 +2907,18 @@ fn splice_model_lanes(raw: &str, model_lanes: &[Value]) -> String {
     output
 }
 
-pub fn current() -> Result<String, String> {
+pub fn current() -> Result<String, CaduceusError> {
     let state = state()?;
     let guard = state
         .read()
-        .map_err(|_| format!("{UNAVAILABLE}: state lock"))?;
+        .map_err(|_| stats_unavailable(format!("{UNAVAILABLE}: state lock")))?;
     if let Some(error) = &guard.error {
-        return Err(error.clone());
+        return Err(stats_unavailable(error.clone()));
     }
     let latest = guard
         .latest
         .as_deref()
-        .ok_or_else(|| format!("{UNAVAILABLE}: no samples yet"))?;
+        .ok_or_else(|| stats_unavailable(format!("{UNAVAILABLE}: no samples yet")))?;
     let mut sample = splice_model_lanes(latest, &guard.model_lanes);
     let update = update_check_state().ok().and_then(|state| state.lock().ok().and_then(|row|
         row.as_ref().map(|(checked_at, answer)| json!({"checked_at": checked_at, "answer": canonical_update_check(answer.clone())}))))
@@ -2918,26 +2929,26 @@ pub fn current() -> Result<String, String> {
     Ok(sample)
 }
 
-pub fn current_admin() -> Result<String, String> {
+pub fn current_admin() -> Result<String, CaduceusError> {
     let state = state()?;
     let guard = state
         .read()
-        .map_err(|_| format!("{UNAVAILABLE}: state lock"))?;
+        .map_err(|_| stats_unavailable(format!("{UNAVAILABLE}: state lock")))?;
     if let Some(error) = &guard.error {
-        return Err(error.clone());
+        return Err(stats_unavailable(error.clone()));
     }
     guard
         .latest_admin
         .as_deref()
         .map(str::to_owned)
-        .ok_or_else(|| format!("{UNAVAILABLE}: no admin samples yet"))
+        .ok_or_else(|| stats_unavailable(format!("{UNAVAILABLE}: no admin samples yet")))
 }
 
-pub fn request_model_lane_pulse() -> Result<Value, String> {
+pub fn request_model_lane_pulse() -> Result<Value, CaduceusError> {
     let state = state()?;
     let guard = state
         .read()
-        .map_err(|_| format!("{UNAVAILABLE}: state lock"))?;
+        .map_err(|_| stats_unavailable(format!("{UNAVAILABLE}: state lock")))?;
     guard
         .model_lane_pulse_requested
         .store(true, Ordering::Release);
@@ -2953,7 +2964,7 @@ pub struct HistoryQuery {
     pub limit: Option<usize>,
 }
 
-fn history_raw(since: i64, until: i64, limit: usize) -> Result<String, String> {
+fn history_raw(since: i64, until: i64, limit: usize) -> Result<String, CaduceusError> {
     let since = since.max(now().saturating_sub(RAW_RETENTION_SECONDS));
     if since > until {
         return Ok("[]".to_owned());
@@ -2981,10 +2992,10 @@ fn history_raw(since: i64, until: i64, limit: usize) -> Result<String, String> {
         output.resize(start + row.json_len, 0);
         DeflateDecoder::new(row.deflated.as_ref())
             .read_exact(&mut output[start..])
-            .map_err(|error| format!("raw history: {error}"))?;
+            .map_err(|error| stats_unavailable(format!("raw history: {error}")).caused_by(error))?;
     }
     output.push(b']');
-    String::from_utf8(output).map_err(|error| format!("raw history: {error}"))
+    String::from_utf8(output).map_err(|error| stats_unavailable(format!("raw history: {error}")).caused_by(error))
 }
 
 fn history_array(
@@ -2993,16 +3004,16 @@ fn history_array(
     since: i64,
     until: i64,
     limit: usize,
-) -> Result<String, String> {
+) -> Result<String, CaduceusError> {
     // The SQL selects newest-first so a limit keeps the most recent rows;
     // the array is emitted oldest-first without parsing any stored JSON.
-    let mut statement = c.prepare(sql).map_err(|error| error.to_string())?;
+    let mut statement = c.prepare(sql).map_err(stats_store_error)?;
     let rows = statement
         .query_map(params![since, until, limit], |row| row.get::<_, String>(0))
-        .map_err(|error| error.to_string())?;
+        .map_err(stats_store_error)?;
     let mut collected: Vec<String> = Vec::with_capacity(limit.min(HISTORY_LIMIT_MAX));
     for row in rows {
-        collected.push(row.map_err(|error| error.to_string())?);
+        collected.push(row.map_err(stats_store_error)?);
     }
     let bytes = collected.iter().map(|row| row.len() + 1).sum::<usize>();
     let mut output = String::with_capacity(bytes.saturating_add(2));
@@ -3017,10 +3028,10 @@ fn history_array(
     Ok(output)
 }
 
-pub fn history_with_query(query: HistoryQuery) -> Result<String, String> {
+pub fn history_with_query(query: HistoryQuery) -> Result<String, CaduceusError> {
     let tier = query.tier.as_deref().unwrap_or("both");
     if !matches!(tier, "raw" | "minute" | "both" | "self") {
-        return Err(format!("{UNAVAILABLE}: invalid history tier"));
+        return Err(CaduceusError::bad_request("caduceus-stats-history-tier-invalid").with_wire_message(format!("{UNAVAILABLE}: invalid history tier")));
     }
     let raw_limit = query
         .limit
@@ -3084,6 +3095,6 @@ pub fn history_with_query(query: HistoryQuery) -> Result<String, String> {
     ))
 }
 
-pub fn history(query: HistoryQuery) -> Result<String, String> {
+pub fn history(query: HistoryQuery) -> Result<String, CaduceusError> {
     history_with_query(query)
 }

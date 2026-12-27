@@ -596,10 +596,12 @@ fn ensure_running(
     }
     match running(unit, scope) {
         Ok(true) => {
-            if (life == "Starting" || life == "Running")
-                && receipt_mark(receipt.as_deref()).is_some()
-            {
-                let mark = receipt_mark(receipt.as_deref()).expect("checked");
+            let mark = if life == "Starting" || life == "Running" {
+                receipt_mark(receipt.as_deref())
+            } else {
+                None
+            };
+            if let Some(mark) = mark {
                 program_state(
                     routine,
                     unit,

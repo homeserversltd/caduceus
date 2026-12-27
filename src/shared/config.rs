@@ -1,3 +1,4 @@
+use crate::error::CaduceusError;
 use crate::shared::config as paths;
 use chrono::Utc;
 use serde_json::{json, Map, Value};
@@ -200,7 +201,7 @@ pub(crate) fn hardware_for_profile() -> Option<Value> {
     Some(json!({"rev": rev, "cpu_temperature": cpu["cpu_temperature"], "gpus": gpus}))
 }
 
-fn resolve() -> Result<Resolved, String> {
+fn resolve() -> Result<Resolved, CaduceusError> {
     let profile_file: Option<Value> =
         fs::read_to_string(paths::path("/etc/appliance/profile.json"))
             .ok()
@@ -211,7 +212,8 @@ fn resolve() -> Result<Resolved, String> {
         .and_then(Value::as_str)
         .and_then(normalize)
         .ok_or_else(|| {
-            "caduceus-household-config-profile-unknown: /etc/appliance/profile.json".to_string()
+            CaduceusError::unavailable("caduceus-household-config-profile-unknown")
+                .with_wire_message("caduceus-household-config-profile-unknown: /etc/appliance/profile.json")
         })?;
     let device_path = "/etc/appliance/config.json".to_string();
     Ok(Resolved {
@@ -221,29 +223,29 @@ fn resolve() -> Result<Resolved, String> {
     })
 }
 
-pub fn resolved_profile() -> Result<String, String> {
+pub fn resolved_profile() -> Result<String, CaduceusError> {
     resolve().map(|resolved| resolved.profile)
 }
 
-fn read_document(resolved: &Resolved) -> Result<Value, String> {
+fn read_document(resolved: &Resolved) -> Result<Value, CaduceusError> {
     let text = fs::read_to_string(&resolved.fs_path)
-        .map_err(|_| "caduceus-household-config-missing".to_string())?;
-    serde_json::from_str(&text).map_err(|_| "caduceus-household-config-invalid".to_string())
+        .map_err(|error| CaduceusError::unavailable("caduceus-household-config-missing").caused_by(error))?;
+    serde_json::from_str(&text).map_err(|error| CaduceusError::unavailable("caduceus-household-config-invalid").caused_by(error))
 }
 
-fn validate_dotted(path: &str) -> Result<(), String> {
+fn validate_dotted(path: &str) -> Result<(), CaduceusError> {
     let invalid = path.trim().is_empty()
         || path.contains('/')
         || path.contains('\\')
         || path.contains("..")
         || path.split('.').any(|segment| segment.is_empty());
     if invalid {
-        return Err("caduceus-household-config-path-invalid".to_string());
+        return Err(CaduceusError::bad_request("caduceus-household-config-path-invalid"));
     }
     Ok(())
 }
 
-pub fn path_json() -> Result<Value, String> {
+pub fn path_json() -> Result<Value, CaduceusError> {
     let resolved = resolve()?;
     Ok(json!({
         "schema": "caduceus.household-config.path.v1",
@@ -254,7 +256,7 @@ pub fn path_json() -> Result<Value, String> {
     }))
 }
 
-pub fn show_json() -> Result<Value, String> {
+pub fn show_json() -> Result<Value, CaduceusError> {
     let resolved = resolve()?;
     let document = read_document(&resolved)?;
     Ok(json!({
@@ -278,20 +280,20 @@ pub fn public_document(document: &Value) -> Value {
     projected
 }
 
-pub fn show_public_json() -> Result<Value, String> {
+pub fn show_public_json() -> Result<Value, CaduceusError> {
     let mut shown = show_json()?;
     shown["document"] = public_document(&shown["document"]);
     Ok(shown)
 }
 
-pub fn get_public_json(path: &str) -> Result<Value, String> {
+pub fn get_public_json(path: &str) -> Result<Value, CaduceusError> {
     validate_dotted(path)?;
     let shown = show_public_json()?;
     let value = path
         .split('.')
         .try_fold(&shown["document"], |value, key| value.get(key))
         .cloned()
-        .ok_or_else(|| "caduceus-household-config-key-missing".to_string())?;
+        .ok_or_else(|| CaduceusError::refusal(axum::http::StatusCode::NOT_FOUND, "caduceus-household-config-key-missing"))?;
     Ok(json!({
         "schema": "caduceus.household-config.get.v1",
         "ok": true,
@@ -301,18 +303,20 @@ pub fn get_public_json(path: &str) -> Result<Value, String> {
     }))
 }
 
-pub fn declared_bind() -> Result<SocketAddr, String> {
+pub fn declared_bind() -> Result<SocketAddr, CaduceusError> {
     let value =
-        get_json("caduceus.bind").map_err(|error| format!("caduceus-bind-undeclared: {error}"))?;
+        get_json("caduceus.bind").map_err(|error| CaduceusError::unavailable("caduceus-bind-undeclared")
+            .with_wire_message(format!("caduceus-bind-undeclared: {error}")).caused_by(error))?;
     value["value"]
         .as_str()
         .and_then(|bind| bind.parse::<SocketAddr>().ok())
         .ok_or_else(|| {
-            "caduceus-bind-undeclared: caduceus.bind must be a socket address string".to_string()
+            CaduceusError::unavailable("caduceus-bind-undeclared")
+                .with_wire_message("caduceus-bind-undeclared: caduceus.bind must be a socket address string")
         })
 }
 
-pub fn get_json(path: &str) -> Result<Value, String> {
+pub fn get_json(path: &str) -> Result<Value, CaduceusError> {
     validate_dotted(path)?;
     let resolved = resolve()?;
     let document = read_document(&resolved)?;
@@ -320,7 +324,7 @@ pub fn get_json(path: &str) -> Result<Value, String> {
         .split('.')
         .try_fold(&document, |value, key| value.get(key))
         .cloned()
-        .ok_or_else(|| "caduceus-household-config-key-missing".to_string())?;
+        .ok_or_else(|| CaduceusError::refusal(axum::http::StatusCode::NOT_FOUND, "caduceus-household-config-key-missing"))?;
     Ok(json!({
         "schema": "caduceus.household-config.get.v1",
         "ok": true,
@@ -343,16 +347,17 @@ fn deep_merge(target: &mut Value, patch: Value) {
 
 fn set_dotted(document: &mut Value, path: &str, value: Value) -> Result<(), String> {
     validate_dotted(path)?;
-    let parts: Vec<&str> = path.split('.').collect();
+    let mut parts = path.split('.');
+    let last = parts.next_back().ok_or_else(|| CaduceusError::bad_request("caduceus-household-config-path-invalid"))?;
     let mut current = document;
-    for key in &parts[..parts.len() - 1] {
+    for key in parts {
         if !current.is_object() {
             *current = Value::Object(Map::new());
         }
         current = current
             .as_object_mut()
-            .unwrap()
-            .entry(*key)
+            .ok_or_else(|| CaduceusError::internal("caduceus-household-config-invalid"))?
+            .entry(key)
             .or_insert_with(|| Value::Object(Map::new()));
     }
     if !current.is_object() {
@@ -360,26 +365,27 @@ fn set_dotted(document: &mut Value, path: &str, value: Value) -> Result<(), Stri
     }
     current
         .as_object_mut()
-        .unwrap()
-        .insert(parts[parts.len() - 1].to_string(), value);
+        .ok_or_else(|| CaduceusError::internal("caduceus-household-config-invalid"))?
+        .insert(last.to_owned(), value);
     Ok(())
 }
 
 fn remove_dotted(document: &mut Value, path: &str) -> Result<(), String> {
     validate_dotted(path)?;
-    let parts: Vec<&str> = path.split('.').collect();
+    let mut parts = path.split('.');
+    let last = parts.next_back().ok_or_else(|| CaduceusError::bad_request("caduceus-household-config-path-invalid"))?;
     let mut current = document;
-    for key in &parts[..parts.len() - 1] {
+    for key in parts {
         let Some(next) = current
             .as_object_mut()
-            .and_then(|object| object.get_mut(*key))
+            .and_then(|object| object.get_mut(key))
         else {
             return Ok(());
         };
         current = next;
     }
     if let Some(object) = current.as_object_mut() {
-        object.remove(parts[parts.len() - 1]);
+        object.remove(last);
     }
     Ok(())
 }

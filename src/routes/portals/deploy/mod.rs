@@ -87,7 +87,7 @@ fn ingress_refusal(status: StatusCode, verb: &str, signal: &str) -> (StatusCode,
 fn upload_pin_required() -> bool {
     match crate::shared::config::get_json("tabs.upload.data.isPinRequired") {
         Ok(value) => value.get("value").and_then(Value::as_bool).unwrap_or(true),
-        Err(signal) if signal == "caduceus-household-config-key-missing" => false,
+        Err(signal) if signal.signal() == "caduceus-household-config-key-missing" => false,
         Err(_) => true,
     }
 }
@@ -427,9 +427,12 @@ pub(crate) async fn complete_session(
             "caduceus-file-ingress-spool-fsync-failed",
         );
     }
-    let session = sessions
-        .remove(&upload_id)
-        .expect("session was observed under the same lock");
+    let Some(session) = sessions.remove(&upload_id) else {
+        return upload_error(
+            StatusCode::NOT_FOUND,
+            "caduceus-file-ingress-upload-id-unknown",
+        );
+    };
     drop(sessions);
     let UploadSession {
         spool_path,
@@ -474,7 +477,9 @@ pub(crate) async fn remove_session(
     if !session_admitted(&headers, session) {
         return ingress_refusal(StatusCode::FORBIDDEN, "abort", "caduceus-attendance-not-current");
     }
-    let session = sessions.remove(&upload_id).expect("session observed under lock");
+    let Some(session) = sessions.remove(&upload_id) else {
+        return (StatusCode::OK, json!({"ok": true}));
+    };
     drop(sessions);
     drop(session.file);
     match tokio::fs::remove_file(&session.spool_path).await {

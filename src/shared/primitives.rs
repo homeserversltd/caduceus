@@ -504,7 +504,7 @@ fn power_calibration_store_unavailable() -> serde_json::Value {
 }
 
 fn power_calibration_write_answer(
-    write: Result<(), String>,
+    write: Result<(), CaduceusError>,
     override_factor: Option<f64>,
 ) -> serde_json::Value {
     use serde_json::json;
@@ -525,7 +525,7 @@ fn power_calibration_write_answer(
 }
 
 fn gpu_power_calibration_write_answer(
-    write: Result<(), String>,
+    write: Result<(), CaduceusError>,
     override_factor: Option<f64>,
 ) -> serde_json::Value {
     use serde_json::json;
@@ -1416,7 +1416,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     Ok(value) => Ok(value),
                     Err(_) => Ok(native_error("caduceus-operation-failed", "failed")),
                 },
-                Ok(Err(error)) => Ok(native_error(crate::gate::missing_signal(&error), "failed")),
+                Ok(Err(error)) => Ok(native_error(crate::gate::missing_signal(error.wire_message()), "failed")),
                 Err(error) => Ok(native_api_error(error)),
             }
         }
@@ -1908,7 +1908,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         Some(NativeCommand::ModelLanePulse) => {
             let mut value = match crate::stats::request_model_lane_pulse() {
                 Ok(result) => serde_json::json!({"ok": true, "result": result}),
-                Err(error) => native_read_failure(&error),
+                Err(error) => native_read_failure(error.wire_message()),
             };
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)
@@ -2159,7 +2159,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             }
             let result = crate::stats::current().and_then(|body| {
                 serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&body)
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| CaduceusError::bad_gateway("caduceus-stats-invalid-json").with_wire_message(error.to_string()).caused_by(error))
             });
             let mut value = match result {
                 Ok(mut object) => {
@@ -2172,7 +2172,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     object.entry("ok").or_insert(serde_json::Value::Bool(true));
                     serde_json::Value::Object(object)
                 }
-                Err(error) => native_read_failure(&error),
+                Err(error) => native_read_failure(error.wire_message()),
             };
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)
@@ -2297,15 +2297,15 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                 Some(NativeCommand::ConfigGet) => envelope.get("payload")
                     .and_then(|payload| payload.get("path"))
                     .and_then(serde_json::Value::as_str)
-                    .ok_or_else(|| "caduceus-household-config-path-invalid".to_string())
+                    .ok_or_else(|| CaduceusError::bad_request("caduceus-household-config-path-invalid"))
                     .and_then(crate::shared::config::get_public_json),
                 _ => unreachable!(),
             };
             match result {
                 Ok(value) => Ok(value),
                 Err(signal) => {
-                    let outcome = if signal == "caduceus-household-config-path-invalid" { "request-invalid" } else { "refused" };
-                    let mut value = serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome});
+                    let outcome = if signal.signal() == "caduceus-household-config-path-invalid" { "request-invalid" } else { "refused" };
+                    let mut value = serde_json::json!({"ok": false, "firstMissingSignal": signal.wire_message(), "outcome": outcome});
                     crate::shared::load_trace::enrich_json(&mut value);
                     Ok(value)
                 }
@@ -2321,10 +2321,10 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
         Some(NativeCommand::PinRequiredFlag) => Ok(crate::shared::attendance::pin_mode_json()),
         Some(NativeCommand::SetLogLevel) => {
             let payload = envelope.get("payload");
-            if payload.and_then(|p| p.get("level")).and_then(serde_json::Value::as_i64).is_none() {
+            let Some(payload) = payload.filter(|p| p.get("level").and_then(serde_json::Value::as_i64).is_some()) else {
                 return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-hyalos-level-invalid", "outcome": "request-invalid"}));
-            }
-            match crate::shared::hyalos::set_level_json(payload.unwrap()) {
+            };
+            match crate::shared::hyalos::set_level_json(payload) {
                 Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "request-invalid"})),
                 Ok(mut value) => {
                     if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
@@ -2429,7 +2429,7 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
                     Ok(value)
                 }
                 Ok(Err(error)) => {
-                    let mut value = serde_json::json!({"ok": false, "firstMissingSignal": crate::gate::missing_signal(&error)});
+                    let mut value = serde_json::json!({"ok": false, "firstMissingSignal": crate::gate::missing_signal(error.wire_message())});
                     crate::shared::load_trace::enrich_json(&mut value);
                     Ok(value)
                 }

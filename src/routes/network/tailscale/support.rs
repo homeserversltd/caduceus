@@ -1,3 +1,4 @@
+use crate::error::CaduceusError;
 use axum::{
     body::Bytes,
     extract::rejection::BytesRejection,
@@ -43,27 +44,19 @@ fn timeout(action: &str) -> Duration {
     }
 }
 
-fn native_refusal(action: &str, signal: &str) -> Value {
-    json!({
-        "schema": "caduceus.staff.receipt.v1",
-        "ok": false,
-        "stop": {"noun": "network/tailscale", "verb": action},
-        "observed": {"command": command(action)},
-        "could_change_to": null,
-        "attempt": null,
-        "final_receipt": {"ok": false, "firstMissingSignal": signal},
-        "command": command(action),
-        "firstMissingSignal": signal,
-    })
+fn native_refusal(action: &str, error: CaduceusError) -> (StatusCode, Map<String, Value>) {
+    let command = command(action);
+    crate::gate::staff_refusal_fields(
+        &command,
+        ("network/tailscale", action),
+        json!({"command": command}),
+        error,
+    )
 }
 
-fn bad_request(command: &str, signal: &'static str) -> (StatusCode, Json<Value>) {
-    let action = command.rsplit(' ').next().unwrap_or("");
-    (StatusCode::BAD_REQUEST, Json(native_refusal(action, signal)))
-}
-
-fn forbidden(action: &str, signal: &str) -> (StatusCode, Json<Value>) {
-    (StatusCode::FORBIDDEN, Json(native_refusal(action, signal)))
+fn legacy_refusal(action: &str, error: CaduceusError) -> (StatusCode, Json<Value>) {
+    let (status, fields) = native_refusal(action, error);
+    (status, Json(Value::Object(fields)))
 }
 
 fn safe_text(value: &Value, max_len: usize, secret: Option<&str>) -> Option<Value> {
@@ -302,20 +295,25 @@ fn safe_receipt(crossing: &Value, action: &str, secret: Option<&str>) -> Option<
 }
 
 fn unknown_receipt(action: &str, signal: &'static str) -> Value {
-    let mut receipt = native_refusal(action, signal);
-    let fields = receipt.as_object_mut().expect("native receipt is an object");
+    let (_, mut fields) = native_refusal(action, CaduceusError::unavailable(signal));
     fields.insert("action".to_string(), json!(action));
     fields.insert("mutationPerformed".to_string(), Value::Null);
     fields.insert("final".to_string(), Value::Null);
-    receipt
+    Value::Object(fields)
 }
 
 fn guard(action: &str) -> Result<(), (StatusCode, Json<Value>)> {
     let command = command(action);
     match crate::shared::policy::allows_command(&command) {
         Ok(true) => Ok(()),
-        Ok(false) => Err(forbidden(action, "caduceus-public-action-not-allowed")),
-        Err(_) => Err(forbidden(action, "caduceus-carapace-desync")),
+        Ok(false) => Err(legacy_refusal(
+            action,
+            CaduceusError::forbidden("caduceus-public-action-not-allowed"),
+        )),
+        Err(_) => Err(legacy_refusal(
+            action,
+            CaduceusError::forbidden("caduceus-carapace-desync"),
+        )),
     }
 }
 
@@ -323,13 +321,18 @@ fn guard(action: &str) -> Result<(), (StatusCode, Json<Value>)> {
 pub(crate) async fn execute_authkey(value: Value) -> Result<(StatusCode, Value), (StatusCode, Value)> {
     let parts = |(status, Json(value))| (status, value);
     let action = "authkey";
-    let command = command(action);
     guard(action).map_err(parts)?;
     let Some(key) = value.get("key").and_then(Value::as_str) else {
-        return Err(parts(bad_request(&command, "caduceus-network-tailscale-request-invalid")));
+        return Err(parts(legacy_refusal(
+            action,
+            CaduceusError::bad_request("caduceus-network-tailscale-request-invalid"),
+        )));
     };
     if key.is_empty() || key.len() > MAX_AUTHKEY_BYTES {
-        return Err(parts(bad_request(&command, "caduceus-network-tailscale-request-invalid")));
+        return Err(parts(legacy_refusal(
+            action,
+            CaduceusError::bad_request("caduceus-network-tailscale-request-invalid"),
+        )));
     }
     let secret = Some(key.to_string());
     let payload = json!({"key": key});
@@ -342,12 +345,11 @@ async fn execute(action: &'static str, body: Result<Bytes, BytesRejection>) -> H
         let reply = |(status, value)| (status, Json(value));
         return execute_authkey(value).await.map(reply).map_err(reply);
     }
-    let command = command(action);
     guard(action)?;
     let body = body.map_err(|_| {
-        bad_request(
-            &command,
-            "caduceus-network-tailscale-request-invalid",
+        legacy_refusal(
+            action,
+            CaduceusError::bad_request("caduceus-network-tailscale-request-invalid"),
         )
     })?;
     let payload = match action {
@@ -357,10 +359,16 @@ async fn execute(action: &'static str, body: Result<Bytes, BytesRejection>) -> H
                 json!({})
             } else {
                 let value = serde_json::from_slice::<Value>(body.as_ref()).map_err(|_| {
-                    bad_request(&command, "caduceus-network-tailscale-request-invalid")
+                    legacy_refusal(
+                        action,
+                        CaduceusError::bad_request("caduceus-network-tailscale-request-invalid"),
+                    )
                 })?;
                 if !value.is_object() {
-                    return Err(bad_request(&command, "caduceus-network-tailscale-request-invalid"));
+                    return Err(legacy_refusal(
+                        action,
+                        CaduceusError::bad_request("caduceus-network-tailscale-request-invalid"),
+                    ));
                 }
                 value
             }
@@ -370,30 +378,33 @@ async fn execute(action: &'static str, body: Result<Bytes, BytesRejection>) -> H
                 json!({})
             } else {
                 let value = serde_json::from_slice::<Value>(body.as_ref()).map_err(|_| {
-                    bad_request(
-                        &command,
-                        "caduceus-network-tailscale-request-invalid",
+                    legacy_refusal(
+                        action,
+                        CaduceusError::bad_request("caduceus-network-tailscale-request-invalid"),
                     )
                 })?;
                 let Some(object) = value.as_object() else {
-                    return Err(bad_request(
-                        &command,
-                        "caduceus-network-tailscale-request-invalid",
+                    return Err(legacy_refusal(
+                        action,
+                        CaduceusError::bad_request("caduceus-network-tailscale-request-invalid"),
                     ));
                 };
                 match object.get("name") {
                     None | Some(Value::Null) => json!({}),
                     Some(Value::String(name)) if name.is_empty() => json!({}),
                     Some(Value::String(name)) => json!({"name": name}),
-                    _ => return Err(bad_request(
-                        &command,
-                        "caduceus-network-tailscale-request-invalid",
+                    _ => return Err(legacy_refusal(
+                        action,
+                        CaduceusError::bad_request("caduceus-network-tailscale-request-invalid"),
                     )),
                 }
             }
         }
         _ => {
-            return Err(forbidden(action, "tailscale-operation-required"));
+            return Err(legacy_refusal(
+                action,
+                CaduceusError::forbidden("tailscale-operation-required"),
+            ));
         }
     };
 

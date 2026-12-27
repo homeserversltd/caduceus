@@ -60,7 +60,14 @@ pub fn invoke(args: &[String]) -> Result<Value, Value> {
 pub fn command(args: &[String]) -> i32 {
     match invoke(args) {
         Ok(v) => {
-            println!("{}", serde_json::to_string_pretty(&v).unwrap());
+            let output = match serde_json::to_string_pretty(&v) {
+                Ok(output) => output,
+                Err(_) => {
+                    eprintln!("caduceus-dhcp-receipt-serialization-failed");
+                    return 1;
+                }
+            };
+            println!("{output}");
             0
         }
         Err(e) => {

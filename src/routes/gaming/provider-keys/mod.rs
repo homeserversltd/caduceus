@@ -1,36 +1,15 @@
 /// C2 route leaf.
 pub const NAMESPACE: &str = "gaming/provider-keys";
 
+use crate::error::CaduceusError;
 use axum::{extract::Json, http::StatusCode, Router};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-
-fn staff_refusal(command: &str, signal: String) -> (StatusCode, Json<crate::gate::ApiErrorBody>) {
-    (
-        StatusCode::SERVICE_UNAVAILABLE,
-        Json(crate::gate::ApiErrorBody {
-            ok: false,
-            command: command.to_string(),
-            first_missing_signal: signal,
-        }),
-    )
-}
 
 const PROVIDERS: &[(&str, &str)] = &[
     ("thegamesdb", "THEGAMESDB_API_KEY"),
     ("screenscraper", "SCREENSCRAPER_API_KEY"),
 ];
-
-fn bad_request() -> (StatusCode, Json<crate::gate::ApiErrorBody>) {
-    (
-        StatusCode::BAD_REQUEST,
-        Json(crate::gate::ApiErrorBody {
-            ok: false,
-            command: "gaming provider-keys save".to_string(),
-            first_missing_signal: "caduceus-games-provider-keys-empty".to_string(),
-        }),
-    )
-}
 
 #[derive(Deserialize)]
 pub(super) struct ProviderKeysBody {
@@ -82,7 +61,12 @@ pub(super) async fn status() -> Result<(StatusCode, Json<Value>), (StatusCode, J
                     }
                     (status, Json(value))
                 })
-                .map_err(|signal| staff_refusal("gaming provider-keys read", signal.into()))
+                .map_err(|error| {
+                    crate::gate::api_error_from(
+                        "gaming provider-keys read",
+                        error.with_status(StatusCode::SERVICE_UNAVAILABLE),
+                    )
+                })
         }
         Ok(false) => Err(crate::gate::api_error("gaming provider-keys read")),
         Err(_) => Err(crate::gate::api_error_signal(
@@ -107,7 +91,10 @@ pub(super) async fn save(
     })
     .collect::<Map<_, _>>();
     if keys.is_empty() {
-        return Err(bad_request());
+        return Err(crate::gate::api_error_from(
+            "gaming provider-keys save",
+            CaduceusError::bad_request("caduceus-games-provider-keys-empty"),
+        ));
     }
     let payload = json!({"verb":"save","args":["save"],"keys":keys});
     match crate::shared::policy::allows_command("gaming provider-keys save") {
@@ -118,7 +105,12 @@ pub(super) async fn save(
             .await?;
             result
                 .map(|value| (crate::gate::mutation_status(&value), Json(value)))
-                .map_err(|signal| staff_refusal("gaming provider-keys save", signal.into()))
+                .map_err(|error| {
+                    crate::gate::api_error_from(
+                        "gaming provider-keys save",
+                        error.with_status(StatusCode::SERVICE_UNAVAILABLE),
+                    )
+                })
         }
         Ok(false) => Err(crate::gate::api_error("gaming provider-keys save")),
         Err(_) => Err(crate::gate::api_error_signal(

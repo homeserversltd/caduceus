@@ -4,17 +4,6 @@ pub const NAMESPACE: &str = "gaming/sync";
 use axum::{extract::Json, http::StatusCode, Router};
 use serde_json::{json, Value};
 
-fn staff_refusal(command: &str, signal: String) -> (StatusCode, Json<crate::gate::ApiErrorBody>) {
-    (
-        StatusCode::SERVICE_UNAVAILABLE,
-        Json(crate::gate::ApiErrorBody {
-            ok: false,
-            command: command.to_string(),
-            first_missing_signal: signal,
-        }),
-    )
-}
-
 pub(super) async fn sync() -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)>
 {
     let body = json!({});
@@ -26,7 +15,12 @@ pub(super) async fn sync() -> Result<(StatusCode, Json<Value>), (StatusCode, Jso
             .await?;
             result
                 .map(|value| (crate::gate::mutation_status(&value), Json(value)))
-                .map_err(|signal| staff_refusal("gaming sync", signal.into()))
+                .map_err(|error| {
+                    crate::gate::api_error_from(
+                        "gaming sync",
+                        error.with_status(StatusCode::SERVICE_UNAVAILABLE),
+                    )
+                })
         }
         Ok(false) => Err(crate::gate::api_error("gaming sync")),
         Err(_) => Err(crate::gate::api_error_signal(

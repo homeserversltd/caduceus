@@ -37,10 +37,7 @@ pub fn status() -> i32 {
                 value["declaration"].as_str().unwrap_or("")
             );
             println!("band_count={}", value["bandCount"]);
-            println!(
-                "cli_probe={}",
-                serde_json::to_string(&value["cliProbe"]).unwrap()
-            );
+            println!("cli_probe={}", value["cliProbe"]);
             println!(
                 "first_missing_signal={}",
                 value["firstMissingSignal"]
@@ -247,7 +244,14 @@ pub fn crossings_json() -> Result<Value, String> {
 pub fn crossings() -> i32 {
     match crossings_json() {
         Ok(value) => {
-            println!("{}", serde_json::to_string_pretty(&value).unwrap());
+            let output = match serde_json::to_string_pretty(&value) {
+                Ok(output) => output,
+                Err(_) => {
+                    eprintln!("caduceus-staff-crossings-receipt-serialization-failed");
+                    return 1;
+                }
+            };
+            println!("{output}");
             if value["ok"] == true {
                 0
             } else {
@@ -568,7 +572,9 @@ fn staff_wrapper_receipt(band: &str, metadata: Value, target: Option<&Path>) -> 
         && receipt.get("attempt") == Some(&Value::Null)
     {
         let signal = signal.to_owned();
-        let object = receipt.as_object_mut().expect("native receipt is an object");
+        let Some(object) = receipt.as_object_mut() else {
+            return receipt;
+        };
         object.insert("attempt".into(), json!({"attempted": false, "step": band, "outcome": signal}));
         if let Some(target) = target { object.insert("could_change_to".into(), json!({"path": target})); }
     }
@@ -605,7 +611,9 @@ fn decorate_ingress(mut receipt: Value, target: &Path, bytes: u64) -> Value {
             let _ = writeln!(std::io::stderr().lock(), "hyalos-upload-deed-failed: {signal:.96}");
         }
     }
-    let object = receipt.as_object_mut().expect("receipt is an object");
+    let Some(object) = receipt.as_object_mut() else {
+        return receipt;
+    };
     object.entry("classification").or_insert(json!("file-ingress"));
     object.entry("accepted").or_insert(json!(ok));
     object.entry("execution").or_insert(json!(if ok { "staff-snake" } else { "staff-snake-refused" }));

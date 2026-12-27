@@ -1,4 +1,5 @@
 use crate::shared::config;
+use crate::error::CaduceusError;
 use axum::response::Json;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -242,7 +243,7 @@ pub fn named(command: &str) -> Option<&'static ReadCommand> {
         .find(|candidate| candidate.command == command)
 }
 
-fn band_request(command: &ReadCommand) -> Result<&'static str, String> {
+fn band_request(command: &ReadCommand) -> Result<&'static str, CaduceusError> {
     match command.actuator_id {
         "network.dhcp.status" => Ok("network/kea-dhcp/status-the-kea-dhcp4-server-unit-and-its-configuration-validity"),
         "network.dhcp.statistics" => Ok("network/kea-dhcp/read-the-pool-usage-statistics-of-kea-dhcp4"),
@@ -252,18 +253,19 @@ fn band_request(command: &ReadCommand) -> Result<&'static str, String> {
         "network.dns.status" => Ok("network/unbound-dns-records/status-the-owned-local-dns-records-file-and-its-validation-state"),
         "network.dns.read" => Ok("network/unbound-dns-records/list-every-local-dns-record-with-where-it-is-declared"),
         "network.dns.resolver.status" => Ok("network/unbound-resolver/status-the-unbound-resolver-upstreams-dot-adblock-and-unit-state"),
-        _ => Err(format!(
-            "caduceus-network-read-band-unmapped:{}",
-            command.command
-        )),
+        _ => {
+            let message = format!("caduceus-network-read-band-unmapped:{}", command.command);
+            Err(CaduceusError::bad_request("caduceus-network-read-band-unmapped")
+                .with_wire_message(message))
+        }
     }
 }
 
-pub fn invoke(command: &ReadCommand) -> Result<Value, String> {
+pub fn invoke(command: &ReadCommand) -> Result<Value, CaduceusError> {
     invoke_with_origin(command).map(|(value, _)| value)
 }
 
-pub(crate) fn invoke_with_origin(command: &ReadCommand) -> Result<(Value, bool), String> {
+pub(crate) fn invoke_with_origin(command: &ReadCommand) -> Result<(Value, bool), CaduceusError> {
     if matches!(
         command.command,
         "network dhcp leases"
@@ -275,55 +277,55 @@ pub(crate) fn invoke_with_origin(command: &ReadCommand) -> Result<(Value, bool),
     let payload = if let Some(configured) = env::var_os("CADUCEUS_NETWORK_READ_CMD") {
         let configured = configured
             .into_string()
-            .map_err(|_| "caduceus-network-read-command-invalid".to_string())?;
+            .map_err(|_| CaduceusError::bad_request("caduceus-network-read-command-invalid"))?;
         let parts = configured
             .split_whitespace()
             .map(str::to_string)
             .collect::<Vec<_>>();
         let (program, prefix) = parts
             .split_first()
-            .ok_or_else(|| "caduceus-network-read-command-empty".to_string())?;
+            .ok_or_else(|| CaduceusError::bad_request("caduceus-network-read-command-empty"))?;
         let mut child = Command::new(program);
         child.args(prefix).args(command.args).env("CADUCEUS_STAFF_ACTUATOR_ID", command.actuator_id);
         let output = crate::shared::command::capture_sync(&mut child, None,
             Instant::now() + Duration::from_secs(30), 1024 * 1024, 64 * 1024)
             .map_err(|err| {
-                format!(
-                    "caduceus-network-read-unavailable:{}:{err}",
-                    command.actuator_id
-                )
+                let message = format!("caduceus-network-read-unavailable:{}:{err}", command.actuator_id);
+                CaduceusError::unavailable("caduceus-network-read-unavailable")
+                    .with_wire_message(message)
+                    .caused_by(err)
             })?;
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
         if stdout.is_empty() {
-            return Err(format!(
+            let message = format!(
                 "caduceus-network-read-empty:{}:status={} stderr={}",
                 command.actuator_id,
                 output.status,
                 String::from_utf8_lossy(&output.stderr).trim()
-            ));
+            );
+            return Err(CaduceusError::unavailable("caduceus-network-read-empty")
+                .with_wire_message(message));
         }
-        let payload: Value = serde_json::from_str(&stdout).map_err(|err| {
-            format!(
-                "caduceus-network-read-invalid-json:{}:{err}",
-                command.actuator_id
-            )
+        let payload: Value = serde_json::from_str(&stdout).map_err(|source| {
+            let message = format!("caduceus-network-read-invalid-json:{}:{source}", command.actuator_id);
+            CaduceusError::bad_gateway("caduceus-network-read-invalid-json")
+                .with_wire_message(message)
+                .caused_by(source)
         })?;
         if !output.status.success() {
             let signal = payload
                 .get("firstMissingSignal")
                 .and_then(Value::as_str)
                 .unwrap_or("caduceus-network-read-failed");
-            return Err(format!(
-                "caduceus-network-read-failed:{}:{}",
-                command.actuator_id, signal
-            ));
+            return Err(CaduceusError::unavailable("caduceus-network-read-failed")
+                .with_wire_message(format!("caduceus-network-read-failed:{}:{signal}", command.actuator_id)));
         }
         payload
     } else {
         let band = band_request(command)?;
         let receipt = crate::gate::snake::crossing_path_receipt(band, &json!({}))?;
         if !receipt.is_object() {
-            return Err("caduceus-agathodaimon-refused".to_string());
+            return Err(CaduceusError::bad_gateway("caduceus-agathodaimon-refused"));
         }
         if !crate::gate::receipt_succeeded(&receipt) {
             return Ok((receipt, true));
@@ -335,10 +337,8 @@ pub(crate) fn invoke_with_origin(command: &ReadCommand) -> Result<(Value, bool),
             .get("firstMissingSignal")
             .and_then(Value::as_str)
             .unwrap_or("caduceus-network-read-failed");
-        return Err(format!(
-            "caduceus-network-read-failed:{}:{}",
-            command.actuator_id, signal
-        ));
+        return Err(CaduceusError::unavailable("caduceus-network-read-failed")
+            .with_wire_message(format!("caduceus-network-read-failed:{}:{signal}", command.actuator_id)));
     }
     Ok((json!({
         "schema": "caduceus.network.read.v1",

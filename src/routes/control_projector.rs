@@ -91,7 +91,7 @@ fn entry_from_scan(
     .to_lowercase();
     let stamp = now_epoch();
     Ok(KnownProductEntry {
-        schema: catalog::schema()?,
+        schema: catalog::schema().map_err(|error| error.wire_message().to_owned())?,
         id,
         device_id: Some(receipt.device_id.clone()),
         host: Some(receipt.host.clone()),
@@ -107,7 +107,7 @@ fn entry_from_scan(
 }
 
 pub fn known_products_json() -> Result<Value, String> {
-    let entries = catalog::list()?;
+    let entries = catalog::list().map_err(|error| error.wire_message().to_owned())?;
     Ok(json!({
         "schema": "caduceus.pjlink.known-products.v1",
         "ok": true,
@@ -157,7 +157,7 @@ pub fn add_known_product_json(
             "firstMissingSignal": "none"
         }));
     }
-    let count = catalog::add(&entry)?;
+    let count = catalog::add(&entry).map_err(|error| error.wire_message().to_owned())?;
     Ok(json!({
         "schema": "caduceus.pjlink.known-product.add.v1",
         "ok": true,
@@ -170,7 +170,7 @@ pub fn add_known_product_json(
 }
 
 pub fn remove_known_product_json(entry_id: &str) -> Result<Value, String> {
-    let (removed, count) = catalog::remove(entry_id)?;
+    let (removed, count) = catalog::remove(entry_id).map_err(|error| error.wire_message().to_owned())?;
     Ok(json!({
         "schema": "caduceus.pjlink.known-product.remove.v1",
         "ok": true,
@@ -322,7 +322,7 @@ pub fn import_known_catalog_json() -> Result<Value, String> {
             "signal": signal,
             "firstMissingSignal": "none"
         })
-    }).map_err(|error| format!("caduceus-pjlink-catalog-import-failed: {error}"))
+    }).map_err(|error| format!("caduceus-pjlink-catalog-import-failed: {}", error.wire_message()))
 }
 
 pub fn import_known_catalog() -> i32 {
@@ -336,7 +336,7 @@ pub fn import_known_catalog() -> i32 {
             0
         }
         Err(error) => {
-            eprintln!("caduceus-pjlink-catalog-import-failed: {error}");
+            eprintln!("caduceus-pjlink-catalog-import-failed: {}", error.wire_message());
             1
         }
     }

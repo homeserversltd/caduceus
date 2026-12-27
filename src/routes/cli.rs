@@ -911,7 +911,7 @@ fn require_policy(command: &str, rest: &[String]) -> Result<Vec<String>, i32> {
     }
 }
 
-fn config_command<F: FnOnce() -> Result<serde_json::Value, String>>(command: &str, read: F) -> i32 {
+fn config_command<F: FnOnce() -> Result<serde_json::Value, crate::error::CaduceusError>>(command: &str, read: F) -> i32 {
     match policy::allows_command(command) {
         Ok(true) => config_print(read()),
         Ok(false) => {
@@ -925,7 +925,7 @@ fn config_command<F: FnOnce() -> Result<serde_json::Value, String>>(command: &st
     }
 }
 
-fn config_print(result: Result<serde_json::Value, String>) -> i32 {
+fn config_print(result: Result<serde_json::Value, impl std::fmt::Display>) -> i32 {
     match result {
         Ok(value) => {
             println!("{value}");
@@ -961,12 +961,19 @@ fn cert_command<F: FnOnce() -> i32>(
     }
 }
 
-fn cert_allowed_command(command: &str, aliases: &[&str]) -> Result<Option<String>, String> {
-    if policy::allows_command(command)? {
+fn cert_allowed_command(
+    command: &str,
+    aliases: &[&str],
+) -> Result<Option<String>, crate::error::CaduceusError> {
+    if policy::allows_command(command)
+        .map_err(|error| crate::error::CaduceusError::unavailable(error))?
+    {
         return Ok(Some(command.to_string()));
     }
     for alias in aliases {
-        if policy::allows_command(alias)? {
+        if policy::allows_command(alias)
+            .map_err(|error| crate::error::CaduceusError::unavailable(error))?
+        {
             return Ok(Some((*alias).to_string()));
         }
     }

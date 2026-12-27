@@ -876,6 +876,11 @@ struct NlHeader {
     seq: u32,
     pid: u32,
 }
+fn native_i32(data: &[u8], offset: usize) -> Option<i32> {
+    let end = offset.checked_add(4)?;
+    let bytes: [u8; 4] = data.get(offset..end)?.try_into().ok()?;
+    Some(i32::from_ne_bytes(bytes))
+}
 #[repr(C)]
 struct IfInfo {
     family: u8,
@@ -1218,10 +1223,13 @@ fn drain_netlink(
                         ));
                     }
                     let h = std::mem::size_of::<NlHeader>();
-                    if message.len() >= h + 4
-                        && i32::from_ne_bytes(message[h..h + 4].try_into().unwrap()) != 0
-                    {
-                        return Err(io::Error::new(io::ErrorKind::Other, "link dump error"));
+                    if message.len() >= h + 4 {
+                        let code = native_i32(message, h).ok_or_else(|| {
+                            io::Error::new(io::ErrorKind::InvalidData, "short link dump status")
+                        })?;
+                        if code != 0 {
+                            return Err(io::Error::new(io::ErrorKind::Other, "link dump error"));
+                        }
                     }
                     for (index, row) in std::mem::take(&mut net.pending) {
                         match row {
@@ -1238,7 +1246,9 @@ fn drain_netlink(
                 2 => {
                     let h = std::mem::size_of::<NlHeader>();
                     let code = if message.len() >= h + 4 {
-                        i32::from_ne_bytes(message[h..h + 4].try_into().unwrap())
+                        native_i32(message, h).ok_or_else(|| {
+                            io::Error::new(io::ErrorKind::InvalidData, "short netlink error")
+                        })?
                     } else {
                         return Err(io::Error::new(
                             io::ErrorKind::InvalidData,
@@ -1314,23 +1324,25 @@ async fn namespace_once(
         if identity.is_none() {
             cache.reset_namespace(tx, name, &wanted, Some(false), Some("absent"));
             net = None;
-        } else if net.as_ref().is_none_or(|n| Some(n.identity) != identity) {
+        } else if let Some(identity) = identity.filter(|identity| {
+            net.as_ref().is_none_or(|n| n.identity != *identity)
+        }) {
             // Publish a present namespace only after its link dump is ready;
             // otherwise a combined need could read the previous namespace's facts.
             cache.reset_namespace(tx, name, &wanted, None, None);
             // Bind from the descriptor whose identity was checked, not a
             // second pathname open that could race a namespace replacement.
             let file = File::open(&path)?;
-            if ns_file_identity(&file)? != identity {
+            if ns_file_identity(&file)? != Some(identity) {
                 continue;
             }
             let fd = route_socket(file)?;
-            if ns_identity(&path)? != identity {
+            if ns_identity(&path)? != Some(identity) {
                 continue;
             }
             net = Some(Netlink {
                 fd: AsyncFd::new(fd)?,
-                identity: identity.unwrap(),
+                identity,
                 indexes: HashMap::new(),
                 pending: HashMap::new(),
                 complete: false,

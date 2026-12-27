@@ -1,8 +1,8 @@
 //! Domain errors are projected by the owning door; they are not wire envelopes.
 use axum::http::StatusCode;
-use std::{borrow::Cow, error::Error, fmt};
+use std::{borrow::Cow, error::Error, fmt, sync::Arc};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum CaduceusError {
     BadRequest(Refusal),
     Unauthorized(Refusal),
@@ -15,12 +15,12 @@ pub enum CaduceusError {
     HttpRefusal(StatusCode, Refusal),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Refusal {
     signal: Cow<'static, str>,
     // Some older projections used the diagnostic itself as their signal.
     wire_message: Option<String>,
-    source: Option<Box<dyn Error + Send + Sync>>,
+    source: Option<Arc<dyn Error + Send + Sync>>,
 }
 
 impl CaduceusError {
@@ -147,7 +147,7 @@ impl CaduceusError {
     }
 
     pub fn caused_by(mut self, source: impl Into<Box<dyn Error + Send + Sync>>) -> Self {
-        self.context_mut().source = Some(source.into());
+        self.context_mut().source = Some(Arc::from(source.into()));
         self
     }
 }

@@ -49,7 +49,7 @@ pub(crate) async fn network_read_route(
                     Json(ApiErrorBody {
                         ok: false,
                         command: command.to_string(),
-                        first_missing_signal: error,
+                        first_missing_signal: error.wire_message().to_owned(),
                     }),
                 )),
             }

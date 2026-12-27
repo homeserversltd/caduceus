@@ -1,3 +1,4 @@
+use crate::error::CaduceusError;
 use axum::{
     body::{Body, Bytes},
     extract::{OriginalUri, Path},
@@ -184,14 +185,7 @@ fn error(
     status: StatusCode,
     signal: &'static str,
 ) -> (StatusCode, Json<crate::gate::ApiErrorBody>) {
-    (
-        status,
-        Json(crate::gate::ApiErrorBody {
-            ok: false,
-            command: "ruyi".to_owned(),
-            first_missing_signal: signal.to_owned(),
-        }),
-    )
+    crate::gate::api_error_from("ruyi", CaduceusError::refusal(status, signal))
 }
 
 fn valid_mac(value: &str) -> bool {

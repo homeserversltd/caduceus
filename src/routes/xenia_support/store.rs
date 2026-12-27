@@ -68,8 +68,7 @@ pub fn owner_ids(owner: &str) -> Result<(libc::uid_t, libc::gid_t)> {
             format!("Choose a non-root passwd account instead of '{owner}'."),
         ));
     }
-    let group = CString::new("xenia").unwrap();
-    let gid = group_id_by_name(&group, "manifest.install.owner")?.unwrap_or(primary_gid);
+    let gid = group_id_by_name(c"xenia", "manifest.install.owner")?.unwrap_or(primary_gid);
     Ok((uid, gid))
 }
 
@@ -225,6 +224,20 @@ fn ensure_process_seat(proposed: &Value, id: &str) -> Result<Option<Seat>> {
 pub struct House {
     pub config: Value,
     pub register: Value,
+}
+
+fn validate_maps(house: &House) -> Result<()> {
+    if !house.register.get("xenoi").is_some_and(Value::is_object) {
+        return Err(observation(
+            "transaction",
+            "register.xenoi",
+            "register-map-invalid",
+        ));
+    }
+    if !house.config.get("tabs").is_some_and(Value::is_object) {
+        return Err(observation("transaction", "tabs", "tabs-map-invalid"));
+    }
+    Ok(())
 }
 
 /// Caller owns config::transaction_lock for the entire pair's observation.
@@ -461,6 +474,7 @@ pub fn admit(before: &House, proposed: &Value, row: &Value) -> Result<Value> {
         Err(error) => return Err(observation("transaction", REGISTER, error.to_string())),
     };
     let mut current = read()?;
+    validate_maps(&current)?;
     if current.config != before.config || current.register != before.register {
         return Err(observation(
             "transaction",
@@ -488,9 +502,13 @@ pub fn admit(before: &House, proposed: &Value, row: &Value) -> Result<Value> {
     let row_changed = current.config["tabs"].get(id) != Some(row);
     let previous_register = current.register.clone();
     if entry_changed {
-        current.register["xenoi"]
-            .as_object_mut()
-            .unwrap()
+        current
+            .register
+            .get_mut("xenoi")
+            .and_then(Value::as_object_mut)
+            .ok_or_else(|| {
+                observation("transaction", "register.xenoi", "register-map-invalid")
+            })?
             .insert(id.into(), entry.clone());
         current.register["written_at"] = json!(chrono::Utc::now().timestamp());
         write(REGISTER, &current.register)?;
@@ -521,7 +539,12 @@ pub fn admit(before: &House, proposed: &Value, row: &Value) -> Result<Value> {
     };
     // The launcher reads the paired declaration itself; both writes precede it.
     if row_changed {
-        current.config["tabs"].as_object_mut().unwrap().insert(id.into(), row.clone());
+        current
+            .config
+            .get_mut("tabs")
+            .and_then(Value::as_object_mut)
+            .ok_or_else(|| observation("transaction", "tabs", "tabs-map-invalid"))?
+            .insert(id.into(), row.clone());
         if let Err(error) = write(CONFIG, &current.config) {
             if let Err(rollback) = rollback_admit(before, &mut current, id, register_was_present, entry_changed, true) {
                 return Err(observation("transaction", "house", format!("admit-rollback-failed: {}; original: {}", rollback.message, error.message)));
@@ -542,6 +565,7 @@ pub fn admit(before: &House, proposed: &Value, row: &Value) -> Result<Value> {
             error.receipt = match &launched { Ok(value) => Some(value.clone()), Err(failure) => failure.receipt.clone() };
             error
         })?;
+        validate_maps(&current)?;
         let entry_matches = current.register["xenoi"].get(id) == Some(&expected_entry);
         let row_matches = current.config["tabs"].get(id) == Some(&expected_row);
         match launched {
@@ -606,6 +630,7 @@ pub fn observe(id: &str, field: &str, snapshot: &Value) -> Result<Value> {
     let _lock =
         config::transaction_lock().map_err(|e| observation("transaction", "config.lock", e))?;
     let mut current = read()?;
+    validate_maps(&current)?;
     if current.register["xenoi"].get(id).is_none() {
         return Err(Refusal::new(
             "C",
@@ -650,6 +675,7 @@ pub fn remove(id: &str) -> Result<Value> {
     let _lock =
         config::transaction_lock().map_err(|e| observation("transaction", "config.lock", e))?;
     let mut current = read()?;
+    validate_maps(&current)?;
     let Some(entry) = current.register["xenoi"].get(id).cloned() else {
         // A native row is never removed on the strength of its id alone.
         return Ok(
@@ -669,6 +695,7 @@ pub fn remove(id: &str) -> Result<Value> {
             error.message = format!("uninstall-succeeded-house-read-failed: {}", error.message);
             error.receipt = Some(receipt.clone()); error
         })?;
+        validate_maps(&current)?;
         if current.register["xenoi"].get(id) != Some(&entry)
             || current.config["tabs"].get(id) != expected_row.as_ref() {
             let mut error = observation("transaction", "house", "house-changed-during-uninstall: uninstall succeeded; concurrent changes preserved");
@@ -678,28 +705,48 @@ pub fn remove(id: &str) -> Result<Value> {
         Some(receipt)
     };
     let previous_row = current.config["tabs"].get(id).cloned();
-    let row_changed = current.config["tabs"]
-        .as_object_mut()
-        .unwrap()
+    let row_changed = current
+        .config
+        .get_mut("tabs")
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| observation("transaction", "tabs", "tabs-map-invalid"))?
         .remove(id)
         .is_some();
+    current
+        .register
+        .get_mut("xenoi")
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| {
+            observation("transaction", "register.xenoi", "register-map-invalid")
+        })?
+        .remove(id);
+    current.register["written_at"] = json!(chrono::Utc::now().timestamp());
     if row_changed {
         write(CONFIG, &current.config).map_err(|mut error| {
             if let Some(receipt) = &receipt { error.message = format!("uninstall-succeeded-row-write-failed: {}", error.message); error.receipt = Some(receipt.clone()); }
             error
         })?;
     }
-    // The config row is durably absent before removing ownership from register.
-    current.register["xenoi"]
-        .as_object_mut()
-        .unwrap()
-        .remove(id);
-    current.register["written_at"] = json!(chrono::Utc::now().timestamp());
+    // The config row is durably absent before ownership is removed from the register.
     if let Err(mut error) = write(REGISTER, &current.register) {
         if let Some(row) = previous_row {
-            current.config["tabs"].as_object_mut().unwrap().insert(id.into(), row);
-            if let Err(rollback) = write(CONFIG, &current.config) {
-                error.message = format!("{}; remove-row-rollback-failed: {}", error.message, rollback.message);
+            match current
+                .config
+                .get_mut("tabs")
+                .and_then(Value::as_object_mut)
+            {
+                Some(tabs) => {
+                    tabs.insert(id.into(), row);
+                    if let Err(rollback) = write(CONFIG, &current.config) {
+                        error.message = format!("{}; remove-row-rollback-failed: {}", error.message, rollback.message);
+                    }
+                }
+                None => {
+                    error.message = format!(
+                        "{}; remove-row-rollback-failed: tabs-map-invalid",
+                        error.message
+                    );
+                }
             }
         }
         if let Some(receipt) = &receipt { error.message = format!("uninstall-succeeded-register-write-failed: {}", error.message); error.receipt = Some(receipt.clone()); }

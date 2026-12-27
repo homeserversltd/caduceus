@@ -20,7 +20,7 @@ fn answer() -> Value {
         Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true)
             && value.get("doorSignal").is_none()
             && value.get("neighbors").and_then(Value::as_array).is_some() => {
-            for row in value["neighbors"].as_array().unwrap() {
+            for row in value.get("neighbors").and_then(Value::as_array).into_iter().flatten() {
                 if let Some(mac) = row.get("mac").and_then(Value::as_str).and_then(native_kea_read::normalized_mac) {
                     devices.entry(mac).or_default().neighbour = Some(json!({
                         "ip": row.get("ip"), "state": row.get("state"), "interface": "lan0"

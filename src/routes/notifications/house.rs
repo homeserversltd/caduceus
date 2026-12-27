@@ -320,7 +320,10 @@ fn dns_records() -> Result<Vec<DnsRecord>, Failure> {
                 return Err(unavailable("link-up-name-observation-failed"));
             }
             let name = parts[0].trim_end_matches('.').to_ascii_lowercase();
-            let address = parts.last().unwrap().to_string();
+            let address = parts
+                .last()
+                .ok_or_else(|| unavailable("link-up-name-observation-failed"))?
+                .to_string();
             let alias_of = line
                 .split_once("# agathodaimon-alias ")
                 .and_then(|(_, rest)| rest.split_whitespace().next())

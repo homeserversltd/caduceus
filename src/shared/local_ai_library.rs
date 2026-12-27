@@ -33,10 +33,10 @@ fn row() -> Result<Option<Row>, String> {
         serde_json::from_str(&answer).map_err(|e| format!("{e}"))?, at))).transpose()
 }
 
-fn declaration() -> Result<Option<Value>, String> {
+fn declaration() -> Result<Option<Value>, crate::error::CaduceusError> {
     match config::get_json("local_ai") {
         Ok(v) => Ok(Some(v["value"].clone())),
-        Err(e) if e == "caduceus-household-config-key-missing" => Ok(None),
+        Err(e) if e.signal() == "caduceus-household-config-key-missing" => Ok(None),
         Err(e) => Err(e),
     }
 }

@@ -4,6 +4,7 @@
 //! allowlist, then delegates config-file string manipulation to the staff
 //! actuator. Legacy transient receipt paths are validated and discarded.
 
+use crate::error::CaduceusError;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -188,9 +189,9 @@ pub fn mutate_command(family: &str) -> Option<String> {
     fields(family).map(|_| format!("settings {family} mutate"))
 }
 
-fn cross_settings(path: &str) -> Result<Value, String> {
+fn cross_settings(path: &str) -> Result<Value, CaduceusError> {
     // Reads send no caller payload; only the gate's trace may accompany the request.
-    crate::gate::snake::crossing_path_with_timeout(path, &json!({}), Duration::from_secs(180)).map_err(String::from)
+    crate::gate::snake::crossing_path_with_timeout(path, &json!({}), Duration::from_secs(180))
 }
 
 fn crossing_signal(value: &Value) -> &str {
@@ -222,14 +223,14 @@ fn mutation_refusal(family: &str, body: &Value, step: &str, signal: String) -> V
     })
 }
 
-fn cross_mutation(path: &str, input: &Value) -> Result<(Value, bool), String> {
+fn cross_mutation(path: &str, input: &Value) -> Result<(Value, bool), CaduceusError> {
     let crossing = crate::gate::snake::crossing_path_with_timeout(path, input, Duration::from_secs(180))?;
     let ok = crossing.get("ok").and_then(Value::as_bool) == Some(true);
     if let Some(receipt) = crossing.get("receiptPayload").filter(|value| value.is_object()) {
         return Ok((receipt.clone(), ok));
     }
-    Err(crossing.get("firstMissingSignal").and_then(Value::as_str)
-        .unwrap_or("caduceus-agathodaimon-refused").to_string())
+    Err(CaduceusError::bad_gateway(crossing.get("firstMissingSignal").and_then(Value::as_str)
+        .unwrap_or("caduceus-agathodaimon-refused").to_owned()))
 }
 
 fn bounded_value(value: &Value) -> bool {
@@ -344,14 +345,14 @@ fn display_mutation_error(
     }
 }
 
-pub fn read_json(family: &str) -> Result<Value, String> {
-    let allowed = fields(family).ok_or("caduceus-settings-family-invalid")?;
+pub fn read_json(family: &str) -> Result<Value, CaduceusError> {
+    let allowed = fields(family).ok_or_else(|| CaduceusError::bad_request("caduceus-settings-family-invalid"))?;
     let crossing = cross_settings(&format!("settings/{family}/read"))?;
     if crossing.get("ok").and_then(Value::as_bool) != Some(true) {
-        return Err(crossing_signal(&crossing).into());
+        return Err(CaduceusError::bad_gateway(crossing_signal(&crossing).to_owned()));
     }
     let receipt = crossing.get("receiptPayload").unwrap_or(&crossing);
-    project_read(family, allowed, receipt).map_err(str::to_owned)
+    project_read(family, allowed, receipt).map_err(CaduceusError::bad_gateway)
 }
 
 fn project_read(family: &str, allowed: &[&str], receipt: &Value) -> Result<Value, &'static str> {
@@ -451,11 +452,11 @@ fn validation_refusal(family: &str, body: &Value, signal: String, protected: boo
     MutationReply::ValidationRefusal(receipt)
 }
 
-pub fn mutate_json(family: &str, body: Value) -> Result<Value, String> {
+pub fn mutate_json(family: &str, body: Value) -> Result<Value, CaduceusError> {
     mutate_answer(family, body, false).map(MutationReply::into_value)
 }
 
-fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationReply, String> {
+fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationReply, CaduceusError> {
     let dry_run = body.get("dry-run").cloned();
     let validate = || -> Result<BTreeMap<String, Value>, String> {
     let values = validated_fields(family, body.clone())?;
@@ -528,7 +529,8 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
     let (mut receipt, crossing_ok) = match crossed {
         Ok(receipt) => receipt,
         Err(error) if writes_display_config => {
-            return Err(display_mutation_error(error, rollbacks));
+            let message = display_mutation_error(error.to_string(), rollbacks);
+            return Err(error.with_wire_message(message));
         }
         Err(error) => return Err(error),
     };
@@ -541,7 +543,16 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
             && !Path::new(relative).components().any(|component| matches!(component, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))));
     let receipt_path_invalid = receipt.get("receiptPath").is_some_and(|value| !value.is_null())
         && !receipt_path_valid;
-    let object = receipt.as_object_mut().expect("cross_mutation returns an object");
+    let Some(object) = receipt.as_object_mut() else {
+        let error = CaduceusError::bad_gateway("caduceus-agathodaimon-refused");
+        let error = if writes_display_config {
+            let message = display_mutation_error(error.to_string(), rollbacks);
+            error.with_wire_message(message)
+        } else {
+            error
+        };
+        return Err(error);
+    };
     object.entry("family").or_insert_with(|| json!(family));
     object.entry("fields").or_insert_with(|| json!(values.keys().collect::<Vec<_>>()));
     if !crossing_ok || !stop_ok || binding_failed || receipt_path_invalid {
@@ -566,28 +577,30 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
         let display = crate::shared::config::show_json().and_then(|shown| {
             shown.get("document").and_then(|document| document.get("display"))
                 .filter(|display| display.is_object()).cloned()
-                .ok_or_else(|| "caduceus-settings-display-config-unobserved".to_string())
+                .ok_or_else(|| crate::error::CaduceusError::unavailable("caduceus-settings-display-config-unobserved"))
         });
         match display {
-            Ok(display) => { receipt.as_object_mut().unwrap().entry("display").or_insert(display); }
+            Ok(display) => { object.entry("display").or_insert(display); }
             Err(error) => {
                 let signal = if restore_display_config(rollbacks).is_err() {
                     "caduceus-settings-display-rollback-failed".to_string()
                 } else {
-                    let candidate = error.split(':').next().unwrap_or("");
+                    let candidate = error.wire_message().split(':').next().unwrap_or("");
                     if !candidate.is_empty() && candidate.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-') {
                         candidate.to_string()
                     } else {
                         "caduceus-settings-display-config-unobserved".to_string()
                     }
                 };
-                receipt.as_object_mut().unwrap().entry("doorSignal").or_insert_with(|| json!(signal));
+                object.entry("doorSignal").or_insert_with(|| json!(signal));
                 return Ok(MutationReply::Answer(receipt));
             }
         }
     }
     if discard_transient_receipt(&receipt) {
-        receipt.as_object_mut().unwrap().entry("receiptDiscarded").or_insert(json!(true));
+        if let Some(object) = receipt.as_object_mut() {
+            object.entry("receiptDiscarded").or_insert(json!(true));
+        }
     }
     Ok(MutationReply::Answer(receipt))
 }
@@ -599,7 +612,7 @@ pub fn command(family: &str, args: &[String]) -> i32 {
             Ok(body) => mutate_json(family, body),
             Err(_) => Ok(mutation_refusal(family, &Value::Null, "parse-json", "caduceus-settings-json-invalid".to_string())),
         },
-        _ => Err("caduceus-settings-command-invalid".to_string()),
+        _ => Err(CaduceusError::bad_request("caduceus-settings-command-invalid")),
     };
     match result {
         Ok(value) => {

@@ -114,7 +114,7 @@ async fn roster() -> Result<Value, Failure> {
     let request = Request::builder()
         .uri("/api/v1/ruyi")
         .body(Body::empty())
-        .unwrap();
+        .map_err(|_| unavailable("link-up-roster-unavailable"))?;
     let response = crate::routes::leaf_ruyi::register(Router::new())
         .oneshot(request)
         .await
@@ -600,7 +600,10 @@ async fn mutate(
         .await
         .map_err(|_| unavailable("link-up-name-observation-failed"))??;
         let portal = names[0].clone();
-        let lan_ip = candidate["from"]["ipv4"].as_str().unwrap().to_owned();
+        let lan_ip = candidate["from"]["ipv4"]
+            .as_str()
+            .ok_or_else(|| unavailable("link-up-child-address-unavailable"))?
+            .to_owned();
         let mac = candidate["from"]["mac"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| unavailable("link-up-child-mac-unavailable"))?.to_ascii_lowercase();
         let aliases = names[1..].to_vec();
         let child = roster["staves"].as_array().into_iter().flatten()
@@ -632,7 +635,10 @@ async fn mutate(
                 "sub_ca_fingerprint": sub_ca_fingerprint, "leaf_fingerprint": leaf_fingerprint,
             })));
         }
-        let upstream = candidate["upstream"].as_str().unwrap().to_owned();
+        let upstream = candidate["upstream"]
+            .as_str()
+            .ok_or_else(|| unavailable("link-up-child-address-unavailable"))?
+            .to_owned();
         let claim_tiles: Vec<String> = if let Some(child) = child {
             let ip = lan_ip.parse::<std::net::Ipv4Addr>().map_err(|_| unavailable("link-up-child-address-unavailable"))?;
             house::child_portals(ip, child_port(child)).await.unwrap_or_default().iter().filter_map(|entry| entry.local_url.as_str())
@@ -930,7 +936,10 @@ async fn action(id: String, verb: String, headers: HeaderMap, body: Option<Value
 }
 
 pub fn register(router: Router) -> Router {
-    let _ = crate::routes::leaf_schema::declaration(SCHEMA).expect("link-up-schema-desync");
+    if crate::routes::leaf_schema::declaration(SCHEMA).is_none() {
+        eprintln!("link-up-schema-desync");
+        return router;
+    }
     if gateway_profile() {
         if let Err((_, signal)) = ledger::initialize() {
             let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({

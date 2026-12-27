@@ -126,7 +126,7 @@ pub(crate) fn snapshot_and_reset() -> DoorSnapshot {
     snapshot(true)
 }
 
-pub(crate) async fn history_read(query: crate::stats::HistoryQuery) -> Result<Result<String, String>, (axum::http::StatusCode, axum::Json<ApiErrorBody>)> {
+pub(crate) async fn history_read(query: crate::stats::HistoryQuery) -> Result<Result<String, crate::error::CaduceusError>, (axum::http::StatusCode, axum::Json<ApiErrorBody>)> {
     let context = crate::shared::load_trace::current();
     let invocation = context.as_ref().map(crate::shared::load_trace::begin_invocation);
     let result = crate::gate::blocking_task("appliance stats history", move || crate::stats::history(query)).await;
@@ -158,7 +158,7 @@ pub(super) async fn history_http(
                 Ok(Err(error)) => {
                     axum::response::IntoResponse::into_response(crate::gate::service_unavailable(
                         STATS_COMMAND,
-                        crate::gate::missing_signal(&error),
+                        crate::gate::missing_signal(error.wire_message()),
                     ))
                 }
                 Err(_) => {
@@ -182,7 +182,9 @@ pub(super) async fn history_http(
 pub(super) async fn pulse_http(
 ) -> Result<axum::Json<Value>, (axum::http::StatusCode, axum::Json<ApiErrorBody>)> {
     gated_json(STATS_COMMAND, || {
-        crate::stats::request_model_lane_pulse().map_err(crate::gate::legacy_read_error)
+        crate::stats::request_model_lane_pulse().map_err(|error| {
+            crate::error::CaduceusError::unavailable(crate::gate::missing_signal(error.wire_message())).caused_by(error)
+        })
     }).await
 }
 

@@ -76,7 +76,14 @@ pub fn command(args: &[String]) -> i32 {
 
     match result {
         Ok(value) => {
-            println!("{}", serde_json::to_string_pretty(&value).unwrap());
+            let output = match serde_json::to_string_pretty(&value) {
+                Ok(output) => output,
+                Err(_) => {
+                    eprintln!("caduceus-hyalos-receipt-serialization-failed");
+                    return 1;
+                }
+            };
+            println!("{output}");
             0
         }
         Err(err) => {

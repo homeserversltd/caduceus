@@ -230,7 +230,24 @@ fn execute_inner(verb: &str, payload: &Value, timeout: Duration) -> Result<Value
     if backend.get("ok").and_then(Value::as_bool).is_none() || changed.is_none() || backend.get("operation").and_then(Value::as_str) != Some(verb) || backend.get("planned").and_then(Value::as_bool) != Some(planned) || !(signal.is_some_and(Value::is_string) || (backend["ok"] == true && signal == Some(&Value::Null))) {
         return Ok(finish(verb,failure(verb,"keyman-crown-receipt-invalid",planned,json!({"returnCode":code}),changed.map(Value::Bool).unwrap_or(Value::Null),true),payload,Some(&backend)));
     }
-    let changed = changed.unwrap();
+    let changed = match changed {
+        Some(changed) => changed,
+        None => {
+            return Ok(finish(
+                verb,
+                failure(
+                    verb,
+                    "keyman-crown-receipt-invalid",
+                    planned,
+                    json!({"returnCode":code}),
+                    Value::Null,
+                    true,
+                ),
+                payload,
+                Some(&backend),
+            ));
+        }
+    };
     let mut signal = signal.and_then(Value::as_str).filter(|s| valid_signal(s)).unwrap_or(if backend["ok"] == true && backend["firstMissingSignal"].is_null() {"none"} else {"keyman-crown-command-failed"}).to_string();
     let mut ok = code == json!(0) && backend["ok"] == true && signal == "none";
     if backend["ok"] == false && signal == "none" { signal = "keyman-crown-command-refused".into(); }

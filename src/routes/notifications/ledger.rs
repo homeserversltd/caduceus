@@ -67,12 +67,14 @@ fn expires(ttl: &str, timestamp: i64) -> Option<i64> {
 
 pub(super) fn post(mut row: Value, repost: bool) -> Result<Value, Failure> {
     let obj = row.as_object_mut().ok_or((StatusCode::BAD_REQUEST, "notification-row-invalid"))?;
-    for field in ["id", "kind", "title"] { if !obj.get(field).and_then(Value::as_str).is_some_and(|v| !v.is_empty()) { return Err((StatusCode::BAD_REQUEST, "notification-row-invalid")); } }
-    if obj["kind"] == "update" { return Err((StatusCode::GONE, "notification-kind-retired")); }
+    let required = |key| obj.get(key).and_then(Value::as_str).filter(|value| !value.is_empty())
+        .ok_or((StatusCode::BAD_REQUEST, "notification-row-invalid"));
+    let id = required("id")?.to_owned();
+    let kind = required("kind")?.to_owned();
+    required("title")?;
+    if kind == "update" { return Err((StatusCode::GONE, "notification-kind-retired")); }
     let color = obj.get("color").and_then(Value::as_str).unwrap_or("none");
     if !["red", "amber", "blue", "none"].contains(&color) { return Err((StatusCode::BAD_REQUEST, "notification-row-invalid")); }
-    let id = obj["id"].as_str().unwrap().to_owned();
-    let kind = obj["kind"].as_str().unwrap().to_owned();
     let color = color.to_owned();
     let ttl = obj.get("ttl").and_then(Value::as_str).unwrap_or("until-acted").to_owned();
     let limit = obj.get("max_rows").and_then(Value::as_u64).unwrap_or(50).min(i64::MAX as u64) as i64;
@@ -91,9 +93,11 @@ pub(super) fn post(mut row: Value, repost: bool) -> Result<Value, Failure> {
     // Expiry is projected on reads; only this posted identity is materialized here.
     tx.execute("UPDATE notifications SET state='expired',acted_at=expires_at,row=json_set(row,'$.state','expired','$.acted_at',strftime('%Y-%m-%dT%H:%M:%SZ',expires_at,'unixepoch')) WHERE id=?1 AND state='pending' AND expires_at IS NOT NULL AND expires_at<=?2", params![id,timestamp]).map_err(|_| error())?;
     let old: Option<String> = tx.query_row("SELECT state FROM notifications WHERE id=?1", [&id], |r| r.get(0)).optional().map_err(|_| error())?;
-    if old.as_deref().is_some_and(|s| (s == "dismissed" || s == "expired" || s == "cleared") && !repost) {
+    if let Some(state) = old.as_deref().filter(|state| {
+        matches!(*state, "dismissed" | "expired" | "cleared") && !repost
+    }) {
         tx.commit().map_err(|_| error())?;
-        return Ok(json!({"schema":super::SCHEMA,"ok":true,"id":id,"state":old.unwrap()}));
+        return Ok(json!({"schema":super::SCHEMA,"ok":true,"id":id,"state":state}));
     }
     let pending: i64 = tx.query_row("SELECT count(*) FROM notifications WHERE kind=?1 AND id!=?2 AND state='pending' AND (expires_at IS NULL OR expires_at>?3)", params![kind,id,timestamp], |r| r.get(0)).map_err(|_| error())?;
     if pending >= limit { return Err(unavailable("notification-capacity-full")); }

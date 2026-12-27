@@ -28,7 +28,14 @@ pub fn command(args: &[String]) -> i32 {
     match invoke(args) {
         Ok(value) => {
             let succeeded = crate::gate::receipt_succeeded(&value);
-            println!("{}", serde_json::to_string_pretty(&value).unwrap());
+            let output = match serde_json::to_string_pretty(&value) {
+                Ok(output) => output,
+                Err(_) => {
+                    eprintln!("caduceus-household-time-receipt-serialization-failed");
+                    return 1;
+                }
+            };
+            println!("{output}");
             if succeeded { 0 } else { 1 }
         }
         Err(err) => {
