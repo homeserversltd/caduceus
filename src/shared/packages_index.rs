@@ -33,7 +33,9 @@ const COMMON_SPINE: &str = "sway swaybg swayidle waybar dunst wofi fuzzel sddm s
     libtext-iconv-perl linux-image-amd64 make micro os-prober python3-pip python3-venv shim-signed \
     systemd-cryptsetup task-english task-laptop tasksel zsh-autosuggestions zsh-syntax-highlighting";
 // These factory packages are shared by HomeTV and HomeSI, but not by Specula.
-const HOMETV_HOMESI_SPINE: &str = "nftables avahi-daemon fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji";
+// List explicitly shipped QML modules by name; required dependencies enter through spine_closure.
+const HOMETV_HOMESI_SPINE: &str = "nftables avahi-daemon fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
+    golang-go qml6-module-org-kde-coreaddons qml6-module-org-kde-desktop";
 const HOMETV_SPINE: &str = "chromium mpv moonlight-qt dolphin gwenview kate kcalc okular konsole ark \
     libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 fonts-noto-extra \
     fonts-font-awesome fonts-liberation fonts-cantarell vulkan-tools vainfo foot jq ripgrep fd-find \
