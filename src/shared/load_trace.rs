@@ -295,7 +295,7 @@ pub async fn stamp_door_answer(request: Request<Body>, next: Next) -> Response<B
     if docs_search {
         return response;
     }
-    if response.extensions().get::<PreStampedReceipt>().is_some() {
+    if current().is_none() && response.extensions().get::<PreStampedReceipt>().is_some() {
         return response;
     }
     let status = response.status();

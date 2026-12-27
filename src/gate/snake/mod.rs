@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use std::{
     fs,
     io::{self, Read, Write},
-    os::unix::{fs::PermissionsExt, net::UnixStream, process::ExitStatusExt},
+    os::{fd::{AsRawFd, FromRawFd}, unix::{ffi::OsStrExt, fs::PermissionsExt, net::UnixStream, process::ExitStatusExt}},
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
     time::{Duration, Instant},
@@ -92,7 +92,7 @@ pub(crate) fn prepare_envelope(outer_envelope: &Value) -> Result<(Value, String)
 fn execute_command(
     band: &str,
     outer_envelope: &Value,
-    command: Command,
+    argv: Vec<std::ffi::OsString>,
     timeout: Duration,
     face_path: Value,
     timeout_error: &'static str,
@@ -106,7 +106,7 @@ fn execute_command(
         return execute_command_raw(
             band,
             outer_envelope,
-            command,
+            argv,
             timeout,
             face_path,
             timeout_error,
@@ -129,7 +129,7 @@ fn execute_command(
     let result = execute_command_raw(
         band,
         &forwarded,
-        command,
+        argv,
         timeout,
         face_path,
         timeout_error,
@@ -164,18 +164,11 @@ fn execute_command(
 
 type CrossingOutput = (ExitStatus, Vec<u8>, Vec<u8>);
 
-// The synchronous crossing also has callers on a Tokio runtime. Run its
-// deadline-driven I/O without nesting an executor in an async task.
+// Preserve synchronous callers without entering a nested executor. The warm
+// transport needs no Tokio I/O; only fallback child supervision uses a runtime.
 fn crossing_io<T: Send>(
-    run: impl FnOnce(&tokio::runtime::Runtime) -> Result<T, CaduceusError> + Send,
+    run: impl FnOnce() -> Result<T, CaduceusError> + Send,
 ) -> Result<T, CaduceusError> {
-    let run = || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|_| CaduceusError::unavailable("caduceus-crossing-io-unavailable"))?;
-        run(&runtime)
-    };
     match tokio::runtime::Handle::try_current().map(|handle| handle.runtime_flavor()) {
         Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(run),
         Ok(_) => std::thread::scope(|scope| {
@@ -187,6 +180,16 @@ fn crossing_io<T: Send>(
     }
 }
 
+fn fork_runtime() -> Result<&'static tokio::runtime::Runtime, CaduceusError> {
+    static RUNTIME: std::sync::OnceLock<io::Result<tokio::runtime::Runtime>> = std::sync::OnceLock::new();
+    RUNTIME.get_or_init(|| tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build())
+        .as_ref()
+        .map_err(|_| CaduceusError::unavailable("caduceus-crossing-io-unavailable"))
+}
+
 fn time_left(deadline: Instant, timeout_error: &'static str) -> Result<Duration, CaduceusError> {
     let remaining = deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() { Err(CaduceusError::unavailable(timeout_error)) } else { Ok(remaining) }
@@ -196,10 +199,51 @@ fn timed_out(error: &io::Error) -> bool {
     matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock)
 }
 
+fn connect_crossing_socket(path: &Path, deadline: Instant) -> io::Result<UnixStream> {
+    fn connect_timeout() -> io::Error { io::ErrorKind::TimedOut.into() }
+    if Instant::now() >= deadline { return Err(connect_timeout()); }
+    // SAFETY: sockaddr_un may be zero initialized. The checked path fits with
+    // its terminator and remains alive for the connect call.
+    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    let bytes = path.as_os_str().as_bytes();
+    if bytes.len() >= address.sun_path.len() || bytes.contains(&0) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    address.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    for (slot, byte) in address.sun_path.iter_mut().zip(bytes) { *slot = *byte as _; }
+    let len = (std::mem::offset_of!(libc::sockaddr_un, sun_path) + bytes.len() + 1) as libc::socklen_t;
+    // SAFETY: on success the stream takes sole ownership of the new socket.
+    let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC, 0) };
+    if fd < 0 { return Err(io::Error::last_os_error()); }
+    let stream = unsafe { UnixStream::from_raw_fd(fd) };
+    let connected = unsafe { libc::connect(fd, (&address as *const libc::sockaddr_un).cast(), len) };
+    if connected == 0 { return Ok(stream); }
+    let error = io::Error::last_os_error();
+    // Linux AF_UNIX can return EAGAIN for a full listen queue. Like the
+    // previous connector, treat that as unavailable, not as pending dispatch.
+    if error.raw_os_error() != Some(libc::EINPROGRESS) { return Err(error); }
+    let mut ready = libc::pollfd { fd: stream.as_raw_fd(), events: libc::POLLOUT, revents: 0 };
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() { return Err(connect_timeout()); }
+        let timeout_ms = remaining.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32;
+        // SAFETY: exactly one initialized pollfd is borrowed for the call.
+        let result = unsafe { libc::poll(&mut ready, 1, timeout_ms) };
+        if result == 0 { continue; }
+        if result < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted { continue; }
+            return Err(error);
+        }
+        if let Some(error) = stream.take_error()? { return Err(error); }
+        stream.peer_addr()?;
+        return Ok(stream);
+    }
+}
+
 // This transport owns only the wire exchange. Once the newline is written,
 // even a lost reply is indeterminate and must never trigger a second execution.
 fn staff_socket_exchange(
-    runtime: &tokio::runtime::Runtime,
     band: &str,
     envelope: &Value,
     deadline: Instant,
@@ -210,15 +254,10 @@ fn staff_socket_exchange(
     const REPLY_BOUND: usize = 6 * (MAX_CHORD_OUTPUT_BYTES + MAX_OUTPUT_BYTES) + 4096;
     const SCHEMA: &str = "caduceus.staff.crossing.v1";
 
-    // std has no deadline-aware Unix connect. Use the existing nonblocking
-    // reactor just to connect, then use a standard UnixStream for framing.
-    let stream = runtime.block_on(async {
-        tokio::time::timeout_at(deadline.into(), tokio::net::UnixStream::connect(paths::AGATHODAIMON_CROSSING_SOCKET)).await
-    });
-    let mut stream: UnixStream = match stream {
-        Ok(Ok(stream)) => stream.into_std().map_err(|error| CaduceusError::unavailable("caduceus-staff-socket-connect-failed").caused_by(error))?,
-        Ok(Err(_)) => return Ok(None),
-        Err(_) => return Err(CaduceusError::unavailable(timeout_error)),
+    let mut stream = match connect_crossing_socket(Path::new(paths::AGATHODAIMON_CROSSING_SOCKET), deadline) {
+        Ok(stream) => stream,
+        Err(error) if error.kind() == io::ErrorKind::TimedOut => return Err(CaduceusError::unavailable(timeout_error)),
+        Err(_) => return Ok(None),
     };
     stream.set_nonblocking(false).map_err(|error| CaduceusError::unavailable("caduceus-staff-socket-mode-failed").caused_by(error))?;
     let mut request = serde_json::to_vec(&json!({
@@ -311,7 +350,7 @@ async fn fork_exchange(
 fn execute_command_raw(
     band: &str,
     outer_envelope: &Value,
-    command: Command,
+    argv: Vec<std::ffi::OsString>,
     timeout: Duration,
     face_path: Value,
     timeout_error: &'static str,
@@ -324,10 +363,10 @@ fn execute_command_raw(
 ) -> Result<Value, CaduceusError> {
     let (forwarded, raw) = prepare_envelope(outer_envelope)?;
     let deadline = Instant::now() + timeout;
-    let (status, stdout, stderr, stdin_ok) = crossing_io(|runtime| {
+    let (status, stdout, stderr, stdin_ok) = crossing_io(|| {
         if allow_crossing_socket && timeout <= MAX_CROSSING_TIMEOUT {
             if let Some((status, mut stdout, mut stderr)) =
-                staff_socket_exchange(runtime, band, &forwarded, deadline, timeout_error)?
+                staff_socket_exchange(band, &forwarded, deadline, timeout_error)?
             {
                 // Match the fork readers' `take(bound + 1)` observations.
                 stdout.truncate(output_bound.saturating_add(1));
@@ -335,8 +374,8 @@ fn execute_command_raw(
                 return Ok((status, Some(stdout), Some(stderr), true));
             }
         }
-        runtime.block_on(fork_exchange(
-            command, &raw, deadline, timeout_error, spawn_error, termination_grace, output_bound,
+        fork_runtime()?.block_on(fork_exchange(
+            command_from_argv(&argv), &raw, deadline, timeout_error, spawn_error, termination_grace, output_bound,
         ))
     })?;
     let stdout =
@@ -434,7 +473,7 @@ fn execute_command_raw(
     }))
 }
 
-fn band_invocation(band: &str) -> Result<(Command, Value), CaduceusError> {
+fn band_invocation(band: &str) -> Result<(Vec<std::ffi::OsString>, Value), CaduceusError> {
     let override_cli = std::env::var_os("CADUCEUS_AGATHODAIMON_CLI").is_some();
     let cli = cli_path();
     if !cli.is_file() {
@@ -443,7 +482,7 @@ fn band_invocation(band: &str) -> Result<(Command, Value), CaduceusError> {
     let entry = if override_cli {
         json!({"bandPath": band, "facePath": cli})
     } else {
-        let entries = index_entries(&shelf_root())?;
+        let entries = band_index::cached_index_entries(&shelf_root())?;
         entries
             .iter()
             .find(|value| {
@@ -455,7 +494,7 @@ fn band_invocation(band: &str) -> Result<(Command, Value), CaduceusError> {
     };
     let argv = cli_argv(&cli, &[band.to_string()]);
     Ok((
-        command_from_argv(&argv),
+        argv,
         entry.get("facePath").cloned().unwrap_or(Value::Null),
     ))
 }
@@ -473,11 +512,11 @@ fn execute_with_timeout_and_bound(
     timeout: Duration,
     output_bound: usize,
 ) -> Result<Value, CaduceusError> {
-    let (command, face_path) = band_invocation(band)?;
+    let (argv, face_path) = band_invocation(band)?;
     execute_command(
         band,
         outer_envelope,
-        command,
+        argv,
         timeout,
         face_path,
         "caduceus-agathodaimon-timeout",
@@ -558,7 +597,7 @@ pub fn run_launcher(argv: &[String], envelope: &Value, timeout: Duration) -> Res
     execute_command(
         argv.get(3).map(String::as_str).unwrap_or("xenia/run"),
         envelope,
-        command_from_argv(&command_argv),
+        command_argv,
         timeout,
         Value::Null,
         "xenos-run-timeout",
@@ -615,7 +654,8 @@ pub fn route_envelope(path: &str, input: &Value) -> Value {
 /// Spawn a staff crossing and return its running child after forwarding the envelope.
 pub fn crossing_spawn(path: &str, input: &Value) -> Result<std::process::Child, CaduceusError> {
     let band = safe_band_path(path)?;
-    let (mut command, _face_path) = band_invocation(&band)?;
+    let (argv, _face_path) = band_invocation(&band)?;
+    let mut command = command_from_argv(&argv);
     let envelope = crossing_envelope(&band, input);
     let (_forwarded, raw) = prepare_envelope(&envelope)?;
     let mut child = command
@@ -658,8 +698,9 @@ pub fn crossing_path_with_streamed_output(
     let envelope = crossing_envelope(&band, input);
     let (_forwarded, raw) = prepare_envelope(&envelope)
         .map_err(|signal| io::Error::new(io::ErrorKind::InvalidInput, signal))?;
-    let (mut command, _face_path) =
+    let (argv, _face_path) =
         band_invocation(&band).map_err(|signal| io::Error::new(io::ErrorKind::NotFound, signal))?;
+    let mut command = command_from_argv(&argv);
     use crate::shared::command::{run_sync, RunError, Stream};
     let output = run_sync(&mut command, Some(raw.as_bytes()), Instant::now() + timeout,
         Stream::File(stdout_file.try_clone()?), Stream::File(stderr_file.try_clone()?))
@@ -699,8 +740,8 @@ pub(crate) fn crossing_path_with_chord_grace(
     }
     let band = safe_band_path(path)?;
     let envelope = crossing_envelope(&band, input);
-    let (command, face_path) = band_invocation(&band)?;
-    execute_command(&band, &envelope, command, timeout, face_path,
+    let (argv, face_path) = band_invocation(&band)?;
+    execute_command(&band, &envelope, argv, timeout, face_path,
         "caduceus-agathodaimon-timeout", "caduceus-agathodaimon-cli-unavailable",
         Some(grace), false, MAX_CHORD_OUTPUT_BYTES)
 }
@@ -721,8 +762,8 @@ pub fn schedule_crossing(path: &str, metadata: &Value, timeout: Duration) -> Res
             "transition":band, "origin_of_intent":"near", "payload":input,
             "actuator":actuator, "metadata":metadata})
     };
-    let (command,face_path)=band_invocation(&band)?;
-    execute_command(&band,&envelope,command,timeout,face_path,"caduceus-agathodaimon-timeout","caduceus-agathodaimon-cli-unavailable",Some(Duration::from_secs(1)),false,MAX_CHORD_OUTPUT_BYTES)
+    let (argv,face_path)=band_invocation(&band)?;
+    execute_command(&band,&envelope,argv,timeout,face_path,"caduceus-agathodaimon-timeout","caduceus-agathodaimon-cli-unavailable",Some(Duration::from_secs(1)),false,MAX_CHORD_OUTPUT_BYTES)
 }
 
 pub fn crossing_path(path: &str, input: &Value) -> Result<Value, CaduceusError> {

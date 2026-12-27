@@ -228,6 +228,18 @@ where
     })
 }
 
+// Deed reflection is synchronous; Drop callers cannot await it.
+pub(crate) fn reflect_deed(deed: Value) {
+    let reflect = move || {
+        let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(deed);
+    };
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn_blocking(reflect);
+    } else {
+        reflect();
+    }
+}
+
 async fn self_telemetry_route(request: Request<Body>, next: middleware::Next) -> Response {
     let path = request.uri().path().to_owned();
     let started = Instant::now();

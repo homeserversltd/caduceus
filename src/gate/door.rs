@@ -420,13 +420,13 @@ async fn handle_request(
                         Some(&reply.receipt),
                     );
                 } else { deed.suppress_abort_record(); }
-                (reply.status, Json(reply.body)).into_response()
+                json_door_response(reply.status, reply.body)
             }
             Err(failure) => {
                 if failure.no_change { deed.suppress_abort_record(); }
                 else { deed.record("refused", failure.error.wire_message(), failure.witness.as_ref()); }
                 if let Some(witness) = failure.witness {
-                    let mut response = (failure.error.status_code(), Json(witness)).into_response();
+                    let mut response = json_door_response(failure.error.status_code(), witness);
                     response.headers_mut().insert(
                         axum::http::header::HeaderName::from_static("x-caduceus-refusal"),
                         axum::http::HeaderValue::from_str(deed_signal(failure.error.wire_message()))
@@ -458,6 +458,16 @@ async fn handle_request(
             )
         }
     }
+}
+
+fn json_door_response(status: StatusCode, body: Value) -> Response {
+    let stamped = matches!(body.get("schema").and_then(Value::as_str),
+        Some("caduceus.staff.receipt.v1" | "caduceus.chord.receipt.v1"));
+    let mut response = (status, Json(body)).into_response();
+    if stamped {
+        response.extensions_mut().insert(crate::shared::load_trace::PreStampedReceipt);
+    }
+    response
 }
 
 async fn execute_inline_pure_memory(
@@ -535,7 +545,7 @@ async fn execute_inline_pure_memory(
     let status = status_from_declaration(declaration, &receipt)
         .unwrap_or_else(|| crate::gate::mutation_status(&receipt));
     deed.suppress_abort_record();
-    (status, Json(body)).into_response()
+    json_door_response(status, body)
 }
 
 fn inline_witness_failure(deed: &mut DeedGuard, failure: DoorFailure) -> Response {
@@ -544,7 +554,7 @@ fn inline_witness_failure(deed: &mut DeedGuard, failure: DoorFailure) -> Respons
     let status = error.status_code();
     deed.record("refused", signal, witness.as_ref());
     let witness = witness.expect("caduceus-inline-refusal-witness-missing");
-    let mut response = (status, Json(witness)).into_response();
+    let mut response = json_door_response(status, witness);
     response.headers_mut().insert(
         axum::http::header::HeaderName::from_static("x-caduceus-refusal"),
         axum::http::HeaderValue::from_str(deed_signal(signal))
@@ -924,7 +934,7 @@ fn error_response(
     );
     receipt["stop"] = json!({"noun": noun, "verb": verb});
     receipt["command"] = json!(command);
-    (status, Json(receipt)).into_response()
+    json_door_response(status, receipt)
 }
 
 fn missing_field_response(namespace: &str, method: &Method, command: &str, field: &str) -> Response {
@@ -935,7 +945,7 @@ fn missing_field_response(namespace: &str, method: &Method, command: &str, field
         Value::Null, json!({"attempted": false, "step": "payload"}));
     receipt["stop"] = json!({"noun": noun, "verb": verb});
     receipt["command"] = json!(command);
-    (StatusCode::BAD_REQUEST, Json(receipt)).into_response()
+    json_door_response(StatusCode::BAD_REQUEST, receipt)
 }
 
 fn finish_failure(
@@ -956,7 +966,7 @@ fn routing_refusal(status: StatusCode, signal: &str, method: Method, uri: Uri) -
         json!({"doors": crate::routes::SELECTED_DISCOVERY}),
         json!({"attempted": false}),
     );
-    (status, Json(receipt)).into_response()
+    json_door_response(status, receipt)
 }
 
 pub(crate) async fn route_not_found(method: Method, uri: Uri) -> Response {
@@ -1034,7 +1044,7 @@ pub(crate) fn record_deed(
         .map(|stage| Value::String(stage.to_owned()))
         .unwrap_or(Value::Null);
     let ok = outcome == "success";
-    let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
+    super::reflect_deed(json!({
         "organ": "caduceus",
         "kind": "generic-http-door",
         "level": if ok { "info" } else { "error" },

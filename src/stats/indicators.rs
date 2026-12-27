@@ -123,7 +123,9 @@ pub(crate) fn internet_block() -> Value {
 
 pub(crate) async fn refresh_internet() -> Value {
     let role = super::INTERNET_ROLE.load(Ordering::Acquire);
-    if role != 1 && !(role == 0 && internet::is_gateway()) {
+    let local_gateway = role == 1 || (role == 0
+        && crate::gate::blocking_task("internet gateway", internet::is_gateway).await.unwrap_or(false));
+    if !local_gateway {
         store_internet(internet::pull_house().await);
     }
     internet_block()

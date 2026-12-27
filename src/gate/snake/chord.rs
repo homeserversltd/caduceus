@@ -363,8 +363,7 @@ async fn native_chord_run_steps(
             continue;
         }
 
-        let leaf_deadline = crate::routes::selected_declaration(routine_id)
-            .and_then(|source| serde_json::from_str::<Value>(source).ok())
+        let leaf_deadline = crate::gate::declared_routes::selected_route_declarations().get(routine_id)
             .and_then(|declaration| declaration.get("deadline_seconds").and_then(Value::as_u64))
             .unwrap_or(total_deadline.as_secs());
         let deadline_cap = if !is_finally && raw_step.get("receipt").and_then(Value::as_str) == Some("caduceus.chord.receipt.v1") {
@@ -499,10 +498,9 @@ async fn native_chord_run_steps(
                     .unwrap_or(Value::Null);
                 let crossing_ok = result.get("ok").and_then(Value::as_bool) == Some(true);
                 let receipt_ok = receipt.get("ok").and_then(Value::as_bool) == Some(true);
-                let stage_declaration = crate::routes::selected_declaration(&transition)
-                    .and_then(|source| serde_json::from_str::<Value>(source).ok());
+                let stage_declaration = crate::gate::declared_routes::selected_route_declarations().get(transition.as_str());
                 let expected_schema = raw_step.get("receipt").and_then(Value::as_str).map(ToOwned::to_owned)
-                    .or_else(|| stage_declaration.as_ref().and_then(|d| d.get("receipt").and_then(Value::as_str)
+                    .or_else(|| stage_declaration.and_then(|d| d.get("receipt").and_then(Value::as_str)
                         .or_else(|| d.pointer("/flags/receiptSchema").and_then(Value::as_str))).map(ToOwned::to_owned));
                 let stage_stop = raw_step.get("snake").and_then(Value::as_str);
                 let schema_ok = expected_schema.as_deref().is_none_or(|schema| {
@@ -635,11 +633,10 @@ async fn execute_owned_chord(
     let routine_id = namespace;
     // The generic door already supplies the namespace; read the same compiled
     // declaration so adding rescue does not alter its existing call boundary.
-    let declaration = crate::routes::selected_declaration(namespace)
-        .and_then(|source| serde_json::from_str::<Value>(source).ok());
-    let rescue = declaration.as_ref().and_then(|d| d.get(crate::gate::door::ARPEGGIO_RESCUE))
+    let declaration = crate::gate::declared_routes::selected_route_declarations().get(namespace);
+    let rescue = declaration.and_then(|d| d.get(crate::gate::door::ARPEGGIO_RESCUE))
         .and_then(Value::as_array).cloned().unwrap_or_default();
-    let ring = declaration.as_ref().and_then(|d| d.get(crate::gate::door::ARPEGGIO_OUROBOROS));
+    let ring = declaration.and_then(|d| d.get(crate::gate::door::ARPEGGIO_OUROBOROS));
     let ring_steps = if let Some(ring) = ring {
         let path = ring.get("observe").and_then(Value::as_str)
             .ok_or_else(|| CaduceusError::unavailable("ouroboros-observe-path-invalid"))?;

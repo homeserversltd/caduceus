@@ -73,7 +73,8 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 .await.unwrap_or_else(native_api_error))
         }
         NativeCommand::UpdateCheck => {
-            let mut value = crate::stats::run_update_check();
+            let mut value = crate::gate::blocking_task(name, crate::stats::run_update_check)
+                .await.unwrap_or_else(native_api_error);
             if let Some(object) = value.as_object_mut() {
                 if object.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
                     object.insert("outcome".into(), serde_json::json!("failed"));
@@ -82,7 +83,10 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             Ok(value)
         }
         NativeCommand::InteractableList => {
-            let (code, body) = crate::shared::harmonia::invoke("interactable_list", &[], false);
+            let (code, body) = match crate::gate::blocking_task(name, || crate::shared::harmonia::invoke("interactable_list", &[], false)).await {
+                Ok(result) => result,
+                Err(error) => return Ok(native_api_error(error)),
+            };
             let parsed = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&body);
             match (code, parsed) {
                 (0, Ok(mut object)) => {
@@ -105,8 +109,15 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 NativeCommand::InteractableUnsilence => "interactable_unsilence",
                 _ => unreachable!(),
             };
-            let (code, body) = crate::shared::harmonia::invoke(route, &[id.to_owned()], false);
-            crate::shared::harmonia_posture::refresh_now();
+            let id = id.to_owned();
+            let (code, body) = match crate::gate::blocking_task(name, move || {
+                let result = crate::shared::harmonia::invoke(route, &[id], false);
+                crate::shared::harmonia_posture::refresh_now();
+                result
+            }).await {
+                Ok(result) => result,
+                Err(error) => return Ok(native_api_error(error)),
+            };
             if matches!(act, NativeCommand::InteractableRun) {
                 let mut value = crate::shared::harmonia::invoke_body_to_json(route, code, &body);
                 if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
@@ -127,14 +138,15 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             }
         }
         NativeCommand::UpdateState => {
-            let mut value = match crate::routes::update_appliance::read_json() {
-                Ok(mut value) => {
+            let mut value = match crate::gate::blocking_task(name, crate::routes::update_appliance::read_json).await {
+                Ok(Ok(mut value)) => {
                     if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
                         value["outcome"] = serde_json::json!("not-ready");
                     }
                     value
                 }
-                Err(error) => native_read_failure(&error),
+                Ok(Err(error)) => native_read_failure(&error),
+                Err(error) => native_api_error(error),
             };
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)
@@ -172,10 +184,13 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 crate::shared::load_trace::enrich_json(&mut value);
                 return Ok(value);
             }
-            let result = crate::stats::current().and_then(|body| {
+            let result = match crate::gate::blocking_task(name, || crate::stats::current().and_then(|body| {
                 serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&body)
                     .map_err(|error| CaduceusError::bad_gateway("caduceus-stats-invalid-json").with_wire_message(error.to_string()).caused_by(error))
-            });
+            })).await {
+                Ok(result) => result,
+                Err(error) => return Ok(native_api_error(error)),
+            };
             let mut value = match result {
                 Ok(mut object) => {
                     let internet = if refresh {
@@ -193,13 +208,13 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             Ok(value)
         }
         NativeCommand::UpdateHistory => {
-            let mut value = crate::routes::leaf_update_history::history_json();
+            let mut value = crate::gate::blocking_task(name, crate::routes::leaf_update_history::history_json).await.unwrap_or_else(native_api_error);
             if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
                 value["outcome"] = serde_json::json!("log-unreadable");
             }
             Ok(value)
         }
-        NativeCommand::UpdateHeadline => Ok(update_headline()),
+        NativeCommand::UpdateHeadline => Ok(crate::gate::blocking_task(name, update_headline).await.unwrap_or_else(native_api_error)),
         _ => unreachable!(),
     }
 }

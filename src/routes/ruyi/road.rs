@@ -189,7 +189,7 @@ fn road_body(mac: &str, hostname: &str, thing: &str, entry: Value) -> Value {
 }
 
 pub(crate) async fn update_self(mac: &str) -> Result<(StatusCode, Json<Value>), Failure> {
-    let hostname = crate::shared::seat_identity::local_hostname();
+    let hostname = crate::gate::blocking_task("ruyi", crate::shared::seat_identity::local_hostname).await?;
     let (status, Json(value)) = crate::routes::update_support::update_now_route(axum::http::HeaderMap::new()).await?;
     let signal = value.get("firstMissingSignal").and_then(Value::as_str)
         .filter(|s| !s.is_empty() && *s != "none").map(str::to_owned);
@@ -274,7 +274,7 @@ pub(crate) async fn post_value_from_peer(
     let box_sync_deadline = if thing == BOX_SYNC_PUSH_ACT {
         Some(started + box_sync_budget(request.get("payload"))?)
     } else { None };
-    let identity = current_identity();
+    let identity = crate::gate::blocking_task("ruyi", current_identity).await?;
     let self_mac = identity.mac.as_deref().unwrap_or("unknown");
 
     if identity.mac.as_deref() == Some(target.as_str()) {
@@ -302,7 +302,7 @@ pub(crate) async fn post_value_from_peer(
         #[cfg(not(leaf_pid2))]
         drop(enroll_home);
         if thing == "update-now" { return update_self(self_mac).await; }
-        let hostname = crate::shared::seat_identity::local_hostname();
+        let hostname = crate::gate::blocking_task("ruyi", crate::shared::seat_identity::local_hostname).await?;
         let (status, value) = match thing.as_str() {
             "backup-drive-eject" => local_drive_act(pin).await?,
             "pin-check" => (StatusCode::OK, json!({"ok":true,"verified":true})),
@@ -435,11 +435,7 @@ pub(crate) async fn post_value_from_peer(
             "thing": deed_thing, "outcome": if signal.is_none() {"success"} else {"refused"},
             "signal": deed_signal, "duration_ms": duration_ms}
     });
-    if box_sync_deadline.is_some() {
-        let _ = crate::gate::blocking_task("ruyi", move || crate::shared::hyalos::reflect_json_with_stderr_fallback(deed)).await;
-    } else {
-        let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(deed);
-    }
+    let _ = crate::gate::blocking_task("ruyi", move || crate::shared::hyalos::reflect_json_with_stderr_fallback(deed)).await;
     Ok((StatusCode::OK, Json(road_body(self_mac, &hostname, &thing, entry))))
 }
 
@@ -483,7 +479,7 @@ pub(crate) async fn road_get(raw_target: Option<&str>, raw_thing: Option<&str>) 
         if known_self_mac.is_none() {
             answers.push(answer(self_mac, &hostname, false, Some("seat-mac-unknown".to_owned()), None));
         } else if thing == "stats" {
-            let (value, signal) = local_stats();
+            let (value, signal) = local_stats_on_worker().await;
             answers.push(answer(self_mac, &hostname, true, signal, value));
         } else if thing == "backup-drive" {
             let mac = self_mac.to_owned();

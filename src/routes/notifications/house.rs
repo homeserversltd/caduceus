@@ -23,7 +23,7 @@ fn read(relative: &str) -> Result<String, Failure> {
 }
 
 pub(super) async fn gateway_post(body: &Value) -> Option<Value> {
-    let (ip, port) = gateway::resolve()?;
+    let (ip, port) = crate::gate::blocking_task("notification gateway", gateway::resolve).await.ok().flatten()?;
     let data = serde_json::to_vec(body).ok()?;
     timeout(Duration::from_secs(3), async {
         let mut stream = TcpStream::connect((ip, port)).await.ok()?;
@@ -46,7 +46,7 @@ pub(super) async fn gateway_set_hidden(path: &str, hidden: bool) -> Option<(u16,
     if id.is_empty() || id.contains('/') || id.bytes().any(|b| b <= b' ' || b == 127) {
         return None;
     }
-    let (ip, port) = gateway::resolve()?;
+    let (ip, port) = crate::gate::blocking_task("notification gateway", gateway::resolve).await.ok().flatten()?;
     timeout(Duration::from_secs(3), async {
         let mut stream = TcpStream::connect((ip, port)).await.ok()?;
         let request = format!("POST {path} HTTP/1.0\r\nHost: {ip}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -91,7 +91,7 @@ pub(super) fn invalidate_gateway_notifications_cache() {
 pub(super) async fn gateway_notifications() -> Option<Value> {
     // Serialize misses, but never hold the synchronous cache lock over I/O.
     let _flight = NOTIFICATION_FLIGHT.lock().await;
-    let target = gateway::resolve()?;
+    let target = crate::gate::blocking_task("notification gateway", gateway::resolve).await.ok().flatten()?;
     let generation = {
         let cache = NOTIFICATION_CACHE.lock().unwrap_or_else(|error| error.into_inner());
         if let Some((cached_target, fetched_at, value)) = &cache.entry {

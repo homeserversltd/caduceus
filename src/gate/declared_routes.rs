@@ -58,7 +58,7 @@ pub(super) fn route_matches(entry: &str, method: Option<&str>, path: &str) -> bo
     }
 }
 
-fn selected_route_declarations() -> &'static HashMap<&'static str, Value> {
+pub(super) fn selected_route_declarations() -> &'static HashMap<&'static str, Value> {
     static ROUTES: OnceLock<HashMap<&'static str, Value>> = OnceLock::new();
     ROUTES.get_or_init(|| crate::routes::SELECTED_LEAF_MODULES.iter().filter_map(|name| {
         let source = crate::routes::selected_declaration(name)?;
@@ -344,7 +344,7 @@ pub(super) fn record_admission_refusal(method: &str, path: &str, signal: &str, s
     let Some(deed) = declaration.get("ledger_deed") else {
         return;
     };
-    let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(serde_json::json!({
+    super::reflect_deed(serde_json::json!({
         "organ": deed["organ"],
         "kind": "admission-refusal",
         "level": "error",

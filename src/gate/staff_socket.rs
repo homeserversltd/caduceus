@@ -254,6 +254,11 @@ pub(super) async fn serve_unix(
                     break Ok(());
                 }
             }
+            completed = connections.join_next(), if !connections.is_empty() => {
+                if let Some(Err(error)) = completed {
+                    eprintln!("caduceus-staff-connection-task-failed: {error}");
+                }
+            }
             accepted = listener.accept() => {
                 match accepted {
                     Ok((stream, _)) => {

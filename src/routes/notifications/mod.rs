@@ -38,13 +38,18 @@ fn gateway_profile() -> bool {
         && crate::shared::config::resolved_profile().ok().as_deref() == Some("homeserver")
 }
 
+async fn gateway_on_worker() -> Result<bool, Failure> {
+    crate::gate::blocking_task("notification profile", gateway_profile)
+        .await.map_err(|_| unavailable("notification-state-unavailable"))
+}
+
 // Invalidate on entry and exit: a list fetched while a forwarded mutation is
 // in flight must not remain cached after the mutation returns or is cancelled.
 struct SatelliteMutation(bool);
 
 impl SatelliteMutation {
-    fn begin() -> Self {
-        let satellite = !gateway_profile();
+    fn begin(gateway: bool) -> Self {
+        let satellite = !gateway;
         if satellite { house::invalidate_gateway_notifications_cache(); }
         Self(satellite)
     }
@@ -211,7 +216,7 @@ pub(crate) fn record_stave_failure(stave: Option<&Value>, signal: &'static str) 
 }
 
 pub(crate) async fn post_stave(stave: Value) -> Result<(), Failure> {
-    if !gateway_profile() { return Ok(()); }
+    if !gateway_on_worker().await? { return Ok(()); }
     let Some(mac) = stave["mac"].as_str().filter(|mac| !mac.is_empty()).map(str::to_ascii_lowercase) else {
         return Ok(());
     };
@@ -246,8 +251,9 @@ pub(crate) async fn post_stave(stave: Value) -> Result<(), Failure> {
     }).await.map_err(|_| unavailable("notification-state-unavailable"))?
 }
 
-fn project_update_pin_requirements(value: &mut Value) {
-    let mac = crate::routes::leaf_ruyi::current_identity().mac;
+async fn project_update_pin_requirements(value: &mut Value) {
+    let mac = crate::gate::blocking_task("notification identity", || crate::routes::leaf_ruyi::current_identity().mac)
+        .await.ok().flatten();
     let Some(rows) = value.get_mut("notifications").and_then(Value::as_array_mut) else { return; };
     for row in rows {
         if row.get("state").and_then(Value::as_str) != Some("pending") { continue; }
@@ -271,11 +277,15 @@ async fn list(headers: HeaderMap, uri: axum::http::Uri) -> (StatusCode, Json<Val
 
 pub(crate) async fn list_named(headers: HeaderMap, all: bool) -> (StatusCode, Value) {
     let Ok(_permit) = READS.try_acquire() else { return refusal(unavailable("link-up-busy")); };
-    if !gateway_profile() {
+    let gateway = match gateway_on_worker().await {
+        Ok(gateway) => gateway,
+        Err(error) => return refusal(error),
+    };
+    if !gateway {
         if all { return (StatusCode::OK, json!({"schema":SCHEMA,"notifications":[],"gateway":"history-on-homeserver"})); }
         return match house::gateway_notifications().await {
             Some(mut value) => {
-                project_update_pin_requirements(&mut value);
+                project_update_pin_requirements(&mut value).await;
                 (StatusCode::OK, json!({"schema":SCHEMA,"notifications":value["notifications"]}))
             },
             None => (StatusCode::OK, json!({"schema":SCHEMA,"notifications":[],"gateway":"unreachable"})),
@@ -285,7 +295,7 @@ pub(crate) async fn list_named(headers: HeaderMap, all: bool) -> (StatusCode, Va
     match tokio::task::spawn_blocking(move || ledger::list(all)).await {
         Ok(Ok(notifications)) => {
             let mut value = json!({"schema":SCHEMA,"notifications":notifications});
-            project_update_pin_requirements(&mut value);
+            project_update_pin_requirements(&mut value).await;
             (StatusCode::OK, value)
         },
         Ok(Err(error)) => refusal(error),
@@ -331,7 +341,7 @@ fn names(body: &Value, candidate: &Value) -> Result<Vec<String>, Failure> {
 
 fn record(id: &str, verb: &str, outcome: &Value, started: Instant) {
     let id = if id.len() <= 64 { id } else { "oversized-id" };
-    let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
+    crate::gate::reflect_deed(json!({
         "organ": "notifications", "kind": "deed", "correlation_id": id, "ok": outcome["ok"] == true,
         "message": "notification deed",
         "attributes_redacted": {"who": if verb == "post" || verb == "forward" {"lan"} else {"owner"}, "verb": verb, "target": "notification",
@@ -350,8 +360,8 @@ fn failed_binds() -> &'static std::sync::Mutex<std::collections::BTreeMap<String
     FAILED_BINDS.get_or_init(|| std::sync::Mutex::new(std::collections::BTreeMap::new()))
 }
 
-pub(crate) fn signal_child_portals() {
-    if !gateway_profile() { return; }
+pub(crate) async fn signal_child_portals() {
+    if gateway_on_worker().await != Ok(true) { return; }
     let sender = CHILD_BIND_SIGNAL.get_or_init(|| {
         let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
         tokio::spawn(async move {
@@ -395,7 +405,7 @@ pub(crate) fn signal_child_portals() {
 // the announcement, the child's registry, or Hestia membership.
 async fn bind_child_portals(child: &Value, roster: &Value, dry_run: bool, deadline: Option<Instant>) -> Result<Vec<Value>, Failure> {
     if deadline.is_some_and(|end| Instant::now() >= end) { return Err(unavailable("link-up-sweep-budget-exhausted")); }
-    if !gateway_profile() { return Ok(Vec::new()); }
+    if !gateway_on_worker().await? { return Ok(Vec::new()); }
     let ip = child["ipv4"].as_str().and_then(|v| v.parse::<std::net::Ipv4Addr>().ok())
         .ok_or_else(|| unavailable("link-up-child-address-unavailable"))?;
     let mac = child["mac"].as_str().filter(|s| !s.is_empty())
@@ -550,12 +560,16 @@ async fn mutate(
     body: Value,
     dismiss: bool,
 ) -> (StatusCode, Value) {
-    let _cache_invalidation = SatelliteMutation::begin();
+    let gateway = match gateway_on_worker().await {
+        Ok(gateway) => gateway,
+        Err(error) => return refusal(error),
+    };
+    let _cache_invalidation = SatelliteMutation::begin(gateway);
     let started = Instant::now();
     let verb = if dismiss { "dismiss" } else { "accept" };
     let deed_id = id.clone();
     let result: Result<(StatusCode, Value), Failure> = async {
-        if !gateway_profile() {
+        if !gateway {
             return Err((StatusCode::FORBIDDEN, "link-up-accept-on-homeserver"));
         }
         admin(&headers)?;
@@ -709,8 +723,12 @@ async fn mutate(
 }
 
 pub(crate) async fn accept_named(id: String, headers: HeaderMap, body: Value) -> (StatusCode, Value) {
-    let _cache_invalidation = SatelliteMutation::begin();
-    if !gateway_profile() { return refusal((StatusCode::FORBIDDEN, if id.starts_with("link-up:") { "link-up-accept-on-homeserver" } else { "notification-act-on-homeserver" })); }
+    let gateway = match gateway_on_worker().await {
+        Ok(gateway) => gateway,
+        Err(error) => return refusal(error),
+    };
+    let _cache_invalidation = SatelliteMutation::begin(gateway);
+    if !gateway { return refusal((StatusCode::FORBIDDEN, if id.starts_with("link-up:") { "link-up-accept-on-homeserver" } else { "notification-act-on-homeserver" })); }
     if let Err(error) = admin(&headers) { return refusal(error); }
     let key = id.clone();
     match tokio::task::spawn_blocking(move || ledger::get(&key)).await {
@@ -735,8 +753,12 @@ pub(crate) async fn act_named(id: String, verb: String, headers: HeaderMap, fiel
 }
 
 async fn set_hidden(id: String, hidden: bool, path: &str) -> (StatusCode, Value) {
-    let _cache_invalidation = SatelliteMutation::begin();
-    if !gateway_profile() {
+    let gateway = match gateway_on_worker().await {
+        Ok(gateway) => gateway,
+        Err(error) => return refusal(error),
+    };
+    let _cache_invalidation = SatelliteMutation::begin(gateway);
+    if !gateway {
         return match house::gateway_set_hidden(path, hidden).await {
             Some((status, value)) => (StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE), value),
             None => refusal(unavailable("notification-gateway-unreachable")),
@@ -787,12 +809,16 @@ async fn receive_post(
     peer: Option<axum::extract::ConnectInfo<crate::gate::ConnectionInfo>>,
     bytes: axum::body::Bytes,
 ) -> Response {
-    let _cache_invalidation = SatelliteMutation::begin();
+    let gateway = match gateway_on_worker().await {
+        Ok(gateway) => gateway,
+        Err((status, signal)) => return (status, Json(refusal_value(signal))).into_response(),
+    };
+    let _cache_invalidation = SatelliteMutation::begin(gateway);
     let started = Instant::now();
     let clearing = serde_json::from_slice::<Value>(&bytes).ok().is_some_and(|value| value["clear"] == true);
     let verb = if clearing { if forward { "forward-clear" } else { "clear" } } else if forward { "forward" } else { "post" };
     let result: Result<Value, Failure> = async {
-        if forward && !gateway_profile() { return Err((StatusCode::FORBIDDEN,"notification-forward-on-homeserver")); }
+        if forward && !gateway { return Err((StatusCode::FORBIDDEN,"notification-forward-on-homeserver")); }
         if bytes.len() >= 1024 { return Err((StatusCode::BAD_REQUEST,"notification-row-invalid")); }
         let mut envelope: Value = serde_json::from_slice(&bytes).map_err(|_| (StatusCode::BAD_REQUEST,"notification-row-invalid"))?;
         if clearing {
@@ -802,7 +828,7 @@ async fn receive_post(
                 .filter(|kind| matches!(*kind, "update-available" | "backup-box-missed" | "backup-pair-ask"))
                 .ok_or((StatusCode::BAD_REQUEST,"notification-clear-kind-unsupported"))?
                 .to_owned();
-            if !gateway_profile() {
+            if !gateway {
                 let mut receipt = house::gateway_post(&envelope).await.ok_or(unavailable("notification-gateway-unreachable"))?;
                 receipt["forwarded"] = json!(true);
                 return Ok(receipt);
@@ -811,7 +837,7 @@ async fn receive_post(
         }
         let row = envelope.get_mut("notification").and_then(Value::as_object_mut).ok_or((StatusCode::BAD_REQUEST,"notification-row-invalid"))?;
         for key in ["id","kind","title"] { if !row.get(key).and_then(Value::as_str).is_some_and(|s| !s.is_empty()) { return Err((StatusCode::BAD_REQUEST,"notification-row-invalid")); } }
-        if gateway_profile() && row.get("kind").and_then(Value::as_str) == Some("update") { return Err((StatusCode::GONE,"notification-kind-retired")); }
+        if gateway && row.get("kind").and_then(Value::as_str) == Some("update") { return Err((StatusCode::GONE,"notification-kind-retired")); }
         if row.get("color").is_some_and(|v| !v.is_null() && !v.as_str().is_some_and(|s| ["red","amber","blue","none"].contains(&s))) { return Err((StatusCode::BAD_REQUEST,"notification-row-invalid")); }
         let ip = peer.and_then(|p| match p.0 { crate::gate::ConnectionInfo::Tcp(addr) => match addr.ip() { std::net::IpAddr::V4(ip) => Some(ip.to_string()), _ => None }, _ => None });
         if let Some(ip) = ip {
@@ -822,23 +848,25 @@ async fn receive_post(
                 if let Some(object) = from.as_object_mut() { if !object.get("ipv4").and_then(Value::as_str).is_some() { object.insert("ipv4".into(),json!(ip)); } }
             }
         }
-        if !gateway_profile() {
+        if !gateway {
             let mut receipt = house::gateway_post(&envelope).await.ok_or(unavailable("notification-gateway-unreachable"))?;
             receipt["forwarded"] = json!(true);
             return Ok(receipt);
         }
         let repost = envelope["repost"] == true;
         let mut row = envelope["notification"].clone();
-        if let Some(ip) = row["received_from"].as_str().filter(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok_and(|address| !address.is_loopback())) {
-            let db = crate::stats::open_db().map_err(|_| unavailable("notification-state-unavailable"))?.lock().map_err(|_| unavailable("notification-state-unavailable"))?;
-            use rusqlite::OptionalExtension;
-            let roster: Option<(String, Option<String>)> = db.query_row("SELECT mac, CASE WHEN json_type(row,'$.hostname')='text' THEN json_extract(row,'$.hostname') END FROM ruyi WHERE json_extract(row,'$.ipv4')=?1 LIMIT 1",[ip],|r|Ok((r.get(0)?, r.get(1)?))).optional().map_err(|_| unavailable("notification-state-unavailable"))?;
-            if let Some((mac, hostname)) = roster { if let Some(from) = row["from"].as_object_mut() {
-                from.insert("mac".into(),json!(mac));
-                if let Some(hostname) = hostname { if !hostname.is_empty() && hostname.len() <= 63 { from.insert("hostname".into(),json!(hostname)); } }
-            } }
-        }
-        tokio::task::spawn_blocking(move || ledger::post(row,repost)).await.map_err(|_| unavailable("notification-state-unavailable"))?
+        tokio::task::spawn_blocking(move || {
+            if let Some(ip) = row["received_from"].as_str().filter(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok_and(|address| !address.is_loopback())) {
+                let db = crate::stats::open_db().map_err(|_| unavailable("notification-state-unavailable"))?.lock().map_err(|_| unavailable("notification-state-unavailable"))?;
+                use rusqlite::OptionalExtension;
+                let roster: Option<(String, Option<String>)> = db.query_row("SELECT mac, CASE WHEN json_type(row,'$.hostname')='text' THEN json_extract(row,'$.hostname') END FROM ruyi WHERE json_extract(row,'$.ipv4')=?1 LIMIT 1",[ip],|r|Ok((r.get(0)?, r.get(1)?))).optional().map_err(|_| unavailable("notification-state-unavailable"))?;
+                if let Some((mac, hostname)) = roster { if let Some(from) = row["from"].as_object_mut() {
+                    from.insert("mac".into(),json!(mac));
+                    if let Some(hostname) = hostname { if !hostname.is_empty() && hostname.len() <= 63 { from.insert("hostname".into(),json!(hostname)); } }
+                } }
+            }
+            ledger::post(row, repost)
+        }).await.map_err(|_| unavailable("notification-state-unavailable"))?
     }.await;
     match result {
         Ok(value) => { record(value["id"].as_str().unwrap_or("unknown"), verb, &value, started); Json(value).into_response() }
@@ -898,8 +926,12 @@ fn update_check_envelope_off_runtime(envelope: Value, verb: &str) -> bool {
 }
 
 async fn action(id: String, verb: String, headers: HeaderMap, body: Option<Value>) -> (StatusCode, Value) {
-    let _cache_invalidation = SatelliteMutation::begin();
-    if !gateway_profile() { return refusal((StatusCode::FORBIDDEN, if verb == "accept" && id.starts_with("link-up:") {"link-up-accept-on-homeserver"} else {"notification-act-on-homeserver"})); }
+    let gateway = match gateway_on_worker().await {
+        Ok(gateway) => gateway,
+        Err(error) => return refusal(error),
+    };
+    let _cache_invalidation = SatelliteMutation::begin(gateway);
+    if !gateway { return refusal((StatusCode::FORBIDDEN, if verb == "accept" && id.starts_with("link-up:") {"link-up-accept-on-homeserver"} else {"notification-act-on-homeserver"})); }
     if let Err(error) = admin(&headers) { return refusal(error); }
     let Ok(_permit) = MUTATIONS.try_acquire() else { return refusal(unavailable("link-up-busy")); };
     let started = Instant::now();
@@ -910,7 +942,8 @@ async fn action(id: String, verb: String, headers: HeaderMap, body: Option<Value
         if verb != "dismiss" && !row["actions"].as_array().is_some_and(|actions| actions.iter().any(|a| a["verb"] == verb)) { return Err((StatusCode::BAD_REQUEST,"notification-verb-unknown")); }
         if verb == "accept" && row["kind"] == "house-link-up" { return Err((StatusCode::BAD_REQUEST,"notification-verb-unknown")); }
         let state = if verb == "dismiss" { "dismissed".to_owned() } else {
-            if crate::shared::policy::allows_command("notify act").ok() != Some(true) { return Err((StatusCode::FORBIDDEN,"notification-staff-forbidden")); }
+            if crate::gate::blocking_task("notify act policy", || crate::shared::policy::allows_command("notify act"))
+                .await.ok().and_then(Result::ok) != Some(true) { return Err((StatusCode::FORBIDDEN,"notification-staff-forbidden")); }
             let input = json!({"id":id,"verb":verb,"fields":body.unwrap_or_else(||json!({})),"row":row});
             let staff = crate::gate::blocking_task("notify act", move || crate::gate::snake::crossing_receipt_preserving("notify/act", &input, false)).await.map_err(|_| unavailable("notification-staff-unavailable"))?;
             if staff["ok"] != true { return Ok(json!({"schema":SCHEMA,"ok":false,"id":id,"state":row["state"],"staff":staff})); }

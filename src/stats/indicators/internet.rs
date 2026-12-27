@@ -134,11 +134,14 @@ pub(super) fn is_gateway() -> bool {
 }
 
 pub(super) async fn pull_house() -> InternetObservation {
+    // Serialize seat observations with cache refreshes, but revalidate the
+    // route on a blocking worker even on a cache hit.
     let mut cache = HOUSE_CACHE.lock().await;
-    // Check the current route before accepting a cached house observation.
-    let gateway = default_gateway();
-    let seat = house_seat(&perspective());
-    let Some(seat) = seat.filter(|seat| gateway == Some(seat.0)) else {
+    let seat = crate::gate::blocking_task("internet house seat", || {
+        let gateway = default_gateway();
+        house_seat(&perspective()).filter(|seat| gateway == Some(seat.0))
+    }).await.ok().flatten();
+    let Some(seat) = seat else {
         *cache = None;
         let mut observation = tokio::task::spawn_blocking(gateway::snapshot_once)
             .await

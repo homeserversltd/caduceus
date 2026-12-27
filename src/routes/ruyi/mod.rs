@@ -652,6 +652,11 @@ fn local_stats() -> (Option<Value>, Option<String>) {
     }
 }
 
+async fn local_stats_on_worker() -> (Option<Value>, Option<String>) {
+    crate::gate::blocking_task("ruyi", local_stats).await
+        .unwrap_or_else(|_| (None, Some("unreachable".to_owned())))
+}
+
 fn normalized_mac(value: &str) -> Option<String> {
     let compact = value.trim().replace('-', ":").to_ascii_lowercase();
     let parts: Vec<_> = compact.split(':').collect();
@@ -1035,7 +1040,7 @@ pub(crate) async fn put_row(path_mac: String, mut value: Value) -> Result<(Statu
             }
             Err(_) => crate::routes::leaf_notifications::record_stave_failure(None, "notification-state-unavailable"),
         }
-        crate::routes::leaf_notifications::signal_child_portals();
+        crate::routes::leaf_notifications::signal_child_portals().await;
     }
     Ok((StatusCode::OK, Json(row)))
 }
@@ -1056,7 +1061,7 @@ pub(crate) async fn list_roster(seat: bool, include_stats: bool) -> Result<RuyiL
     if seat {
         let identity = crate::gate::blocking_task("ruyi", current_identity).await?;
         let beam = crate::routes::leaf_beam::beam_body().await?;
-        let (stats, stats_signal) = if include_stats { local_stats() } else { (None, None) };
+        let (stats, stats_signal) = if include_stats { local_stats_on_worker().await } else { (None, None) };
         return Ok(RuyiListBody {
             schema: row_schema(), ok: true, service: "caduceus",
             seat: RuyiSeat {
@@ -1228,7 +1233,7 @@ pub(crate) async fn list_roster(seat: bool, include_stats: bool) -> Result<RuyiL
         let value = match staff { RuyiStaff::Announced(row) => (row.mac.as_str(), row.hostname.as_str(), row.canonical_name.as_str(), row.ipv4.as_str(), row.ipv4_source.as_deref()), RuyiStaff::Discovered(row) => (row.mac.as_str(), row.hostname.as_str(), row.canonical_name.as_str(), row.ipv4.as_str(), Some(row.ipv4_source.as_str())) };
         (value.4 == Some("declared")).then(|| json!({"mac":value.0,"hostname":value.1,"canonical_name":value.2,"ipv4":value.3}))
     }).collect() } else { Vec::new() };
-    let (seat_stats, seat_stats_signal) = if include_stats { local_stats() } else { (None, None) };
+    let (seat_stats, seat_stats_signal) = if include_stats { local_stats_on_worker().await } else { (None, None) };
     Ok(RuyiListBody { schema: row_schema(), ok: true, service: "caduceus", seat: RuyiSeat {
         mac: identity.mac.unwrap_or_else(|| "unknown".to_owned()), hostname: local_seat_hostname.unwrap_or_else(|| "unknown".to_owned()),
         ipv4: identity.ipv4.map(|ipv4| ipv4.to_string()).unwrap_or_else(|| "unknown".to_owned()), ipv4_source: identity.ipv4_source.map(str::to_owned),
@@ -1375,7 +1380,7 @@ async fn stream_list(
     let local_seat_hostname =
         self_beam_hostname.or_else(|| local_row.map(|row| row.hostname.clone()));
     let (seat_stats, seat_stats_signal) = if include_stats {
-        local_stats()
+        local_stats_on_worker().await
     } else {
         (None, None)
     };
@@ -1640,7 +1645,7 @@ async fn stream_list(
         };
         let mut final_seat = seat;
         if include_stats {
-            let (stats, stats_signal) = local_stats();
+            let (stats, stats_signal) = local_stats_on_worker().await;
             final_seat.stats = Some(stats);
             final_seat.stats_signal = stats_signal;
         }

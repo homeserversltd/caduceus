@@ -71,6 +71,13 @@ fn envelope(ok: bool, code: &'static str) -> Value {
 /// Only an explicit boolean can disable the switch. Missing and unreadable
 /// configuration both refuse admission and project as PIN required.
 pub(crate) fn pin_mode_checked() -> Result<bool, CaduceusError> {
+    read_live_admin_config()?.pin_required()
+}
+
+// Request-local snapshot only; never retain PIN or PIN mode across requests.
+pub(crate) struct LiveAdminConfig(Value);
+
+pub(crate) fn read_live_admin_config() -> Result<LiveAdminConfig, CaduceusError> {
     let path = crate::shared::config::path(paths::APPLIANCE_CONFIG);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
@@ -86,9 +93,15 @@ pub(crate) fn pin_mode_checked() -> Result<bool, CaduceusError> {
     };
     let document: Value = serde_json::from_str(&text)
         .map_err(|error| CaduceusError::unavailable("exousia-config-unreadable").caused_by(error))?;
-    match document.pointer("/global/admin/pin_required") {
-        None => Err(CaduceusError::unavailable("caduceus-access-pin-mode-unreadable")),
-        Some(value) => value.as_bool().ok_or_else(|| CaduceusError::unavailable("exousia-config-unreadable")),
+    Ok(LiveAdminConfig(document))
+}
+
+impl LiveAdminConfig {
+    pub(crate) fn pin_required(&self) -> Result<bool, CaduceusError> {
+        match self.0.pointer("/global/admin/pin_required") {
+            None => Err(CaduceusError::unavailable("caduceus-access-pin-mode-unreadable")),
+            Some(value) => value.as_bool().ok_or_else(|| CaduceusError::unavailable("exousia-config-unreadable")),
+        }
     }
 }
 
@@ -124,23 +137,33 @@ const PIN_DEFAULT_RESET_FAILED: &str = "exousia-pin-default-reset-failed";
 
 /// Read the live PIN seat for each operation; never cache or delegate verification.
 fn configured_pin() -> Result<String, CaduceusError> {
-    pin_mode_checked()?;
-    let value = crate::shared::config::get_json("global.admin.pin")
-        .map_err(|_| CaduceusError::unavailable(PIN_NOT_PROVISIONED))?;
-    value
-        .get("value")
-        .and_then(Value::as_str)
-        .filter(|pin| !pin.is_empty() && pin.len() <= 512)
-        .map(str::to_string)
-        .ok_or_else(|| CaduceusError::unavailable(PIN_NOT_PROVISIONED))
+    let config = read_live_admin_config()?;
+    config.pin_required()?;
+    config.pin().map(str::to_owned)
 }
 
-fn pin_matches(pin: &str) -> Result<bool, CaduceusError> {
+impl LiveAdminConfig {
+    fn pin(&self) -> Result<&str, CaduceusError> {
+        // Retain the profile validity check previously made by config::get_json.
+        crate::shared::config::resolved_profile()
+            .map_err(|_| CaduceusError::unavailable(PIN_NOT_PROVISIONED))?;
+        self.0.pointer("/global/admin/pin")
+            .and_then(Value::as_str)
+            .filter(|pin| !pin.is_empty() && pin.len() <= 512)
+            .ok_or_else(|| CaduceusError::unavailable(PIN_NOT_PROVISIONED))
+    }
+
+    pub(crate) fn verify_administrative_pin(&self, pin: &str, peer: Option<&str>) -> Result<(), CaduceusError> {
+        verify_pin_with(pin, peer, || self.pin().map(str::to_owned))
+    }
+}
+
+fn pin_matches(pin: &str, configured: impl FnOnce() -> Result<String, CaduceusError>) -> Result<bool, CaduceusError> {
     if pin == crate::gate::ADMINISTRATIVE_PIN_REDACTED {
         return Err(CaduceusError::unauthorized("exousia-pin-required"));
     }
     let candidate = Sha256::digest(pin.as_bytes());
-    let configured = Sha256::digest(configured_pin()?.as_bytes());
+    let configured = Sha256::digest(configured()?.as_bytes());
     let diff = candidate.iter().zip(configured.iter()).fold(0u8, |diff, (a, b)| diff | (a ^ b));
     Ok(std::hint::black_box(diff) == 0)
 }
@@ -177,7 +200,15 @@ pub(crate) fn pin_rate_limited() -> CaduceusError {
 }
 
 pub(crate) fn pin_matches_for_peer(pin: &str, peer: Option<&str>) -> Result<bool, CaduceusError> {
-    let Some(peer) = peer else { return pin_matches(pin); };
+    pin_matches_for_peer_with(pin, peer, configured_pin)
+}
+
+fn pin_matches_for_peer_with(
+    pin: &str,
+    peer: Option<&str>,
+    configured: impl FnOnce() -> Result<String, CaduceusError>,
+) -> Result<bool, CaduceusError> {
+    let Some(peer) = peer else { return pin_matches(pin, configured); };
     static FAILURES: OnceLock<Mutex<HashMap<String, PinFailures>>> = OnceLock::new();
     let mut peers = FAILURES.get_or_init(|| Mutex::new(HashMap::new())).lock()
         .map_err(|_| CaduceusError::unavailable("exousia-pin-throttle-unavailable"))?;
@@ -186,7 +217,7 @@ pub(crate) fn pin_matches_for_peer(pin: &str, peer: Option<&str>) -> Result<bool
     if peers.get(peer).and_then(|state| state.retry_at).is_some_and(|retry_at| Instant::now() < retry_at) {
         return Err(pin_rate_limited());
     }
-    let matched = pin_matches(pin)?;
+    let matched = pin_matches(pin, configured)?;
     if matched {
         peers.remove(peer);
     } else {
@@ -201,10 +232,18 @@ pub(crate) fn pin_matches_for_peer(pin: &str, peer: Option<&str>) -> Result<bool
 }
 
 pub(crate) fn verify_administrative_pin(pin: &str, peer: Option<&str>) -> Result<(), CaduceusError> {
+    verify_pin_with(pin, peer, configured_pin)
+}
+
+fn verify_pin_with(
+    pin: &str,
+    peer: Option<&str>,
+    configured: impl FnOnce() -> Result<String, CaduceusError>,
+) -> Result<(), CaduceusError> {
     if pin.is_empty() || pin.len() > 512 {
         return Err(CaduceusError::unauthorized("exousia-pin-required"));
     }
-    if pin_matches_for_peer(pin, peer)? {
+    if pin_matches_for_peer_with(pin, peer, configured)? {
         Ok(())
     } else {
         Err(CaduceusError::unauthorized("exousia-pin-wrong"))
