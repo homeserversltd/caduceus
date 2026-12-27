@@ -218,6 +218,8 @@ pub(super) enum NativeCommand {
     ReadLogLevel,
     ReadLogPage,
     ReadLogTail,
+    #[cfg(leaf_face_badge)]
+    FaceBadge,
     #[cfg(leaf_face_meter)]
     FaceMeter,
     DoorsList,
@@ -503,6 +505,8 @@ impl NativeCommand {
             Self::ReadLogLevel => Domain::ConfigAttendanceLogs,
             Self::ReadLogPage => Domain::ConfigAttendanceLogs,
             Self::ReadLogTail => Domain::ConfigAttendanceLogs,
+            #[cfg(leaf_face_badge)]
+            Self::FaceBadge => Domain::ConfigAttendanceLogs,
             #[cfg(leaf_face_meter)]
             Self::FaceMeter => Domain::ConfigAttendanceLogs,
             Self::DoorsList => Domain::ConfigAttendanceLogs,
@@ -771,6 +775,8 @@ pub(super) fn command(name: &str) -> Option<NativeCommand> {
         "appliance/hyalos-appliance-log/read-the-appliance-log-level" => Some(NativeCommand::ReadLogLevel),
         "appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit" => Some(NativeCommand::ReadLogPage),
         "appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok" => Some(NativeCommand::ReadLogTail),
+        #[cfg(leaf_face_badge)]
+        "face_badge_read" => Some(NativeCommand::FaceBadge),
         #[cfg(leaf_face_meter)]
         "face_meter_read" => Some(NativeCommand::FaceMeter),
         "appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile" => Some(NativeCommand::DoorsList),

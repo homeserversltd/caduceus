@@ -22,6 +22,8 @@ pub mod receipts;
 pub mod release_identity;
 pub mod seat_identity;
 pub mod settings;
+#[cfg(leaf_face_badge)]
+mod face_badge_native;
 #[cfg(leaf_face_meter)]
 pub mod face_meter_native;
 pub mod primitives;
