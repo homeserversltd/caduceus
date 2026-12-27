@@ -426,7 +426,7 @@ pub fn change_pin_json(body: &Value) -> Result<Value, CaduceusError> {
             "caduceus-attendance-document-incarnation-mismatch",
         ));
     }
-    if !pin_matches(&current_pin)? {
+    if !pin_matches(&current_pin, configured_pin)? {
         return Ok(envelope(false, "exousia-pin-wrong"));
     }
     if crate::shared::config::set_json("global.admin.pin", Value::String(new_pin)).is_err() {
