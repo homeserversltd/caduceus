@@ -786,6 +786,7 @@ impl Collector {
                 SERVICES_CADENCE
             }) {
                 Ok(worker) => {
+                    unit_subscription::register_services_worker(&worker.control);
                     services_worker = Some(Arc::clone(&worker.control));
                     workers.push(worker);
                 }
@@ -908,7 +909,15 @@ impl Collector {
             .clone();
         let (tailscale_guest, tailscale_admin) = tailscale_blocks(&caches.tailscale, interfaces, &caches.services);
         let internet_guest = internet_block();
-        let services_guest = services_guest(&caches.services);
+        let services_ts = if unit_state::stats_is_online()
+            && caches.services.ts > 0
+            && caches.services.first_missing_signal.is_none()
+        {
+            now_ts()
+        } else {
+            caches.services.ts
+        };
+        let services_guest = services_guest(&caches.services, services_ts);
         let vpn_guest = json!({
             "vpnStatus": caches.vpn.vpn_status,
             "transmissionStatus": caches.vpn.transmission_status,
@@ -924,7 +933,7 @@ impl Collector {
             "ts": caches.public_ip.ts,
             "firstMissingSignal": signal_value(&caches.public_ip.first_missing_signal)
         });
-        let services_admin = services_admin(&caches.services);
+        let services_admin = services_admin(&caches.services, services_ts);
         let vpn_admin = vpn_admin(&caches.services);
         let admin = json!({
             "schema": "caduceus.appliance.stats.admin.v1",
@@ -996,7 +1005,7 @@ pub(crate) fn poke_mask(block: &str) -> Result<u32, String> {
     }
 }
 
-fn services_guest(observation: &ServicesObservation) -> Value {
+fn services_guest(observation: &ServicesObservation, ts: i64) -> Value {
     let up = observation
         .rows
         .iter()
@@ -1036,12 +1045,12 @@ fn services_guest(observation: &ServicesObservation) -> Value {
     json!({
         "rows": rows,
         "counts": {"up": up, "total": observation.rows.len()},
-        "ts": observation.ts,
+        "ts": ts,
         "firstMissingSignal": signal_value(&observation.first_missing_signal)
     })
 }
 
-fn services_admin(observation: &ServicesObservation) -> Value {
+fn services_admin(observation: &ServicesObservation, ts: i64) -> Value {
     let units = observation
         .units
         .iter()
@@ -1055,7 +1064,7 @@ fn services_admin(observation: &ServicesObservation) -> Value {
         .collect::<Vec<_>>();
     json!({
         "units": units,
-        "ts": observation.ts,
+        "ts": ts,
         "firstMissingSignal": signal_value(&observation.first_missing_signal)
     })
 }

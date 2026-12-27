@@ -1,12 +1,28 @@
 //! Independent, bounded systemd subscription for the services indicator.
-use super::unit_state;
+use super::{unit_state, WorkerControl};
 use futures_util::{FutureExt, StreamExt};
-use std::{collections::{BTreeSet, HashMap, HashSet, VecDeque}, sync::OnceLock};
+use std::{collections::{BTreeSet, HashMap, HashSet, VecDeque}, sync::{Arc, Mutex, OnceLock, Weak}};
 use tokio::sync::watch;
 use zbus::{Connection, MatchRule, Message, MessageStream, Proxy, message::Type, zvariant::{OwnedObjectPath, OwnedValue}};
 
 type Units = BTreeSet<String>;
 static WATCH: OnceLock<watch::Sender<Units>> = OnceLock::new();
+static SERVICES_WORKER: Mutex<Weak<WorkerControl>> = Mutex::new(Weak::new());
+
+pub(super) fn register_services_worker(control: &Arc<WorkerControl>) {
+    *SERVICES_WORKER.lock().unwrap_or_else(|p| p.into_inner()) = Arc::downgrade(control);
+    // The first snapshot can finish before spawn_worker returns to the caller.
+    if unit_state::stats_is_online() {
+        control.wake();
+    }
+}
+
+fn wake_services_worker() {
+    let worker = SERVICES_WORKER.lock().unwrap_or_else(|p| p.into_inner()).upgrade();
+    if let Some(worker) = worker {
+        worker.wake();
+    }
+}
 
 pub(super) fn configure(units: Units) {
     let sender = WATCH.get_or_init(|| {
@@ -42,8 +58,9 @@ async fn run(mut desired: watch::Receiver<Units>) {
             continue;
         }
         let configuration_changed = tokio::select! {
-            _ = subscribe(names) => false,
-            changed = desired.changed() => { if changed.is_err() { return; } true },
+            _ = subscribe(names.clone()) => false,
+            // A retry of the same set must not interrupt a snapshot in progress.
+            changed = desired.wait_for(|configured| *configured != names) => { if changed.is_err() { return; } true },
         };
         unit_state::stats_online(false);
         // When a connection fails, wait for the sampling worker to request a
@@ -164,23 +181,27 @@ async fn subscribe(units: Units) -> Result<(),String> {
         } else if let Some(ready) = events.next().now_or_never() {
             ready
         } else {
-            unit_state::stats_online(true);
+            if !unit_state::stats_is_online() {
+                unit_state::stats_online(true);
+                wake_services_worker();
+            }
             events.next().await
         };
         let message = match item { Some(Ok(m)) => m, Some(Err(e)) => return Err(e.to_string()), None => return Err("stats-unit-stream-closed".into()) };
         if owner_changed(&message) { return Err("systemd-owner-changed".into()); }
         if !relevant(&message,&owner,&paths,&names) { continue; }
-        match message.header().member().map(|m| m.as_str()) {
+        let changed = match message.header().member().map(|m| m.as_str()) {
             Some("Reloading") => {
                 let (active,): (bool,) = message.body().deserialize().map_err(|e|e.to_string())?;
                 if !active { resnapshot = true; refiles = true; }
+                false
             },
-            Some("UnitFilesChanged") => refiles = true,
+            Some("UnitFilesChanged") => { refiles = true; false },
             Some("UnitNew" | "UnitRemoved") => {
                 let removed = message.header().member().is_some_and(|m|m.as_str()=="UnitRemoved");
                 let (unit,_): (String,OwnedObjectPath) = message.body().deserialize().map_err(|e|e.to_string())?;
-                if removed { unit_state::update("stats",&unit,Some(Some("inactive".into())),Some(Some("dead".into())),Some(Some("unloaded".into()))); }
-                else { unit_state::update("stats",&unit,None,None,Some(Some("loaded".into()))); }
+                if removed { unit_state::update("stats",&unit,Some(Some("inactive".into())),Some(Some("dead".into())),Some(Some("unloaded".into()))) }
+                else { unit_state::update("stats",&unit,None,None,Some(Some("loaded".into()))) }
             },
             Some("PropertiesChanged") => {
                 let unit = paths.get(message.header().path().ok_or("stats-unit-path-missing")?.as_str()).ok_or("stats-unit-not-watched")?;
@@ -188,9 +209,13 @@ async fn subscribe(units: Units) -> Result<(),String> {
                 if invalid.iter().any(|v| v == "ActiveState" || v == "SubState") { resnapshot = true; continue; }
                 let active = changed.remove("ActiveState").map(|v| String::try_from(v).map(Some).map_err(|e|e.to_string())).transpose()?;
                 let sub = changed.remove("SubState").map(|v| String::try_from(v).map(Some).map_err(|e|e.to_string())).transpose()?;
-                unit_state::update("stats",unit,active,sub,None);
+                unit_state::update("stats",unit,active,sub,None)
             },
-            _ => {},
+            _ => false,
+        };
+        // While a snapshot is settling, its online transition carries these updates.
+        if changed && unit_state::stats_is_online() {
+            wake_services_worker();
         }
     }
 }

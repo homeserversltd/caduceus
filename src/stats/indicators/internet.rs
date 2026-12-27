@@ -239,10 +239,10 @@ async fn pull_house_from(host: Ipv4Addr, port: u16) -> InternetObservation {
         return unreachable();
     };
     let (status, signal) = match status {
-        "connected" if (-7..=30).contains(&now_ts().saturating_sub(ts)) => ("connected", None),
-        "connected" => ("disconnected", named_signal("caduceus-stats-internet-gateway-stale")),
+        "connected" if (-7..=30).contains(&now_ts().saturating_sub(ts)) => (Some("connected"), None),
+        "connected" => (None, named_signal("caduceus-stats-internet-gateway-stale")),
         "disconnected" => (
-            "disconnected",
+            Some("disconnected"),
             Some(block.get("firstMissingSignal")
                 .and_then(Value::as_str)
                 .filter(|signal| !signal.trim().is_empty())
@@ -253,7 +253,7 @@ async fn pull_house_from(host: Ipv4Addr, port: u16) -> InternetObservation {
     };
     InternetObservation {
         ts,
-        status: Some(status.to_owned()),
+        status: status.map(str::to_owned),
         source: Some("gateway"),
         first_missing_signal: signal,
     }
