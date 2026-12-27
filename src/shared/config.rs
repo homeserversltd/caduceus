@@ -1,5 +1,5 @@
+use crate::shared::paths;
 use crate::error::CaduceusError;
-use crate::shared::config as paths;
 use chrono::Utc;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
@@ -48,7 +48,7 @@ pub(crate) fn compiled_fire_seal() -> Value {
 }
 
 pub(crate) fn configured_safe_modules() -> BTreeSet<String> {
-    read_public_file("etc/appliance/config.json").ok()
+    read_public_file(paths::APPLIANCE_CONFIG).ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|value| value.pointer("/harmonia/safe_modules").and_then(Value::as_array).cloned())
         .unwrap_or_default().into_iter()
@@ -66,7 +66,7 @@ pub(crate) fn carapace_with_build_identity() -> Value {
 }
 
 pub(crate) fn harmonia_profile_index_path() -> Result<String, String> {
-    let text = read_public_file("etc/appliance/profile.json")
+    let text = read_public_file(paths::APPLIANCE_PROFILE)
         .map_err(|err| format!("caduceus-birth-certificate-missing: {err}"))?;
     let birth: Value = serde_json::from_str(&text)
         .map_err(|err| format!("caduceus-birth-certificate-invalid: {err}"))?;
@@ -93,11 +93,11 @@ pub(crate) fn harmonia_profile_index_path() -> Result<String, String> {
     {
         return Err("caduceus-birth-certificate-profile-invalid".to_string());
     }
-    Ok(format!("/etc/harmonia/profiles/{profile}/index.json"))
+    Ok(format!("{}/{profile}/index.json", paths::HARMONIA_PROFILES_DIR))
 }
 
 pub fn overlay_birth_profile_fields(value: &mut serde_json::Value) -> Result<(), String> {
-    let text = read_public_file("etc/appliance/profile.json")
+    let text = read_public_file(paths::APPLIANCE_PROFILE)
         .map_err(|err| format!("caduceus-birth-certificate-missing: {err}"))?;
     let birth: serde_json::Value = serde_json::from_str(&text)
         .map_err(|err| format!("caduceus-birth-certificate-invalid: {err}"))?;
@@ -164,7 +164,7 @@ pub(crate) fn hardware_for_profile() -> Option<Value> {
             .expect("compiled hardware table must be valid JSON")
     });
     let paper: Value = serde_json::from_str(
-        &fs::read_to_string(paths::path("/etc/appliance/profile.json")).ok()?,
+        &fs::read_to_string(path(paths::APPLIANCE_PROFILE)).ok()?,
     )
     .ok()?;
     let rev = paper.pointer("/hardware/rev")?.as_str()?;
@@ -203,7 +203,7 @@ pub(crate) fn hardware_for_profile() -> Option<Value> {
 
 fn resolve() -> Result<Resolved, CaduceusError> {
     let profile_file: Option<Value> =
-        fs::read_to_string(paths::path("/etc/appliance/profile.json"))
+        fs::read_to_string(path(paths::APPLIANCE_PROFILE))
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok());
     let profile = profile_file
@@ -213,12 +213,12 @@ fn resolve() -> Result<Resolved, CaduceusError> {
         .and_then(normalize)
         .ok_or_else(|| {
             CaduceusError::unavailable("caduceus-household-config-profile-unknown")
-                .with_wire_message("caduceus-household-config-profile-unknown: /etc/appliance/profile.json")
+                .with_wire_message(format!("caduceus-household-config-profile-unknown: {}", paths::APPLIANCE_PROFILE))
         })?;
-    let device_path = "/etc/appliance/config.json".to_string();
+    let device_path = paths::APPLIANCE_CONFIG.to_string();
     Ok(Resolved {
         profile,
-        fs_path: paths::path(&device_path),
+        fs_path: path(&device_path),
         device_path,
     })
 }
@@ -412,7 +412,7 @@ fn is_household_config_receipt_file(name: &str) -> bool {
 }
 
 fn remove_legacy_household_config_receipts() -> Result<(), String> {
-    let root = paths::path("/var/lib/caduceus/receipts");
+    let root = path(paths::CADUCEUS_RECEIPTS);
     let entries = match fs::read_dir(&root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -588,7 +588,7 @@ pub fn atomic_write_owned(path: &Path, bytes: &[u8], mode: u32) -> Result<(), St
         .custom_flags(libc::O_NOFOLLOW)
         .open(&temporary)
         .map_err(|error| error.to_string())?;
-    let config_path = paths::path("/etc/appliance/config.json");
+    let config_path = self::path(paths::APPLIANCE_CONFIG);
     let is_household_config = path == config_path.as_path();
     let effective_mode = if is_household_config {
         OWNED_FILE_MODE
@@ -650,7 +650,7 @@ pub fn transaction_lock() -> Result<TransactionGuard, String> {
     let directory = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW)
-        .open(paths::path("/etc/appliance"))
+        .open(path(paths::APPLIANCE_DIR))
         .map_err(|_| "caduceus-household-config-lock-unavailable".to_owned())?;
     loop {
         if unsafe { libc::flock(directory.as_raw_fd(), libc::LOCK_EX) } == 0 {

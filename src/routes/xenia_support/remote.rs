@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use super::{observation, seat, Refusal, Result};
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -149,7 +150,7 @@ fn https(url: &str, token: &str) -> Result<HttpsResponse> {
     let house_ca = std::env::var_os("CADUCEUS_CERT_DIR")
         .filter(|value| !value.is_empty())
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| crate::shared::config::path("var/lib/caduceus/certs"))
+        .unwrap_or_else(|| crate::shared::config::path(paths::CADUCEUS_CERTS))
         .join("ca.pem");
     let mut loopback = true;
     loop {

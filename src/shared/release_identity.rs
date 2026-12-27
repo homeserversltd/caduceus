@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde_json::{json, Value};
@@ -11,12 +12,12 @@ use std::os::unix::fs::OpenOptionsExt;
 const ESTATE_KEY_ID: &str = "1141623189b165d8";
 const ESTATE_PUBLIC_KEY: &str = "zxFAzOGVHpkrV2k5hRWyrnBoTX--OXbvpnK5buOZZc8";
 const BINARIES: [(&str, &str); 6] = [
-    ("caduceus", "/usr/local/bin/caduceus"),
-    ("harmonia", "/usr/local/bin/harmonia"),
+    ("caduceus", paths::CADUCEUS_BIN),
+    ("harmonia", paths::HARMONIA_BIN),
     ("keyman", "/vault/keyman/keyman"),
-    ("coronatio", "/usr/local/bin/coronatio"),
-    ("noesis", "/usr/local/bin/noesis"),
-    ("rebis", "/usr/local/bin/rebis"),
+    ("coronatio", paths::CORONATIO_BIN),
+    ("noesis", paths::NOESIS_BIN),
+    ("rebis", paths::REBIS_BIN),
 ];
 
 // The cooker preserves the signed MGLA line as `line`, not a parsed grant.

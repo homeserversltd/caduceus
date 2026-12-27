@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use super::*;
 use axum::extract::Query;
 
@@ -50,7 +51,7 @@ async fn local_drive_act(pin: &str) -> Result<(StatusCode, Value), Failure> {
     let path = "/api/v1/storage/backup/drive/eject";
     let body = DriveRequest(json!({"flags":{"exousia":{"pin":pin}}}));
     let bytes = DriveBytes(serde_json::to_vec(&body.0).map_err(|_| error(StatusCode::BAD_REQUEST, "road-act-body-invalid"))?);
-    let socket = std::env::var("CADUCEUS_STAFF_SOCKET").unwrap_or_else(|_| "/run/caduceus/staff.sock".to_owned());
+    let socket = std::env::var("CADUCEUS_STAFF_SOCKET").unwrap_or_else(|_| paths::STAFF_SOCKET.to_owned());
     let response = timeout(Duration::from_secs(60), async {
         let mut stream = UnixStream::connect(socket).await?;
         let headers = format!("POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", bytes.0.len());

@@ -535,7 +535,7 @@ fn collect_loop() {
                 }
             }
         }
-        let result = crate::routes::disk::collect_json().and_then(|mut value| {
+        let result = crate::routes::leaf_storage_disk_census::collect_json().and_then(|mut value| {
             value["observedAt"] = Value::String(
                 chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
             );

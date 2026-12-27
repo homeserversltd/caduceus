@@ -3,6 +3,7 @@
 // The registry is declarative Crown metadata. This native Rust band is its
 // only writer; `CADUCEUS_ROOT` keeps local proof on a scratch appliance root.
 
+use crate::shared::paths as appliance_paths;
 use crate::shared::config as paths;
 use crate::shared::config::atomic_write_owned;
 use serde::{Deserialize, Serialize};
@@ -11,7 +12,6 @@ use std::fs;
 use std::path::PathBuf;
 
 const SCHEMA: &str = "appliance.cartridges.v1";
-const DEVICE_PATH: &str = "/etc/appliance/cartridges.json";
 const FILE_MODE: u32 = 0o640;
 
 #[derive(Debug)]
@@ -59,7 +59,7 @@ struct Registry {
 }
 
 fn registry_path() -> PathBuf {
-    paths::path(DEVICE_PATH)
+    paths::path(appliance_paths::CARTRIDGES_REGISTRY)
 }
 
 fn empty_registry() -> Registry {

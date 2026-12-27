@@ -1,13 +1,12 @@
+use crate::shared::paths;
 use crate::shared::config;
 use serde_json::{json, Value};
 use std::fs;
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 
-const APPLIANCE_CONFIG: &str = "/etc/appliance/config.json";
 const CONFIG_MUTATION_SCHEMA: &str = "caduceus.household-config.mutation.v1";
 const AUTO_UNLOCK_CONFIG_PATH: &str = "global.mounts.vault.auto_unlock";
-const HOUSEHOLD_CONFIG_PATH: &str = "/etc/appliance/config.json";
 const GOVERNING_KEYFILE: &str = "/root/key/homeconsole-vault.key";
 const VAULT_OPEN_KEY_ABSENT_SIGNAL: &str = "agathodaimon-vault-open-key-absent";
 const VAULT_OPEN_UNLOCK_REFUSED_SIGNAL: &str = "agathodaimon-vault-unlock-refused";
@@ -86,7 +85,7 @@ fn log_internal(operation: &str, error: &str) {
 }
 
 fn config() -> Result<Value, String> {
-    let text = fs::read_to_string(root_path(APPLIANCE_CONFIG))
+    let text = fs::read_to_string(root_path(paths::APPLIANCE_CONFIG))
         .map_err(|_| "vault-config-unavailable".to_string())?;
     serde_json::from_str(&text).map_err(|_| "vault-config-invalid".to_string())
 }
@@ -249,7 +248,7 @@ fn config_mutation_accepted(receipt: &Value, operation: &str) -> bool {
     receipt.get("schema").and_then(Value::as_str) == Some(CONFIG_MUTATION_SCHEMA)
         && receipt.get("ok").and_then(Value::as_bool) == Some(true)
         && receipt.get("op").and_then(Value::as_str) == Some(operation)
-        && receipt.get("path").and_then(Value::as_str) == Some(HOUSEHOLD_CONFIG_PATH)
+        && receipt.get("path").and_then(Value::as_str) == Some(paths::APPLIANCE_CONFIG)
         && receipt
             .get("keysTouched")
             .and_then(Value::as_array)

@@ -1,4 +1,5 @@
 //! Exousia attendance, administrative route policy, and ingress admission.
+use crate::shared::paths;
 use super::connection::{is_local_connection, request_connection, ConnectionInfo};
 use super::declared_routes::{declared_http_route, intent_seat_administrative, record_admission_refusal, route_matches};
 use super::redaction::{lay_redaction_literal, redact_administrative_pin, scan_raw_carrier, ADMINISTRATIVE_PIN_REDACTED};
@@ -133,7 +134,7 @@ fn bounded_json_nofollow(path: &Path, limit: usize) -> Result<Option<Value>, Cad
 }
 
 fn administrative_profile() -> Result<String, CaduceusError> {
-    let path = crate::shared::config::path("etc/appliance/profile.json");
+    let path = crate::shared::config::path(paths::APPLIANCE_PROFILE);
     let Some(value) = bounded_json_nofollow(&path, ADMINISTRATIVE_PROFILE_MAX_BYTES)? else {
         return Ok("specula".to_string());
     };
@@ -164,9 +165,7 @@ pub(super) fn configured_administrative_routes() -> Result<Option<Vec<String>>, 
 
 fn load_configured_administrative_routes() -> Result<Option<Vec<String>>, CaduceusError> {
     let profile = administrative_profile()?;
-    let path = crate::shared::config::path(&format!(
-        "usr/local/sbin/agathodaimon/crossings/{profile}.json"
-    ));
+    let path = crate::shared::config::path(&paths::agathodaimon_crossings(&profile));
     let Some(value) = bounded_json_nofollow(&path, ADMINISTRATIVE_ROUTES_MAX_BYTES)? else {
         return Ok(None);
     };

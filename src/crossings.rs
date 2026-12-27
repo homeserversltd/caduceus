@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use crate::shared::config;
 use serde_json::Value;
 use std::ffi::CString;
@@ -79,11 +80,11 @@ fn open_nofollow(path: &Path) -> io::Result<File> {
 }
 
 fn load_once() -> Result<Loaded, String> {
-    let identity_path = config::path("etc/appliance/profile.json");
+    let identity_path = config::path(paths::APPLIANCE_PROFILE);
     let identity_raw = std::fs::read_to_string(&identity_path).map_err(|error| {
         invalid(
             "identity-unreadable",
-            "readable /etc/appliance/profile.json with a non-empty profile string",
+            &format!("readable {} with a non-empty profile string", paths::APPLIANCE_PROFILE),
             &format!("{}: {error}", identity_path.display()),
         )
     })?;
@@ -98,7 +99,7 @@ fn load_once() -> Result<Loaded, String> {
     let profile = profile_value.and_then(Value::as_str).ok_or_else(|| {
         invalid(
             "identity-profile-invalid",
-            "non-empty string in /etc/appliance/profile.json profile",
+            &format!("non-empty string in {} profile", paths::APPLIANCE_PROFILE),
             &profile_value
                 .map(Value::to_string)
                 .unwrap_or_else(|| "<missing>".to_owned()),
@@ -107,7 +108,7 @@ fn load_once() -> Result<Loaded, String> {
     if profile.is_empty() {
         return Err(invalid(
             "identity-profile-empty",
-            "non-empty string in /etc/appliance/profile.json profile",
+            &format!("non-empty string in {} profile", paths::APPLIANCE_PROFILE),
             "\"\"",
         ));
     }
@@ -120,11 +121,7 @@ fn load_once() -> Result<Loaded, String> {
     } else {
         "specula"
     };
-    let declaration_path = |id: &str| {
-        config::path(&format!(
-            "usr/local/sbin/agathodaimon/crossings/{id}.json"
-        ))
-    };
+    let declaration_path = |id: &str| config::path(&paths::agathodaimon_crossings(id));
     let mut path = declaration_path(expected_profile);
     let mut metadata = std::fs::symlink_metadata(&path);
     if expected_profile != "specula"

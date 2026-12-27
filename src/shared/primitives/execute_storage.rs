@@ -165,7 +165,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
         #[cfg(leaf_log_reflect)]
         NativeCommand::HyalosReflectAdd => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
-            match crate::gate::blocking_task("hyalos reflect", move || crate::routes::hyalos::reflect_json(payload)).await {
+            match crate::gate::blocking_task("hyalos reflect", move || crate::routes::leaf_log_write::reflect_json(payload)).await {
                 Ok(Ok(value)) => Ok(value),
                 Ok(Err(signal)) => {
                     let outcome = if matches!(signal.as_str(), "hyalos-reflection-invalid" | "hyalos-level-invalid" | "hyalos-reflection-required-field-missing") { "request-invalid" } else { "forbidden" };
@@ -177,7 +177,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
         #[cfg(leaf_log_write)]
         NativeCommand::HyalosChannelEventAdd => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
-            match crate::gate::blocking_task("hyalos append", move || crate::routes::hyalos::append_json(payload)).await {
+            match crate::gate::blocking_task("hyalos append", move || crate::routes::leaf_log_write::append_json(payload)).await {
                 Ok(Ok(value)) => Ok(value),
                 Ok(Err(signal)) => Ok(native_error(&signal, "forbidden")),
                 Err(error) => Ok(native_api_error(error)),

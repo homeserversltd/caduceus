@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use axum::extract::Path;
 use axum::http::header::CONTENT_TYPE;
 use axum::http::StatusCode;
@@ -133,7 +134,7 @@ fn registry() -> Result<&'static Registry, &'static str> {
                 "caduceus-schema-desync: frozen kernel absent");
             (*id, seat(id, (*bytes).to_owned(), declaration))
         }).collect();
-        let folder = crate::shared::config::path("opt/caduceus/source/schema");
+        let folder = crate::shared::config::path(paths::SCHEMA_DIR);
         let mut loaded = Vec::new();
         let mut absent = Vec::new();
         for id in SHARED_SEATS {

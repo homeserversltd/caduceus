@@ -1,6 +1,7 @@
 /// Canonical C2 leaf; real handler is owned by the legacy-compatible support band.
 pub const NAMESPACE: &str = "portals/deploy";
 
+use crate::shared::paths;
 use axum::{body::Body, http::{header::CONTENT_TYPE, HeaderMap, StatusCode}};
 use http_body_util::BodyExt;
 use serde::Deserialize;
@@ -114,10 +115,7 @@ fn valid_filename(filename: &str) -> bool {
 }
 
 fn spool_root() -> PathBuf {
-    std::env::var_os("CADUCEUS_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
-        .join("var/lib/caduceus/spool/file-ingress")
+    crate::shared::config::path(paths::FILE_INGRESS_SPOOL)
 }
 
 fn next_spool_path(root: &FsPath) -> Result<PathBuf, &'static str> {
@@ -178,9 +176,9 @@ pub(crate) async fn start_session(
         body.filename
     );
     let target_path = match crate::gate::blocking_task("file ingress start", move || {
-        let target_path = crate::routes::staff::file_ingress_target(&logical_target)
+        let target_path = crate::routes::gate_receipts::file_ingress_target(&logical_target)
             .map_err(|signal| (StatusCode::BAD_REQUEST, signal.to_string()))?;
-        let root = crate::routes::staff::ingress_root();
+        let root = crate::routes::gate_receipts::ingress_root();
         let relative_parent = target_path.parent()
             .and_then(|parent| parent.strip_prefix(&root).ok())
             .ok_or_else(|| (StatusCode::BAD_REQUEST, "caduceus-file-ingress-destination-invalid".to_string()))?;
@@ -445,7 +443,7 @@ pub(crate) async fn complete_session(
     drop(file);
 
     let result = tokio::task::spawn_blocking(move || {
-        crate::routes::staff::execute_spooled_file_ingress(
+        crate::routes::gate_receipts::execute_spooled_file_ingress(
             metadata,
             &spool_path,
             &target_path,

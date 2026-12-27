@@ -1,4 +1,5 @@
 //! PID-2 registration and boot-scoped state live in the stats database.
+use crate::shared::paths;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -16,7 +17,7 @@ pub(super) static ACTION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 // beside the database, outside systemd's removable RuntimeDirectory, and must
 // never be unlinked while any PID-2 process can hold it.
 fn coordination_file() -> Result<std::fs::File, String> {
-    let path = crate::shared::config::path("var/lib/caduceus/pid2.lock");
+    let path = crate::shared::config::path(paths::PID2_LOCK);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("pid2-lock-directory: {e}"))?;
     }

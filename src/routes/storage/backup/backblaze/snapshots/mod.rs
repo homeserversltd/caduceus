@@ -13,7 +13,7 @@ async fn route(axum::extract::Query(query): axum::extract::Query<std::collection
     match policy::allows_command(COMMAND) {
         Ok(true) => {
             let receipt = blocking_task(COMMAND, move || {
-                crate::routes::staff::named_actuator_json("backblaze-snapshots", metadata)
+                crate::routes::gate_receipts::named_actuator_json("backblaze-snapshots", metadata)
             }).await?.map_err(|signal| api_error_signal(COMMAND, &signal))?;
             Ok((mutation_status(&receipt), Json(receipt)))
         }

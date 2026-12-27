@@ -16,6 +16,7 @@ pub mod packages_index;
     leaf_display_projector_scan
 ))]
 pub mod pjlink;
+pub mod paths;
 pub mod policy;
 pub mod receipts;
 pub mod release_identity;

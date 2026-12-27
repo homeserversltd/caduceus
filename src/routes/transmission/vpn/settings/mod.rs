@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use axum::{
     extract::Json,
     http::StatusCode,
@@ -12,7 +13,6 @@ type ApiResponse = Result<(StatusCode, Json<Value>), ApiError>;
 
 const COMMAND: &str = "transmission vpn settings";
 const SCHEMA: &str = "caduceus.transmission.vpn.settings.v1";
-const CONFIG_PATH: &str = "/etc/appliance/config.json";
 
 fn profile_admits() -> Result<(), ApiError> {
     if crate::routes::profile_routes::ACTIVE_PROFILE != "homeserver" {
@@ -384,7 +384,7 @@ fn update_settings(
         .map_err(|_| unavailable(started, "caduceus-household-config-serialize-failed"))?;
     bytes.push(b'\n');
     if let Err(error) = crate::shared::config::atomic_write_owned(
-        &crate::shared::config::path(CONFIG_PATH),
+        &crate::shared::config::path(paths::APPLIANCE_CONFIG),
         &bytes,
         0o660,
     ) {

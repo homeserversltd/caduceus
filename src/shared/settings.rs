@@ -4,6 +4,7 @@
 //! allowlist, then delegates config-file string manipulation to the staff
 //! actuator. Legacy transient receipt paths are validated and discarded.
 
+use crate::shared::paths;
 use crate::error::CaduceusError;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -22,13 +23,12 @@ pub const FAMILIES: &[&str] = &[
     "default-apps",
     "datetime",
 ];
-const RECEIPT_ROOT: &str = "/var/lib/caduceus/receipts/";
 
 fn discard_transient_receipt(value: &Value) -> bool {
     let Some(path) = value.get("receiptPath").and_then(Value::as_str) else {
         return false;
     };
-    let Some(relative) = path.strip_prefix(RECEIPT_ROOT) else {
+    let Some(relative) = paths::receipt_relative(path) else {
         return false;
     };
     let mut components = Path::new(relative).components();
@@ -43,10 +43,10 @@ fn discard_transient_receipt(value: &Value) -> bool {
     let Some(run_id) = run_id.to_str() else {
         return false;
     };
-    if run_id.is_empty() || run_id == "latest" || path != format!("{RECEIPT_ROOT}{run_id}/run.json") {
+    if run_id.is_empty() || run_id == "latest" || path != format!("{}/{run_id}/run.json", paths::CADUCEUS_RECEIPTS) {
         return false;
     }
-    let run_directory = crate::shared::config::path(&format!("{RECEIPT_ROOT}{run_id}"));
+    let run_directory = crate::shared::config::path(&format!("{}/{run_id}", paths::CADUCEUS_RECEIPTS));
     if !std::fs::symlink_metadata(&run_directory)
         .is_ok_and(|metadata| metadata.file_type().is_dir())
     {
@@ -538,7 +538,7 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
     let binding_failed = receipt.get("schema").and_then(Value::as_str) == Some("caduceus.staff.receipt.v1")
         && !crate::routes::leaf_schema::bound(&receipt, &path);
     let receipt_path_valid = receipt.get("receiptPath").and_then(Value::as_str)
-        .and_then(|path| path.strip_prefix(RECEIPT_ROOT).map(|relative| (path, relative)))
+        .and_then(|path| paths::receipt_relative(path).map(|relative| (path, relative)))
         .is_some_and(|(path, relative)| path.ends_with("/run.json")
             && !Path::new(relative).components().any(|component| matches!(component, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))));
     let receipt_path_invalid = receipt.get("receiptPath").is_some_and(|value| !value.is_null())

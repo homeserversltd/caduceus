@@ -1,4 +1,5 @@
 //! Product state shares Caduceus's existing database; replies are never stored.
+use crate::shared::paths;
 use super::KnownProductEntry;
 use crate::{
     error::CaduceusError,
@@ -91,7 +92,7 @@ fn legacy_path() -> Result<PathBuf, CaduceusError> {
         return Ok(config::path(path));
     }
     // The retired suffix is recognized only for the one-time import, never a writer.
-    Ok(config::path("var/lib/caduceus/pjlink-known-products")
+    Ok(config::path(paths::PJLINK_LEGACY_CATALOG_STEM)
         .with_extension(["json", "l"].concat()))
 }
 

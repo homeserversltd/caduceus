@@ -647,15 +647,18 @@ fn selected_native_cli_prefixes(active_cfgs: &BTreeSet<String>) -> BTreeSet<Stri
     active
 }
 
+const PROFILES: [&str; 5] = ["homeserver", "homeconsole", "hometv", "homesi", "specula"];
+
+type Json = serde_json::Value;
+
 fn main() {
     // Profile authority is read before the canopy walk and before code generation.
     let root = caduceus_root();
     let birth_certificate = birth_certificate_path(&root);
     let explicit = env::var("CADUCEUS_PROFILE").ok();
     let requested = resolve_build_profile(explicit.as_deref(), &root);
-    let profiles = ["homeserver", "homeconsole", "hometv", "homesi", "specula"];
     assert!(
-        profiles.contains(&requested.as_str()),
+        PROFILES.contains(&requested.as_str()),
         "unknown CADUCEUS_PROFILE: {requested}"
     );
     let profile_path = format!("schema/carapace/{requested}.json");
@@ -677,6 +680,36 @@ fn main() {
     println!("cargo:rerun-if-changed=routes");
     println!("cargo:rerun-if-changed=src/routes");
 
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR must be set"));
+    emit_protocol_seat(&out_dir);
+    emit_hyalos_seats(&out_dir);
+    emit_hardware_tables(&out_dir, &requested);
+    emit_public_schemas(&out_dir);
+    emit_build_identity();
+
+    let model = load_carapace_model();
+    let features = model["features"].as_object().expect("carapace model features must be an object");
+    let feature_ids = features.keys().cloned().collect::<BTreeSet<_>>();
+    let leaf_entries = walk_json_leaves(Path::new("routes"));
+    let disabled = http_door_opt_outs(&leaf_entries);
+    let registration = |namespace: &str| http_registration(namespace, &disabled);
+    validate_chords(&leaf_entries, registration);
+    validate_leaf_declarations(&leaf_entries, &feature_ids);
+
+    let mut generated = profile_preamble(&requested, &profile_source, active_gui_face);
+    let resolved_profiles = resolve_profiles(&model, features, &leaf_entries, &mut generated);
+    check_or_write_resolved(&resolved_profiles);
+    let active = resolved_profiles.get(&requested)
+        .unwrap_or_else(|| panic!("resolved profile missing: {requested}"));
+    emit_profile_rosters(&mut generated, &feature_ids, active);
+    emit_selected_leaves(&out_dir, &leaf_entries, active, registration);
+    emit_rust_primitives(&out_dir, &leaf_entries);
+    validate_snake_shelf();
+    fs::write(out_dir.join("profile_routes.rs"), generated)
+        .expect("generated profile routes writable");
+}
+
+fn emit_protocol_seat(out_dir: &Path) {
     let source = fs::read_to_string("schema/caduceus.staff.v1.json").expect("protocol seat must be readable");
     let seat: serde_json::Value =
         serde_json::from_str(&source).expect("protocol seat must be valid JSON");
@@ -754,10 +787,11 @@ fn main() {
         .expect("protocol seat benchmark serve ordinal base must be an unsigned integer");
 
     let generated = format!("pub const SERPENTS_SHELF_PATH: &str = {serpents_shelf_path};\n         pub const BENCHMARK_FLAG_NAME: &str = {benchmark_flag_name};\n         pub const BENCHMARK_REPORT_SCHEMA: &str = {benchmark_schema};\n         pub const HYALOS_EVENT_SCHEMA: &str = {hyalos_event_schema};\n         pub const BENCHMARK_SERVE_LOCUS: &str = {benchmark_serve_locus};\n         pub const BENCHMARK_SERVE_ORDINAL_BASE: u64 = {benchmark_serve_ordinal_base};\n", serpents_shelf_path = rust_string(serpents_shelf_path), benchmark_flag_name = rust_string(benchmark_flag_name), benchmark_schema = rust_string(benchmark_schema), hyalos_event_schema = rust_string(hyalos_event_schema), benchmark_serve_locus = rust_string(benchmark_serve_locus));
-    let out_dir = env::var_os("OUT_DIR").expect("OUT_DIR must be set");
-    fs::write(Path::new(&out_dir).join("protocol_seat.rs"), generated)
+    fs::write(out_dir.join("protocol_seat.rs"), generated)
         .expect("generated protocol metadata must be writable");
+}
 
+fn emit_hyalos_seats(out_dir: &Path) {
     // Like the channel event, check identities against the canonical JSON at
     // build time. The writer reads these seats from disk, not from baked rules.
     let mut hyalos_seats = String::new();
@@ -769,9 +803,11 @@ fn main() {
         assert_eq!(seat["schema"].as_str(), Some(id), "Hyalos writer seat identity");
         hyalos_seats.push_str(&format!("const {name}: &str = {};\n", rust_string(id)));
     }
-    fs::write(Path::new(&out_dir).join("hyalos_seats.rs"), hyalos_seats)
+    fs::write(out_dir.join("hyalos_seats.rs"), hyalos_seats)
         .expect("generated Hyalos seat identities must be writable");
+}
 
+fn emit_hardware_tables(out_dir: &Path, requested: &str) {
     // The hardware registry is authored at build time and embedded in the binary.
     let mut hardware = serde_json::Map::new();
     let hardware_dir = Path::new("schema/hardware");
@@ -793,8 +829,8 @@ fn main() {
         assert!(hardware.insert(rev.to_owned(), value).is_none(), "duplicate hardware rev");
     }
     let embedded = serde_json::Value::Object(hardware).to_string();
-    let makers = hardware_makers(Path::new("schema/hardware-makers/table.json"), &profiles);
-    fs::write(Path::new(&out_dir).join("hardware_table.rs"),
+    let makers = hardware_makers(Path::new("schema/hardware-makers/table.json"), &PROFILES);
+    fs::write(out_dir.join("hardware_table.rs"),
         format!("pub const HARDWARE_TABLE_JSON: &str = {};\npub const HARDWARE_MAKERS_JSON: &str = {};\n",
             rust_string(&embedded), rust_string(&makers.to_string())))
         .expect("hardware table output must be writable");
@@ -827,10 +863,10 @@ fn main() {
     let cpu_calibration = calibration_table("processors");
     let gpu_calibration = calibration_table("gpus");
     let appliances = &makers["appliances"];
-    let appliance = appliances.get(requested.as_str()).unwrap_or(&appliances["default"]);
+    let appliance = appliances.get(requested).unwrap_or(&appliances["default"]);
     let gpu_power_enabled = appliance["gpu"] == "card";
     fs::write(
-        Path::new(&out_dir).join("power_calibration_table.rs"),
+        out_dir.join("power_calibration_table.rs"),
         format!(
             "pub const POWER_CALIBRATION_TABLE_JSON: &str = {cpu_calibration};\n\
              pub const GPU_POWER_CALIBRATION_TABLE_JSON: &str = {gpu_calibration};\n\
@@ -838,7 +874,9 @@ fn main() {
         ),
     )
     .expect("power calibration table output must be writable");
+}
 
+fn emit_public_schemas(out_dir: &Path) {
     // Public seats have one source each. Preserve their exact bytes in the binary.
     println!("cargo:rerun-if-changed=schema");
     check_intent_signal_keys(Path::new("schema/intents"));
@@ -923,9 +961,11 @@ fn main() {
         ));
     }
     embedded.push_str("];\n");
-    fs::write(Path::new(&out_dir).join("public_schema_seats.rs"), embedded)
+    fs::write(out_dir.join("public_schema_seats.rs"), embedded)
         .expect("embedded public seats writable");
+}
 
+fn emit_build_identity() {
     if let Ok(build_sha) = env::var("CADUCEUS_BUILD_SHA") {
         assert!(
             build_sha.len() == 40
@@ -956,7 +996,9 @@ fn main() {
         "cargo:rustc-env=CADUCEUS_BUILD_RUSTC_VERSION={}",
         local_rustc_version().unwrap_or_else(|| "unset".to_owned())
     );
+}
 
+fn load_carapace_model() -> Json {
     // The feature model is the sole capability authority. Defconfigs answer the
     // model; the same resolution derives code, /doors, commands, and the inspectable tree.
 
@@ -972,59 +1014,39 @@ fn main() {
         Some("caduceus.carapace.model.v1"),
         "carapace feature model schema must be caduceus.carapace.model.v1"
     );
-    let features = model
-        .get("features")
-        .and_then(serde_json::Value::as_object)
-        .expect("carapace model features must be an object");
-    let feature_ids = features.keys().cloned().collect::<BTreeSet<_>>();
-    let validate_needs = |entry: &serde_json::Value, label: &str| -> Result<(), String> {
-        for field in ["needs", "needs_any"] {
-            if field == "needs" && entry.get(field).is_none() {
-                return Err(format!("{label}:carapace-needs-missing"));
-            }
-            let Some(value) = entry.get(field) else {
-                continue;
-            };
-            let values = value
-                .as_array()
-                .ok_or_else(|| format!("{label}:carapace-{field}-invalid"))?;
-            for value in values {
-                let id = value
-                    .as_str()
-                    .ok_or_else(|| format!("{label}:carapace-{field}-invalid"))?;
-                if !feature_ids.contains(id) {
-                    return Err(format!("{label}:carapace-feature-unknown:{id}"));
-                }
-            }
-        }
-        Ok(())
-    };
+    model
+}
 
-    let leaf_entries = walk_json_leaves(Path::new("routes"));
-    let selected_leaf_entries = &leaf_entries;
-    let universal_door_opt_outs: BTreeSet<&str> = selected_leaf_entries
+#[derive(PartialEq, Eq)]
+enum HttpRegistration {
+    Handwritten,
+    Universal,
+    Disabled,
+}
+
+fn rust_leaf_path(namespace: &str) -> String {
+    format!("src/routes/{namespace}/mod.rs")
+}
+
+fn http_door_opt_outs(leaf_entries: &[Json]) -> BTreeSet<&str> {
+    leaf_entries
         .iter()
-        .filter(|entry| {
-            entry.get("http_door").and_then(serde_json::Value::as_bool) == Some(false)
-        })
-        .filter_map(|entry| entry.get("namespace").and_then(serde_json::Value::as_str))
-        .collect();
-    #[derive(PartialEq, Eq)]
-    enum HttpRegistration {
-        Handwritten,
-        Universal,
-        Disabled,
+        .filter(|entry| entry.get("http_door").and_then(Json::as_bool) == Some(false))
+        .filter_map(|entry| entry.get("namespace").and_then(Json::as_str))
+        .collect()
+}
+
+fn http_registration(namespace: &str, disabled: &BTreeSet<&str>) -> HttpRegistration {
+    if Path::new(&rust_leaf_path(namespace)).is_file() {
+        HttpRegistration::Handwritten
+    } else if disabled.contains(namespace) {
+        HttpRegistration::Disabled
+    } else {
+        HttpRegistration::Universal
     }
-    let rust_leaf_path = |namespace: &str| format!("src/routes/{namespace}/mod.rs");
-    let http_registration = |namespace: &str| {
-        if Path::new(&rust_leaf_path(namespace)).is_file() {
-            HttpRegistration::Handwritten
-        } else if universal_door_opt_outs.contains(namespace) {
-            HttpRegistration::Disabled
-        } else {
-            HttpRegistration::Universal
-        }
-    };
+}
+
+fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> HttpRegistration) {
     let chord_seat_path = "schema/caduceus.chord.v1.json";
     println!("cargo:rerun-if-changed={chord_seat_path}");
     let chord_seat: serde_json::Value = serde_json::from_str(
@@ -1060,7 +1082,7 @@ fn main() {
             _ => {}
         }
     }
-    for entry in &leaf_entries {
+    for entry in leaf_entries {
         let namespace = entry["namespace"].as_str().unwrap_or("unknown");
         let serve = entry.get("serve").and_then(serde_json::Value::as_array);
         if let Some(value) = entry.get("rescue") {
@@ -1170,8 +1192,33 @@ fn main() {
             // the complete identifiers remain in the returned chord receipt.
         }
     }
+}
+
+fn validate_leaf_declarations(leaf_entries: &[Json], feature_ids: &BTreeSet<String>) {
+    let validate_needs = |entry: &serde_json::Value, label: &str| -> Result<(), String> {
+        for field in ["needs", "needs_any"] {
+            if field == "needs" && entry.get(field).is_none() {
+                return Err(format!("{label}:carapace-needs-missing"));
+            }
+            let Some(value) = entry.get(field) else {
+                continue;
+            };
+            let values = value
+                .as_array()
+                .ok_or_else(|| format!("{label}:carapace-{field}-invalid"))?;
+            for value in values {
+                let id = value
+                    .as_str()
+                    .ok_or_else(|| format!("{label}:carapace-{field}-invalid"))?;
+                if !feature_ids.contains(id) {
+                    return Err(format!("{label}:carapace-feature-unknown:{id}"));
+                }
+            }
+        }
+        Ok(())
+    };
     let mut namespace_set = BTreeSet::new();
-    for entry in &leaf_entries {
+    for entry in leaf_entries {
         let namespace = entry
             .get("namespace")
             .and_then(serde_json::Value::as_str)
@@ -1202,18 +1249,20 @@ fn main() {
         !namespace_set.is_empty(),
         "carapace canopy contains no route namespaces"
     );
+}
 
+fn profile_preamble(requested: &str, profile_source: &str, active_gui_face: Option<&str>) -> String {
     let mut generated = String::from("pub const ACTIVE_PROFILE: &str = ");
-    generated.push_str(&rust_string(&requested));
+    generated.push_str(&rust_string(requested));
     generated.push_str(";\n");
-    match fire_seal(&requested) {
+    match fire_seal(requested) {
         Some((metadata, members)) => {
             generated.push_str(&format!("pub const WUKONG_FIRE_SEAL_JSON: Option<&str> = Some({});\n", rust_string(&metadata)));
             generated.push_str(&format!("pub const WUKONG_FIRE_SEAL_SYZYGY_MEMBERS: &[&str] = &[{}];\n", members.iter().map(|member| rust_string(member)).collect::<Vec<_>>().join(",")));
         }
         None => generated.push_str("pub const WUKONG_FIRE_SEAL_JSON: Option<&str> = None;\npub const WUKONG_FIRE_SEAL_SYZYGY_MEMBERS: &[&str] = &[];\n"),
     }
-    generated.push_str(&format!("pub const CARAPACE_JSON: &str = {};\n", rust_string(&profile_source)));
+    generated.push_str(&format!("pub const CARAPACE_JSON: &str = {};\n", rust_string(profile_source)));
     generated.push_str(&format!(
         "pub const ACTIVE_GUI_FACE: Option<&str> = {};\n",
         active_gui_face.map_or_else(|| "None".to_owned(), |face| {
@@ -1245,12 +1294,21 @@ fn main() {
             .collect::<Vec<_>>()
             .join(",")
     ));
+    generated
+}
+
+fn resolve_profiles(
+    model: &Json,
+    features: &serde_json::Map<String, Json>,
+    leaf_entries: &[Json],
+    generated: &mut String,
+) -> BTreeMap<String, ResolvedProfile> {
     let mut resolved_profiles = BTreeMap::new();
-    for profile in profiles {
+    for profile in PROFILES {
         let path = format!("schema/carapace/{profile}.json");
         println!("cargo:rerun-if-changed={path}");
         let (answers, gui_face) = defconfig_for_profile(profile);
-        let resolution = carapace::resolve(&model, &answers)
+        let resolution = carapace::resolve(model, &answers)
             .unwrap_or_else(|error| panic!("{profile}:carapace-resolution-failed:{error}"));
         let mut routes = BTreeSet::new();
         let mut commands = BTreeSet::new();
@@ -1272,7 +1330,7 @@ fn main() {
                 }
             }
         }
-        for entry in &leaf_entries {
+        for entry in leaf_entries {
             // A profile-owned namespace must stay dark even in the '*' probe.
             let profile_selected = entry.get("profiles").map_or(true, |value| {
                 value.as_array()
@@ -1319,7 +1377,7 @@ fn main() {
         let sclerites = resolution.lit.iter().cloned().collect::<Vec<_>>();
         let mut profile_model = model.clone();
         profile_model["profile"] = serde_json::Value::String(profile.to_owned());
-        let tree = carapace::render_tree(&profile_model, &resolution, &leaf_entries)
+        let tree = carapace::render_tree(&profile_model, &resolution, leaf_entries)
             .unwrap_or_else(|error| panic!("{profile}:carapace-tree-render-failed:{error}"));
         let ident = profile.replace('-', "_").to_uppercase();
         let rust_values = |values: &[String]| {
@@ -1355,7 +1413,10 @@ fn main() {
             },
         );
     }
+    resolved_profiles
+}
 
+fn check_or_write_resolved(resolved_profiles: &BTreeMap<String, ResolvedProfile>) {
     // Publish the same sorted rosters used by the generated Rust statics, plus face controls.
     let resolved_dir = Path::new("schema/carapace/resolved");
     println!("cargo:rerun-if-changed={}", resolved_dir.display());
@@ -1364,7 +1425,7 @@ fn main() {
     if write_resolved {
         fs::create_dir_all(resolved_dir).expect("resolved carapace directory writable");
     }
-    for profile in profiles {
+    for profile in PROFILES {
         let resolved = &resolved_profiles[profile];
         let path = resolved_dir.join(format!("{profile}.json"));
         let fields = [
@@ -1390,15 +1451,17 @@ fn main() {
             );
         }
     }
+}
 
+fn emit_profile_rosters(generated: &mut String, feature_ids: &BTreeSet<String>, active: &ResolvedProfile) {
     generated.push_str("pub static SCLERITES: &[&str] = &[\n");
-    for id in &feature_ids {
+    for id in feature_ids {
         generated.push_str(&format!("{},\n", rust_string(id)));
         println!("cargo:rustc-check-cfg=cfg({})", feature_cfg_ident(id));
     }
     generated.push_str("];\n");
     generated.push_str("pub fn routes_for(profile: &str) -> Option<&'static [&'static str]> { match profile {\n");
-    for profile in profiles {
+    for profile in PROFILES {
         let ident = profile.replace('-', "_").to_uppercase();
         generated.push_str(&format!(
             "    {} => Some({ident}_ROUTES),\n",
@@ -1407,7 +1470,7 @@ fn main() {
     }
     generated.push_str("    _ => None,\n} }\n");
     generated.push_str("pub fn commands_for(profile: &str) -> Option<&'static [&'static str]> { match profile {\n");
-    for profile in profiles {
+    for profile in PROFILES {
         let ident = profile.replace('-', "_").to_uppercase();
         generated.push_str(&format!(
             "    {} => Some({ident}_COMMANDS),\n",
@@ -1416,7 +1479,7 @@ fn main() {
     }
     generated.push_str("    _ => None,\n} }\n");
     generated.push_str("pub fn sclerites_for(profile: &str) -> Option<&'static [&'static str]> { match profile {\n");
-    for profile in profiles {
+    for profile in PROFILES {
         let ident = profile.replace('-', "_").to_uppercase();
         generated.push_str(&format!(
             "    {} => Some({ident}_SCLERITES),\n",
@@ -1425,7 +1488,7 @@ fn main() {
     }
     generated.push_str("    _ => None,\n} }\n");
     generated.push_str("pub fn tree_for(profile: &str) -> Option<&'static str> { match profile {\n");
-    for profile in profiles {
+    for profile in PROFILES {
         let ident = profile.replace('-', "_").to_uppercase();
         generated.push_str(&format!(
             "    {} => Some({ident}_TREE),\n",
@@ -1436,9 +1499,6 @@ fn main() {
     generated.push_str("pub fn compiled_route_leaves(profile: &str) -> Option<&'static [&'static str]> { routes_for(profile) }\n");
     generated.push_str("pub fn show_tree(profile: &str) -> i32 { match tree_for(profile) { Some(tree) => { print!(\"{tree}\"); 0 }, None => { eprintln!(\"caduceus-profile-unknown:{profile}\"); 2 } } }\n");
     generated.push_str("pub static COMMANDS: &[&str] = &[");
-    let active = resolved_profiles
-        .get(&requested)
-        .unwrap_or_else(|| panic!("resolved profile missing: {requested}"));
     generated.push_str(
         &active
             .commands
@@ -1460,13 +1520,21 @@ fn main() {
     generated.push_str("];\n");
     generated.push_str("pub fn feature_lit(feature: &str) -> bool { ACTIVE_SCLERITES.contains(&feature) }\n");
 
-    for feature in &feature_ids {
+    for feature in feature_ids {
         let cfg = feature_cfg_ident(feature);
         if active.sclerites.contains(feature) {
             println!("cargo:rustc-cfg={cfg}");
         }
     }
-    let selected = active.routes.clone();
+}
+
+fn emit_selected_leaves(
+    out_dir: &Path,
+    leaf_entries: &[Json],
+    active: &ResolvedProfile,
+    http_registration: impl Fn(&str) -> HttpRegistration,
+) {
+    let selected = &active.routes;
     // Refuse declaration-level route overlaps rather than let the gate and
     // Axum choose different policies for a dynamic generic path.
     fn route_overlap(a: &str, b: &str) -> bool {
@@ -1500,11 +1568,11 @@ fn main() {
             println!("cargo:rustc-check-cfg=cfg({cfg})");
         }
     }
-    for namespace in &selected {
+    for namespace in selected {
         println!("cargo:rustc-cfg={}", module_ident(namespace));
     }
     let mut modules = String::from("// generated by build.rs; profile-selected leaf inclusion\n");
-    for namespace in &selected {
+    for namespace in selected {
         let ident = module_ident(namespace);
         let path = rust_leaf_path(namespace);
         let registration = http_registration(namespace);
@@ -1528,14 +1596,14 @@ fn main() {
             .collect::<Vec<_>>()
             .join(",")
     ));
-    for namespace in &selected {
+    for namespace in selected {
         assert!(
             namespace.split('/').all(|component| !component.is_empty()),
             "selected namespace must be representable by namespace.split('/'): {namespace}"
         );
     }
     modules.push_str("pub fn selected_declaration(namespace: &str) -> Option<&'static str> { match namespace {\n");
-    for namespace in &selected {
+    for namespace in selected {
         let path = format!("routes/{namespace}/index.json");
         modules.push_str(&format!(
             "    {} => Some(include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/{path}\"))),\n",
@@ -1546,8 +1614,8 @@ fn main() {
     modules.push_str(
         "pub fn selected_transition(namespace: &str) -> Option<&'static str> { match namespace {\n",
     );
-    for namespace in &selected {
-        let transition = selected_leaf_entries
+    for namespace in selected {
+        let transition = leaf_entries
             .iter()
             .find(|entry| {
                 entry.get("namespace").and_then(serde_json::Value::as_str)
@@ -1588,7 +1656,7 @@ fn main() {
         }
     }
     modules.push_str("pub fn register_selected(mut router: axum::Router) -> axum::Router {\n");
-    for namespace in &selected {
+    for namespace in selected {
         match http_registration(namespace) {
             HttpRegistration::Handwritten => {
                 let ident = module_ident(namespace);
@@ -1612,8 +1680,11 @@ fn main() {
         "pub const SELECTED_NATIVE_CLI_PATHS: &[&str] = &[{}];\n",
         callable_native_cli_paths.iter().map(|path| rust_string(path)).collect::<Vec<_>>().join(",")
     ));
-    fs::write(Path::new(&out_dir).join("selected_leaves.rs"), modules)
+    fs::write(out_dir.join("selected_leaves.rs"), modules)
         .expect("generated selected leaves writable");
+}
+
+fn emit_rust_primitives(out_dir: &Path, leaf_entries: &[Json]) {
     // One registry supplies both build-time validation and runtime membership.
     let path = "schema/rust-primitives.json";
     let registry: Vec<String> = serde_json::from_str(&read_build_table(path))
@@ -1623,7 +1694,7 @@ fn main() {
         !names.is_empty() && !names.contains("") && names.len() == registry.len(),
         "{path}: primitive names must be nonempty and unique"
     );
-    for entry in &leaf_entries {
+    for entry in leaf_entries {
         for stage_group in ["serve", "rescue", "finally"] {
             if let Some(stages) = entry.get(stage_group).and_then(serde_json::Value::as_array) {
                 for step in stages {
@@ -1639,8 +1710,11 @@ fn main() {
         primitive_source.push_str(&format!("    {},\n", rust_string(name)));
     }
     primitive_source.push_str("];\n");
-    fs::write(Path::new(&out_dir).join("rust_primitives.rs"), primitive_source)
+    fs::write(out_dir.join("rust_primitives.rs"), primitive_source)
         .expect("generated Rust primitive registry writable");
+}
+
+fn validate_snake_shelf() {
     // Validate declared snake bands only when a local shelf is supplied.
     if let Ok(sbin) = env::var("CADUCEUS_SBIN_PATH") {
         let shelf = Path::new(&sbin);
@@ -1666,6 +1740,4 @@ fn main() {
     } else {
         println!("cargo:warning=CADUCEUS_SBIN_PATH absent; skipping snake shelf validation");
     }
-    fs::write(Path::new(&out_dir).join("profile_routes.rs"), generated)
-        .expect("generated profile routes writable");
 }

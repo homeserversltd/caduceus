@@ -1,4 +1,5 @@
 //! Short-lived CLI client of the running actuator's existing staff socket.
+use crate::shared::paths;
 use crate::error::CaduceusError;
 use axum::body::Bytes;
 use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
@@ -108,7 +109,7 @@ fn exchange(method: &str, path: &str, body: &[u8], timeout: Duration) -> Result<
 
 async fn exchange_http1(method: &str, path: &str, body: &[u8]) -> Result<(u16, Bytes), CaduceusError> {
     let path_socket = std::env::var_os("CADUCEUS_STAFF_SOCKET")
-        .unwrap_or_else(|| "/run/caduceus/staff.sock".into());
+        .unwrap_or_else(|| paths::STAFF_SOCKET.into());
     let stream = UnixStream::connect(path_socket)
         .await
         .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?;

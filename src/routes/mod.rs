@@ -8,8 +8,6 @@ pub(crate) mod thyrsus_support;
 include!(concat!(env!("OUT_DIR"), "/selected_leaves.rs"));
 #[cfg(leaf_network_device_annotate)]
 pub use leaf_network_device_annotate as annotate_device;
-#[cfg(leaf_portals_admit)]
-pub use crate::routes::issue_certificate as admit_portal;
 #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
 pub mod cartridges_shared;
 #[cfg(any(
@@ -130,18 +128,6 @@ pub(crate) mod memory_edition_support;
 #[cfg(any(leaf_local_ai_card, leaf_local_ai_library, leaf_local_ai_slot_brain, leaf_local_ai_slot_embed, leaf_local_ai_slot_ear))]
 pub(crate) mod memory_card_support;
 
-pub use crate::gate as serve;
-pub use cli as help;
-pub use gate_receipts as staff;
-
-#[cfg(leaf_network_device_annotate)]
-pub use annotate_device as network_notes;
-#[cfg(leaf_network_device_claim)]
-pub use claim_device_identity as network_identity;
-#[cfg(leaf_network_dns_status)]
-pub use control_resolver as dns_control;
-#[cfg(leaf_storage_disk_census)]
-pub use inspect_disks as disk;
 pub mod native_kea_read;
 #[cfg(leaf_network_devices)]
 pub(crate) mod unbound_names;
@@ -149,25 +135,6 @@ pub(crate) mod unbound_names;
 #[cfg(leaf_network_dhcp_status)]
 pub(crate) use leaf_network_dhcp_status::network_read_route;
 pub mod network_read;
-pub use network_read as network;
-#[cfg(leaf_network_bandwidth_measure)]
-pub use measure_bandwidth as speedtest;
-#[cfg(leaf_appliance_name)]
-pub use name_device as dns;
-#[cfg(leaf_network_device_pin_address)]
-pub use pin_device_address as dhcp;
-#[cfg(leaf_local_ai_query)]
-pub use query_local_ai as local_ai;
-pub use read_logs as logs;
-#[cfg(leaf_appliance_report)]
-pub use report_health as health;
-pub use report_identity as identity;
-pub use report_profile as profile;
-pub use report_sources as source_map;
-#[cfg(leaf_network_device_whitelist)]
-pub use whitelist_device as firewall;
-#[cfg(leaf_log_write)]
-pub use write_appliance_log as hyalos;
 
 // Small CLI compatibility adapters retained at the leaf boundary.
 

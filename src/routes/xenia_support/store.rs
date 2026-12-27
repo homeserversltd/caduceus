@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use super::{observation, seat, Refusal, Result, XENIA};
 use crate::shared::{config, os};
 use serde_json::{json, Value};
@@ -6,8 +7,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 
-pub const CONFIG: &str = "/etc/appliance/config.json";
-pub const REGISTER: &str = "/etc/appliance/xenia.json";
+pub const CONFIG: &str = paths::APPLIANCE_CONFIG;
+pub const REGISTER: &str = paths::XENIA_REGISTER;
 
 fn nss_refusal(error: os::NssError, component: &str, key: &str, lookup: &str, missing_name: &str) -> Refusal {
     match error {
@@ -91,13 +92,13 @@ fn ensure_process_seat(proposed: &Value, id: &str) -> Result<Option<Seat>> {
         )
     })?;
     let (uid, gid) = owner_ids(owner)?;
-    let root = config::path("/var/lib/xenia");
+    let root = config::path(paths::XENIA_STATE_DIR);
     match fs::symlink_metadata(&root) {
         Ok(metadata) if metadata.file_type().is_dir() => {}
         Ok(_) => {
             return Err(Refusal::new(
                 "transaction",
-                "/var/lib/xenia",
+                paths::XENIA_STATE_DIR,
                 "seat-root-absent",
                 "Create the real directory /var/lib/xenia before admitting process guests.",
             ))
@@ -105,7 +106,7 @@ fn ensure_process_seat(proposed: &Value, id: &str) -> Result<Option<Seat>> {
         Err(error) if error.kind() == ErrorKind::NotFound => {
             return Err(Refusal::new(
                 "transaction",
-                "/var/lib/xenia",
+                paths::XENIA_STATE_DIR,
                 "seat-root-absent",
                 "Create the real directory /var/lib/xenia before admitting process guests.",
             ))
@@ -113,13 +114,13 @@ fn ensure_process_seat(proposed: &Value, id: &str) -> Result<Option<Seat>> {
         Err(error) => {
             return Err(observation(
                 "transaction",
-                "/var/lib/xenia",
+                paths::XENIA_STATE_DIR,
                 error.to_string(),
             ))
         }
     };
 
-    let device_path = format!("/var/lib/xenia/{id}");
+    let device_path = format!("{}/{id}", paths::XENIA_STATE_DIR);
     let path = config::path(&device_path);
     let existed_before = match fs::symlink_metadata(&path) {
         Ok(metadata) if metadata.file_type().is_dir() => true,

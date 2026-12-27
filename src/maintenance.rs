@@ -1,5 +1,6 @@
 //! Native maintenance for expired Hyalos deeds.
 
+use crate::shared::paths;
 use crate::shared::hyalos;
 use std::fs;
 use std::io::ErrorKind;
@@ -80,8 +81,8 @@ fn remove_remainder_tree(path: &Path) -> bool {
 
 fn remove_remainders() {
     // Remainders: /var/lib/caduceus/backups and receipts/log-maintenance-<n>-<n>.json.
-    let mut failed = remove_remainder_tree(&crate::shared::config::path("/var/lib/caduceus/backups"));
-    match fs::read_dir(crate::shared::config::path("/var/lib/caduceus/receipts")) {
+    let mut failed = remove_remainder_tree(&crate::shared::config::path(paths::CADUCEUS_BACKUPS));
+    match fs::read_dir(crate::shared::config::path(paths::CADUCEUS_RECEIPTS)) {
         Ok(entries) => {
             for entry in entries {
                 let entry = match entry {

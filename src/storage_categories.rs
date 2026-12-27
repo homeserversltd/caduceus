@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use chrono::Utc;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -169,28 +170,28 @@ fn categories() -> Vec<(
             "aiModels",
             "ai-installed-models-3",
             "Installed Models",
-            "/var/lib/arcadia/model-library/models",
+            paths::ARCADIA_MODELS,
             "installed-models",
         ),
         (
             "aiModels",
             "ai-downloads",
             "Downloads",
-            "/var/lib/arcadia/model-downloads",
+            paths::ARCADIA_DOWNLOADS,
             "downloads",
         ),
         (
             "aiModels",
             "ai-partial-downloads",
             "Partial Downloads",
-            "/var/lib/arcadia/model-downloads/partial",
+            paths::ARCADIA_PARTIAL_DOWNLOADS,
             "partial-downloads",
         ),
         (
             "aiModels",
             "ai-catalog-cache",
             "Catalog Cache",
-            "/var/lib/arcadia/model-catalog",
+            paths::ARCADIA_CATALOG,
             "catalog-cache",
         ),
         (
@@ -204,22 +205,22 @@ fn categories() -> Vec<(
             "updates",
             "updates-1",
             "Update Cache",
-            "/var/lib/harmonia/cache",
+            paths::HARMONIA_CACHE,
             "cache",
         ),
         (
             "updates",
             "updates-2",
             "Update Cache",
-            "/var/lib/harmonia/artifacts",
+            paths::HARMONIA_ARTIFACTS,
             "cache",
         ),
-        ("logs", "logs-0", "Logs", "/var/log/appliance", "logs"),
+        ("logs", "logs-0", "Logs", paths::APPLIANCE_LOGS, "logs"),
         (
             "logs",
             "logs-2",
             "Logs",
-            "/var/lib/harmonia/receipts",
+            paths::HARMONIA_RECEIPTS,
             "logs",
         ),
         ("temporary", "temporary-0", "Temporary", "/tmp", "temporary"),
@@ -321,7 +322,7 @@ fn run_id() -> String {
     )
 }
 fn state_path() -> PathBuf {
-    crate::shared::config::path("var/lib/caduceus/state/storage-categories.json")
+    crate::shared::config::path(paths::STORAGE_CATEGORIES_STATE)
 }
 
 fn is_storage_run_id(value: &str) -> bool {
@@ -343,7 +344,7 @@ fn is_storage_run_id(value: &str) -> bool {
 }
 
 fn remove_legacy_run_directories() -> Result<(), String> {
-    let root = crate::shared::config::path("var/lib/caduceus/receipts");
+    let root = crate::shared::config::path(paths::CADUCEUS_RECEIPTS);
     let entries = match fs::read_dir(&root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
@@ -411,9 +412,9 @@ fn write_json(path: &Path, value: &Value) -> Result<(), String> {
 }
 fn manifest_matches() -> (Option<String>, Vec<String>) {
     let candidates = [
-        "/var/lib/homeconsole-sync/manifest.json",
-        "/var/lib/arch-game-sync/manifest.json",
-        "/var/lib/harmonia/state/homeconsole-sync-manifest.json",
+        paths::HOMECONSOLE_SYNC_MANIFEST,
+        paths::ARCH_GAME_SYNC_MANIFEST,
+        paths::HARMONIA_SYNC_MANIFEST,
     ];
     for candidate in candidates {
         let path = crate::shared::config::path(candidate);

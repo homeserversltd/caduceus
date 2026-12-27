@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use super::{observation, observe, remote, seat, store, Refusal, Result, VERDICT, XENIA};
 use crate::shared::policy;
 use serde_json::{json, Value};
@@ -282,7 +283,7 @@ fn inside(path: &str, root: &str) -> bool {
 }
 
 fn check_permissions(id: &str) -> Result<()> {
-    let seat_root = format!("/var/lib/xenia/{id}");
+    let seat_root = format!("{}/{id}", paths::XENIA_STATE_DIR);
     let path = crate::shared::config::path(&format!("{seat_root}/permissions/xenia"));
     let metadata = match fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
@@ -422,8 +423,8 @@ fn install(manifest: &Value, id: &str) -> Result<()> {
             Err(refuse("G", "install", "iframe-install-forbidden"))
         };
     }
-    let process = format!("/var/lib/xenia/{id}/");
-    let static_root = format!("/var/lib/coronatio/tabs/{id}/");
+    let process = format!("{}/{id}/", paths::XENIA_STATE_DIR);
+    let static_root = format!("{}/{id}/", paths::CORONATIO_TABS_DIR);
     if let Some(bin) = install["bin"].as_str() {
         if kind != "cartridge-process"
             || !inside(bin, &process)
@@ -547,7 +548,7 @@ fn static_claim(entry: &Value, id: &str) -> Option<String> {
             .trim_end_matches('/')
             .into()
     } else {
-        format!("/var/lib/coronatio/tabs/{id}/{dir}")
+        format!("{}/{id}/{dir}", paths::CORONATIO_TABS_DIR)
             .trim_end_matches('/')
             .into()
     })

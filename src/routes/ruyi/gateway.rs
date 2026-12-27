@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use serde_json::Value;
 use std::{fs, io::Read, net::Ipv4Addr};
 use tokio::{
@@ -39,7 +40,7 @@ pub(crate) fn resolve() -> Option<(Ipv4Addr, u16)> {
         })
         .min_by_key(|(metric, _)| *metric)?
         .1;
-    let perspective: Value = read("etc/appliance/ruyi.json")
+    let perspective: Value = read(paths::RUYI_PERSPECTIVE)
         .and_then(|text| serde_json::from_str(&text).ok())
         .filter(|value: &Value| value["schema"] == "harmonia.ruyi-perspective.v1")
         .unwrap_or(Value::Null);
@@ -52,7 +53,7 @@ pub(crate) fn resolve() -> Option<(Ipv4Addr, u16)> {
         .then(|| seat["caduceus_port"].as_u64())
         .flatten()
         .or_else(|| {
-            read("etc/appliance/config.json")
+            read(paths::APPLIANCE_CONFIG)
                 .and_then(|text| serde_json::from_str::<Value>(&text).ok())
                 .and_then(|value| value.pointer("/caduceus/seat_port").and_then(Value::as_u64))
         })

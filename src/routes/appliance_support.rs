@@ -2,7 +2,7 @@ use crate::gate::{
     api_error, api_error_signal, document_attendance_admits, mutation_status, roster_allows,
     ApiErrorBody,
 };
-use crate::routes::staff;
+use crate::routes::gate_receipts;
 use crate::shared::policy;
 use axum::{
     extract::{Json, Path},
@@ -30,7 +30,7 @@ async fn registered_service_action_route(
         && policy::allows_command("staff intent").unwrap_or(false);
     if allowed {
         let result = crate::gate::blocking_task("staff intent", move || {
-            staff::execute_registered_service(&service, action)
+            gate_receipts::execute_registered_service(&service, action)
         })
         .await?;
         result

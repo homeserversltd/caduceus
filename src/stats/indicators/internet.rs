@@ -1,4 +1,5 @@
 //! Gateway subscription and explicitly requested satellite relay.
+use crate::shared::paths;
 use super::{named_signal, now_ts, InternetObservation};
 use crate::routes::leaf_schema;
 use crate::shared::{config, seat_identity};
@@ -61,7 +62,7 @@ fn default_gateway() -> Option<Ipv4Addr> {
 }
 
 fn readable_perspective() -> Option<Value> {
-    read_text("etc/appliance/ruyi.json")
+    read_text(paths::RUYI_PERSPECTIVE)
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .filter(|value| value["schema"] == "harmonia.ruyi-perspective.v1")
 }

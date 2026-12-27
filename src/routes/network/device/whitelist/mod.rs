@@ -49,7 +49,7 @@ pub fn command_json(intent: Value) -> Result<Value, Value> {
 }
 
 #[cfg(carapace_feature_firewall)]
-use crate::routes::firewall;
+use crate::routes::leaf_network_device_whitelist;
 #[cfg(carapace_feature_firewall)]
 use crate::shared::policy;
 #[cfg(carapace_feature_firewall)]
@@ -113,7 +113,7 @@ async fn firewall_invoke_http(
     intent: Value,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let observed = intent.get("action").and_then(Value::as_str) == Some("observed");
-    let result = crate::gate::blocking_task(command, move || firewall::invoke(intent))
+    let result = crate::gate::blocking_task(command, move || leaf_network_device_whitelist::invoke(intent))
         .await
         .map_err(|(status, Json(body))| (status, Json(serde_json::json!(body))))?;
     result

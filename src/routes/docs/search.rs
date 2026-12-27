@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use super::{hidden_for_profile, open_document, read_document, valid_page_path};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -65,7 +66,7 @@ fn active_sku(profile: &str) -> Option<&'static str> {
     base_sku(profile).or_else(|| {
         // The config resolver can collapse lab aliases to specula. Recover their
         // SKU for ranking only; scope and read URLs still use the resolved profile.
-        let text = fs::read_to_string(crate::shared::config::path("/etc/appliance/profile.json")).ok()?;
+        let text = fs::read_to_string(crate::shared::config::path(paths::APPLIANCE_PROFILE)).ok()?;
         let paper: serde_json::Value = serde_json::from_str(&text).ok()?;
         base_sku(&paper.get("profile")?.as_str()?.to_ascii_lowercase())
     })
@@ -158,7 +159,7 @@ fn links(doc: &Document) -> Vec<(bool, String, String)> {
 }
 
 pub(super) fn search(query: String, scope: String, limit: usize) -> Response {
-    let root = match OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC).open(crate::shared::config::path("opt/docs/docs")) {
+    let root = match OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC).open(crate::shared::config::path(paths::DOCS_DIR)) {
         Ok(root) => root,
         Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"ok":false,"firstMissingSignal":"caduceus-docs-root-unavailable"}))).into_response(),
     };
@@ -209,7 +210,7 @@ pub(super) fn search(query: String, scope: String, limit: usize) -> Response {
     }
     let hits: Vec<_> = docs.iter().map(|doc| {
         let suffix = if doc.appliance != "shared" && doc.appliance != profile { "?scope=all" } else { "" };
-        json!({"path":doc.path,"title":doc.title,"appliance":doc.appliance,"summary":summary(&doc.text),"read_url":format!("/api/v1/docs/{}{suffix}", doc.path),"disk_path":format!("/opt/docs/docs/{}",doc.path),"has_assistant_box":doc.text.contains("For the assistant")})
+        json!({"path":doc.path,"title":doc.title,"appliance":doc.appliance,"summary":summary(&doc.text),"read_url":format!("/api/v1/docs/{}{suffix}", doc.path),"disk_path":format!("{}/{}", paths::DOCS_DIR, doc.path),"has_assistant_box":doc.text.contains("For the assistant")})
     }).collect();
     Json(json!({"schema":"caduceus.docs.search.v1","ok":true,"query":query,"scope":scope,"hits":hits,"doors":doors})).into_response()
 }

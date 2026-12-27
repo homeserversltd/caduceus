@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use crate::shared::config;
 use chrono::{TimeZone, Utc};
 use serde::{Deserialize, Serialize};
@@ -7,7 +8,7 @@ use std::time::Instant;
 
 mod store;
 pub(crate) use store::{
-    body_level, prepare_existing, prune_expired, read_harmonia_runs, read_page, LogFilters, DB_PATH,
+    body_level, prepare_existing, prune_expired, read_harmonia_runs, read_page, LogFilters,
 };
 use store::{Disposition, OfferMode};
 
@@ -632,7 +633,7 @@ pub fn reflect_json(input: Value) -> Result<Value, String> {
     Ok(json!({
         "schema": "caduceus.hyalos.reflect.v1",
         "ok": true,
-        "channelPath": config::path(DB_PATH),
+        "channelPath": config::path(paths::HYALOS_DB),
         "stored": stored,
         "event": event,
         "firstMissingSignal": "none"
@@ -654,7 +655,7 @@ pub fn project_json(input: Value) -> Result<Value, String> {
     Ok(json!({
         "schema": "caduceus.hyalos.reflect.v1",
         "ok": true,
-        "channelPath": config::path(DB_PATH),
+        "channelPath": config::path(paths::HYALOS_DB),
         "event": event,
         "firstMissingSignal": "none"
     }))
@@ -679,7 +680,7 @@ pub fn append_json(input: Value) -> Result<Value, String> {
     Ok(json!({
         "schema": "caduceus.hyalos.append.v1",
         "ok": true,
-        "channelPath": config::path(DB_PATH),
+        "channelPath": config::path(paths::HYALOS_DB),
         "stored": stored,
         "event": event,
         "firstMissingSignal": "none"
@@ -1021,7 +1022,7 @@ fn tail_json_inner(filters: TailFilters) -> Result<Value, String> {
     Ok(json!({
         "schema": "caduceus.hyalos.tail.v1",
         "ok": true,
-        "channelPath": config::path(DB_PATH),
+        "channelPath": config::path(paths::HYALOS_DB),
         "count": events.len(),
         "filters": filters,
         "events": events,

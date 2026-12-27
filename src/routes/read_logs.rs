@@ -1,7 +1,7 @@
-use crate::shared::hyalos::{self, LogFilters, DB_PATH};
+use crate::shared::hyalos::{self, LogFilters};
 use serde_json::{json, Value};
 
-pub const LOG_PATH: &str = DB_PATH;
+pub use crate::shared::paths::HYALOS_DB as LOG_PATH;
 pub const DEFAULT_LIMIT: usize = 1000;
 pub const MAX_LIMIT: usize = 5000;
 const SCHEMA: &str = "caduceus.appliance.logs.read.v1";

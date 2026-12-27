@@ -1,10 +1,7 @@
+use crate::shared::paths;
 use crate::shared::{config, harmonia, receipts};
 use serde_json::{json, Value};
 use std::path::Path;
-
-const LLAMA_SERVER_BIN: &str = "/usr/local/bin/llama-server";
-const LLAMA_CLI_BIN: &str = "/usr/local/bin/llama-cli";
-const DEFAULT_RUNTIME_RECEIPT: &str = "/var/lib/harmonia/receipts/local-ai-runtime-latest/run.json";
 
 fn runtime_receipt_path() -> String {
     harmonia::load_profile_value()
@@ -17,7 +14,7 @@ fn runtime_receipt_path() -> String {
                 .and_then(Value::as_str)
                 .map(str::to_string)
         })
-        .unwrap_or_else(|| DEFAULT_RUNTIME_RECEIPT.to_string())
+        .unwrap_or_else(|| paths::LOCAL_AI_RUNTIME_RECEIPT.to_string())
 }
 
 fn binary_present(path: &str) -> bool {
@@ -27,8 +24,8 @@ fn binary_present(path: &str) -> bool {
 pub fn runtime_status_json() -> Result<Value, String> {
     let route_ok = harmonia::route("update_module").is_ok()
         || harmonia::route("local_ai_update_now").is_ok();
-    let server_present = binary_present(LLAMA_SERVER_BIN);
-    let cli_present = binary_present(LLAMA_CLI_BIN);
+    let server_present = binary_present(paths::LLAMA_SERVER_BIN);
+    let cli_present = binary_present(paths::LLAMA_CLI_BIN);
     let receipt_path = runtime_receipt_path();
     let receipt = config::read_file_at(&receipt_path).ok();
     let receipt_ok = receipt

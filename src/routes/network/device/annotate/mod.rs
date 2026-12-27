@@ -4,6 +4,7 @@
 // configuration surface. The public mapping is MAC-keyed and contains only
 // ordinary note text.
 
+use crate::shared::paths as appliance_paths;
 use crate::shared::config;
 use crate::shared::config as paths;
 use serde_json::{json, Map, Value};
@@ -12,7 +13,6 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::{Mutex, OnceLock};
 
-const STATE_PATH: &str = "var/lib/caduceus/state.json";
 const NOTES_KEY: &str = "networkNotes";
 const MAX_NOTE_BYTES: usize = 4096;
 const STATE_FILE_MODE: u32 = 0o640;
@@ -46,7 +46,7 @@ fn validate_note(note: &str) -> Result<(), String> {
 }
 
 fn read_state() -> Result<Value, String> {
-    let path = paths::path(STATE_PATH);
+    let path = paths::path(appliance_paths::CADUCEUS_STATE);
     if !path.exists() {
         return Ok(Value::Object(Map::new()));
     }
@@ -111,7 +111,7 @@ pub fn write_json(mac: &str, note: &str) -> Result<Value, String> {
     );
     let bytes = serde_json::to_vec_pretty(&state)
         .map_err(|_| "caduceus-network-notes-state-render-failed".to_string())?;
-    let path = paths::path(STATE_PATH);
+    let path = paths::path(appliance_paths::CADUCEUS_STATE);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|_| "caduceus-network-notes-state-write-failed".to_string())?;

@@ -2,7 +2,7 @@
 use serde_json::Value;
 
 pub fn command_json(metadata: Value) -> Result<Value, String> {
-    crate::routes::staff::wake_stop_json(metadata)
+    crate::routes::gate_receipts::wake_stop_json(metadata)
 }
 
 pub fn command(metadata: Value) -> i32 {

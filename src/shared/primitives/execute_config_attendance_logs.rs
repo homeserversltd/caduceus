@@ -184,8 +184,8 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             let filters = crate::shared::hyalos::LogFilters {
                 kind: string("kind"), organ: string("organ"), verb: string("verb"), level, since: string("since"),
             };
-            let mut value = crate::routes::logs::read_filtered(number("offset", 0), number("limit", crate::routes::logs::DEFAULT_LIMIT), filters);
-            if crate::routes::logs::is_failure(&value) { value["outcome"] = serde_json::json!("failed"); }
+            let mut value = crate::routes::read_logs::read_filtered(number("offset", 0), number("limit", crate::routes::read_logs::DEFAULT_LIMIT), filters);
+            if crate::routes::read_logs::is_failure(&value) { value["outcome"] = serde_json::json!("failed"); }
             Ok(value)
         }
         NativeCommand::ReadLogTail => {
@@ -199,7 +199,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 level: field("level").and_then(|v| v.as_str().map(str::to_owned).or_else(|| v.as_i64().map(|n| n.to_string())).or_else(|| v.as_u64().map(|n| n.to_string()))),
                 ok: field("ok").and_then(|v| v.as_bool().or_else(|| v.as_str().and_then(|s| s.parse::<bool>().ok()))),
             };
-            match crate::routes::hyalos::tail_json(filters) {
+            match crate::routes::leaf_log_write::tail_json(filters) {
                 Ok(value) => Ok(value),
                 Err(signal) => {
                     let outcome = if matches!(signal.as_str(), "hyalos-tail-level-invalid" | "hyalos-tail-world-unavailable") { "request-invalid" } else { "failed" };

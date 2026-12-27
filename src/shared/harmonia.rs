@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use crate::shared::config;
 use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions};
@@ -9,7 +10,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-pub const DEFAULT_HARMONIA_BIN: &str = "/usr/local/bin/harmonia";
+pub const DEFAULT_HARMONIA_BIN: &str = paths::HARMONIA_BIN;
 const HARMONIA_PRESS_BAND: &str = "appliance/harmonia-press";
 const HARMONIA_UPDATE_NOW_BAND: &str =
     "appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now";
@@ -98,8 +99,6 @@ pub fn build_argv(route: &Value, rest: &[String]) -> Result<Vec<String>, String>
     Ok(argv)
 }
 
-const HARMONIA_TRANSCRIPT_DIR: &str = "var/lib/caduceus/harmonia-transcripts";
-
 struct InvocationOutput {
     stdout: String,
     stderr: String,
@@ -108,7 +107,7 @@ struct InvocationOutput {
 }
 
 fn create_transcripts() -> io::Result<(String, File, File)> {
-    let directory = config::path(HARMONIA_TRANSCRIPT_DIR);
+    let directory = config::path(paths::HARMONIA_TRANSCRIPTS);
     fs::create_dir_all(&directory)?;
 
     for _ in 0..3 {
@@ -257,7 +256,7 @@ fn invoke_in_transient_service(
     // A signal-terminated systemd-run can wake the still-alive waiter before the
     // detached child finishes; don't unlink incomplete streams.
     if completion.is_some() || manager_status.code().is_some() {
-        let transcript_directory = config::path(HARMONIA_TRANSCRIPT_DIR);
+        let transcript_directory = config::path(paths::HARMONIA_TRANSCRIPTS);
         for stream in ["stdout", "stderr"] {
             let filename = format!("{invocation_id}.{stream}");
             if let Err(error) = fs::remove_file(transcript_directory.join(&filename)) {
@@ -479,8 +478,6 @@ pub(crate) fn invoke_update_module_with_intent(
     invoke_with_args("update_module", &args, intent_id)
 }
 
-const HARMONIA_ENGINE_LOCK: &str = "var/lib/harmonia/engine-run.lock";
-const UPDATE_NOW_HANDOFF_LOCK: &str = "run/caduceus/harmonia-update-now-launch.lock";
 const UPDATE_NOW_HISTORY: &str = "/api/v1/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry";
 const UPDATE_NOW_HANDOFF_WAIT: Duration = Duration::from_millis(1_000);
 const UPDATE_NOW_START_WAIT: Duration = Duration::from_millis(1_800);
@@ -496,7 +493,7 @@ pub(crate) enum EngineLockObservation {
 }
 
 pub(crate) fn live_harmonia_engine_pid() -> Result<EngineLockObservation, &'static str> {
-    let path = config::path(HARMONIA_ENGINE_LOCK);
+    let path = config::path(paths::HARMONIA_ENGINE_LOCK);
     let mut options = OpenOptions::new();
     options
         .read(true)
@@ -615,7 +612,7 @@ fn try_update_now_handoff_lock() -> Result<Option<File>, &'static str> {
         .mode(0o600)
         .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW);
     let file = options
-        .open(config::path(UPDATE_NOW_HANDOFF_LOCK))
+        .open(config::path(paths::HARMONIA_UPDATE_HANDOFF_LOCK))
         .map_err(|_| "caduceus-update-handoff-lock-unavailable")?;
     if !file
         .metadata()

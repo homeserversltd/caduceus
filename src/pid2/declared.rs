@@ -1,4 +1,5 @@
 //! Project registrations using the public seat files, not the embedded route registry.
+use crate::shared::paths;
 use serde_json::Value;
 use std::sync::OnceLock;
 
@@ -38,9 +39,7 @@ fn public_seat(
     if let Some(seat) = cache.get() {
         return Ok(seat);
     }
-    let bytes = crate::shared::config::read_public_file(&format!(
-        "opt/caduceus/source/schema/{schema}.json"
-    ))
+    let bytes = crate::shared::config::read_public_file(&paths::schema_file(schema))
     .map_err(|_| absent)?;
     let seat: Value = serde_json::from_str(&bytes).map_err(|_| invalid)?;
     if seat.get("schema").and_then(Value::as_str) != Some(schema) {

@@ -1,4 +1,5 @@
 //! Native argument verbs are clients of the same Hyalos doors as the face.
+use crate::shared::paths;
 use crate::shared::{attendance, hyalos};
 use serde_json::{json, Value};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -76,7 +77,7 @@ fn ask(path: &str, request: Option<Value>, dispatch_started: &mut bool) -> Resul
     };
     let socket = std::env::var_os("CADUCEUS_STAFF_SOCKET")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("/run/caduceus/staff.sock"));
+        .unwrap_or_else(|| std::path::PathBuf::from(paths::STAFF_SOCKET));
     let mut stream = UnixStream::connect(socket).map_err(|_| SOCKET_UNAVAILABLE)?;
     let timeout = Some(Duration::from_secs(300));
     stream.set_read_timeout(timeout).map_err(|_| SOCKET_UNAVAILABLE)?;

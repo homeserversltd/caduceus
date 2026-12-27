@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use crate::shared::config;
 use crate::error::CaduceusError;
 use axum::response::Json;
@@ -83,7 +84,7 @@ fn interface_present(interface: &str) -> bool {
 }
 
 fn interface_has_address(interface: &str) -> bool {
-    let fixture_addr = config::path(&format!("var/lib/caduceus/network/{interface}.addr"));
+    let fixture_addr = config::path(&format!("{}/{interface}.addr", paths::NETWORK_FIXTURE_DIR));
     if fixture_addr.exists() {
         return fs::read_to_string(fixture_addr)
             .map(|text| text.lines().any(|line| !line.trim().is_empty()))

@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use axum::extract::rejection::PathRejection;
 use axum::extract::ConnectInfo;
 use axum::extract::OriginalUri;
@@ -91,7 +92,7 @@ fn content_type(path: &str) -> Option<&'static str> {
 }
 
 fn open_document(page: &str) -> Result<File, &'static str> {
-    let root_path = crate::shared::config::path("opt/docs/docs");
+    let root_path = crate::shared::config::path(paths::DOCS_DIR);
     let root = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
@@ -344,7 +345,7 @@ fn optional_documentation_sha(self_row: &Value) -> Option<Option<String>> {
 }
 
 fn perspective_observations() -> Option<(Option<String>, Option<Value>, Option<String>)> {
-    let path = crate::shared::config::path("etc/appliance/ruyi.json");
+    let path = crate::shared::config::path(paths::RUYI_PERSPECTIVE);
     let file = open_nofollow_absolute_file(&path).ok()?;
     let metadata = file.metadata().ok()?;
     if !metadata.is_file() || metadata.len() > MAX_PERSPECTIVE_BYTES as u64 {

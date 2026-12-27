@@ -1,4 +1,5 @@
 //! The Hyalos store. Only the writer and bounded deletion passes open it for writing.
+use crate::shared::paths;
 use super::{metadata_alias, ChannelEvent, TailFilters};
 use crate::shared::config;
 use rusqlite::{
@@ -14,7 +15,6 @@ use std::time::{Duration, Instant};
 
 include!(concat!(env!("OUT_DIR"), "/hyalos_seats.rs"));
 
-pub(crate) const DB_PATH: &str = "/var/lib/caduceus/hyalos.sqlite3";
 const STORE_WAIT: Duration = Duration::from_millis(250);
 const TROUBLE_CACHE_KEYS: usize = 1024;
 type StoreResult<T> = Result<T, &'static str>;
@@ -115,7 +115,7 @@ impl Store {
             (Some(connection), _) => connection,
             (None, Some(connection)) => connection,
             (None, reader) => {
-                let path = config::path(DB_PATH);
+                let path = config::path(paths::HYALOS_DB);
                 if !path.try_exists().map_err(|_| "sqlite-path-check-failed")? {
                     return Ok(false); // A cold drop never creates the database.
                 }
@@ -246,7 +246,7 @@ struct Policy {
 }
 
 fn read_seat<T: DeserializeOwned>(id: &str) -> StoreResult<T> {
-    let bytes = config::read_public_file(&format!("opt/caduceus/source/schema/{id}.json"))
+    let bytes = config::read_public_file(&paths::schema_file(id))
         .map_err(|_| "seat-unreadable")?;
     serde_json::from_str(&bytes).map_err(|_| "seat-invalid")
 }
@@ -536,7 +536,7 @@ fn install_read_indexes(connection: &mut Connection, deadline: Instant) -> Store
 }
 
 fn open(deadline: Instant) -> StoreResult<Connection> {
-    let path = config::path(DB_PATH);
+    let path = config::path(paths::HYALOS_DB);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|_| "sqlite-parent-failed")?;
     }
@@ -765,7 +765,7 @@ pub(super) fn offer(
 }
 
 fn open_existing(flags: OpenFlags) -> StoreResult<Option<(Connection, u64)>> {
-    let path = config::path(DB_PATH);
+    let path = config::path(paths::HYALOS_DB);
     let size = match fs::metadata(&path) {
         Ok(metadata) if metadata.is_file() => metadata.len(),
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),

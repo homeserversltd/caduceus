@@ -140,7 +140,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             Ok(value)
         }
         NativeCommand::SeatTunnels => {
-            let mut value = match crate::gate::blocking_task(name, crate::routes::network::status_json).await {
+            let mut value = match crate::gate::blocking_task(name, crate::routes::network_read::status_json).await {
                 Ok(Ok(mut value)) => {
                     if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
                         value["outcome"] = serde_json::json!("tunnel-down");

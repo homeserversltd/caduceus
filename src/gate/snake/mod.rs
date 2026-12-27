@@ -3,6 +3,7 @@ mod band_index;
 mod chord;
 mod ordered_serve;
 
+use crate::shared::paths;
 pub use band_index::{index_entries, list, safe_band_path, status};
 pub use chord::execute_native_chord;
 pub use ordered_serve::execute_ordered_serve_with_timeout;
@@ -23,7 +24,7 @@ const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 const MAX_CHORD_OUTPUT_BYTES: usize = 1024 * 1024;
 const MAX_CROSSING_TIMEOUT: Duration = Duration::from_secs(600);
 const MAX_STREAMED_CROSSING_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
-pub const XENOS_LAUNCHER_PATH: &str = "/usr/local/sbin/agathodaimon/caduceus-xenos-run";
+pub use crate::shared::paths::XENOS_LAUNCHER as XENOS_LAUNCHER_PATH;
 const CROSSING_SENTINEL: &str = "__caduceus_crossing_probe_nonexistent__";
 fn shelf_root() -> PathBuf {
     PathBuf::from(crate::protocol::SERPENTS_SHELF_PATH).join("agathodaimon")
@@ -204,7 +205,6 @@ fn staff_socket_exchange(
     deadline: Instant,
     timeout_error: &'static str,
 ) -> Result<Option<CrossingOutput>, CaduceusError> {
-    const PATH: &str = "/run/caduceus/agathodaimon-crossing.sock";
     const REQUEST_BOUND: usize = 256 * 1024;
     // JSON escaping can expand every output byte to six bytes.
     const REPLY_BOUND: usize = 6 * (MAX_CHORD_OUTPUT_BYTES + MAX_OUTPUT_BYTES) + 4096;
@@ -213,7 +213,7 @@ fn staff_socket_exchange(
     // std has no deadline-aware Unix connect. Use the existing nonblocking
     // reactor just to connect, then use a standard UnixStream for framing.
     let stream = runtime.block_on(async {
-        tokio::time::timeout_at(deadline.into(), tokio::net::UnixStream::connect(PATH)).await
+        tokio::time::timeout_at(deadline.into(), tokio::net::UnixStream::connect(paths::AGATHODAIMON_CROSSING_SOCKET)).await
     });
     let mut stream: UnixStream = match stream {
         Ok(Ok(stream)) => stream.into_std().map_err(|error| CaduceusError::unavailable("caduceus-staff-socket-connect-failed").caused_by(error))?,

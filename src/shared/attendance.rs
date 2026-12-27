@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use crate::error::CaduceusError;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -69,7 +70,7 @@ fn envelope(ok: bool, code: &'static str) -> Value {
 /// Only an explicit boolean can disable the switch. Missing and unreadable
 /// configuration both refuse admission and project as PIN required.
 pub(crate) fn pin_mode_checked() -> Result<bool, CaduceusError> {
-    let path = crate::shared::config::path("/etc/appliance/config.json");
+    let path = crate::shared::config::path(paths::APPLIANCE_CONFIG);
     let text = match fs::read_to_string(&path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -359,7 +360,7 @@ pub fn change_pin_json(body: &Value) -> Result<Value, CaduceusError> {
 }
 
 fn provisioned_default_pin() -> Result<String, CaduceusError> {
-    let path = crate::shared::config::path("/etc/appliance/config.factory");
+    let path = crate::shared::config::path(paths::APPLIANCE_FACTORY_CONFIG);
     let text = fs::read_to_string(path).map_err(|_| CaduceusError::unavailable(PIN_DEFAULT_RESET_FAILED))?;
     let document: Value =
         serde_json::from_str(&text).map_err(|_| CaduceusError::unavailable(PIN_DEFAULT_RESET_FAILED))?;

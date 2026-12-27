@@ -1,5 +1,6 @@
 //! The Hermes home is private to its account. Only the listening child enters
 //! it; its parent receives one bit, and stdin carries only requests to look.
+use crate::shared::paths;
 use super::{DirtyKey, Wake};
 use crate::shared::config;
 use serde::{de::IgnoredAny, Deserialize};
@@ -455,7 +456,7 @@ fn child_command() -> Result<Command, String> {
         Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
     } else {
         let mut command = Command::new("/usr/bin/sudo");
-        command.args(["-n", "-u", "hermes", "--", "/usr/local/bin/caduceus"]);
+        command.args(["-n", "-u", "hermes", "--", paths::CADUCEUS_BIN]);
         command
     };
     command

@@ -5,16 +5,16 @@
 ))]
 use crate::routes::control_projector as pjlink;
 #[cfg(leaf_local_ai_query)]
-use crate::routes::local_ai;
+use crate::routes::leaf_local_ai_query;
 #[cfg(leaf_update_module)]
 use crate::routes::update_module;
 #[cfg(carapace_feature_kea)]
-use crate::routes::{dhcp, network_identity};
+use crate::routes::{leaf_network_device_claim, leaf_network_device_pin_address};
 #[cfg(leaf_appliance_name)]
-use crate::routes::dns;
+use crate::routes::leaf_appliance_name;
 use crate::routes::{
-    disk, health, hyalos, identity, logs,
-    network, network_read, profile, serve, source_map, staff,
+    gate_receipts, leaf_appliance_report, leaf_log_write, leaf_storage_disk_census, network_read,
+    read_logs, report_identity, report_profile, report_sources,
 };
 use crate::routes::{
     sync_sources as sync, toggle_harmonia_module as profile_module, update_appliance as update,
@@ -42,12 +42,8 @@ where
     S: Into<String>,
 {
     let args: Vec<String> = args.into_iter().map(Into::into).collect();
-    if args.first().is_some_and(|arg| arg == "vault") {
-        return cli_vault::run(&args[1..]);
-    }
-    #[cfg(leaf_pid2)]
-    if args.first().is_some_and(|arg| arg == "schedule") {
-        return crate::pid2::schedule::cli(&args[1..]);
+    if let Some(code) = bootstrap(&args) {
+        return code;
     }
     if let Some(code) = help_request(&args) {
         return code;
@@ -59,110 +55,163 @@ where
         return code;
     }
     #[cfg(leaf_pid2)]
-    if args.as_slice() == ["pid2-owner-sense"] { return crate::pid2::events::owner_sense_cli(); }
-    #[cfg(leaf_pid2)]
-    if args.as_slice() == ["pid2-hermes-sense"] { return crate::pid2::events::hermes_sense::cli(); }
-    #[cfg(leaf_pid2)]
-    if args.first().is_some_and(|v| ["enable", "disable", "start", "stop", "restart", "hold", "release", "status", "list", "pid2-observe-drm"].contains(&v.as_str())) {
-        return crate::pid2::cli(&args);
+    if let Some(code) = dispatch_pid2(&args) {
+        return code;
     }
-    // Swap retains its standing client; only exact seated universal doors
-    // take the new road, before the handwritten legacy arms.
-    if args.as_slice() != ["storage", "nas", "role", "swap"]
-        && !args.is_empty() && args.iter().all(|word| !word.is_empty() && !word.contains('/'))
-    {
-        let namespace = args.join("/");
-        if crate::routes::SELECTED_UNIVERSAL_DOORS.contains(&namespace.as_str())
-            || crate::routes::selected_declaration(&namespace)
-                .and_then(|source| serde_json::from_str::<serde_json::Value>(source).ok())
-                .and_then(|declaration| declaration.get("http_method").and_then(serde_json::Value::as_str).map(str::to_owned))
-                .is_some()
-        {
-            if let Some(exousia) = crate::routes::leaf_schema::intent_exousia(&namespace) {
-                if let Some(source) = crate::routes::selected_declaration(&namespace) {
-                    if let Ok(declaration) = serde_json::from_str::<serde_json::Value>(source) {
-                        let expected = format!("/api/v1/{namespace}");
-                        let path = declaration.get("http_path").and_then(serde_json::Value::as_str).unwrap_or(&expected);
-                        if path == expected {
-                            if let Some(command) = declaration.get("commands").and_then(serde_json::Value::as_array)
-                                .and_then(|commands| commands.first()).and_then(serde_json::Value::as_str) {
-                                if let Err(code) = require_policy(command, &[]) { return code; }
-                                return cli_staff::one_name(&namespace, path, &declaration, exousia);
-                            }
-                        }
-                    }
-                }
-            }
-        }
+    if let Some(code) = dispatch_seated_door(&args) {
+        return code;
     }
-    if let Some(namespace) = crate::routes::route_for_cli(&args) {
-        let declaration_source = crate::routes::selected_declaration(namespace)
-            .expect("selected CLI route must have a declaration");
-        let declaration = match serde_json::from_str::<serde_json::Value>(declaration_source) {
-            Ok(declaration) => declaration,
-            Err(error) => {
-                eprintln!("{error}");
-                return 2;
-            }
-        };
-        let serve = match declaration
-            .get("serve")
-            .and_then(serde_json::Value::as_array)
-        {
-            Some(serve) => serve,
-            None => {
-                eprintln!("serve");
-                return 2;
-            }
-        };
-        let prefix_len = namespace.split('/').count();
-        let raw = serde_json::json!({
-            "schema": crate::protocol::SCHEMA_ID,
-            "intent_id": format!("cli:{namespace}"),
-            "transition": crate::routes::selected_transition(namespace).unwrap_or(namespace),
-            "origin_of_intent": "near",
-            "payload": { "args": args[prefix_len..].to_vec() }
-        });
-        if let Err(signal) = crate::gate::receive(raw.clone(), serve, &declaration, false) {
-            eprintln!("{signal}");
-            let (noun, verb) = namespace.rsplit_once('/').unwrap_or((namespace, ""));
-            let walked: Vec<&str> = namespace.split('/').collect();
-            println!("{}", cli_refusal(signal.wire_message(), noun, verb, &args, &walked, None, "receive", "receive", serde_json::Value::Null));
-            return 2;
-        }
-        if namespace == "storage/nas/role/swap" && args.len()==4 {
-            if let Err(code)=require_policy("storage nas role swap",&[]) { return code; }
-            return cli_staff::swap();
-        }
+    if let Some(code) = admit_declared_cli(&args) {
+        return code;
     }
-    // Legacy dispatch remains below; the declaration pass is admission only.
     match args.as_slice() {
+        [domain] if domain == "serve" => crate::gate::run(),
+        _ => dispatch_field_cli(&args),
+    }
+}
+
+fn bootstrap(args: &[String]) -> Option<i32> {
+    if args.first().is_some_and(|arg| arg == "vault") {
+        return Some(cli_vault::run(&args[1..]));
+    }
+    #[cfg(leaf_pid2)]
+    if args.first().is_some_and(|arg| arg == "schedule") {
+        return Some(crate::pid2::schedule::cli(&args[1..]));
+    }
+    None
+}
+
+#[cfg(leaf_pid2)]
+fn dispatch_pid2(args: &[String]) -> Option<i32> {
+    if args == ["pid2-owner-sense"] {
+        return Some(crate::pid2::events::owner_sense_cli());
+    }
+    if args == ["pid2-hermes-sense"] {
+        return Some(crate::pid2::events::hermes_sense::cli());
+    }
+    if args.first().is_some_and(|v| {
+        ["enable", "disable", "start", "stop", "restart", "hold", "release", "status", "list", "pid2-observe-drm"]
+            .contains(&v.as_str())
+    }) {
+        return Some(crate::pid2::cli(args));
+    }
+    None
+}
+
+fn dispatch_seated_door(args: &[String]) -> Option<i32> {
+    // Swap retains its standing client. Only exact seated doors take this road.
+    if args == ["storage", "nas", "role", "swap"]
+        || args.is_empty()
+        || args.iter().any(|word| word.is_empty() || word.contains('/'))
+    {
+        return None;
+    }
+
+    let namespace = args.join("/");
+    let source = crate::routes::selected_declaration(&namespace)?;
+    let declaration = serde_json::from_str::<serde_json::Value>(source).ok()?;
+    if !crate::routes::SELECTED_UNIVERSAL_DOORS.contains(&namespace.as_str())
+        && declaration.get("http_method").and_then(serde_json::Value::as_str).is_none()
+    {
+        return None;
+    }
+    let exousia = crate::routes::leaf_schema::intent_exousia(&namespace)?;
+    let expected = format!("/api/v1/{namespace}");
+    let path = declaration.get("http_path").and_then(serde_json::Value::as_str).unwrap_or(&expected);
+    if path != expected {
+        return None;
+    }
+    let command = declaration.get("commands")?.as_array()?.first()?.as_str()?;
+    if let Err(code) = require_policy(command, &[]) {
+        return Some(code);
+    }
+    Some(cli_staff::one_name(&namespace, path, &declaration, exousia))
+}
+
+fn admit_declared_cli(args: &[String]) -> Option<i32> {
+    let namespace = crate::routes::route_for_cli(args)?;
+    let declaration_source = crate::routes::selected_declaration(namespace)
+        .expect("selected CLI route must have a declaration");
+    let declaration = match serde_json::from_str::<serde_json::Value>(declaration_source) {
+        Ok(declaration) => declaration,
+        Err(error) => {
+            eprintln!("{error}");
+            return Some(2);
+        }
+    };
+    let serve = match declaration
+        .get("serve")
+        .and_then(serde_json::Value::as_array)
+    {
+        Some(serve) => serve,
+        None => {
+            eprintln!("serve");
+            return Some(2);
+        }
+    };
+    let prefix_len = namespace.split('/').count();
+    let raw = serde_json::json!({
+        "schema": crate::protocol::SCHEMA_ID,
+        "intent_id": format!("cli:{namespace}"),
+        "transition": crate::routes::selected_transition(namespace).unwrap_or(namespace),
+        "origin_of_intent": "near",
+        "payload": { "args": args[prefix_len..].to_vec() }
+    });
+    if let Err(signal) = crate::gate::receive(raw.clone(), serve, &declaration, false) {
+        eprintln!("{signal}");
+        let (noun, verb) = namespace.rsplit_once('/').unwrap_or((namespace, ""));
+        let walked: Vec<&str> = namespace.split('/').collect();
+        println!("{}", cli_refusal(signal.wire_message(), noun, verb, args, &walked, None, "receive", "receive", serde_json::Value::Null));
+        return Some(2);
+    }
+    if namespace == "storage/nas/role/swap" && args.len() == 4 {
+        if let Err(code) = require_policy("storage nas role swap", &[]) {
+            return Some(code);
+        }
+        return Some(cli_staff::swap());
+    }
+    // Successful admission alone does not run the legacy command.
+    None
+}
+
+fn dispatch_field_cli(args: &[String]) -> i32 {
+    if let Some(code) = dispatch_field_cert(args) {
+        return code;
+    }
+    if let Some(code) = dispatch_field_network(args) {
+        return code;
+    }
+    #[cfg(any(leaf_display_projector_power, leaf_display_projector_products, leaf_display_projector_scan))]
+    if let Some(code) = dispatch_field_projector(args) {
+        return code;
+    }
+    match args {
         [] => print_help(),
         [domain, profile, flag] if domain == "carapace" && flag == "--tree" => {
             crate::routes::profile_routes::show_tree(profile)
         }
         [domain] if domain == "help" => print_help(),
-        [domain, verb] if domain == "identity" && verb == "show" => identity::show(),
-        [domain, verb] if domain == "profile" && verb == "show" => profile::show(),
+        [domain, verb] if domain == "identity" && verb == "show" => report_identity::show(),
+        [domain, verb] if domain == "profile" && verb == "show" => report_profile::show(),
         [domain, object, verb, rest @ ..]
             if domain == "profile" && object == "sources" && verb == "reseed" =>
         {
-            match require_policy(source_map::public_command(), rest) {
-                Ok(filtered) if filtered.is_empty() => source_map::command(),
+            match require_policy(report_sources::public_command(), rest) {
+                Ok(filtered) if filtered.is_empty() => report_sources::command(),
                 Ok(_) => {
                     eprintln!("caduceus-source-map-reseed-arguments-forbidden");
-                    println!("{}", cli_refusal("caduceus-source-map-reseed-arguments-forbidden", "profile/sources", "reseed", &args, &["profile", "sources", "reseed"], None, "arguments", "argument-walk", serde_json::json!({"usage": "  caduceus profile sources reseed"})));
+                    println!("{}", cli_refusal("caduceus-source-map-reseed-arguments-forbidden", "profile/sources", "reseed", args, &["profile", "sources", "reseed"], None, "arguments", "argument-walk", serde_json::json!({"usage": "  caduceus profile sources reseed"})));
                     2
                 }
                 Err(code) => code,
             }
         }
-        [domain] if domain == "health" => health::show(),
+        [domain] if domain == "health" => leaf_appliance_report::show(),
         [domain, verb, rest @ ..] if domain == "logs" && verb == "read" => {
             match policy::allows_command("logs read") {
-                Ok(true) => logs::show(
+                Ok(true) => read_logs::show(
                     option_usize(rest, "--offset", 0),
-                    option_usize(rest, "--limit", logs::DEFAULT_LIMIT).min(logs::MAX_LIMIT),
+                    option_usize(rest, "--limit", read_logs::DEFAULT_LIMIT).min(read_logs::MAX_LIMIT),
                 ),
                 Ok(false) => public_action_not_allowed(),
                 Err(error) => {
@@ -181,7 +230,7 @@ where
         }
         [domain, verb] if domain == "disk" && verb == "census" => {
             match policy::allows_command("disk census") {
-                Ok(true) => disk::show(),
+                Ok(true) => leaf_storage_disk_census::show(),
                 Ok(false) => public_action_not_allowed(),
                 Err(error) => {
                     eprintln!("{error}");
@@ -189,6 +238,166 @@ where
                 }
             }
         }
+        [domain, verb] if domain == "config" && verb == "path" => {
+            config_command("config path", config::path_json)
+        }
+        [domain, verb] if domain == "config" && verb == "show" => {
+            config_command("config show", config::show_public_json)
+        }
+        [domain, verb, key] if domain == "config" && verb == "get" => {
+            config_command("config get", || config::get_public_json(key))
+        }
+        [domain, verb, key, value, rest @ ..] if domain == "config" && verb == "set" => {
+            match require_policy("config set", rest) {
+                Ok(_) => config_print(config::set_json(key, parse_json_value(value))),
+                Err(code) => code,
+            }
+        }
+        [domain, verb, merge, rest @ ..] if domain == "config" && verb == "patch" => {
+            match require_policy("config patch", rest) {
+                Ok(_) => config_print(config::patch_json(parse_json_value(merge))),
+                Err(code) => code,
+            }
+        }
+        #[cfg(any(
+            leaf_settings_appearance,
+            leaf_settings_datetime,
+            leaf_settings_default_apps,
+            leaf_settings_display,
+            leaf_settings_input,
+            leaf_settings_notifications,
+            leaf_settings_pin,
+            leaf_settings_sound,
+            leaf_settings_ssh
+        ))]
+        [domain, family, rest @ ..] if domain == "settings" && !rest.is_empty() => {
+            let command = if rest.first().is_some_and(|verb| verb == "read") {
+                settings::read_command(family)
+            } else {
+                settings::mutate_command(family)
+            };
+            match command {
+                Some(command) => match policy::allows_command(&command) {
+                    Ok(true) => settings::command(family, rest),
+                    Ok(false) => public_action_not_allowed(),
+                    Err(error) => {
+                        eprintln!("{error}");
+                        1
+                    }
+                },
+                None => public_action_not_allowed(),
+            }
+        }
+        [domain, rest @ ..] if domain == "hyalos" => leaf_log_write::command(rest),
+        #[cfg(leaf_time)]
+        [domain, verb] if domain == "time" && verb == "state" => time_command("time state", || {
+            crate::routes::set_time::command(&["state".into()])
+        }),
+        #[cfg(leaf_time)]
+        [domain, verb] if domain == "time" && verb == "resolve" => {
+            time_command("time resolve", || {
+                crate::routes::set_time::command(&["resolve".into()])
+            })
+        }
+        #[cfg(leaf_time)]
+        [domain, verb] if domain == "time" && verb == "ensure-ntp" => {
+            time_command("time ensure-ntp", || {
+                crate::routes::set_time::command(&["ensure-ntp".into()])
+            })
+        }
+        #[cfg(leaf_time)]
+        [domain, verb, timezone] if domain == "time" && verb == "set-timezone" => {
+            time_command("time set-timezone", || {
+                crate::routes::set_time::command(&["set-timezone".into(), timezone.clone()])
+            })
+        }
+        [domain, verb] if domain == "staff" && verb == "status" => gate_receipts::status(),
+        [domain, verb] if domain == "staff" && verb == "actuators" => {
+            match crate::crossings::raw() {
+                Ok(raw) => {
+                    print!("{raw}");
+                    0
+                }
+                Err(err) => {
+                    eprintln!("{err}");
+                    1
+                }
+            }
+        }
+        [domain, verb] if domain == "staff" && verb == "crossings" => gate_receipts::crossings(),
+        [domain, verb] if domain == "update" && verb == "status" => update::status(),
+        [domain, verb, rest @ ..] if domain == "update" && verb == "now" => {
+            match require_policy("update now", rest) {
+                Ok(filtered) => update::now(&filtered),
+                Err(code) => code,
+            }
+        }
+        [domain, verb, rest @ ..] if domain == "update" && verb == "check" => {
+            match require_policy("update check", rest) {
+                Ok(filtered) => update::check(&filtered),
+                Err(code) => code,
+            }
+        }
+        #[cfg(leaf_update_module)]
+        [domain, verb, rest @ ..] if domain == "update" && verb == "module" => {
+            match require_policy("update module", rest) {
+                Ok(filtered) => update_module::cli(&filtered),
+                Err(code) => code,
+            }
+        }
+        [domain, verb] if domain == "sync" && verb == "status" => sync::status(),
+        [domain, verb, rest @ ..] if domain == "sync" && verb == "now" => {
+            match require_policy("sync now", rest) {
+                Ok(filtered) => sync::now(&filtered),
+                Err(code) => code,
+            }
+        }
+        #[cfg(leaf_local_ai_query)]
+        [domain, object, verb]
+            if domain == "local-ai" && object == "runtime" && verb == "status" =>
+        {
+            leaf_local_ai_query::runtime_status()
+        }
+        #[cfg(leaf_local_ai_query)]
+        [domain, object, verb, rest @ ..]
+            if domain == "local-ai" && object == "runtime" && verb == "update" =>
+        {
+            match require_policy("local-ai runtime update", rest) {
+                Ok(filtered) => leaf_local_ai_query::runtime_update(&filtered),
+                Err(code) => code,
+            }
+        }
+        [domain, object, verb, module_id, state, rest @ ..]
+            if domain == "profile" && object == "module" && verb == "toggle" =>
+        {
+            match require_policy("profile module toggle", rest) {
+                Ok(_) => profile_module::toggle(module_id, state),
+                Err(code) => code,
+            }
+        }
+        [domain, object, verb] if domain == "update" && object == "service" && verb == "status" => {
+            match require_policy("update service status", &[]) {
+                Ok(_) => update::service_status(),
+                Err(code) => code,
+            }
+        }
+        [domain, object, verb, state, rest @ ..]
+            if domain == "update" && object == "service" && verb == "toggle" =>
+        {
+            match require_policy("update service toggle", rest) {
+                Ok(filtered) => update::service_toggle(state, &filtered),
+                Err(code) => code,
+            }
+        }
+        _ => {
+            eprintln!("caduceus-public-action-not-allowed");
+            callable_refusal(args, "unlit-prefix")
+        }
+    }
+}
+
+fn dispatch_field_cert(args: &[String]) -> Option<i32> {
+    let code = match args {
         [domain, verb] if domain == "cert" && verb == "status" => cert_command(
             "cert status",
             "status",
@@ -268,7 +477,7 @@ where
             if domain == "cert" && verb == "constituent-lock" =>
         {
             cert_command("cert constituent-lock", "constituent_lock", &[], || {
-                cert_print(crate::routes::admit_portal::constituent_lock_json(
+                cert_print(crate::routes::issue_certificate::constituent_lock_json(
                     portal,
                     lan_ip,
                     rest.iter().any(|arg| arg == "--dry-run"),
@@ -280,7 +489,7 @@ where
             if domain == "cert" && (verb == "apply-nginx" || verb == "apply") =>
         {
             cert_command("cert apply-nginx", "apply_nginx", &["cert apply"], || {
-                let result = crate::routes::admit_portal::apply_json(
+                let result = crate::routes::issue_certificate::apply_json(
                     portal,
                     upstream,
                     certificate,
@@ -345,7 +554,7 @@ where
                 if positional.len() != 2 || rest.iter().any(|arg| arg.starts_with("--") && arg != "--dry-run") {
                     eprintln!("agathodaimon-house-ca-refused");
                     let stopped_at = if positional.len() != 2 { "positional-count" } else { "flag" };
-                    println!("{}", cli_refusal("agathodaimon-house-ca-refused", "cert", "portal-retire", &args, &["cert", "portal-retire"], None, stopped_at, "flag-walk", serde_json::json!({"usage": "  caduceus cert portal-retire [--dry-run] <portal> <owner-mac>"})));
+                    println!("{}", cli_refusal("agathodaimon-house-ca-refused", "cert", "portal-retire", args, &["cert", "portal-retire"], None, stopped_at, "flag-walk", serde_json::json!({"usage": "  caduceus cert portal-retire [--dry-run] <portal> <owner-mac>"})));
                     return 1;
                 }
                 match crate::routes::issue_certificate::portal_retire_receipt(positional[0], positional[1], rest.iter().any(|arg| arg == "--dry-run"), None) {
@@ -435,59 +644,14 @@ where
                 }
             })
         }
-        [domain, verb] if domain == "config" && verb == "path" => {
-            config_command("config path", config::path_json)
-        }
-        [domain, verb] if domain == "config" && verb == "show" => {
-            config_command("config show", config::show_public_json)
-        }
-        [domain, verb, key] if domain == "config" && verb == "get" => {
-            config_command("config get", || config::get_public_json(key))
-        }
-        [domain, verb, key, value, rest @ ..] if domain == "config" && verb == "set" => {
-            match require_policy("config set", rest) {
-                Ok(_) => config_print(config::set_json(key, parse_json_value(value))),
-                Err(code) => code,
-            }
-        }
-        [domain, verb, merge, rest @ ..] if domain == "config" && verb == "patch" => {
-            match require_policy("config patch", rest) {
-                Ok(_) => config_print(config::patch_json(parse_json_value(merge))),
-                Err(code) => code,
-            }
-        }
-        #[cfg(any(
-            leaf_settings_appearance,
-            leaf_settings_datetime,
-            leaf_settings_default_apps,
-            leaf_settings_display,
-            leaf_settings_input,
-            leaf_settings_notifications,
-            leaf_settings_pin,
-            leaf_settings_sound,
-            leaf_settings_ssh
-        ))]
-        [domain, family, rest @ ..] if domain == "settings" && !rest.is_empty() => {
-            let command = if rest.first().is_some_and(|verb| verb == "read") {
-                settings::read_command(family)
-            } else {
-                settings::mutate_command(family)
-            };
-            match command {
-                Some(command) => match policy::allows_command(&command) {
-                    Ok(true) => settings::command(family, rest),
-                    Ok(false) => public_action_not_allowed(),
-                    Err(error) => {
-                        eprintln!("{error}");
-                        1
-                    }
-                },
-                None => public_action_not_allowed(),
-            }
-        }
-        [domain] if domain == "serve" => serve::run(),
-        [domain, rest @ ..] if domain == "hyalos" => hyalos::command(rest),
-        [domain, verb] if domain == "network" && verb == "status" => network::status(),
+        _ => return None,
+    };
+    Some(code)
+}
+
+fn dispatch_field_network(args: &[String]) -> Option<i32> {
+    let code = match args {
+        [domain, verb] if domain == "network" && verb == "status" => network_read::status(),
         [domain, object, rest @ ..]
             if domain == "network" && object == "dhcp" && !rest.is_empty() =>
         {
@@ -497,7 +661,7 @@ where
                 None => {
                     #[cfg(carapace_feature_kea)]
                     {
-                        dhcp::command(rest)
+                        leaf_network_device_pin_address::command(rest)
                     }
                     #[cfg(not(carapace_feature_kea))]
                     {
@@ -517,7 +681,7 @@ where
                     || rest.first().is_some_and(|v| v == "claim") =>
                 {
                     match policy::allows_command("network device claim") {
-                        Ok(true) => network_identity::command(rest),
+                        Ok(true) => leaf_network_device_claim::command(rest),
                         Ok(false) => public_action_not_allowed(),
                         Err(error) => {
                             eprintln!("{error}");
@@ -533,90 +697,50 @@ where
         {
             let command = format!("network dns {}", rest.join(" "));
             if let Some(read) = network_read::named(&command) {
-                return read_command(read);
+                return Some(read_command(read));
             }
             #[cfg(leaf_appliance_name)]
-            if let Some((command, _)) = dns::command_admission(rest) {
-                return match require_policy(command, rest) {
-                    Ok(filtered) => dns::command(&filtered),
+            if let Some((command, _)) = leaf_appliance_name::command_admission(rest) {
+                return Some(match require_policy(command, rest) {
+                    Ok(filtered) => leaf_appliance_name::command(&filtered),
                     Err(code) => code,
-                };
+                });
             }
             public_action_not_allowed()
         }
-        #[cfg(leaf_time)]
-        [domain, verb] if domain == "time" && verb == "state" => time_command("time state", || {
-            crate::routes::set_time::command(&["state".into()])
-        }),
-        #[cfg(leaf_time)]
-        [domain, verb] if domain == "time" && verb == "resolve" => {
-            time_command("time resolve", || {
-                crate::routes::set_time::command(&["resolve".into()])
-            })
-        }
-        #[cfg(leaf_time)]
-        [domain, verb] if domain == "time" && verb == "ensure-ntp" => {
-            time_command("time ensure-ntp", || {
-                crate::routes::set_time::command(&["ensure-ntp".into()])
-            })
-        }
-        #[cfg(leaf_time)]
-        [domain, verb, timezone] if domain == "time" && verb == "set-timezone" => {
-            time_command("time set-timezone", || {
-                crate::routes::set_time::command(&["set-timezone".into(), timezone.clone()])
-            })
-        }
-        #[cfg(any(
-            leaf_display_projector_power,
-            leaf_display_projector_products,
-            leaf_display_projector_scan
-        ))]
+        _ => return None,
+    };
+    Some(code)
+}
+
+#[cfg(any(
+    leaf_display_projector_power,
+    leaf_display_projector_products,
+    leaf_display_projector_scan
+))]
+fn dispatch_field_projector(args: &[String]) -> Option<i32> {
+    let code = match args {
         [domain, verb] if domain == "pjlink" && verb == "devices" => pjlink::devices(),
-        #[cfg(any(
-            leaf_display_projector_power,
-            leaf_display_projector_products,
-            leaf_display_projector_scan
-        ))]
         [domain, object, verb] if domain == "pjlink" && object == "catalog" && verb == "import" => {
             match require_policy("pjlink catalog import", &[]) {
                 Ok(_) => pjlink::import_known_catalog(),
                 Err(code) => code,
             }
         }
-        #[cfg(any(
-            leaf_display_projector_power,
-            leaf_display_projector_products,
-            leaf_display_projector_scan
-        ))]
         [domain, verb] if domain == "pjlink" && verb == "known-products" => {
             pjlink::known_products()
         }
-        #[cfg(any(
-            leaf_display_projector_power,
-            leaf_display_projector_products,
-            leaf_display_projector_scan
-        ))]
         [domain, verb, device_id, rest @ ..] if domain == "pjlink" && verb == "scan" => {
             match require_policy("pjlink scan", rest) {
                 Ok(filtered) => pjlink::scan_product(device_id, &filtered),
                 Err(code) => code,
             }
         }
-        #[cfg(any(
-            leaf_display_projector_power,
-            leaf_display_projector_products,
-            leaf_display_projector_scan
-        ))]
         [domain, object, verb, device_id]
             if domain == "pjlink" && object == "power" && verb == "status" =>
         {
             pjlink::power_status(device_id)
         }
-        #[cfg(any(
-            leaf_display_projector_power,
-            leaf_display_projector_products,
-            leaf_display_projector_scan
-        ))]
         [domain, object, verb, device_id, rest @ ..]
             if domain == "pjlink" && object == "known" && verb == "add" =>
         {
@@ -625,11 +749,6 @@ where
                 Err(code) => code,
             }
         }
-        #[cfg(any(
-            leaf_display_projector_power,
-            leaf_display_projector_products,
-            leaf_display_projector_scan
-        ))]
         [domain, object, verb, entry_id, rest @ ..]
             if domain == "pjlink" && object == "known" && verb == "remove" =>
         {
@@ -638,89 +757,6 @@ where
                 Err(code) => code,
             }
         }
-        [domain, verb] if domain == "staff" && verb == "status" => staff::status(),
-        [domain, verb] if domain == "staff" && verb == "actuators" => {
-            match crate::crossings::raw() {
-                Ok(raw) => {
-                    print!("{raw}");
-                    0
-                }
-                Err(err) => {
-                    eprintln!("{err}");
-                    1
-                }
-            }
-        }
-        [domain, verb] if domain == "staff" && verb == "crossings" => staff::crossings(),
-        [domain, verb] if domain == "update" && verb == "status" => update::status(),
-        [domain, verb, rest @ ..] if domain == "update" && verb == "now" => {
-            match require_policy("update now", rest) {
-                Ok(filtered) => update::now(&filtered),
-                Err(code) => code,
-            }
-        }
-        [domain, verb, rest @ ..] if domain == "update" && verb == "check" => {
-            match require_policy("update check", rest) {
-                Ok(filtered) => update::check(&filtered),
-                Err(code) => code,
-            }
-        }
-        #[cfg(leaf_update_module)]
-        [domain, verb, rest @ ..] if domain == "update" && verb == "module" => {
-            match require_policy("update module", rest) {
-                Ok(filtered) => update_module::cli(&filtered),
-                Err(code) => code,
-            }
-        }
-        [domain, verb] if domain == "sync" && verb == "status" => sync::status(),
-        [domain, verb, rest @ ..] if domain == "sync" && verb == "now" => {
-            match require_policy("sync now", rest) {
-                Ok(filtered) => sync::now(&filtered),
-                Err(code) => code,
-            }
-        }
-        #[cfg(leaf_local_ai_query)]
-        [domain, object, verb]
-            if domain == "local-ai" && object == "runtime" && verb == "status" =>
-        {
-            local_ai::runtime_status()
-        }
-        #[cfg(leaf_local_ai_query)]
-        [domain, object, verb, rest @ ..]
-            if domain == "local-ai" && object == "runtime" && verb == "update" =>
-        {
-            match require_policy("local-ai runtime update", rest) {
-                Ok(filtered) => local_ai::runtime_update(&filtered),
-                Err(code) => code,
-            }
-        }
-        [domain, object, verb, module_id, state, rest @ ..]
-            if domain == "profile" && object == "module" && verb == "toggle" =>
-        {
-            match require_policy("profile module toggle", rest) {
-                Ok(_) => profile_module::toggle(module_id, state),
-                Err(code) => code,
-            }
-        }
-        [domain, object, verb] if domain == "update" && object == "service" && verb == "status" => {
-            match require_policy("update service status", &[]) {
-                Ok(_) => update::service_status(),
-                Err(code) => code,
-            }
-        }
-        [domain, object, verb, state, rest @ ..]
-            if domain == "update" && object == "service" && verb == "toggle" =>
-        {
-            match require_policy("update service toggle", rest) {
-                Ok(filtered) => update::service_toggle(state, &filtered),
-                Err(code) => code,
-            }
-        }
-        #[cfg(any(
-            leaf_display_projector_power,
-            leaf_display_projector_products,
-            leaf_display_projector_scan
-        ))]
         [domain, object, verb, device_id, state, rest @ ..]
             if domain == "pjlink" && object == "power" && verb == "set" =>
         {
@@ -729,11 +765,9 @@ where
                 Err(code) => code,
             }
         }
-        _ => {
-            eprintln!("caduceus-public-action-not-allowed");
-            callable_refusal(&args, "unlit-prefix")
-        }
-    }
+        _ => return None,
+    };
+    Some(code)
 }
 
 // Validate only the CLI hand forms here, before admission or an actuator can run.

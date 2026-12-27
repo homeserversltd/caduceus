@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use crate::shared::config;
 use crate::error::CaduceusError;
 use axum::http::StatusCode;
@@ -233,7 +234,7 @@ fn entry_index(entries: &[Value], slug: &str) -> Result<Option<usize>, CaduceusE
 }
 
 fn read_factory() -> Result<Option<Value>, CaduceusError> {
-    let bytes = match std::fs::read(config::path("/etc/appliance/config.factory")) {
+    let bytes = match std::fs::read(config::path(paths::APPLIANCE_FACTORY_CONFIG)) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(portal_error(FACTORY_UNREADABLE)),
@@ -562,7 +563,7 @@ fn factory_names() -> Value {
                 .filter(|portal| !portal.name.trim().is_empty() && !portal.local_url.trim().is_empty())
                 .map(|portal| portal.name)
                 .collect();
-            json!({"ok": true, "names": names, "source": "/etc/appliance/config.factory", "firstMissingSignal": "none"})
+            json!({"ok": true, "names": names, "source": paths::APPLIANCE_FACTORY_CONFIG, "firstMissingSignal": "none"})
         }
         Ok(None) => json!({"ok": true, "names": [], "source": null, "firstMissingSignal": "none"}),
         Err(error) => json!({"ok": false, "names": [], "source": null, "firstMissingSignal": error.wire_message()}),

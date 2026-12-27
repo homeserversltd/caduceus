@@ -1,6 +1,7 @@
 //! Generic HTTP gate kernel and live receiver.
 //! Route bodies live in selected route leaves.
 
+use crate::shared::paths;
 use crate::error::CaduceusError;
 use crate::shared::{attendance, policy};
 use axum::serve::IncomingStream;
@@ -491,7 +492,7 @@ pub async fn run_async() -> i32 {
         }
     };
     let socket_path = PathBuf::from(
-        env::var("CADUCEUS_STAFF_SOCKET").unwrap_or_else(|_| "/run/caduceus/staff.sock".into()),
+        env::var("CADUCEUS_STAFF_SOCKET").unwrap_or_else(|_| paths::STAFF_SOCKET.into()),
     );
     #[cfg(any(
         leaf_display_projector_power,

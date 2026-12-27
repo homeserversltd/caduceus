@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use super::{observation, observe, seat, store, validation, Refusal, Result, VERDICT, XENIA};
 use axum::extract::{rejection::JsonRejection, Path};
 use axum::http::StatusCode;
@@ -309,7 +310,7 @@ pub async fn run(Path(id): Path<String>, body: Body) -> Reply {
                 "Admit the xenos before invoking a guest band.",
             ));
         }
-        let root = crate::shared::config::path(&format!("/var/lib/xenia/{worker_id}/staff"));
+        let root = crate::shared::config::path(&format!("{}/{worker_id}/staff", paths::XENIA_STATE_DIR));
         let entries = crate::gate::snake::index_entries(&root).map_err(|_| {
             Refusal::new(
                 "run",
@@ -330,7 +331,7 @@ pub async fn run(Path(id): Path<String>, body: Body) -> Reply {
             ));
         }
         let argv = vec![
-            "/usr/local/sbin/agathodaimon/caduceus-xenos-run".to_string(),
+            paths::XENOS_LAUNCHER.to_string(),
             worker_id,
             "band".to_string(),
             band,

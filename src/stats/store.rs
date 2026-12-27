@@ -1,3 +1,4 @@
+use crate::shared::paths;
 use super::{now, UNAVAILABLE};
 use crate::error::CaduceusError;
 use crate::shared::config;
@@ -16,7 +17,7 @@ pub(super) fn stats_store_error(error: impl std::error::Error + Send + Sync + 's
 }
 
 pub(crate) fn db_path() -> PathBuf {
-    config::path("var/lib/caduceus/stats.sqlite3")
+    config::path(paths::STATS_DB)
 }
 pub(crate) fn open_db() -> Result<&'static Mutex<Connection>, CaduceusError> {
     match DATABASE.get_or_init(|| open_db_once().map(Mutex::new)) {

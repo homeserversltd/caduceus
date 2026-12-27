@@ -3,6 +3,7 @@
 //! The index is deliberately local: it reads the apt/dpkg/AppStream files already on
 //! the appliance and never asks apt to refresh or acquire package metadata.
 
+use crate::shared::paths;
 use flate2::read::GzDecoder;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -19,7 +20,6 @@ const APT_LISTS_PATH: &str = "/var/lib/apt/lists";
 const SWCATALOG_YAML_PATH: &str = "/var/lib/swcatalog/yaml";
 const APP_INFO_YAML_PATH: &str = "/var/lib/app-info/yaml";
 const SWCATALOG_ICONS_PATH: &str = "/var/lib/swcatalog/icons";
-const PROFILE_PATH: &str = "/etc/appliance/profile.json";
 const MAX_SEARCH_LIMIT: usize = 100;
 const DEFAULT_SEARCH_LIMIT: usize = 80;
 const MAX_INSTALLED_LIMIT: usize = 500;
@@ -231,7 +231,7 @@ fn fingerprint() -> Fingerprint {
         APT_LISTS_PATH,
         SWCATALOG_YAML_PATH,
         APP_INFO_YAML_PATH,
-        PROFILE_PATH,
+        paths::APPLIANCE_PROFILE,
         "/var/lib/dpkg/updates",
     ] {
         add_fingerprint_entry(&mut entries, Path::new(path));
@@ -951,7 +951,7 @@ fn read_translation(offset: &TranslationOffset) -> Option<String> {
 }
 
 fn read_profile() -> String {
-    let Ok(text) = fs::read_to_string(PROFILE_PATH) else {
+    let Ok(text) = fs::read_to_string(paths::APPLIANCE_PROFILE) else {
         return String::new();
     };
     let Ok(value) = serde_json::from_str::<Value>(&text) else {

@@ -1,12 +1,13 @@
 // Caduceus speedtest band — runs the speedtest-cli package installed into
 // the Caduceus staff venv and returns a typed Mbps/ms projection.
 
+use crate::shared::paths;
 use serde_json::{json, Value};
 use std::{env, process::Command};
 
 fn speedtest_python() -> String {
     env::var("CADUCEUS_SPEEDTEST_PYTHON")
-        .unwrap_or_else(|_| "/var/lib/caduceus/venv/bin/python3".to_string())
+        .unwrap_or_else(|_| paths::BANDWIDTH_PYTHON.to_string())
 }
 
 pub fn run_json() -> Result<Value, String> {
