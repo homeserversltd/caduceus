@@ -55,9 +55,12 @@ async fn route(mut request: Request<Body>) -> Response {
         Err(_) => return refusal(StatusCode::INTERNAL_SERVER_ERROR, "backup-mirror-spawn-failed"),
     };
     // Keep stdin open across the early-exit wait; Child::wait otherwise closes it.
-    let child_stdin = child.stdin.take().expect("piped stdin");
-    let child_stdout = child.stdout.take().expect("piped stdout");
-    let mut stderr = child.stderr.take().expect("piped stderr");
+    let (Some(child_stdin), Some(child_stdout), Some(mut stderr)) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
+        let _ = child.kill().await;
+        return refusal(StatusCode::INTERNAL_SERVER_ERROR, "backup-mirror-pipes-unavailable");
+    };
     let stderr_task = tokio::spawn(async move {
         let mut captured = Vec::new(); let mut buffer = [0u8; 4096];
         loop { match stderr.read(&mut buffer).await {
@@ -113,7 +116,12 @@ async fn route(mut request: Request<Body>) -> Response {
         stderr_task.abort();
         eprintln!("verb=backup-mirror-stream mac={} bytes_in={} bytes_out={} exit={} duration_ms={}", mac, input_bytes.load(Ordering::Relaxed), output_bytes.load(Ordering::Relaxed), exited.map(|s| s.to_string()).unwrap_or_else(|| "unknown".into()), started.elapsed().as_millis());
     });
-    Response::builder().status(StatusCode::SWITCHING_PROTOCOLS).header("connection", "Upgrade").header("upgrade", "caduceus-rsync").body(Body::empty()).expect("upgrade response")
+    use axum::http::header::{HeaderValue, CONNECTION, UPGRADE};
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
+    response.headers_mut().insert(CONNECTION, HeaderValue::from_static("Upgrade"));
+    response.headers_mut().insert(UPGRADE, HeaderValue::from_static("caduceus-rsync"));
+    response
 }
 
 pub fn register(router: Router) -> Router { router.route("/api/v1/storage/backup/mirror/stream", post(route)) }

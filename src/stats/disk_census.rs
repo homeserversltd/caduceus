@@ -966,11 +966,10 @@ fn wait_for_activity(
                 fail_eventfd(io::Error::other("eventfd poll reported failure"));
                 refresh = true;
             } else if revents & libc::POLLIN != 0 {
-                let fd = event_poll_fd
-                    .as_ref()
-                    .expect("event poll descriptor is owned through poll")
-                    .as_raw_fd();
-                match drain_eventfd(fd) {
+                let drained = event_poll_fd.as_ref()
+                    .ok_or_else(|| io::Error::other("event poll descriptor unavailable"))
+                    .and_then(|fd| drain_eventfd(fd.as_raw_fd()));
+                match drained {
                     Ok(()) => refresh = true,
                     Err(error) => {
                         fail_eventfd(error);

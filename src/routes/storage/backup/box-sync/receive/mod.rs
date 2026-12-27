@@ -208,10 +208,16 @@ async fn route(mut request: Request<Body>) -> Response {
         }
     };
     // Child::wait closes stdin unless we take the pipe first.
-    let stdin = child.stdin.take().expect("piped stdin");
-    let stdout = child.stdout.take().expect("piped stdout");
+    let (Some(stdin), Some(stdout), Some(stderr_pipe)) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
+        let _ = child.kill().await;
+        let signal = "box-sync-receive-pipes-unavailable";
+        record(mac, signal, started, TransferBytes::default()).await;
+        return refusal(StatusCode::INTERNAL_SERVER_ERROR, signal);
+    };
     let mut stderr = JoinSet::new();
-    stderr.spawn(drain_stderr(child.stderr.take().expect("piped stderr")));
+    stderr.spawn(drain_stderr(stderr_pipe));
     let early = tokio::time::Instant::now() + EARLY_EXIT_WINDOW;
     match tokio::time::timeout_at(early, child.wait()).await {
         Ok(Ok(_)) => {
@@ -248,12 +254,11 @@ async fn route(mut request: Request<Body>) -> Response {
         stderr.abort_all();
         record(mac, signal, started, bytes).await;
     });
-    Response::builder()
-        .status(StatusCode::SWITCHING_PROTOCOLS)
-        .header(header::CONNECTION, "Upgrade")
-        .header(header::UPGRADE, PROTOCOL)
-        .body(Body::empty())
-        .expect("upgrade response")
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
+    response.headers_mut().insert(header::CONNECTION, header::HeaderValue::from_static("Upgrade"));
+    response.headers_mut().insert(header::UPGRADE, header::HeaderValue::from_static(PROTOCOL));
+    response
 }
 
 pub fn register(router: Router) -> Router {

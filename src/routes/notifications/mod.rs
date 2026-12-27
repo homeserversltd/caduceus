@@ -773,7 +773,6 @@ async fn set_hidden(id: String, hidden: bool, path: &str) -> (StatusCode, Value)
 }
 
 pub(crate) async fn set_hidden_named(id: String, hidden: bool) -> (StatusCode, Value) {
-    use std::fmt::Write;
     // The ID is one path segment even when it contains reserved characters.
     // Percent-encode bytes rather than interpolating an ID into an HTTP request.
     let mut segment = String::new();
@@ -781,7 +780,10 @@ pub(crate) async fn set_hidden_named(id: String, hidden: bool) -> (StatusCode, V
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'~') {
             segment.push(char::from(byte));
         } else {
-            write!(&mut segment, "%{byte:02X}").expect("writing to String cannot fail");
+            const HEX: &[u8; 16] = b"0123456789ABCDEF";
+            segment.push('%');
+            segment.push(char::from(HEX[usize::from(byte >> 4)]));
+            segment.push(char::from(HEX[usize::from(byte & 0x0f)]));
         }
     }
     set_hidden(

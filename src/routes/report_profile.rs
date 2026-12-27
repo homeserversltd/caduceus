@@ -2,7 +2,7 @@ use crate::shared::config;
 use serde_json::Value;
 
 pub fn read_json() -> Result<Value, String> {
-    let mut value = config::carapace_with_build_identity();
+    let mut value = config::carapace_with_build_identity()?;
     config::overlay_birth_profile_fields(&mut value)?;
     Ok(value)
 }

@@ -7,17 +7,13 @@ use std::io::ErrorKind;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
-use std::sync::OnceLock;
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
 use tokio::time::{interval, Duration};
 
-static STARTED: OnceLock<()> = OnceLock::new();
-
-pub fn start() {
-    if STARTED.set(()).is_err() {
-        return;
-    }
+pub fn start(mut stop: watch::Receiver<bool>) -> JoinHandle<()> {
     remove_remainders();
-    tokio::spawn(async {
+    tokio::spawn(async move {
         match tokio::task::spawn_blocking(hyalos::prepare_existing).await {
             Ok(Ok(())) => {}
             Ok(Err(signal)) => eprintln!("caduceus-hyalos-index-prepare-failed: {signal}"),
@@ -25,20 +21,14 @@ pub fn start() {
         }
         let mut ticker = interval(Duration::from_secs(15 * 60));
         loop {
-            ticker.tick().await;
-            match tokio::task::spawn_blocking(maintenance_tick).await {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => eprintln!(
-                    "caduceus-maintenance-tick-failed: {}",
-                    bounded_error(&error)
-                ),
-                Err(error) => eprintln!(
-                    "caduceus-maintenance-tick-failed: {}",
-                    bounded_error(&error.to_string())
-                ),
+            tokio::select! {
+                biased;
+                _ = stop.wait_for(|stopping| *stopping) => break,
+                _ = ticker.tick() => {},
             }
+            maintenance_tick(&mut stop).await;
         }
-    });
+    })
 }
 
 fn remove_remainder_tree(path: &Path) -> bool {
@@ -120,25 +110,31 @@ fn remove_remainders() {
     }
 }
 
-fn maintenance_tick() -> Result<(), String> {
-    let mut errors = Vec::new();
-    match hyalos::prune_expired() {
-        Ok(0) => {}
-        Ok(deleted) => {
-            if let Err(error) = hyalos::record_prune(deleted, 0) {
-                errors.push(format!("maintenance log: {error}"));
+async fn maintenance_tick(stop: &mut watch::Receiver<bool>) {
+    let pruned = hyalos::prune_expired(stop).await;
+    let checkpoint = !*stop.borrow() && stop.has_changed().is_ok();
+    let report = tokio::task::spawn_blocking(move || {
+        let mut errors = Vec::new();
+        match pruned {
+            Ok(0) => {}
+            Ok(deleted) => {
+                if let Err(error) = hyalos::record_prune(deleted, 0) {
+                    errors.push(format!("maintenance log: {error}"));
+                }
+            }
+            Err(error) => errors.push(format!("hyalos-prune: {error}")),
+        }
+        if checkpoint {
+            if let Err(error) = hyalos::checkpoint_wal_if_large(512 * 1024) {
+                errors.push(format!("hyalos-checkpoint: {error}"));
             }
         }
-        Err(error) => errors.push(format!("hyalos-prune: {error}")),
-    }
-    if let Err(error) = hyalos::checkpoint_wal_if_large(512 * 1024) {
-        errors.push(format!("hyalos-checkpoint: {error}"));
-    }
-
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(bounded_error(&errors.join("; ")))
+        errors
+    }).await;
+    match report {
+        Ok(errors) if errors.is_empty() => {},
+        Ok(errors) => eprintln!("caduceus-maintenance-tick-failed: {}", bounded_error(&errors.join("; "))),
+        Err(error) => eprintln!("caduceus-maintenance-tick-failed: {}", bounded_error(&error.to_string())),
     }
 }
 

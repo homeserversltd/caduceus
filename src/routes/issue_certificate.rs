@@ -651,7 +651,10 @@ pub(crate) fn portal_admit_cli_receipt(
     if let Some(value) = locations { payload["locations"] = json!(value); }
     if let Some(value) = max_body_size { payload["max-body-size"] = json!(value); }
     if let Some(value) = read_timeout { payload["read-timeout"] = json!(value); }
-    payload.as_object_mut().expect("payload is an object").extend(forwarded);
+    let Some(fields) = payload.as_object_mut() else {
+        return Err(json!({"ok": false, "firstMissingSignal": "caduceus-portal-admit-payload-invalid"}));
+    };
+    fields.extend(forwarded);
 
     let result = house_ca_crossing_with_timeout("portal-admit", payload, Duration::from_secs(600));
     let receipt = match &result { Ok(value) | Err(value) => value };

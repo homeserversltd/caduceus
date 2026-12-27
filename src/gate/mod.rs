@@ -389,21 +389,21 @@ async fn answer_client_refusal(request: Request<Body>, next: middleware::Next) -
     (answer_status, Json(ApiErrorBody { ok: false, command, first_missing_signal: signal.to_owned() })).into_response()
 }
 
-pub fn router() -> Router {
+pub fn router() -> Result<Router, CaduceusError> {
     let router = crate::routes::register_selected(
         Router::new()
             .route("/health", get(health_route))
             .route("/api/v1/doors", get(doors_route)),
-    );
+    )?;
 
-    router
+    Ok(router
         .layer(middleware::from_fn(administrative_route_gate))
         .layer(middleware::from_fn(answer_client_refusal))
         .layer(middleware::from_fn(self_telemetry_route))
         .layer(middleware::from_fn(crate::shared::load_trace::stamp_door_answer))
         .layer(middleware::from_fn(
             crate::shared::load_trace::http_boundary,
-        ))
+        )))
 }
 
 async fn wait_for_shutdown(mut stop: watch::Receiver<bool>) {
@@ -493,7 +493,10 @@ pub async fn run_async() -> i32 {
         eprintln!("caduceus-doors-audit-failed: {error}");
         return 1;
     }
-    let app = router();
+    let app = match router() {
+        Ok(app) => app,
+        Err(error) => { eprintln!("caduceus-router-init-failed: {error}"); return 1; }
+    };
     declared_routes::initialize();
     let _ = configured_administrative_routes();
     let addr = match crate::shared::config::declared_bind() {
@@ -551,8 +554,8 @@ pub async fn run_async() -> i32 {
     crate::stats::start();
     #[cfg(leaf_pid2)]
     let pid2_task = pid2_gate_ok.then(|| tokio::spawn(crate::pid2::events::run()));
-    crate::maintenance::start();
     let (tx, rx) = watch::channel(false);
+    let maintenance_task = crate::maintenance::start(rx.clone());
     let tcp_app = app.clone();
     let tcp_shutdown = wait_for_shutdown(rx.clone());
     let tcp_task = tokio::spawn(async move {
@@ -613,6 +616,10 @@ pub async fn run_async() -> i32 {
     }
     #[cfg(leaf_pid2)]
     if let Some(task) = pid2_task { task.abort(); }
+    if let Err(error) = maintenance_task.await {
+        eprintln!("caduceus-maintenance-stop-failed: {error}");
+        result = 1;
+    }
     if let Err(error) = crate::stats::stop() {
         eprintln!("caduceus-stats-stop-failed: {error}");
         result = 1;

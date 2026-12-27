@@ -1,3 +1,4 @@
+use crate::error::CaduceusError;
 use crate::shared::paths;
 use axum::extract::Path;
 use axum::http::header::CONTENT_TYPE;
@@ -40,16 +41,16 @@ struct Registry {
     census: Value,
 }
 
-fn read_intent_seat(path: &FsPath, intent: &str) -> Option<String> {
+fn read_intent_seat(path: &FsPath, intent: &str) -> Option<(String, Value)> {
     let bytes = fs::read_to_string(path).ok()?;
     let declaration: Value = serde_json::from_str(&bytes).ok()?;
     let object = declaration.as_object()?;
     let valid = object.get("schema").and_then(Value::as_str) == Some(crate::protocol::SCHEMA_ID)
         && object.get("intent").and_then(Value::as_str) == Some(intent);
-    valid.then_some(bytes)
+    valid.then_some((bytes, declaration))
 }
 
-fn load_intent_seats(folder: &FsPath) -> (BTreeMap<String, String>, Vec<String>) {
+fn load_intent_seats(folder: &FsPath) -> (BTreeMap<String, (String, Value)>, Vec<String>) {
     let root = folder.join("intents");
     let mut seats = BTreeMap::new();
     let mut invalid = Vec::new();
@@ -75,10 +76,10 @@ fn load_intent_seats(folder: &FsPath) -> (BTreeMap<String, String>, Vec<String>)
                 continue;
             }
             // The document names the stop (e.g. unit/start); the door adds intents/.
-            let relative = path
-                .strip_prefix(&root)
-                .expect("intent seat walked below the intent root")
-                .with_extension("");
+            let Ok(relative) = path.strip_prefix(&root) else {
+                continue; // A seat outside this registry's root is never admitted.
+            };
+            let relative = relative.with_extension("");
             let id = format!("intents/{}", relative.display());
             let Some(bytes) = relative
                 .to_str()
@@ -108,7 +109,7 @@ fn arpeggio_drift(chord: Option<&Seat>) -> Value {
     json!({"walker_only": walker_only, "seat_only": seat_only})
 }
 
-fn seat(id: &str, bytes: String, declaration: Value) -> Seat {
+fn seat(id: &str, bytes: String, declaration: Value) -> Result<Seat, CaduceusError> {
     let receipt = json!({
         "schema": "caduceus.staff.receipt.v1", "ok": true, "id": id,
         "seat": declaration,
@@ -117,23 +118,26 @@ fn seat(id: &str, bytes: String, declaration: Value) -> Seat {
         "final_receipt": {"ok": true, "firstMissingSignal": null}
     });
     let receipt = axum::body::Bytes::from(serde_json::to_vec(&receipt)
-        .expect("caduceus-schema-receipt-serialization-failed"));
-    Seat { bytes, declaration, receipt }
+        .map_err(|error| CaduceusError::internal("caduceus-schema-receipt-serialization-failed").caused_by(error))?);
+    Ok(Seat { bytes, declaration, receipt })
 }
 
-fn registry() -> Result<&'static Registry, &'static str> {
-    static REGISTRY: OnceLock<Result<Registry, String>> = OnceLock::new();
+fn registry() -> Result<&'static Registry, CaduceusError> {
+    static REGISTRY: OnceLock<Result<Registry, CaduceusError>> = OnceLock::new();
     REGISTRY.get_or_init(|| {
-        let mut seats: BTreeMap<_, _> = EMBEDDED_SEATS.iter().map(|(id, bytes)| {
+        let mut seats = BTreeMap::new();
+        for &(id, bytes) in EMBEDDED_SEATS {
             let declaration: Value = serde_json::from_str(bytes)
-                .expect("caduceus-schema-desync: embedded seat is not JSON");
-            assert_eq!(declaration["schema"].as_str(), Some(*id),
-                "caduceus-schema-desync: seat identity differs from filename");
-            assert!(declaration["required"].as_array()
-                .is_some_and(|fields| fields.iter().all(|field| field.as_str().is_some())),
-                "caduceus-schema-desync: frozen kernel absent");
-            (*id, seat(id, (*bytes).to_owned(), declaration))
-        }).collect();
+                .map_err(|error| CaduceusError::internal("caduceus-schema-desync").caused_by(error))?;
+            if declaration["schema"].as_str() != Some(id)
+                || !declaration["required"].as_array()
+                    .is_some_and(|fields| fields.iter().all(|field| field.as_str().is_some()))
+            {
+                return Err(CaduceusError::internal("caduceus-schema-desync")
+                    .with_wire_message(format!("caduceus-schema-desync: embedded seat {id}")));
+            }
+            seats.insert(id, seat(id, bytes.to_owned(), declaration)?);
+        }
         let folder = crate::shared::config::path(paths::SCHEMA_DIR);
         let mut loaded = Vec::new();
         let mut absent = Vec::new();
@@ -149,7 +153,8 @@ fn registry() -> Result<&'static Registry, &'static str> {
             };
             let found = declaration.get("schema").and_then(Value::as_str);
             if found != Some(id) {
-                return Err(format!("caduceus-seat-foreign: {id} found {}", found.unwrap_or("<missing-or-non-string>")));
+                return Err(CaduceusError::unavailable("caduceus-seat-foreign")
+                    .with_wire_message(format!("caduceus-seat-foreign: {id} found {}", found.unwrap_or("<missing-or-non-string>"))));
             }
             if id == crate::protocol::SCHEMA_ID
                 && !declaration["kernel"]["required"].as_array()
@@ -159,12 +164,11 @@ fn registry() -> Result<&'static Registry, &'static str> {
                 continue;
             }
             loaded.push(json!({"id": id, "schema_version": declaration.get("schema_version")}));
-            seats.insert(id, seat(id, bytes, declaration));
+            seats.insert(id, seat(id, bytes, declaration)?);
         }
         let arpeggio_drift = arpeggio_drift(seats.get("caduceus.chord.v1"));
         let (intents, invalid_intents) = load_intent_seats(&folder);
-        let intents: BTreeMap<_, _> = intents.into_iter().map(|(id, bytes)| {
-            let declaration: Value = serde_json::from_str(&bytes).expect("validated intent seat is JSON");
+        let intents: BTreeMap<_, _> = intents.into_iter().map(|(id, (bytes, declaration))| {
             let exousia = declaration.get("exousia").and_then(Value::as_bool);
             let required_payload = declaration.pointer("/payload/required").and_then(Value::as_array)
                 .and_then(|fields| fields.iter().map(|field| field.as_str().map(str::to_owned)).collect());
@@ -188,10 +192,10 @@ fn registry() -> Result<&'static Registry, &'static str> {
             intents,
             census,
         })
-    }).as_ref().map_err(String::as_str)
+    }).as_ref().map_err(Clone::clone)
 }
 
-pub(crate) fn initialize() -> Result<&'static Value, &'static str> {
+pub(crate) fn initialize() -> Result<&'static Value, CaduceusError> {
     registry().map(|registry| &registry.census)
 }
 
@@ -210,48 +214,39 @@ pub(crate) fn intent_payload_fields(intent: &str) -> Option<Vec<String>> {
     Some(registry().ok()?.intents.get(&format!("intents/{intent}"))?.payload_fields.clone())
 }
 
-fn loaded_registry() -> &'static Registry {
-    registry().expect("caduceus-seat-foreign: startup initialization failed")
-}
-
-fn seats() -> &'static BTreeMap<&'static str, Seat> {
-    &loaded_registry().seats
+fn seats() -> Result<&'static BTreeMap<&'static str, Seat>, CaduceusError> {
+    registry().map(|registry| &registry.seats)
 }
 
 pub(crate) fn read_receipt(id: &str) -> Option<axum::body::Bytes> {
-    seats().get(id).map(|seat| seat.receipt.clone())
+    seats().ok()?.get(id).map(|seat| seat.receipt.clone())
 }
 
 /// Borrow the declaration already loaded by the startup registry.
 pub(crate) fn declaration(id: &str) -> Option<&'static Value> {
-    seats().get(id).map(|seat| &seat.declaration)
+    seats().ok()?.get(id).map(|seat| &seat.declaration)
 }
 
 /// Only a missing shared seat selects the schema-id primitive at the gate.
 pub(crate) fn shared_seat_absent(id: &str) -> bool {
-    SHARED_SEATS.contains(&id) && declaration(id).is_none()
+    SHARED_SEATS.contains(&id) && seats().is_ok_and(|seats| !seats.contains_key(id))
 }
 
+// The embedded registry verifies these wire identities against the declared IDs.
 pub(crate) fn row_schema() -> &'static str {
-    schema_id("caduceus.ruyi.v1")
+    "caduceus.ruyi.v1"
 }
 
 pub(crate) fn beam_schema() -> &'static str {
-    schema_id("caduceus.beam.v1")
-}
-
-fn schema_id(lookup: &str) -> &'static str {
-    seats()
-        .get(lookup)
-        .and_then(|seat| seat.declaration["schema"].as_str())
-        .expect("caduceus-schema-desync: seat identity absent")
+    "caduceus.beam.v1"
 }
 
 /// The declaration is the authority; typed projections are only readers.
 /// Optional and unknown fields never participate in this kernel gate.
 pub(crate) fn accepts(id: &str, value: &Value) -> bool {
     let matches = value.get("schema").and_then(Value::as_str) == Some(id);
-    let Some(seat) = seats().get(id) else {
+    let Ok(seats) = seats() else { return false; };
+    let Some(seat) = seats.get(id) else {
         return matches && SHARED_SEATS.contains(&id);
     };
     matches && seat.declaration["required"].as_array().is_none_or(|fields| {
@@ -284,11 +279,11 @@ pub(crate) fn accepts_form(id: &str, form: &str, value: &Value) -> bool {
     if !accepts(id, value) {
         return false;
     }
-    if SHARED_SEATS.contains(&id) && !seats().contains_key(id) {
+    let Ok(seats) = seats() else { return false; };
+    if SHARED_SEATS.contains(&id) && !seats.contains_key(id) {
         return true;
     }
-    seats()
-        .get(id)
+    seats.get(id)
             .and_then(|seat| seat.declaration["forms"][form]["required"].as_array())
             .is_some_and(|fields| {
                 fields
@@ -298,27 +293,44 @@ pub(crate) fn accepts_form(id: &str, form: &str, value: &Value) -> bool {
 }
 
 pub(crate) fn list_json() -> Value {
-    json!({"ok": true, "schemas": seats().keys().collect::<Vec<_>>()})
+    match seats() {
+        Ok(seats) => json!({"ok": true, "schemas": seats.keys().collect::<Vec<_>>()}),
+        Err(error) => registry_refusal(&error),
+    }
 }
 
 pub(crate) fn read_json(id: &str) -> Value {
-    match seats().get(id) {
+    let seats = match seats() { Ok(seats) => seats, Err(error) => return registry_refusal(&error) };
+    match seats.get(id) {
         Some(seat) => json!({"ok": true, "id": id, "seat": seat.declaration}),
         None => json!({"ok": false, "firstMissingSignal": "caduceus-schema-absent", "outcome": "not-found"}),
     }
 }
 
-async fn list() -> Json<Value> {
-    Json(list_json())
+fn registry_refusal(error: &CaduceusError) -> Value {
+    json!({"ok": false, "firstMissingSignal": error.signal(), "outcome": "unavailable"})
+}
+
+async fn list() -> Response {
+    match seats() {
+        Ok(_) => Json(list_json()).into_response(),
+        Err(error) => crate::gate::api_error_from("schema", error).into_response(),
+    }
 }
 
 async fn get(Path(id): Path<String>) -> Response {
-    schema_response(seats().get(id.as_str()).map(|seat| seat.bytes.as_str()))
+    match seats() {
+        Ok(seats) => schema_response(seats.get(id.as_str()).map(|seat| seat.bytes.as_str())),
+        Err(error) => crate::gate::api_error_from("schema", error).into_response(),
+    }
 }
 
 async fn get_intent(Path(intent): Path<String>) -> Response {
     let id = format!("intents/{intent}");
-    schema_response(loaded_registry().intents.get(&id).map(|seat| seat.bytes.as_str()))
+    match registry() {
+        Ok(registry) => schema_response(registry.intents.get(&id).map(|seat| seat.bytes.as_str())),
+        Err(error) => crate::gate::api_error_from("schema", error).into_response(),
+    }
 }
 
 fn schema_response(bytes: Option<&'static str>) -> Response {
@@ -337,7 +349,6 @@ fn schema_response(bytes: Option<&'static str>) -> Response {
 }
 
 pub fn register(router: axum::Router) -> axum::Router {
-    let _ = loaded_registry();
     router
         .route("/api/v1/schema", axum::routing::get(list))
         .route("/api/v1/schema/:id", axum::routing::get(get))

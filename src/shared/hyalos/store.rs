@@ -162,7 +162,7 @@ impl Store {
             self.data_version = Some(version);
             self.troubles.clear();
         }
-        Ok(self.writer.as_mut().expect("writer opened"))
+        self.writer.as_mut().ok_or("sqlite-writer-unavailable")
     }
 }
 
@@ -891,7 +891,7 @@ fn with_cached_reader<T>(
             continue;
         }
         let operation = {
-            let reader = cache.reader.as_mut().expect("reader cache populated");
+            let reader = cache.reader.as_mut().ok_or("sqlite-read-cache-unavailable")?;
             let version = schema_version(&reader.connection)?;
             if version != reader.schema_version {
                 reader.has_deeds = has_deeds(&reader.connection)?;
@@ -902,7 +902,7 @@ fn with_cached_reader<T>(
         };
 
         let schema_changed = {
-            let reader = cache.reader.as_mut().expect("reader cache populated");
+            let reader = cache.reader.as_mut().ok_or("sqlite-read-cache-unavailable")?;
             let version = schema_version(&reader.connection)?;
             if version != reader.schema_version {
                 reader.has_deeds = has_deeds(&reader.connection)?;
@@ -1043,93 +1043,123 @@ pub(super) struct Deletion {
     pub interruption: Option<&'static str>,
 }
 
-fn delete_batched(reader: &Connection, predicate: &str, parameters: &[&dyn ToSql], by_age: bool) -> Deletion {
-    let mut deleted = 0;
-    let result = (|| {
+// A pass owns the same cursor, horizon and SQLite connections across batches,
+// but no SQLite statement or transaction spans an async wait.
+struct DeletePass {
+    reader: Connection,
+    writer: Option<Connection>,
+    predicate: String,
+    parameters: Vec<SqlValue>,
+    first: i64,
+    end: i64,
+    age: Option<f64>,
+}
+
+impl DeletePass {
+    fn new(reader: Connection, predicate: String, parameters: Vec<SqlValue>, by_age: bool) -> StoreResult<Option<Self>> {
         // Even opening a write connection on a quiet pass can checkpoint its WAL.
-        let has_matches: bool = reader
-            .query_row(
-                &format!("SELECT EXISTS (SELECT 1 FROM deeds WHERE {predicate} LIMIT 1)"),
-                parameters,
-                |row| row.get(0),
-            )
+        let has_matches: bool = reader.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM deeds WHERE {predicate} LIMIT 1)"),
+            params_from_iter(&parameters), |row| row.get(0),
+        ).map_err(|_| "sqlite-prune-read-failed")?;
+        if !has_matches { return Ok(None); }
+        let end: Option<i64> = reader.query_row("SELECT MAX(id) FROM deeds", [], |row| row.get(0))
             .map_err(|_| "sqlite-prune-read-failed")?;
-        if !has_matches {
-            return Ok(());
-        }
-        let end: Option<i64> = reader
-            .query_row("SELECT MAX(id) FROM deeds", [], |row| row.get(0))
-            .map_err(|_| "sqlite-prune-read-failed")?;
-        let Some(end) = end else { return Ok(()); };
-        // Retention walks the age index in its natural order (rowid breaks
-        // timestamp ties); clear keeps its rowid order. Drop each batch's
-        // read snapshot before competing for the write lock.
-        let page = if by_age {
-            format!("SELECT id, {AGE_KEY} FROM deeds WHERE {predicate} AND id <= ?
-                     AND {AGE_KEY} >= ? AND ({AGE_KEY} > ? OR id > ?)
-                     ORDER BY {AGE_KEY}, id LIMIT ?")
+        Ok(end.map(|end| Self { reader, writer: None, predicate, parameters, first: i64::MIN, end, age: by_age.then_some(-f64::MAX) }))
+    }
+
+    fn step(&mut self) -> StoreResult<(usize, bool)> {
+        let parameters = self.parameters.iter().map(|value| value as &dyn ToSql).collect::<Vec<_>>();
+        // Retention follows the age index with rowid ties; clear follows rowid.
+        let (page, window): (_, Vec<&dyn ToSql>) = if let Some(age) = self.age.as_ref() {
+            (format!("SELECT id, {AGE_KEY} FROM deeds WHERE {} AND id <= ?
+                      AND {AGE_KEY} >= ? AND ({AGE_KEY} > ? OR id > ?)
+                      ORDER BY {AGE_KEY}, id LIMIT ?", self.predicate),
+             vec![&self.end, age, age, &self.first, &PRUNE_BATCH])
         } else {
-            format!("SELECT id, NULL FROM deeds WHERE {predicate} AND id <= ? AND id >= ?
-                     ORDER BY id LIMIT ?")
+            (format!("SELECT id, NULL FROM deeds WHERE {} AND id <= ? AND id >= ?
+                      ORDER BY id LIMIT ?", self.predicate),
+             vec![&self.end, &self.first, &PRUNE_BATCH])
         };
-        let mut select = reader
-            .prepare(&page)
-            .map_err(|_| "sqlite-prune-read-failed")?;
-        let mut first = i64::MIN;
-        let mut age = -f64::MAX;
-        let mut writer = None;
-        loop {
-            let age_window: [&dyn ToSql; 5] = [&end, &age, &age, &first, &PRUNE_BATCH];
-            let id_window: [&dyn ToSql; 3] = [&end, &first, &PRUNE_BATCH];
-            let window: &[&dyn ToSql] = if by_age { &age_window } else { &id_window };
-            let batch = select
-                .query_map(
-                    params_from_iter(parameters.iter().chain(window).copied()),
-                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<f64>>(1)?)),
-                )
-                .and_then(Iterator::collect::<Result<Vec<_>, _>>)
-                .map_err(|_| "sqlite-prune-read-failed")?;
-            let Some(&(last, last_age)) = batch.last() else { return Ok(()); };
-            if writer.is_none() {
-                writer = existing_writer()?;
-            }
-            let Some(writer) = writer.as_mut() else { return Ok(()); };
-            let ids: Vec<_> = batch.iter().map(|&(id, _)| id).collect();
-            deleted += delete_batch(writer, predicate, parameters, &ids)?;
-            if ids.len() < PRUNE_BATCH || (!by_age && last == end) {
-                return Ok(());
-            }
-            if by_age {
-                first = last;
-                age = last_age.ok_or("sqlite-prune-read-failed")?;
+        let batch = self.reader.prepare_cached(&page).and_then(|mut select| {
+            select.query_map(params_from_iter(parameters.iter().copied().chain(window)),
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<f64>>(1)?)))?
+                .collect::<Result<Vec<_>, _>>()
+        }).map_err(|_| "sqlite-prune-read-failed")?;
+        let Some(&(last, last_age)) = batch.last() else { return Ok((0, false)); };
+        if self.writer.is_none() { self.writer = existing_writer()?; }
+        let Some(writer) = self.writer.as_mut() else { return Ok((0, false)); };
+        let ids: Vec<_> = batch.iter().map(|&(id, _)| id).collect();
+        let deleted = delete_batch(writer, &self.predicate, &parameters, &ids)?;
+        let more = ids.len() == PRUNE_BATCH && (self.age.is_some() || last < self.end);
+        if more {
+            if self.age.is_some() {
+                self.age = Some(last_age.ok_or("sqlite-prune-read-failed")?);
+                self.first = last;
             } else {
-                first = last + 1;
+                self.first = last + 1;
             }
-            // Give waiting native CLI writers a turn as well as daemon writers.
-            std::thread::sleep(PRUNE_GAP);
         }
-    })();
-    Deletion {
-        deleted,
-        interruption: result.err(),
+        Ok((deleted, more))
     }
 }
 
-pub(crate) fn prune_expired() -> StoreResult<usize> {
-    let Some((reader, _)) = open_existing(OpenFlags::SQLITE_OPEN_READ_ONLY)? else {
-        return Ok(0);
-    };
-    if !has_deeds(&reader)? {
-        return Ok(0);
+async fn delete_batched(pass: DeletePass, mut stop: Option<&mut tokio::sync::watch::Receiver<bool>>) -> Deletion {
+    let mut result = Deletion::default();
+    let mut pending = Some(pass);
+    while let Some(mut pass) = pending.take() {
+        if stop.as_ref().is_some_and(|stop| *stop.borrow() || stop.has_changed().is_err()) {
+            pending = Some(pass);
+            break;
+        }
+        // Await any already-started transaction on shutdown; do not queue another batch.
+        let step = tokio::task::spawn_blocking(move || {
+            let (deleted, more) = pass.step()?;
+            Ok::<_, &'static str>((deleted, more.then_some(pass)))
+        }).await;
+        match step {
+            Ok(Ok((deleted, next))) => {
+                result.deleted += deleted;
+                if next.is_none() { break; }
+                pending = next;
+            }
+            Ok(Err(signal)) => { result.interruption = Some(signal); break; }
+            Err(_) => { result.interruption = Some("sqlite-prune-worker-failed"); break; }
+        }
+        // Give waiting native CLI writers a turn as well as daemon writers.
+        if let Some(stop) = stop.as_mut() {
+            tokio::select! {
+                biased;
+                _ = stop.wait_for(|stopping| *stopping) => break,
+                _ = tokio::time::sleep(PRUNE_GAP) => {},
+            }
+        } else {
+            tokio::time::sleep(PRUNE_GAP).await;
+        }
     }
-    let cutoff: f64 = reader
-        .query_row("SELECT julianday('now', '-90 days')", [], |row| row.get(0))
-        .map_err(|_| "sqlite-prune-read-failed")?;
-    let prunable = format!("{AGE_KEY} < ? AND {NOT_OPEN_TROUBLE}");
-    let Deletion {
-        deleted,
-        interruption,
-    } = delete_batched(&reader, &prunable, &[&cutoff], true);
+    // Closing the last SQLite connection can itself checkpoint. Keep that
+    // close off the reactor, including when shutdown wins the timer race.
+    if let Some(pass) = pending {
+        if tokio::task::spawn_blocking(move || drop(pass)).await.is_err() {
+            result.interruption = Some("sqlite-prune-worker-failed");
+        }
+    }
+    result
+}
+
+pub(crate) async fn prune_expired(stop: &mut tokio::sync::watch::Receiver<bool>) -> StoreResult<usize> {
+    let pass = tokio::task::spawn_blocking(|| {
+        let Some((reader, _)) = open_existing(OpenFlags::SQLITE_OPEN_READ_ONLY)? else {
+            return Ok(None);
+        };
+        if !has_deeds(&reader)? { return Ok(None); }
+        let cutoff: f64 = reader.query_row("SELECT julianday('now', '-90 days')", [], |row| row.get(0))
+            .map_err(|_| "sqlite-prune-read-failed")?;
+        let prunable = format!("{AGE_KEY} < ? AND {NOT_OPEN_TROUBLE}");
+        DeletePass::new(reader, prunable, vec![SqlValue::Real(cutoff)], true)
+    }).await.map_err(|_| "sqlite-prune-worker-failed")??;
+    let Some(pass) = pass else { return Ok(0); };
+    let Deletion { deleted, interruption } = delete_batched(pass, Some(stop)).await;
     if let Some(error) = interruption {
         if deleted == 0 {
             return Err(error);
@@ -1162,17 +1192,22 @@ pub(super) fn rehearse_clear(filter: Option<(&str, &str)>) -> StoreResult<usize>
     Ok(count.unwrap_or(0))
 }
 
-pub(super) fn clear(filter: Option<(&str, &str)>) -> StoreResult<Deletion> {
-    let Some((reader, _)) = open_existing(OpenFlags::SQLITE_OPEN_READ_ONLY)? else {
-        return Ok(Deletion::default());
-    };
-    if !has_deeds(&reader)? {
-        return Ok(Deletion::default());
+pub(super) async fn clear(filter: Option<(String, String)>) -> StoreResult<Deletion> {
+    let pass = tokio::task::spawn_blocking(move || {
+        let Some((reader, _)) = open_existing(OpenFlags::SQLITE_OPEN_READ_ONLY)? else {
+            return Ok(None);
+        };
+        if !has_deeds(&reader)? { return Ok(None); }
+        let (predicate, parameters) = match filter {
+            Some((kind, verb)) => ("kind = ? AND verb = ?", vec![SqlValue::Text(kind), SqlValue::Text(verb)]),
+            None => ("1", vec![]),
+        };
+        DeletePass::new(reader, predicate.into(), parameters, false)
+    }).await.map_err(|_| "sqlite-prune-worker-failed")??;
+    match pass {
+        Some(pass) => Ok(delete_batched(pass, None).await),
+        None => Ok(Deletion::default()),
     }
-    Ok(match filter {
-        Some((kind, verb)) => delete_batched(&reader, "kind = ? AND verb = ?", &[&kind, &verb], false),
-        None => delete_batched(&reader, "1", &[], false),
-    })
 }
 
 #[derive(Default)]

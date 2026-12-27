@@ -204,8 +204,9 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             if let (Some(flags), Some(object)) = (envelope.get("flags"), body.as_object_mut()) {
                 object.insert("flags".into(), flags.clone());
             }
-            let (status, value) = crate::gate::blocking_task("hyalos clear", move || crate::routes::log_support::clear_native(body))
-                .await.map_err(task_failed)?;
+            // As with the former blocking task, a response timeout must not cancel an admitted clear.
+            let (status, value) = tokio::spawn(crate::routes::log_support::clear_native(body))
+                .await.map_err(|error| CaduceusError::internal("caduceus-native-task-failed").caused_by(error))?;
             value_with_status_outcome(status, value)
         }
         NativeCommand::ReadLogLevel => {

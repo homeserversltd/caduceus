@@ -11,12 +11,8 @@ mod power_calibration_table {
 pub(crate) fn processor_power_calibration_default() -> (&'static str, f64, bool) {
     use std::sync::OnceLock;
 
-    static TABLE: OnceLock<serde_json::Value> = OnceLock::new();
+    use power_calibration_table::{CPU_POWER_DEFAULT, CPU_POWER_FACTORS};
     static PROCESSOR: OnceLock<String> = OnceLock::new();
-    let table = TABLE.get_or_init(|| {
-        serde_json::from_str(power_calibration_table::POWER_CALIBRATION_TABLE_JSON)
-            .expect("build validated the power calibration table")
-    });
     let processor = PROCESSOR.get_or_init(|| {
         std::fs::read_to_string("/proc/cpuinfo")
             .ok()
@@ -28,16 +24,12 @@ pub(crate) fn processor_power_calibration_default() -> (&'static str, f64, bool)
             })
             .unwrap_or_default()
     });
-    match table["processors"][processor.as_str()].as_f64() {
-        Some(factor) => (processor, factor, true),
-        None => (
-            processor,
-            table["default"]
-                .as_f64()
-                .expect("build validated the power calibration default"),
-            false,
-        ),
-    }
+    let factor = calibration_factor(CPU_POWER_FACTORS, processor);
+    (processor, factor.unwrap_or(CPU_POWER_DEFAULT), factor.is_some())
+}
+
+fn calibration_factor(entries: &[(&str, f64)], name: &str) -> Option<f64> {
+    entries.iter().find_map(|&(key, factor)| (key == name).then_some(factor))
 }
 
 #[derive(serde::Serialize)]
@@ -78,25 +70,16 @@ pub(crate) fn declared_gpu_power_source(spec: &serde_json::Value) -> Option<&str
 }
 
 fn gpu_power_calibration_default(hardware: Option<&serde_json::Value>) -> (&str, f64, bool, bool) {
-    use serde_json::Value;
-    static TABLE: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    let table = TABLE.get_or_init(|| {
-        serde_json::from_str(power_calibration_table::GPU_POWER_CALIBRATION_TABLE_JSON)
-            .expect("build validated the GPU power calibration table")
-    });
+    use power_calibration_table::{GPU_POWER_DEFAULT, GPU_POWER_FACTORS};
     let rev = hardware.and_then(|hardware| hardware["rev"].as_str()).unwrap_or_default();
     let active = hardware
         .and_then(|hardware| hardware["gpus"].as_array())
         .is_some_and(|gpus| gpus.iter().any(|gpu| declared_gpu_power_source(gpu).is_some()));
-    let factors = &table["gpus"];
-    let factor = factors[rev].as_f64().or_else(|| {
+    let factor = calibration_factor(GPU_POWER_FACTORS, rev).or_else(|| {
         let (_, cards) = rev.split_once('.')?;
-        factors[cards].as_f64()
+        calibration_factor(GPU_POWER_FACTORS, cards)
     });
-    let default = factor.unwrap_or_else(|| {
-        table["default"].as_f64().expect("build validated the GPU power calibration default")
-    });
-    (rev, default, factor.is_some(), active)
+    (rev, factor.unwrap_or(GPU_POWER_DEFAULT), factor.is_some(), active)
 }
 
 #[derive(serde::Serialize)]

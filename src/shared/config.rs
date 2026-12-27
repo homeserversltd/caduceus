@@ -30,20 +30,29 @@ pub fn read_public_file(relative: &str) -> Result<String, String> {
     fs::read_to_string(&path).map_err(|err| format!("{}: {err}", path.display()))
 }
 
-pub(crate) fn carapace() -> &'static Value {
-    static CARAPACE: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+fn compiled_carapace() -> Result<&'static Value, CaduceusError> {
+    static CARAPACE: std::sync::OnceLock<Result<Value, CaduceusError>> = std::sync::OnceLock::new();
     CARAPACE.get_or_init(|| {
         let value: Value = serde_json::from_str(crate::routes::profile_routes::CARAPACE_JSON)
-            .expect("caduceus-carapace-desync: invalid embedded JSON");
-        assert_eq!(value["schema"].as_str(), Some("caduceus.carapace.v1"), "caduceus-carapace-desync: schema");
-        assert_eq!(value["profile"].as_str(), Some(crate::routes::profile_routes::ACTIVE_PROFILE), "caduceus-carapace-desync: profile");
-        value
-    })
+            .map_err(|error| CaduceusError::internal("caduceus-carapace-desync").caused_by(error))?;
+        if value["schema"].as_str() != Some("caduceus.carapace.v1")
+            || value["profile"].as_str() != Some(crate::routes::profile_routes::ACTIVE_PROFILE)
+        {
+            return Err(CaduceusError::internal("caduceus-carapace-desync"));
+        }
+        Ok(value)
+    }).as_ref().map_err(Clone::clone)
+}
+
+pub(crate) fn carapace() -> &'static Value {
+    // Optional readers already treat a non-object as unavailable.
+    compiled_carapace().unwrap_or(&Value::Null)
 }
 
 pub(crate) fn compiled_fire_seal() -> Value {
     crate::routes::profile_routes::WUKONG_FIRE_SEAL_JSON
-        .map(|json| serde_json::from_str(json).expect("compiled Fire Seal must be valid JSON"))
+        // Invalid or absent evidence never grants a verified release identity.
+        .and_then(|json| serde_json::from_str(json).ok())
         .unwrap_or(Value::Null)
 }
 
@@ -56,13 +65,14 @@ pub(crate) fn configured_safe_modules() -> BTreeSet<String> {
         .collect()
 }
 
-pub(crate) fn carapace_with_build_identity() -> Value {
-    let mut value = carapace().clone();
-    let object = value.as_object_mut().expect("caduceus-carapace-desync: object");
+pub(crate) fn carapace_with_build_identity() -> Result<Value, CaduceusError> {
+    let mut value = compiled_carapace()?.clone();
+    let object = value.as_object_mut()
+        .ok_or_else(|| CaduceusError::internal("caduceus-carapace-desync"))?;
     object.insert("source_sha".into(), json!(option_env!("CADUCEUS_BUILD_SHA")));
     object.insert("build_env_sha".into(), json!(option_env!("CADUCEUS_BUILD_ENV_SHA")));
     object.insert("fire_seal".into(), compiled_fire_seal());
-    value
+    Ok(value)
 }
 
 pub(crate) fn harmonia_profile_index_path() -> Result<String, String> {
@@ -154,12 +164,9 @@ mod hardware_table {
 
 /// Resolve only the explicitly planted hardware Rev; absence is not a boot error.
 pub(crate) fn hardware_for_profile() -> Option<Value> {
-    static TABLE: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    static MAKERS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
-    let table = TABLE.get_or_init(|| {
-        serde_json::from_str(hardware_table::HARDWARE_TABLE_JSON)
-            .expect("compiled hardware table must be valid JSON")
-    });
+    static TABLE: std::sync::OnceLock<Option<Value>> = std::sync::OnceLock::new();
+    static MAKERS: std::sync::OnceLock<Option<Value>> = std::sync::OnceLock::new();
+    let table = TABLE.get_or_init(|| serde_json::from_str(hardware_table::HARDWARE_TABLE_JSON).ok()).as_ref()?;
     let paper: Value = serde_json::from_str(
         &fs::read_to_string(path(paths::APPLIANCE_PROFILE)).ok()?,
     )
@@ -169,10 +176,7 @@ pub(crate) fn hardware_for_profile() -> Option<Value> {
         return Some(machine.clone());
     }
 
-    let makers = MAKERS.get_or_init(|| {
-        serde_json::from_str(hardware_table::HARDWARE_MAKERS_JSON)
-            .expect("compiled hardware makers must be valid JSON")
-    });
+    let makers = MAKERS.get_or_init(|| serde_json::from_str(hardware_table::HARDWARE_MAKERS_JSON).ok()).as_ref()?;
     let (cpu, cards) = rev
         .split_once('.')
         .map_or((rev, None), |(cpu, cards)| (cpu, Some(cards)));

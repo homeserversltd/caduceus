@@ -792,13 +792,15 @@ fn reap_harmonia_waiter(child: Child) {
 }
 
 pub fn start_update_now_json() -> Value {
-    start_update_now(None, &mut None)
+    run_update_now(None, &mut None).unwrap_or_else(|signal| {
+        update_now_response(1, false, "failed", signal, None, None)
+    })
 }
 
 #[cfg(leaf_pid2)]
 pub(crate) fn start_update_now_for_fire(deadline: Instant) -> Result<(Value, Option<u32>), &'static str> {
     let mut pid = None;
-    let receipt = start_update_now(Some(deadline), &mut pid);
+    let receipt = run_update_now(Some(deadline), &mut pid)?;
     if receipt["ok"].as_bool() == Some(true) && receipt["state"].as_str() == Some("unknown") {
         if let EngineLockObservation::Live(live) = fire_engine_pid()? {
             pid = Some(live);
@@ -807,14 +809,27 @@ pub(crate) fn start_update_now_for_fire(deadline: Instant) -> Result<(Value, Opt
     Ok((receipt, pid))
 }
 
-fn start_update_now(deadline: Option<Instant>, engine_pid: &mut Option<u32>) -> Value {
+// The CLI and scheduled-fire interfaces are synchronous; the HTTP caller
+// already uses the blocking gate seat. Only the timer is asynchronous here:
+// the existing lock, proc and launcher work stays on the synchronous caller.
+fn run_update_now(deadline: Option<Instant>, engine_pid: &mut Option<u32>) -> Result<Value, &'static str> {
+    let launch = start_update_now(deadline, engine_pid);
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        return Ok(runtime.block_on(launch));
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_time().build()
+        .map_err(|_| "caduceus-update-handoff-timer-unavailable")?;
+    Ok(runtime.block_on(launch))
+}
+
+async fn start_update_now(deadline: Option<Instant>, engine_pid: &mut Option<u32>) -> Value {
     let observe = if deadline.is_some() { fire_engine_pid } else { live_harmonia_engine_pid };
     let within_budget = |limit: Instant| deadline.map_or(limit, |end| end.min(limit));
     // Preserve the ordinary launch's existing bounded handoff and ownership
     // probes. The fire's separate process-exit wait never uses these probes.
-    let pause = || {
-        let now = Instant::now();
-        std::thread::sleep(within_budget(now + UPDATE_NOW_HANDOFF_POLL).saturating_duration_since(now));
+    let pause = |phase_deadline: Instant| async move {
+        let wake = phase_deadline.min(Instant::now() + UPDATE_NOW_HANDOFF_POLL);
+        tokio::time::sleep_until(wake.into()).await;
     };
     let route_value = match route("update_now") {
         Ok(value) => value,
@@ -877,7 +892,7 @@ fn start_update_now(deadline: Option<Instant>, engine_pid: &mut Option<u32>) -> 
                             None,
                         );
                     }
-                    pause();
+                    pause(handoff_deadline).await;
                 }
             },
             Err(signal) => return update_now_response(1, false, "failed", signal, None, None),
@@ -964,6 +979,6 @@ fn start_update_now(deadline: Option<Instant>, engine_pid: &mut Option<u32>) -> 
                 Some(&invocation_id),
             );
         }
-        pause();
+        pause(start_deadline).await;
     }
 }

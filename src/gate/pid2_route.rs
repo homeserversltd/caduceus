@@ -32,7 +32,7 @@ pub(crate) fn call(namespace: &str, payload: Option<&Value>, keep: &[String], se
     let read = method==Some("GET");
     let routine_callable = declaration.get("routine_callable").and_then(Value::as_bool)==Some(true);
     if !read && !routine_callable {return Err("pid2-route-not-a-read".into());}
-    let router=super::router();
+    let router=super::router()?;
     let body=payload.map(serde_json::to_vec).transpose().map_err(|_|"pid2-route-payload-invalid")?.unwrap_or_default();
     let request=Request::builder().method(method.unwrap_or("GET")).uri(&path).header("content-type","application/json").body(Body::from(body)).map_err(|_|"pid2-route-request-invalid")?;
     let runtime=tokio::runtime::Handle::try_current().map_err(|_|"pid2-route-runtime-unavailable")?;

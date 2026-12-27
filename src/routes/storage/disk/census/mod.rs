@@ -474,10 +474,7 @@ fn project_devices(devices: &[Value], space: &BTreeMap<String, Value>) -> Vec<Va
             continue;
         }
         if !foreign.is_empty() {
-            let mut candidate = receipt(device, device, None, space);
-            let fields = candidate
-                .as_object_mut()
-                .expect("disk census receipt is an object");
+            let mut fields = receipt(device, device, None, space);
             fields.insert(
                 "foreign".to_string(),
                 json!(foreign.into_iter().collect::<Vec<_>>().join(", ")),
@@ -489,14 +486,11 @@ fn project_devices(devices: &[Value], space: &BTreeMap<String, Value>) -> Vec<Va
                 );
                 fields.insert("mountpoint".to_string(), json!(mount));
             }
-            census.push(candidate);
+            census.push(Value::Object(fields));
         } else if mounted.is_none() {
-            let mut candidate = receipt(device, device, None, space);
-            candidate
-                .as_object_mut()
-                .expect("disk census receipt is an object")
-                .insert("blank".to_string(), json!(true));
-            census.push(candidate);
+            let mut fields = receipt(device, device, None, space);
+            fields.insert("blank".to_string(), json!(true));
+            census.push(Value::Object(fields));
         }
     }
     census
@@ -583,7 +577,7 @@ fn collect_candidates(
         return;
     }
     if NAS_FILESYSTEMS.contains(&fstype) || is_luks {
-        census.push(receipt(parent, entry, luks_mapper, space));
+        census.push(Value::Object(receipt(parent, entry, luks_mapper, space)));
         return;
     }
 
@@ -599,7 +593,7 @@ fn receipt(
     entry: &Value,
     luks_mapper: Option<&Value>,
     space: &BTreeMap<String, Value>,
-) -> Value {
+) -> Map<String, Value> {
     let filesystem = luks_mapper.unwrap_or(entry);
     let locked_luks = string(entry, "fstype")
         .is_some_and(|fstype| fstype.eq_ignore_ascii_case("crypto_luks"))
@@ -675,7 +669,7 @@ fn receipt(
             .cloned()
             .unwrap_or(Value::Null),
     );
-    Value::Object(value)
+    value
 }
 
 fn stat_space(target: &[u8]) -> Option<Value> {

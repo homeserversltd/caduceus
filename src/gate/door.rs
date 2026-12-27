@@ -200,11 +200,11 @@ pub(crate) fn is_registered_namespace(namespace: &str) -> bool {
 
 /// Register one index-less selected leaf using its static declaration.
 /// Missing `http_method` and `http_path` mean POST and `/api/v1/<namespace>`.
-pub fn register(router: Router, source: &'static str) -> Router {
+pub fn register(router: Router, source: &'static str) -> Result<Router, CaduceusError> {
     let declaration: Value = serde_json::from_str(source)
-        .expect("caduceus-generic-http-declaration-invalid");
+        .map_err(|error| CaduceusError::internal("caduceus-generic-http-declaration-invalid").caused_by(error))?;
     let namespace = declaration.get("namespace").and_then(Value::as_str)
-        .expect("caduceus-generic-http-namespace-missing");
+        .ok_or_else(|| CaduceusError::internal("caduceus-generic-http-namespace-missing"))?;
     register_generic_namespace(namespace);
     let method = declaration.get("http_method").and_then(Value::as_str)
         .unwrap_or("POST").to_ascii_uppercase();
@@ -216,7 +216,7 @@ pub fn register(router: Router, source: &'static str) -> Router {
     let raw_limit = if declaration.get("body").and_then(Value::as_str) == Some("raw") {
         Some(declaration.get("raw_body_limit").and_then(Value::as_u64)
             .and_then(|limit| usize::try_from(limit).ok())
-            .expect("caduceus-generic-raw-body-limit-invalid"))
+            .ok_or_else(|| CaduceusError::internal("caduceus-generic-raw-body-limit-invalid"))?)
     } else { None };
     let compiled = Arc::new(CompiledDoor {
         execution_class: execution_class(&declaration),
@@ -248,7 +248,7 @@ pub fn register(router: Router, source: &'static str) -> Router {
         Some(limit) => method_router.layer(tower_http::limit::RequestBodyLimitLayer::new(limit)),
         None => method_router,
     };
-    router.route(&path, method_router)
+    Ok(router.route(&path, method_router))
 }
 
 async fn handle_request(
@@ -426,13 +426,7 @@ async fn handle_request(
                 if failure.no_change { deed.suppress_abort_record(); }
                 else { deed.record("refused", failure.error.wire_message(), failure.witness.as_ref()); }
                 if let Some(witness) = failure.witness {
-                    let mut response = json_door_response(failure.error.status_code(), witness);
-                    response.headers_mut().insert(
-                        axum::http::header::HeaderName::from_static("x-caduceus-refusal"),
-                        axum::http::HeaderValue::from_str(deed_signal(failure.error.wire_message()))
-                            .expect("deed signal is a valid header value"),
-                    );
-                    response
+                    witness_refusal_response(failure.error.status_code(), failure.error.wire_message(), witness)
                 } else {
                     error_response(
                         failure.error.status_code(), &task_namespace, &task_method, &task_command,
@@ -480,11 +474,15 @@ async fn execute_inline_pure_memory(
     receipt_schema: Option<&str>,
     deed: &mut DeedGuard,
 ) -> Response {
-    let primitive = declaration.get(ARPEGGIO_SERVE).and_then(Value::as_array)
+    let Some(primitive) = declaration.get(ARPEGGIO_SERVE).and_then(Value::as_array)
         .and_then(|serve| serve.first())
         .and_then(|step| step.get("rust"))
         .and_then(Value::as_str)
-        .expect("caduceus-pure-memory-primitive-missing");
+    else {
+        let signal = "caduceus-pure-memory-primitive-missing";
+        deed.record("refused", signal, None);
+        return error_response(StatusCode::SERVICE_UNAVAILABLE, namespace, method, command, signal, None);
+    };
 
     if primitive == PURE_MEMORY_PRIMITIVES[0] {
         if let Some(bytes) = payload.get("id").and_then(Value::as_str)
@@ -526,8 +524,8 @@ async fn execute_inline_pure_memory(
         if !valid {
             return inline_witness_failure(
                 deed,
-                DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync")
-                    .with_witness(receipt, None).after_attempt(),
+                CaduceusError::unavailable("caduceus-schema-desync"),
+                receipt,
             );
         }
     }
@@ -537,8 +535,8 @@ async fn execute_inline_pure_memory(
         Err(signal) => {
             return inline_witness_failure(
                 deed,
-                DoorFailure::from_error(signal)
-                    .with_witness(receipt, None).after_attempt(),
+                signal,
+                receipt,
             );
         }
     };
@@ -548,18 +546,19 @@ async fn execute_inline_pure_memory(
     json_door_response(status, body)
 }
 
-fn inline_witness_failure(deed: &mut DeedGuard, failure: DoorFailure) -> Response {
-    let DoorFailure { error, witness, .. } = failure;
+fn inline_witness_failure(deed: &mut DeedGuard, error: CaduceusError, witness: Value) -> Response {
     let signal = error.wire_message();
-    let status = error.status_code();
-    deed.record("refused", signal, witness.as_ref());
-    let witness = witness.expect("caduceus-inline-refusal-witness-missing");
+    deed.record("refused", signal, Some(&witness));
+    witness_refusal_response(error.status_code(), signal, witness)
+}
+
+fn witness_refusal_response(status: StatusCode, signal: &str, witness: Value) -> Response {
+    use axum::http::{HeaderName, HeaderValue};
     let mut response = json_door_response(status, witness);
-    response.headers_mut().insert(
-        axum::http::header::HeaderName::from_static("x-caduceus-refusal"),
-        axum::http::HeaderValue::from_str(deed_signal(signal))
-            .expect("deed signal is a valid header value"),
-    );
+    // The body keeps the full diagnostic; the header may only carry header-safe bytes.
+    let header = HeaderValue::from_str(deed_signal(signal))
+        .unwrap_or(HeaderValue::from_static("caduceus-refusal"));
+    response.headers_mut().insert(HeaderName::from_static("x-caduceus-refusal"), header);
     response
 }
 
@@ -708,7 +707,8 @@ async fn dispatch(
     deed.attempted = true;
     let (mut receipt, crossed_stop, crossing_refused) = if is_chord {
         let result = crate::gate::snake::execute_native_chord(
-            namespace, serve, finally, &envelope, chord_receipt_schema.expect("chord schema selected"), deadline,
+            namespace, serve, finally, &envelope, chord_receipt_schema.ok_or_else(||
+                DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync"))?, deadline,
         ).await;
         if matches!(namespace, "update/module-mode" | "update/schedule") && payload.as_object().is_some_and(|v| !v.is_empty()) {
             crate::shared::harmonia_posture::refresh_now();

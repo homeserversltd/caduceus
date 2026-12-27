@@ -169,7 +169,7 @@ fn validate_model(model: &Value) -> Result<(), String> {
         }
         match feature.get("parent") {
             Some(parent) => {
-                let parent = parent.as_str().expect("validated parent string");
+                let parent = parent.as_str().ok_or_else(|| format!("carapace-parent-not-string:{id}"))?;
                 if root_set.contains(id) {
                     return Err(format!("carapace-parent-is-root:{id}"));
                 }
@@ -639,11 +639,11 @@ pub fn resolve(model: &Value, answers: &[String]) -> Result<Resolution, String> 
     }
     if let Some(choices) = model.get("choices").and_then(Value::as_array) {
         for choice in choices {
-            let owner = choice["owner"].as_str().expect("validated choice owner");
+            let owner = choice["owner"].as_str().ok_or("carapace-choice-owner-missing")?;
             if !lit.contains(owner) {
                 continue;
             }
-            let kind = choice["kind"].as_str().expect("validated choice kind");
+            let kind = choice["kind"].as_str().ok_or("carapace-choice-kind-missing")?;
             let members = strings(choice.get("features"))?;
             let active = members.iter().filter(|id| lit.contains(*id)).count();
             if kind == "xor" && active > 1 {

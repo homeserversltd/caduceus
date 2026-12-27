@@ -858,18 +858,25 @@ fn emit_hardware_tables(out_dir: &Path, requested: &str) {
                 "{path}: invalid calibration entry {key:?}: expected a non-empty key and a number in [0.1, 10.0]"
             );
         }
-        rust_string(&bytes)
+        let literal = |value: &serde_json::Value| format!("{:?}", value.as_f64()
+            .unwrap_or_else(|| panic!("{path}: expected validated calibration factor")));
+        let factors = rows.iter().map(|(key, factor)| {
+            format!("({}, {})", rust_string(key), literal(factor))
+        }).collect::<Vec<_>>().join(",");
+        (literal(&table["default"]), factors)
     };
-    let cpu_calibration = calibration_table("processors");
-    let gpu_calibration = calibration_table("gpus");
+    let (cpu_default, cpu_factors) = calibration_table("processors");
+    let (gpu_default, gpu_factors) = calibration_table("gpus");
     let appliances = &makers["appliances"];
     let appliance = appliances.get(requested).unwrap_or(&appliances["default"]);
     let gpu_power_enabled = appliance["gpu"] == "card";
     fs::write(
         out_dir.join("power_calibration_table.rs"),
         format!(
-            "pub const POWER_CALIBRATION_TABLE_JSON: &str = {cpu_calibration};\n\
-             pub const GPU_POWER_CALIBRATION_TABLE_JSON: &str = {gpu_calibration};\n\
+            "pub const CPU_POWER_DEFAULT: f64 = {cpu_default};\n\
+             pub const CPU_POWER_FACTORS: &[(&str, f64)] = &[{cpu_factors}];\n\
+             pub const GPU_POWER_DEFAULT: f64 = {gpu_default};\n\
+             pub const GPU_POWER_FACTORS: &[(&str, f64)] = &[{gpu_factors}];\n\
              pub const GPU_POWER_ENABLED: bool = {gpu_power_enabled};\n"
         ),
     )
@@ -1655,7 +1662,7 @@ fn emit_selected_leaves(
             callable_native_cli_paths.insert(command.clone());
         }
     }
-    modules.push_str("pub fn register_selected(mut router: axum::Router) -> axum::Router {\n");
+    modules.push_str("pub fn register_selected(mut router: axum::Router) -> Result<axum::Router, crate::error::CaduceusError> {\n");
     for namespace in selected {
         match http_registration(namespace) {
             HttpRegistration::Handwritten => {
@@ -1666,13 +1673,13 @@ fn emit_selected_leaves(
                 universal_door_leaves.push(rust_string(namespace));
                 let cli_words = namespace.split('/').collect::<Vec<_>>().join(" ");
                 callable_cli_doors.push(format!("({}, {})", rust_string(namespace), rust_string(&cli_words)));
-                modules.push_str(&format!("    router = crate::gate::door::register(router, selected_declaration({}).expect(\"selected declaration\"));\n", rust_string(namespace)));
+                modules.push_str(&format!("    router = crate::gate::door::register(router, selected_declaration({}).ok_or_else(|| crate::error::CaduceusError::internal(\"caduceus-selected-declaration-missing\"))?)?;\n", rust_string(namespace)));
             }
             HttpRegistration::Disabled => {}
         }
     }
     modules.push_str(
-        "    router.fallback(crate::gate::door::route_not_found)\n        .method_not_allowed_fallback(crate::gate::door::method_not_allowed)\n}\n",
+        "    Ok(router.fallback(crate::gate::door::route_not_found)\n        .method_not_allowed_fallback(crate::gate::door::method_not_allowed))\n}\n",
     );
     modules.push_str(&format!("pub const SELECTED_UNIVERSAL_DOORS: &[&str] = &[{}];\n", universal_door_leaves.join(",")));
     modules.push_str(&format!("pub const SELECTED_CALLABLE_CLI_DOORS: &[(&str, &str)] = &[{}];\n", callable_cli_doors.join(",")));

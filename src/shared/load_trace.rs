@@ -337,11 +337,13 @@ pub async fn stamp_door_answer(request: Request<Body>, next: Next) -> Response<B
     let Some(Some(frame)) = body.frame().now_or_never() else {
         return Response::from_parts(parts, body);
     };
-    let bytes = match frame {
-        Ok(frame) if body.is_end_stream() && frame.is_data() => {
-            frame.into_data().expect("data frame")
-        }
-        frame => {
+    let data = match frame {
+        Ok(frame) if body.is_end_stream() => frame.into_data().map_err(Ok),
+        frame => Err(frame),
+    };
+    let bytes = match data {
+        Ok(bytes) => bytes,
+        Err(frame) => {
             // Restore the peeked frame (including trailers or errors) before
             // the unread frames and keep the original exact wire length.
             parts

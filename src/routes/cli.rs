@@ -130,8 +130,10 @@ fn dispatch_seated_door(args: &[String]) -> Option<i32> {
 
 fn admit_declared_cli(args: &[String]) -> Option<i32> {
     let namespace = crate::routes::route_for_cli(args)?;
-    let declaration_source = crate::routes::selected_declaration(namespace)
-        .expect("selected CLI route must have a declaration");
+    let Some(declaration_source) = crate::routes::selected_declaration(namespace) else {
+        eprintln!("caduceus-cli-declaration-missing: {namespace}");
+        return Some(2);
+    };
     let declaration = match serde_json::from_str::<serde_json::Value>(declaration_source) {
         Ok(declaration) => declaration,
         Err(error) => {
@@ -857,18 +859,20 @@ fn argument_refusal(args: &[String], prefix: usize, index: usize, switches: &[&s
 }
 
 #[cfg(leaf_portals_admit)]
-fn portal_flag_specs() -> Vec<(String, bool)> {
+fn portal_flag_specs() -> Result<Vec<(String, bool)>, crate::error::CaduceusError> {
     let schema: serde_json::Value = serde_json::from_str(include_str!("../../schema/intents/network/cert/house-ca/portal-admit.json"))
-        .expect("compiled portal-admit schema must be valid");
-    schema["payload"]["fields"].as_object().expect("portal-admit fields")
+        .map_err(|error| crate::error::CaduceusError::internal("caduceus-portal-admit-schema-invalid").caused_by(error))?;
+    let fields = schema["payload"]["fields"].as_object()
+        .ok_or_else(|| crate::error::CaduceusError::internal("caduceus-portal-admit-fields-missing"))?;
+    Ok(fields
         .iter().filter(|(name, _)| !matches!(name.as_str(), "portal" | "lan-ip" | "upstream"))
         .map(|(name, field)| (format!("--{name}"), field["type"] == "boolean"))
-        .collect()
+        .collect())
 }
 
 #[cfg(leaf_portals_admit)]
 fn validate_portal_admit(args: &[String]) -> Result<(), i32> {
-    let specs = portal_flag_specs();
+    let specs = portal_flag_specs().map_err(|error| { eprintln!("{error}"); 2 })?;
     let switches: Vec<&str> = specs.iter().filter(|(_, switch)| *switch).map(|(name, _)| name.as_str()).collect();
     let valued: Vec<&str> = specs.iter().filter(|(_, switch)| !*switch).map(|(name, _)| name.as_str()).collect();
     if args.len() < 4 || args[2].starts_with('-') || args[3].starts_with('-') {
@@ -1016,7 +1020,10 @@ fn cert_allowed_command(
 
 #[cfg(leaf_portals_admit)]
 fn portal_admit_refusal(portal: &str, ip: &str, args: &[String], stop_in_args: usize, reason: &str) -> serde_json::Value {
-    let children: Vec<String> = portal_flag_specs().into_iter().map(|(name, _)| name).collect();
+    let children: Vec<String> = portal_flag_specs().unwrap_or_else(|error| {
+        eprintln!("{error}");
+        Vec::new() // No suggestions can be made without a declaration.
+    }).into_iter().map(|(name, _)| name).collect();
     let full_args: Vec<&str> = ["cert", "portal-admit", portal, ip].into_iter().chain(args.iter().map(String::as_str)).collect();
     let stop_at = 4 + stop_in_args;
     let words: Vec<&str> = full_args.iter().enumerate().map(|(index, word)| {

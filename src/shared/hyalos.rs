@@ -305,7 +305,7 @@ fn project_attributes(event: &ChannelEvent, run_profile: bool) -> Result<Value, 
     }
     if event.kind == "generic-http-door" {
         // The routine id is the target for a generic deed; do not duplicate it.
-        attributes.as_object_mut().expect("object").remove("target");
+        if let Some(fields) = attributes.as_object_mut() { fields.remove("target"); }
         attributes["routine_id"] = json!(metadata_alias(source, &["routine_id"], 48));
         attributes["failedStage"] = json!(metadata_alias(source, &["failedStage"], 48));
         let ids = source.get("stage_ids").and_then(Value::as_array);
@@ -768,7 +768,7 @@ fn bounded_projection(event: &ChannelEvent) -> Result<ChannelEvent, String> {
         let mut failures = projected_failures(&projected);
         let mut omitted = projected_failures_more(&projected);
         while projected_size(&projected)? >= limit {
-            let attributes = projected.attributes_redacted.as_object_mut().expect("object");
+            let attributes = projected.attributes_redacted.as_object_mut().ok_or("caduceus-hyalos-attributes-invalid")?;
             if attributes.get_mut("updated").and_then(Value::as_array_mut).and_then(Vec::pop).is_some() {
                 let more = attributes.get("updated_more").and_then(Value::as_u64).unwrap_or(0);
                 attributes.insert("updated_more".into(), json!(more.saturating_add(1)));
@@ -866,7 +866,7 @@ fn record_hyalos_change(kind: &str, mut attributes: Value, mode: OfferMode, star
     }
 }
 
-pub(crate) fn clear_json(body: &Value) -> DoorResult {
+pub(crate) async fn clear_json(body: &Value) -> DoorResult {
     let body = body.as_object().ok_or(CLEAR_INVALID)?;
     // A misplaced selector must not be mistaken for an unfiltered clear.
     if body.keys().any(|key| !matches!(key.as_str(), "kind" | "verb" | "flags")) {
@@ -896,7 +896,10 @@ pub(crate) fn clear_json(body: &Value) -> DoorResult {
                 .as_str()
                 .filter(|verb| !verb.is_empty())
                 .ok_or(CLEAR_INVALID)?;
-            match store::recognizes_kind(kind) {
+            let selected = kind.to_owned();
+            let recognized = tokio::task::spawn_blocking(move || store::recognizes_kind(&selected))
+                .await.unwrap_or(Err("sqlite-prune-worker-failed"));
+            match recognized {
                 Ok(true) => Some((kind, verb)),
                 Ok(false) => return Err(CLEAR_INVALID),
                 Err(signal) => {
@@ -912,7 +915,11 @@ pub(crate) fn clear_json(body: &Value) -> DoorResult {
     };
 
     if no_clobber {
-        let (deleted, signal, restored) = match store::rehearse_clear(filter) {
+        let filter = filter.map(|(kind, verb)| (kind.to_owned(), verb.to_owned()));
+        let rehearsed = tokio::task::spawn_blocking(move || {
+            store::rehearse_clear(filter.as_ref().map(|(kind, verb)| (kind.as_str(), verb.as_str())))
+        }).await.unwrap_or(Err("sqlite-prune-worker-failed"));
+        let (deleted, signal, restored) = match rehearsed {
             Ok(deleted) => (deleted, "none", true),
             Err(signal) => (0, signal, signal != "caduceus-hyalos-rehearsal-rollback-failed"),
         };
@@ -926,23 +933,26 @@ pub(crate) fn clear_json(body: &Value) -> DoorResult {
     }
 
     let started = Instant::now();
-    let (deleted, interruption) = match store::clear(filter) {
+    let (deleted, interruption) = match store::clear(filter.map(|(kind, verb)| (kind.to_owned(), verb.to_owned()))).await {
         Ok(pass) => (pass.deleted, pass.interruption),
         Err(signal) => (0, Some(signal)),
     };
-    if deleted > 0 {
-        let target = match filter {
-            Some((kind, verb)) => format!("hyalos/{kind}/{verb}"),
-            None => "hyalos/all".into(),
-        };
-        record_hyalos_change(
-            CLEAR_DEED,
-            json!({"verb": "remove", "target": target, "outcome": format!("deleted {deleted}")}),
-            OfferMode::Upkeep,
-            started,
-        );
-    }
-    store::forget_troubles();
+    let target = match filter {
+        Some((kind, verb)) => format!("hyalos/{kind}/{verb}"),
+        None => "hyalos/all".into(),
+    };
+    let finalized = tokio::task::spawn_blocking(move || {
+        if deleted > 0 {
+            record_hyalos_change(
+                CLEAR_DEED,
+                json!({"verb": "remove", "target": target, "outcome": format!("deleted {deleted}")}),
+                OfferMode::Upkeep,
+                started,
+            );
+        }
+        store::forget_troubles();
+    }).await;
+    let interruption = interruption.or_else(|| finalized.err().map(|_| "sqlite-prune-worker-failed"));
     Ok(json!({
         "ok": interruption.is_none(),
         "deleted": deleted,

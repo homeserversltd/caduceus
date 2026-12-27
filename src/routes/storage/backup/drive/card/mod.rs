@@ -3,12 +3,13 @@ use crate::routes::LEAF_STORAGE_BACKUP_DRIVE_CARD_CANONICAL;
 use crate::shared::{hyalos::LogFilters, policy};
 use axum::{http::StatusCode, routing::get, Json, Router};
 use serde_json::{json, Value};
+use axum::response::{IntoResponse, Response};
 use std::{sync::LazyLock, time::Duration};
 
 const COMMAND: &str = "storage backup drive card";
 const STOP: &str = "storage/backup/drive/card";
-static DECLARATION: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/routes/storage/backup/drive/card/index.json"))).expect("backup drive card declaration")
+static DECLARATION: LazyLock<Result<Value, crate::error::CaduceusError>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/routes/storage/backup/drive/card/index.json"))).map_err(|error| crate::error::CaduceusError::internal("caduceus-backup-declaration-invalid").caused_by(error))
 });
 
 fn last_copy() -> Option<Value> {
@@ -36,7 +37,7 @@ fn last_copy() -> Option<Value> {
 }
 
 fn unavailable() -> Value {
-    json!({"schema": DECLARATION["receipt"], "stop": {"noun": "storage/backup/drive", "verb": "card"},
+    json!({"schema": DECLARATION.as_ref().ok().and_then(|value| value["receipt"].as_str()).unwrap_or("caduceus.staff.receipt.v1"), "stop": {"noun": "storage/backup/drive", "verb": "card"},
         "ok": false, "box": null, "present": false, "model": null, "sizeBytes": null,
         "usedBytes": null, "freeBytes": null, "health": "unknown", "readErrors": null,
         "transport": null, "lastCopy": null, "healthCheckedAt": null, "firstMissingSignal": "backup-drive-card-unavailable",
@@ -78,19 +79,22 @@ pub(crate) fn read_card() -> Value {
     card
 }
 
-async fn http() -> (StatusCode, Json<Value>) {
-    if crate::gate::admittance::check_declared_admittance(&DECLARATION).is_err() {
-        return (StatusCode::OK, Json(unavailable()));
+async fn http() -> Response {
+    let declaration = match DECLARATION.as_ref() {
+        Ok(declaration) => declaration,
+        Err(error) => return crate::gate::api_error_from(COMMAND, error.clone()).into_response(),
+    };
+    if crate::gate::admittance::check_declared_admittance(declaration).is_err() {
+        return (StatusCode::OK, Json(unavailable())).into_response();
     }
     match policy::allows_command(COMMAND) {
         Ok(true) => {},
-        Ok(false) => return (StatusCode::OK, Json(unavailable())),
-        Err(_) => return (StatusCode::OK, Json(unavailable())),
+        Ok(false) | Err(_) => return (StatusCode::OK, Json(unavailable())).into_response(),
     }
     match blocking_task(COMMAND, read_card).await {
         Ok(card) => (StatusCode::OK, Json(card)),
         Err(_) => (StatusCode::OK, Json(unavailable())),
-    }
+    }.into_response()
 }
 
 pub fn register(router: Router) -> Router {

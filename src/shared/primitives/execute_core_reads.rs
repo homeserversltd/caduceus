@@ -12,7 +12,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
                 None => Ok(serde_json::json!({"ok":false,"profile":profile,"firstMissingSignal":"caduceus-profile-unknown","outcome":"not-found"})),
             }
         }
-        NativeCommand::CarapaceRead => Ok(crate::shared::config::carapace_with_build_identity()),
+        NativeCommand::CarapaceRead => crate::shared::config::carapace_with_build_identity(),
         NativeCommand::FireSealReleaseIdentityRead => Ok(crate::shared::release_identity::read_release_identity()),
         #[cfg(leaf_hermes)]
         NativeCommand::HermesAlive => match crate::routes::leaf_hermes::observation() {
