@@ -383,8 +383,8 @@ pub(crate) fn route_netlink(groups: u32) -> io::Result<OwnedFd> {
     netlink_socket(libc::SOCK_RAW, libc::NETLINK_ROUTE, groups)
 }
 
-/// Subscribe to the libudev monitor multicast group for block events.
-#[cfg(leaf_storage_disk_census)]
+/// Subscribe to the libudev monitor multicast group; callers filter the events.
+#[cfg(any(leaf_storage_disk_census, leaf_pid2))]
 pub(crate) fn block_uevent_socket() -> io::Result<OwnedFd> {
     netlink_socket(libc::SOCK_DGRAM, libc::NETLINK_KOBJECT_UEVENT, 2)
 }
@@ -440,7 +440,7 @@ pub(crate) fn send_netlink_kernel(fd: BorrowedFd<'_>, bytes: &[u8]) -> io::Resul
 }
 
 /// Read one uevent, returning the original datagram length even if truncated.
-#[cfg(leaf_storage_disk_census)]
+#[cfg(any(leaf_storage_disk_census, leaf_pid2))]
 pub(crate) fn receive_uevent(fd: BorrowedFd<'_>, bytes: &mut [u8]) -> io::Result<usize> {
     // SAFETY: The fd is live; recv writes at most the slice length even with MSG_TRUNC.
     let count = unsafe { libc::recv(fd.as_raw_fd(), bytes.as_mut_ptr().cast(), bytes.len(), libc::MSG_TRUNC) };

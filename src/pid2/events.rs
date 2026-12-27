@@ -1,11 +1,12 @@
 //! Coalesced event wakes; observations are always re-read by the solver.
+use super::{os, Pid2Error, SubscriptionReset};
+use crate::shared::os::{block_uevent_socket, effective_uid, receive_uevent};
 use futures_util::{FutureExt, StreamExt};
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    ffi::CString,
     io::{Read, Seek, SeekFrom, Write},
-    os::fd::{AsRawFd, FromRawFd, OwnedFd},
+    os::fd::{AsFd, OwnedFd},
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -93,7 +94,7 @@ impl Wake {
                 } else if pending.over_limit(&key) {
                     pending.full = true;
                     pending.keys.clear();
-                    super::solver::deed("dirty-overflow", "pid2", "full-walk", None);
+                    super::solver_domain::deed("dirty-overflow", "pid2", "full-walk", None);
                 } else {
                     pending.keys.insert(key);
                 }
@@ -115,7 +116,7 @@ impl Wake {
                 } else if pending.over_limit(&key) {
                     pending.full = true;
                     pending.keys.clear();
-                    super::solver::deed("dirty-overflow", "pid2", "full-walk", None);
+                    super::solver_domain::deed("dirty-overflow", "pid2", "full-walk", None);
                 } else {
                     pending.keys.insert(key);
                 }
@@ -141,7 +142,7 @@ impl Wake {
                 if pending.over_limit(&key) {
                     pending.full = true;
                     pending.keys.clear();
-                    super::solver::deed("dirty-overflow", "pid2", "full-walk", None);
+                    super::solver_domain::deed("dirty-overflow", "pid2", "full-walk", None);
                 } else {
                     pending.keys.insert(key);
                 }
@@ -291,11 +292,11 @@ fn system_enum_units() -> HashMap<String, HashSet<String>> {
     sets
 }
 
-fn refresh_units() -> Result<(), String> {
+fn refresh_units() -> Result<(), Pid2Error> {
     static REFRESH: Mutex<()> = Mutex::new(());
     let _refresh = REFRESH
         .lock()
-        .map_err(|_| "pid2-unit-refresh-lock-poisoned")?;
+        .map_err(|_| Pid2Error::runtime("pid2-unit-refresh-lock-poisoned"))?;
     let mut sets = enum_units();
     let owner_enum = sets.remove("owner").unwrap_or_default();
     let mut routine_senses = 0;
@@ -303,14 +304,14 @@ fn refresh_units() -> Result<(), String> {
         if super::table_exists(&db, "pid2_registrations")? {
             let mut q = db
                 .prepare("SELECT routine_id,envelope FROM pid2_registrations WHERE enabled=1")
-                .map_err(|e| e.to_string())?;
+                .map_err(Pid2Error::from)?;
             let rows = q
                 .query_map([], |r| {
                     Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
                 })
-                .map_err(|e| e.to_string())?;
+                .map_err(Pid2Error::from)?;
             for row in rows {
-                let (routine, raw) = row.map_err(|e| e.to_string())?;
+                let (routine, raw) = row.map_err(Pid2Error::from)?;
                 let envelope: Value = match serde_json::from_slice(&raw) {
                     Ok(value) => value,
                     Err(_) => {
@@ -362,24 +363,24 @@ fn refresh_units() -> Result<(), String> {
                 }
             }
         } else {
-            return Err("pid2-unit-watch-table-absent".into());
+            return Err(Pid2Error::storage("pid2-unit-watch-table-absent"));
         }
     } else {
-        return Err("pid2-unit-watch-db-absent".into());
+        return Err(Pid2Error::storage("pid2-unit-watch-db-absent"));
     }
-    let mut watched = unit_sets().write().map_err(|_| "pid2-unit-watch-lock-poisoned")?;
+    let mut watched = unit_sets().write().map_err(|_| Pid2Error::runtime("pid2-unit-watch-lock-poisoned"))?;
     watched.scopes = sets;
     watched.routine_senses = routine_senses;
     Ok(())
 }
-fn refresh_system_units() -> Result<(), String> {
+fn refresh_system_units() -> Result<(), Pid2Error> {
     // Routine refreshes (including ones from the owner watcher) keep this
     // system subscription. A missing routine table must not lose it either.
     let manager = owner_uid().ok().map(owner_manager_unit);
     let refreshed = refresh_units();
     unit_sets()
         .write()
-        .map_err(|_| "pid2-unit-watch-lock-poisoned")?
+        .map_err(|_| Pid2Error::runtime("pid2-unit-watch-lock-poisoned"))?
         .owner_manager = manager;
     refreshed
 }
@@ -444,7 +445,7 @@ async fn snapshot_scope(
     events: &mut MessageStream,
     manager_owner: &str,
     pending: &mut VecDeque<Message>,
-) -> Result<(bool, zbus::message::Sequence), String> {
+) -> Result<(bool, zbus::message::Sequence), Pid2Error> {
     // Drain the bus while ListUnits is in flight. Reload can announce many
     // unrelated units; letting their bounded queue fill would block its reply.
     let call = conn.call_method(
@@ -458,21 +459,21 @@ async fn snapshot_scope(
     let reply = loop {
         tokio::select! {
             biased;
-            result=&mut call => break result.map_err(|e|e.to_string())?,
+            result=&mut call => break result.map_err(Pid2Error::from)?,
             item=events.next() => match item {
-                Some(Ok(message)) if manager_owner_changed(&message) => return Err("pid2-systemd-owner-changed".into()),
+                Some(Ok(message)) if manager_owner_changed(&message) => return Err(SubscriptionReset::OwnerChanged.into()),
                 Some(Ok(message)) if message.header().sender().is_some_and(|s|s.as_str()==manager_owner) && concerns_declared(scope,&message) => {
-                    if pending.len()>=256 { return Err("pid2-snapshot-signal-overflow".into()); }
+                    if pending.len()>=256 { return Err(Pid2Error::hold("pid2-snapshot-signal-overflow")); }
                     pending.push_back(message);
                 },
                 Some(Ok(_)) => {},
-                Some(Err(error)) => return Err(error.to_string()),
-                None => return Err("pid2-systemd-stream-closed".into()),
+                Some(Err(error)) => return Err(error.into()),
+                None => return Err(Pid2Error::runtime("pid2-systemd-stream-closed")),
             }
         }
     };
     let rows: Vec<crate::stats::indicators::unit_state::UnitRow> =
-        reply.body().deserialize().map_err(|e| e.to_string())?;
+        reply.body().deserialize().map_err(Pid2Error::from)?;
     let watched = scoped_units(scope);
     let settled: HashSet<String> = watched
         .iter()
@@ -528,16 +529,16 @@ fn message_unit(scope: &str, message: &Message) -> Option<String> {
         _ => None,
     }
 }
-fn update_scope(scope: &str, message: &Message) -> Result<bool, String> {
+fn update_scope(scope: &str, message: &Message) -> Result<bool, Pid2Error> {
     use crate::stats::indicators::unit_state;
     let header = message.header();
     match header.member().map(|m| m.as_str()) {
         Some("PropertiesChanged") => {
-            let path = header.path().ok_or("pid2-unit-path-missing")?;
+            let path = header.path().ok_or_else(|| Pid2Error::hold("pid2-unit-path-missing"))?;
             let unit = scoped_units(scope)
                 .into_iter()
                 .find(|u| unit_path(u) == path.as_str())
-                .ok_or("pid2-unit-not-watched")?;
+                .ok_or_else(|| Pid2Error::hold("pid2-unit-not-watched"))?;
             let (interface, mut changed, invalidated): (
                 String,
                 HashMap<String, OwnedValue>,
@@ -545,7 +546,7 @@ fn update_scope(scope: &str, message: &Message) -> Result<bool, String> {
             ) = message
                 .body()
                 .deserialize()
-                .map_err(|e| format!("pid2-unit-signal-invalid: {e}"))?;
+                .map_err(|e| Pid2Error::hold(format!("pid2-unit-signal-invalid: {e}")))?;
             if interface != "org.freedesktop.systemd1.Unit" {
                 return Ok(false);
             }
@@ -553,15 +554,15 @@ fn update_scope(scope: &str, message: &Message) -> Result<bool, String> {
                 .iter()
                 .any(|v| v == "ActiveState" || v == "SubState")
             {
-                return Err("pid2-unit-state-invalidated".into());
+                return Err(SubscriptionReset::StateInvalidated.into());
             }
             let active = changed
                 .remove("ActiveState")
-                .map(|v| String::try_from(v).map(Some).map_err(|e| e.to_string()))
+                .map(|v| String::try_from(v).map(Some).map_err(Pid2Error::from))
                 .transpose()?;
             let sub = changed
                 .remove("SubState")
-                .map(|v| String::try_from(v).map(Some).map_err(|e| e.to_string()))
+                .map(|v| String::try_from(v).map(Some).map_err(Pid2Error::from))
                 .transpose()?;
             let before = unit_state::get(scope, &unit).and_then(|v| v.active_state);
             let updated = unit_state::update(scope, &unit, active, sub, None);
@@ -572,7 +573,7 @@ fn update_scope(scope: &str, message: &Message) -> Result<bool, String> {
         }
         Some("UnitRemoved") => {
             let (unit, _): (String, OwnedObjectPath) =
-                message.body().deserialize().map_err(|e| e.to_string())?;
+                message.body().deserialize().map_err(Pid2Error::from)?;
             let before = unit_state::get(scope, &unit).and_then(|v| v.active_state);
             let updated = unit_state::update(
                 scope,
@@ -588,7 +589,7 @@ fn update_scope(scope: &str, message: &Message) -> Result<bool, String> {
         }
         Some("UnitNew") => {
             let (unit, _): (String, OwnedObjectPath) =
-                message.body().deserialize().map_err(|e| e.to_string())?;
+                message.body().deserialize().map_err(Pid2Error::from)?;
             Ok(unit_state::update(
                 scope,
                 &unit,
@@ -599,7 +600,7 @@ fn update_scope(scope: &str, message: &Message) -> Result<bool, String> {
         }
         Some("JobRemoved") => {
             let (_, _, unit, _): (u32, OwnedObjectPath, String, String) =
-                message.body().deserialize().map_err(|e| e.to_string())?;
+                message.body().deserialize().map_err(Pid2Error::from)?;
             Ok(scoped_units(scope).contains(&unit))
         }
         _ => Ok(false),
@@ -668,7 +669,7 @@ async fn settled_scope(
     events: &mut MessageStream,
     manager_owner: &str,
     pending: &mut VecDeque<Message>,
-) -> Result<zbus::message::Sequence, String> {
+) -> Result<zbus::message::Sequence, Pid2Error> {
     let (_, mut barrier) = snapshot_scope(conn, scope, events, manager_owner, pending).await?;
     loop {
         let query = conn.call_method(
@@ -682,22 +683,22 @@ async fn settled_scope(
         let reply = loop {
             tokio::select! {
                 biased;
-                result=&mut query => break result.map_err(|e|e.to_string())?,
+                result=&mut query => break result.map_err(Pid2Error::from)?,
                 item=events.next() => match item {
-                    Some(Ok(message)) if manager_owner_changed(&message) => return Err("pid2-systemd-owner-changed".into()),
+                    Some(Ok(message)) if manager_owner_changed(&message) => return Err(SubscriptionReset::OwnerChanged.into()),
                     Some(Ok(message)) if message.header().sender().is_some_and(|s|s.as_str()==manager_owner) && concerns_declared(scope,&message) => {
-                        if pending.len()>=256 { return Err("pid2-snapshot-signal-overflow".into()); }
+                        if pending.len()>=256 { return Err(Pid2Error::hold("pid2-snapshot-signal-overflow")); }
                         pending.push_back(message);
                     },
                     Some(Ok(_)) => {},
-                    Some(Err(error)) => return Err(error.to_string()),
-                    None => return Err("pid2-systemd-stream-closed".into()),
+                    Some(Err(error)) => return Err(error.into()),
+                    None => return Err(Pid2Error::runtime("pid2-systemd-stream-closed")),
                 }
             }
         };
-        let current: String = reply.body().deserialize().map_err(|e| e.to_string())?;
+        let current: String = reply.body().deserialize().map_err(Pid2Error::from)?;
         if current != manager_owner {
-            return Err("pid2-systemd-owner-changed".into());
+            return Err(SubscriptionReset::OwnerChanged.into());
         }
         loop {
             let item = if let Some(message) = pending.pop_front() {
@@ -708,7 +709,7 @@ async fn settled_scope(
             match item {
                 None => return Ok(barrier),
                 Some(Some(Ok(message))) if manager_owner_changed(&message) => {
-                    return Err("pid2-systemd-owner-changed".into())
+                    return Err(SubscriptionReset::OwnerChanged.into())
                 }
                 Some(Some(Ok(message)))
                     if message.recv_position() > barrier
@@ -727,8 +728,8 @@ async fn settled_scope(
                     } else {
                         match update_scope(scope, &message) {
                             Ok(_) => false,
-                            Err(error) if error == "pid2-unit-state-invalidated" => true,
-                            Err(error) if error == "pid2-unit-not-watched" => false,
+                            Err(Pid2Error::SubscriptionReset(SubscriptionReset::StateInvalidated)) => true,
+                            Err(error) if matches!(&error, Pid2Error::QuietHold(signal) if signal == "pid2-unit-not-watched") => false,
                             Err(error) => return Err(error),
                         }
                     };
@@ -740,31 +741,18 @@ async fn settled_scope(
                     }
                 }
                 Some(Some(Ok(_))) => {}
-                Some(Some(Err(error))) => return Err(error.to_string()),
-                Some(None) => return Err("pid2-systemd-stream-closed".into()),
+                Some(Some(Err(error))) => return Err(error.into()),
+                Some(None) => return Err(Pid2Error::runtime("pid2-systemd-stream-closed")),
             }
         }
     }
 }
 
-fn owner_uid() -> Result<u32, String> {
-    let name = CString::new("owner").map_err(|e| e.to_string())?;
-    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-    let mut result = std::ptr::null_mut();
-    let mut buf = [0u8; 16384];
-    let status = unsafe {
-        libc::getpwnam_r(
-            name.as_ptr(),
-            &mut pwd,
-            buf.as_mut_ptr().cast(),
-            buf.len(),
-            &mut result,
-        )
-    };
-    if status != 0 || result.is_null() {
-        return Err("pid2-owner-account-unavailable".into());
-    }
-    Ok(pwd.pw_uid)
+fn owner_uid() -> Result<u32, Pid2Error> {
+    os::account_uid(c"owner")
+        .ok()
+        .flatten()
+        .ok_or_else(|| Pid2Error::runtime("pid2-owner-account-unavailable"))
 }
 
 fn owner_manager_unit(uid: u32) -> String {
@@ -825,7 +813,7 @@ async fn wait_for_owner_manager(
     }
 }
 
-async fn streams(conn: &Connection, scope: &str) -> Result<(MessageStream, String), String> {
+async fn streams(conn: &Connection, scope: &str) -> Result<(MessageStream, String), Pid2Error> {
     // One receive-ordered stream prevents Manager and PropertiesChanged signals
     // from overtaking one another after a reload or a collected unit's return.
     let mut incoming = MessageStream::from(conn);
@@ -837,24 +825,24 @@ async fn streams(conn: &Connection, scope: &str) -> Result<(MessageStream, Strin
         "org.freedesktop.DBus",
     )
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(Pid2Error::from)?;
     let owner_rule = MatchRule::builder()
         .msg_type(Type::Signal)
         .sender("org.freedesktop.DBus")
-        .map_err(|e| e.to_string())?
+        .map_err(Pid2Error::from)?
         .path("/org/freedesktop/DBus")
-        .map_err(|e| e.to_string())?
+        .map_err(Pid2Error::from)?
         .interface("org.freedesktop.DBus")
-        .map_err(|e| e.to_string())?
+        .map_err(Pid2Error::from)?
         .member("NameOwnerChanged")
-        .map_err(|e| e.to_string())?
+        .map_err(Pid2Error::from)?
         .add_arg("org.freedesktop.systemd1")
-        .map_err(|e| e.to_string())?
+        .map_err(Pid2Error::from)?
         .build();
     let _: () = bus
         .call("AddMatch", &(owner_rule.to_string(),))
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let owner: String = match bus
         .call("GetNameOwner", &("org.freedesktop.systemd1",))
         .await
@@ -875,12 +863,12 @@ async fn streams(conn: &Connection, scope: &str) -> Result<(MessageStream, Strin
                         }
                     }
                     Some(Ok(_)) => {}
-                    Some(Err(error)) => return Err(error.to_string()),
-                    None => return Err("pid2-systemd-stream-closed".into()),
+                    Some(Err(error)) => return Err(error.into()),
+                    None => return Err(Pid2Error::runtime("pid2-systemd-stream-closed")),
                 }
             }
         }
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(error.into()),
     };
     let proxy = Proxy::new(
         conn,
@@ -889,46 +877,46 @@ async fn streams(conn: &Connection, scope: &str) -> Result<(MessageStream, Strin
         "org.freedesktop.systemd1.Manager",
     )
     .await
-    .map_err(|e| e.to_string())?;
+    .map_err(Pid2Error::from)?;
     for member in ["UnitNew", "UnitRemoved", "JobRemoved", "Reloading"] {
         let rule = MatchRule::builder()
             .msg_type(Type::Signal)
             .sender("org.freedesktop.systemd1")
-            .map_err(|e| e.to_string())?
+            .map_err(Pid2Error::from)?
             .path("/org/freedesktop/systemd1")
-            .map_err(|e| e.to_string())?
+            .map_err(Pid2Error::from)?
             .interface("org.freedesktop.systemd1.Manager")
-            .map_err(|e| e.to_string())?
+            .map_err(Pid2Error::from)?
             .member(member)
-            .map_err(|e| e.to_string())?
+            .map_err(Pid2Error::from)?
             .build();
         let _: () = bus
             .call("AddMatch", &(rule.to_string(),))
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
     }
     for unit in scoped_units(scope) {
         let path = unit_path(&unit);
         let rule = MatchRule::builder()
             .msg_type(Type::Signal)
             .sender("org.freedesktop.systemd1")
-            .map_err(|e| e.to_string())?
+            .map_err(Pid2Error::from)?
             .path(path.as_str())
-            .map_err(|e| e.to_string())?
+            .map_err(Pid2Error::from)?
             .interface("org.freedesktop.DBus.Properties")
-            .map_err(|e| e.to_string())?
+            .map_err(Pid2Error::from)?
             .member("PropertiesChanged")
-            .map_err(|e| e.to_string())?
+            .map_err(Pid2Error::from)?
             .build();
         let _: () = bus
             .call("AddMatch", &(rule.to_string(),))
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
     }
     let _: () = proxy
         .call("Subscribe", &())
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     Ok((incoming, owner))
 }
 
@@ -950,13 +938,13 @@ async fn watch_systemd(
         }
         let (watched, owner_unit) = system_units();
         let mut manager_was_up = owner_unit.as_deref().is_some_and(owner_manager_last_up);
-        let connected: Result<(),String> = async {
-            let conn = Connection::system().await.map_err(|e|e.to_string())?;
+        let connected: Result<(), Pid2Error> = async {
+            let conn = Connection::system().await.map_err(Pid2Error::from)?;
             let (mut events,manager_owner) = streams(&conn,"system").await?;
             let mut pending=VecDeque::new();
             let mut barrier = settled_scope(&conn,"system",&mut events,&manager_owner,&mut pending).await?;
             let (units,manager)=system_units();
-            if watched!=units || owner_unit!=manager {return Err("pid2-unit-watch-reconfigured".into());}
+            if watched!=units || owner_unit!=manager {return Err(SubscriptionReset::Reconfigured.into());}
             install_scope("system",watched.clone(),owner_unit.clone());
             unit_state::set_online("system",true);
             online.store(true,Ordering::Release);
@@ -965,11 +953,11 @@ async fn watch_systemd(
             owner_manager_changed(&manager_updates,owner_unit.as_deref(),&mut manager_was_up);
             loop {
                 let item = if let Some(message)=pending.pop_front() { Some(Ok(message)) } else { tokio::select! {
-                    result=config.changed()=>{result.map_err(|_|"pid2-unit-config-closed")?;if let Err(error)=refresh_system_units(){eprintln!("pid2-system-unit-config: {error}");}let (units,manager)=system_units();if watched!=units || owner_unit!=manager {return Err("pid2-unit-watch-reconfigured".into());}continue;},
+                    result=config.changed()=>{result.map_err(|_| Pid2Error::runtime("pid2-unit-config-closed"))?;if let Err(error)=refresh_system_units(){eprintln!("pid2-system-unit-config: {error}");}let (units,manager)=system_units();if watched!=units || owner_unit!=manager {return Err(SubscriptionReset::Reconfigured.into());}continue;},
                     message=events.next()=>message,
                 }};
                 match item {
-                    Some(Ok(message)) if manager_owner_changed(&message) => return Err("pid2-systemd-owner-changed".into()),
+                    Some(Ok(message)) if manager_owner_changed(&message) => return Err(SubscriptionReset::OwnerChanged.into()),
                     Some(Ok(message)) if message.recv_position()>barrier && message.header().sender().is_some_and(|s|s.as_str()==manager_owner) && concerns_declared("system",&message) => {
                         let header=message.header();
                         let member=header.member().map(|m|m.as_str());
@@ -982,7 +970,7 @@ async fn watch_systemd(
                         } else {
                             match update_scope("system",&message) {
                                 Ok(changed) => changed,
-                                Err(error) if error=="pid2-unit-state-invalidated" => {
+                                Err(Pid2Error::SubscriptionReset(SubscriptionReset::StateInvalidated)) => {
                                     unit_state::set_online("system",false); online.store(false,Ordering::Release); tx.offline("system");
                                     barrier=settled_scope(&conn,"system",&mut events,&manager_owner,&mut pending).await?;
                                     unit_state::set_online("system",true); online.store(true,Ordering::Release);
@@ -1000,7 +988,7 @@ async fn watch_systemd(
                         }
                     },
                     Some(Ok(_)) => {},
-                    Some(Err(e)) => return Err(e.to_string()), None => return Err("pid2-systemd-stream-closed".into())
+                    Some(Err(e)) => return Err(e.into()), None => return Err(Pid2Error::runtime("pid2-systemd-stream-closed"))
                 }
             }
         }.await;
@@ -1013,8 +1001,8 @@ async fn watch_systemd(
             manager_updates.send_modify(|_| {});
             let _ = ready.send(());
         }
-        let reconfigured = matches!(&connected,Err(error) if error=="pid2-unit-watch-reconfigured");
-        let owner_changed = matches!(&connected,Err(error) if error=="pid2-systemd-owner-changed");
+        let reconfigured = matches!(&connected,Err(Pid2Error::SubscriptionReset(SubscriptionReset::Reconfigured)));
+        let owner_changed = matches!(&connected,Err(Pid2Error::SubscriptionReset(SubscriptionReset::OwnerChanged)));
         if let Err(error) = connected {
             if !reconfigured {
                 eprintln!("pid2-system-systemd-watch: {error}");
@@ -1032,63 +1020,59 @@ async fn watch_systemd(
 }
 
 // The owner child has no database and relays only bounded observed unit states.
-fn emit_owner_states() -> Result<(), String> {
+fn emit_owner_states() -> Result<(), Pid2Error> {
     for unit in scoped_units("owner") {
         if let Some(state) = crate::stats::indicators::unit_state::get("owner", &unit) {
             let line = serde_json::json!({"kind":"state","unit":unit,"state":state});
-            writeln!(std::io::stdout(), "{line}").map_err(|e| e.to_string())?;
+            writeln!(std::io::stdout(), "{line}").map_err(Pid2Error::from)?;
         }
     }
-    std::io::stdout().flush().map_err(|e| e.to_string())
+    std::io::stdout().flush().map_err(Pid2Error::from)
 }
-async fn owner_child() -> Result<(), String> {
-    let fd = unsafe { libc::fcntl(libc::STDIN_FILENO, libc::F_DUPFD_CLOEXEC, 0) };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error().to_string());
-    }
-    let file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+async fn owner_child() -> Result<(), Pid2Error> {
+    let file = os::duplicate_stdin().map_err(Pid2Error::from)?;
     let mut stdin = BufReader::new(tokio::fs::File::from_std(file));
     let mut raw = Vec::new();
     let count = (&mut stdin)
         .take(4097)
         .read_until(b'\n', &mut raw)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     if count == 0 {
-        return Err("pid2-owner-child-units-missing".into());
+        return Err(Pid2Error::runtime("pid2-owner-child-units-missing"));
     }
     if raw.len() > 4096 || raw.last() != Some(&b'\n') {
-        return Err("pid2-owner-child-units-invalid".into());
+        return Err(Pid2Error::runtime("pid2-owner-child-units-invalid"));
     }
     let units: HashSet<String> =
-        serde_json::from_slice(&raw).map_err(|_| "pid2-owner-child-units-invalid")?;
+        serde_json::from_slice(&raw).map_err(|_| Pid2Error::runtime("pid2-owner-child-units-invalid"))?;
     unit_sets()
         .write()
-        .map_err(|_| "pid2-unit-watch-lock-poisoned")?
+        .map_err(|_| Pid2Error::runtime("pid2-unit-watch-lock-poisoned"))?
         .insert("owner".into(), units);
     let mut extra = [0u8; 1];
     tokio::select! {
         biased;
         result=stdin.read(&mut extra) => match result {
             Ok(0)=>Ok(()),
-            Ok(_)=>Err("pid2-owner-child-units-invalid".into()),
-            Err(error)=>Err(error.to_string()),
+            Ok(_)=>Err(Pid2Error::runtime("pid2-owner-child-units-invalid")),
+            Err(error)=>Err(error.into()),
         },
         result=owner_child_watch()=>result,
     }
 }
 
-async fn owner_child_watch() -> Result<(), String> {
+async fn owner_child_watch() -> Result<(), Pid2Error> {
     let uid = owner_uid()?;
-    if unsafe { libc::geteuid() } != uid {
-        return Err("pid2-owner-child-wrong-uid".into());
+    if effective_uid() != uid {
+        return Err(Pid2Error::runtime("pid2-owner-child-wrong-uid"));
     }
     let address = format!("unix:path=/run/user/{uid}/bus");
     let conn = zbus::connection::Builder::address(address.as_str())
-        .map_err(|e| e.to_string())?
+        .map_err(Pid2Error::from)?
         .build()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let (mut events, manager_owner) = streams(&conn, "owner").await?;
     let mut pending = VecDeque::new();
     let mut barrier =
@@ -1096,7 +1080,7 @@ async fn owner_child_watch() -> Result<(), String> {
     emit_owner_states()?;
     writeln!(std::io::stdout(), "ready")
         .and_then(|_| std::io::stdout().flush())
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     loop {
         let item = if let Some(message) = pending.pop_front() {
             Some(Ok(message))
@@ -1105,7 +1089,7 @@ async fn owner_child_watch() -> Result<(), String> {
         };
         match item {
             Some(Ok(message)) if manager_owner_changed(&message) => {
-                return Err("pid2-systemd-owner-changed".into())
+                return Err(SubscriptionReset::OwnerChanged.into())
             }
             Some(Ok(message))
                 if message.recv_position() > barrier
@@ -1126,22 +1110,22 @@ async fn owner_child_watch() -> Result<(), String> {
                 let changed = if reloading {
                     writeln!(std::io::stdout(), "syncing")
                         .and_then(|_| std::io::stdout().flush())
-                        .map_err(|e| e.to_string())?;
+                        .map_err(Pid2Error::from)?;
                     barrier =
                         settled_scope(&conn, "owner", &mut events, &manager_owner, &mut pending)
                             .await?;
                     emit_owner_states()?;
                     writeln!(std::io::stdout(), "ready")
                         .and_then(|_| std::io::stdout().flush())
-                        .map_err(|e| e.to_string())?;
+                        .map_err(Pid2Error::from)?;
                     false
                 } else {
                     match update_scope("owner", &message) {
                         Ok(changed) => changed,
-                        Err(error) if error == "pid2-unit-state-invalidated" => {
+                        Err(Pid2Error::SubscriptionReset(SubscriptionReset::StateInvalidated)) => {
                             writeln!(std::io::stdout(), "syncing")
                                 .and_then(|_| std::io::stdout().flush())
-                                .map_err(|e| e.to_string())?;
+                                .map_err(Pid2Error::from)?;
                             barrier = settled_scope(
                                 &conn,
                                 "owner",
@@ -1153,10 +1137,10 @@ async fn owner_child_watch() -> Result<(), String> {
                             emit_owner_states()?;
                             writeln!(std::io::stdout(), "ready")
                                 .and_then(|_| std::io::stdout().flush())
-                                .map_err(|e| e.to_string())?;
+                                .map_err(Pid2Error::from)?;
                             false
                         }
-                        Err(error) if error == "pid2-unit-not-watched" => false,
+                        Err(error) if matches!(&error, Pid2Error::QuietHold(signal) if signal == "pid2-unit-not-watched") => false,
                         Err(error) => return Err(error),
                     }
                 };
@@ -1171,13 +1155,13 @@ async fn owner_child_watch() -> Result<(), String> {
                             serde_json::json!({"kind":"job","unit":name})
                         )
                         .and_then(|_| std::io::stdout().flush())
-                        .map_err(|e| e.to_string())?;
+                        .map_err(Pid2Error::from)?;
                     }
                 }
             }
             Some(Ok(_)) => {}
-            Some(Err(e)) => return Err(e.to_string()),
-            None => return Err("pid2-owner-stream-closed".into()),
+            Some(Err(e)) => return Err(e.into()),
+            None => return Err(Pid2Error::hold("pid2-owner-stream-closed")),
         }
     }
 }
@@ -1199,7 +1183,7 @@ pub fn owner_sense_cli() -> i32 {
     match result {
         Ok(()) => 0,
         Err(error) => {
-            if error == "pid2-systemd-owner-changed" {
+            if matches!(error, Pid2Error::SubscriptionReset(SubscriptionReset::OwnerChanged)) {
                 if let Err(write_error) = writeln!(std::io::stdout(), "owner-changed")
                     .and_then(|_| std::io::stdout().flush())
                 {
@@ -1281,20 +1265,20 @@ async fn watch_owner(
             Ok(false) => {}
         }
         let connected = async {
-            let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+            let executable = std::env::current_exe().map_err(Pid2Error::from)?;
             let uid = uid?;
-            let mut command = if unsafe { libc::geteuid() } == 0 {
+            let mut command = if effective_uid() == 0 {
                 let mut c = tokio::process::Command::new("runuser");
                 c.arg("-u").arg("owner").arg("--").arg(executable);
                 c
-            } else if unsafe { libc::geteuid() } == uid {
+            } else if effective_uid() == uid {
                 tokio::process::Command::new(executable)
             } else {
                 let mut c = tokio::process::Command::new("/usr/bin/sudo");
                 c.args(["-n", "-u", "owner", "--"]).arg(executable);
                 c
             };
-            let watched_json = serde_json::to_string(&watched).map_err(|e| e.to_string())?;
+            let watched_json = serde_json::to_string(&watched).map_err(|e| Pid2Error::runtime(e.to_string()))?;
             command
                 .arg("pid2-owner-sense")
                 .stdin(std::process::Stdio::piped())
@@ -1306,23 +1290,23 @@ async fn watch_owner(
             {
                 return Ok(());
             }
-            let mut child = command.spawn().map_err(|e| e.to_string())?;
+            let mut child = command.spawn().map_err(Pid2Error::from)?;
             let stdin = child
                 .stdin
                 .as_mut()
-                .ok_or("pid2-owner-child-stdin-missing")?;
+                .ok_or_else(|| Pid2Error::runtime("pid2-owner-child-stdin-missing"))?;
             stdin
                 .write_all(watched_json.as_bytes())
                 .await
-                .map_err(|e| e.to_string())?;
-            stdin.write_all(b"\n").await.map_err(|e| e.to_string())?;
-            let stdout = child.stdout.take().ok_or("pid2-owner-child-pipe-missing")?;
+                .map_err(Pid2Error::from)?;
+            stdin.write_all(b"\n").await.map_err(Pid2Error::from)?;
+            let stdout = child.stdout.take().ok_or_else(|| Pid2Error::runtime("pid2-owner-child-pipe-missing"))?;
             let mut lines = BufReader::new(stdout);
             let mut bytes = Vec::new();
             let mut reconfigure_pending = false;
             loop {
                 if reconfigure_pending && bytes.is_empty() {
-                    return Err("pid2-unit-watch-reconfigured".into());
+                    return Err(SubscriptionReset::Reconfigured.into());
                 }
                 let count = if bytes.last() == Some(&b'\n') {
                     bytes.len()
@@ -1330,25 +1314,25 @@ async fn watch_owner(
                     let mut bounded = (&mut lines).take(4097u64.saturating_sub(bytes.len() as u64));
                     tokio::select! {
                         result=config.changed()=>{
-                            result.map_err(|_|"pid2-unit-config-closed")?;
+                            result.map_err(|_| Pid2Error::runtime("pid2-unit-config-closed"))?;
                             refresh_owner_units().await;
                             let next=scoped_units("owner");
-                            if next.is_empty() {return Err("pid2-unit-watch-reconfigured".into());}
+                            if next.is_empty() {return Err(SubscriptionReset::Reconfigured.into());}
                             reconfigure_pending=watched!=next;
                             continue;
                         },
-                        result=bounded.read_until(b'\n',&mut bytes)=>result.map_err(|e|e.to_string())?,
+                        result=bounded.read_until(b'\n',&mut bytes)=>result.map_err(Pid2Error::from)?,
                     }
                 };
                 if count == 0 {
                     break;
                 }
                 if bytes.len() > 4096 || bytes.last() != Some(&b'\n') {
-                    return Err("pid2-owner-child-line-too-long".into());
+                    return Err(Pid2Error::runtime("pid2-owner-child-line-too-long"));
                 }
                 bytes.pop();
                 let line = String::from_utf8(std::mem::take(&mut bytes))
-                    .map_err(|_| "pid2-owner-child-protocol-invalid")?;
+                    .map_err(|_| Pid2Error::runtime("pid2-owner-child-protocol-invalid"))?;
                 match line.as_str() {
                     "syncing" => {
                         if online.load(Ordering::Acquire) {
@@ -1359,7 +1343,7 @@ async fn watch_owner(
                     }
                     "ready" => {
                         if watched != scoped_units("owner") {
-                            return Err("pid2-unit-watch-reconfigured".into());
+                            return Err(SubscriptionReset::Reconfigured.into());
                         }
                         set_installed("owner", watched.clone());
                         crate::stats::indicators::unit_state::set_online("owner", true);
@@ -1368,19 +1352,19 @@ async fn watch_owner(
                         eprintln!("pid2-owner-sense-online");
                         sense(&tx, "owner");
                     }
-                    "owner-changed" => return Err("pid2-owner-changed".into()),
+                    "owner-changed" => return Err(SubscriptionReset::OwnerChildChanged.into()),
                     "job" if online.load(Ordering::Acquire) => {
                         sense(&tx, "owner");
                     }
                     _ => {
                         let frame: serde_json::Value = serde_json::from_str(&line)
-                            .map_err(|_| "pid2-owner-child-protocol-invalid")?;
+                            .map_err(|_| Pid2Error::runtime("pid2-owner-child-protocol-invalid"))?;
                         let unit = frame
                             .get("unit")
                             .and_then(|v| v.as_str())
-                            .ok_or("pid2-owner-child-unit-missing")?;
+                            .ok_or_else(|| Pid2Error::runtime("pid2-owner-child-unit-missing"))?;
                         if !watched.contains(unit) {
-                            return Err("pid2-owner-child-unit-undeclared".into());
+                            return Err(Pid2Error::runtime("pid2-owner-child-unit-undeclared"));
                         }
                         if frame.get("kind").and_then(|v| v.as_str()) == Some("job") {
                             if online.load(Ordering::Acquire) {
@@ -1389,16 +1373,16 @@ async fn watch_owner(
                             continue;
                         }
                         if frame.get("kind").and_then(|v| v.as_str()) != Some("state") {
-                            return Err("pid2-owner-child-protocol-invalid".into());
+                            return Err(Pid2Error::runtime("pid2-owner-child-protocol-invalid"));
                         }
                         let state: crate::stats::indicators::unit_state::UnitState =
                             serde_json::from_value(
                                 frame
                                     .get("state")
                                     .cloned()
-                                    .ok_or("pid2-owner-child-state-missing")?,
+                                    .ok_or_else(|| Pid2Error::runtime("pid2-owner-child-state-missing"))?,
                             )
-                            .map_err(|e| e.to_string())?;
+                            .map_err(|e| Pid2Error::runtime(e.to_string()))?;
                         let before = crate::stats::indicators::unit_state::get("owner", unit)
                             .and_then(|v| v.active_state);
                         let active = state.active_state.clone();
@@ -1414,7 +1398,7 @@ async fn watch_owner(
                 }
             }
             let _ = child.wait().await;
-            Err::<(), String>("pid2-owner-child-exited".into())
+            Err::<(), Pid2Error>(Pid2Error::runtime("pid2-owner-child-exited"))
         };
         let (connected, manager_closed) = tokio::select! {
             biased;
@@ -1429,8 +1413,8 @@ async fn watch_owner(
             tx.offline("owner");
         }
         signal_startup_settled(&mut startup_ready);
-        let reconfigured = matches!(&connected,Err(error) if error=="pid2-unit-watch-reconfigured");
-        let owner_changed = matches!(&connected,Err(error) if error=="pid2-owner-changed");
+        let reconfigured = matches!(&connected,Err(Pid2Error::SubscriptionReset(SubscriptionReset::Reconfigured)));
+        let owner_changed = matches!(&connected,Err(Pid2Error::SubscriptionReset(SubscriptionReset::OwnerChildChanged)));
         if let Err(error) = connected {
             if !reconfigured {
                 eprintln!("pid2-owner-systemd-watch: {error}");
@@ -1468,32 +1452,8 @@ async fn watch_owner(
     }
 }
 
-fn udev_socket() -> Result<AsyncFd<OwnedFd>, String> {
-    let fd = unsafe {
-        libc::socket(
-            libc::AF_NETLINK,
-            libc::SOCK_DGRAM | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
-            libc::NETLINK_KOBJECT_UEVENT,
-        )
-    };
-    if fd < 0 {
-        return Err(std::io::Error::last_os_error().to_string());
-    }
-    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-    let mut address: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
-    address.nl_family = libc::AF_NETLINK as u16;
-    address.nl_groups = 2;
-    let rc = unsafe {
-        libc::bind(
-            fd.as_raw_fd(),
-            (&address as *const libc::sockaddr_nl).cast(),
-            std::mem::size_of::<libc::sockaddr_nl>() as libc::socklen_t,
-        )
-    };
-    if rc < 0 {
-        return Err(std::io::Error::last_os_error().to_string());
-    }
-    AsyncFd::new(fd).map_err(|e| e.to_string())
+fn udev_socket() -> Result<AsyncFd<OwnedFd>, Pid2Error> {
+    AsyncFd::new(block_uevent_socket().map_err(Pid2Error::from)?).map_err(Pid2Error::from)
 }
 
 fn udev_change(data: &[u8]) -> Result<Option<(String, String, String)>, ()> {
@@ -1558,7 +1518,7 @@ fn udev_change(data: &[u8]) -> Result<Option<(String, String, String)>, ()> {
     )))
 }
 
-fn wake_address() -> Result<std::os::unix::net::SocketAddr, String> {
+fn wake_address() -> Result<std::os::unix::net::SocketAddr, Pid2Error> {
     use std::{
         hash::{Hash, Hasher},
         os::linux::net::SocketAddrExt,
@@ -1569,47 +1529,47 @@ fn wake_address() -> Result<std::os::unix::net::SocketAddr, String> {
         "caduceus-pid2-{:016x}",
         hasher.finish()
     ))
-    .map_err(|e| e.to_string())
+    .map_err(Pid2Error::from)
 }
 static LOCAL_WAKE: OnceLock<Wake> = OnceLock::new();
 // The datagram is only a hint. Separate processes keep a bounded coalesced
 // dirty set in PID 2's SQLite until serve collects it on a wake or heartbeat.
-fn persist_wake(key: &DirtyKey) -> Result<(), String> {
-    let mut encoded = serde_json::to_string(key).map_err(|e| e.to_string())?;
+fn persist_wake(key: &DirtyKey) -> Result<(), Pid2Error> {
+    let mut encoded = serde_json::to_string(key).map_err(|e| Pid2Error::storage(e.to_string()))?;
     if encoded.len() > 4096 {
-        encoded = serde_json::to_string(&DirtyKey::All).map_err(|e| e.to_string())?;
+        encoded = serde_json::to_string(&DirtyKey::All).map_err(|e| Pid2Error::storage(e.to_string()))?;
     }
-    let all = serde_json::to_string(&DirtyKey::All).map_err(|e| e.to_string())?;
+    let all = serde_json::to_string(&DirtyKey::All).map_err(|e| Pid2Error::storage(e.to_string()))?;
     let mut db = super::initialized_db()?;
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let count: i64 = tx
         .query_row("SELECT count(*) FROM pid2_dirty_wakes", [], |r| r.get(0))
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let is_all: bool = tx
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM pid2_dirty_wakes WHERE key=?1)",
             [&all],
             |r| r.get(0),
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let already: bool = tx
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM pid2_dirty_wakes WHERE key=?1)",
             [&encoded],
             |r| r.get(0),
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let overflow = encoded != all && !is_all && !already && count >= 512;
     if encoded == all || overflow {
         tx.execute("DELETE FROM pid2_dirty_wakes", [])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         tx.execute(
             "INSERT INTO pid2_dirty_wakes(key,queued_at) VALUES(?1,?2)",
             rusqlite::params![all, super::now()],
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     } else {
         let key = if is_all { &all } else { &encoded };
         // REPLACE allocates a new AUTOINCREMENT id. An acknowledgement of an
@@ -1618,60 +1578,60 @@ fn persist_wake(key: &DirtyKey) -> Result<(), String> {
             "INSERT OR REPLACE INTO pid2_dirty_wakes(key,queued_at) VALUES(?1,?2)",
             rusqlite::params![key, super::now()],
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     }
-    tx.commit().map_err(|e| e.to_string())?;
+    tx.commit().map_err(Pid2Error::from)?;
     drop(db);
     if overflow {
-        super::solver::deed("dirty-overflow", "pid2", "full-walk", None);
+        super::solver_domain::deed("dirty-overflow", "pid2", "full-walk", None);
     }
     Ok(())
 }
-fn pending_wakes() -> Result<Vec<(i64, DirtyKey)>, String> {
-    let db = crate::stats::open_db()?
+fn pending_wakes() -> Result<Vec<(i64, DirtyKey)>, Pid2Error> {
+    let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
-        .map_err(|_| "pid2-database-lock-poisoned")?;
+        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
     let mut q = db
         .prepare("SELECT id,key FROM pid2_dirty_wakes ORDER BY id")
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let rows = q
         .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
-        .map_err(|e| e.to_string())?
+        .map_err(Pid2Error::from)?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     Ok(rows
         .into_iter()
         .map(|(id, raw)| (id, serde_json::from_str(&raw).unwrap_or(DirtyKey::All)))
         .collect())
 }
-fn acknowledge_wakes(rows: &[(i64, DirtyKey)]) -> Result<(), String> {
+fn acknowledge_wakes(rows: &[(i64, DirtyKey)]) -> Result<(), Pid2Error> {
     if rows.is_empty() {
         return Ok(());
     }
-    let mut db = crate::stats::open_db()?
+    let mut db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
-        .map_err(|_| "pid2-database-lock-poisoned")?;
-    let tx = db.transaction().map_err(|e| e.to_string())?;
+        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+    let tx = db.transaction().map_err(Pid2Error::from)?;
     for (id, _) in rows {
         tx.execute("DELETE FROM pid2_dirty_wakes WHERE id=?1", [id])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
     }
-    tx.commit().map_err(|e| e.to_string())
+    tx.commit().map_err(Pid2Error::from)
 }
-fn wakes_waiting() -> Result<bool, String> {
-    let db = crate::stats::open_db()?
+fn wakes_waiting() -> Result<bool, Pid2Error> {
+    let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
-        .map_err(|_| "pid2-database-lock-poisoned")?;
+        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
     db.query_row("SELECT EXISTS(SELECT 1 FROM pid2_dirty_wakes)", [], |r| {
         r.get(0)
     })
-    .map_err(|e| e.to_string())
+    .map_err(Pid2Error::from)
 }
-fn notify_key_result(key: DirtyKey) -> Result<(), String> {
+fn notify_key_result(key: DirtyKey) -> Result<(), Pid2Error> {
     if let Some(local) = LOCAL_WAKE.get() {
         local.push(key);
     } else {
-        persist_wake(&key).map_err(|error| format!("pid2-command-wake-persist-failed: {error}"))?;
+        persist_wake(&key).map_err(|error| Pid2Error::storage(format!("pid2-command-wake-persist-failed: {error}")))?;
         if let (Ok(addr), Ok(socket), Ok(bytes)) = (
             wake_address(),
             std::os::unix::net::UnixDatagram::unbound(),
@@ -1692,25 +1652,25 @@ fn notify_key(key: DirtyKey) {
 pub fn notify() {
     notify_key(DirtyKey::All);
 }
-pub(super) fn notify_routine(id: &str) -> Result<(), String> {
+pub(super) fn notify_routine(id: &str) -> Result<(), Pid2Error> {
     notify_key_result(DirtyKey::Routine(id.to_owned()))
 }
-pub(super) fn notify_line(id: &str, line: &str) -> Result<(), String> {
+pub(super) fn notify_line(id: &str, line: &str) -> Result<(), Pid2Error> {
     notify_key_result(DirtyKey::Line(id.to_owned(), line.to_owned()))
 }
-pub(super) fn notify_unit(scope: &str, name: &str) -> Result<(), String> {
+pub(super) fn notify_unit(scope: &str, name: &str) -> Result<(), Pid2Error> {
     notify_key_result(DirtyKey::Unit(scope.to_owned(), name.to_owned()))
 }
-pub(super) fn notify_schedule() -> Result<(), String> {
+pub(super) fn notify_schedule() -> Result<(), Pid2Error> {
     notify_key_result(DirtyKey::Schedule)
 }
 async fn watch_commands(tx: Wake) {
-    let result = (|| -> Result<tokio::net::UnixDatagram, String> {
+    let result = (|| -> Result<tokio::net::UnixDatagram, Pid2Error> {
         let addr = wake_address()?;
         let socket =
-            std::os::unix::net::UnixDatagram::bind_addr(&addr).map_err(|e| e.to_string())?;
-        socket.set_nonblocking(true).map_err(|e| e.to_string())?;
-        tokio::net::UnixDatagram::from_std(socket).map_err(|e| e.to_string())
+            std::os::unix::net::UnixDatagram::bind_addr(&addr).map_err(Pid2Error::from)?;
+        socket.set_nonblocking(true).map_err(Pid2Error::from)?;
+        tokio::net::UnixDatagram::from_std(socket).map_err(Pid2Error::from)
     })();
     let socket = match result {
         Ok(s) => s,
@@ -1731,7 +1691,7 @@ async fn watch_commands(tx: Wake) {
     }
 }
 async fn watch_fd(
-    make: fn() -> Result<AsyncFd<OwnedFd>, String>,
+    make: fn() -> Result<AsyncFd<OwnedFd>, Pid2Error>,
     label: &'static str,
     tx: Wake,
     online: Arc<AtomicBool>,
@@ -1750,60 +1710,53 @@ async fn watch_fd(
                         Err(_) => break,
                     };
                     let mut buf = [0u8; 16384];
-                    let count = unsafe {
-                        libc::recv(
-                            fd.get_ref().as_raw_fd(),
-                            buf.as_mut_ptr().cast(),
-                            buf.len(),
-                            libc::MSG_TRUNC,
-                        )
-                    };
-                    if count > 0 {
-                        if count as usize > buf.len() {
-                            history.clear();
-                            sense(&tx, "udev");
-                        } else {
-                            match udev_change(&buf[..count as usize]) {
-                                Ok(Some((subsystem, device, action))) => {
-                                    let identity = (subsystem.clone(), device.clone());
-                                    let before = history
-                                        .get(&identity)
-                                        .cloned()
-                                        .unwrap_or(DeviceState::Unknown);
-                                    let after = if action == "remove" {
-                                        DeviceState::Absent
-                                    } else {
-                                        super::solver::event_device_facts(&subsystem, &device)
-                                    };
-                                    if action == "remove" {
-                                        history.remove(&identity);
-                                    } else {
-                                        if history.len() >= 512 && !history.contains_key(&identity)
-                                        {
-                                            history.clear();
-                                        }
-                                        history.insert(identity, after.clone());
-                                    }
-                                    tx.push(DirtyKey::Device(subsystem, device, before, after));
-                                }
-                                Ok(None) => {}
-                                Err(()) => {
-                                    history.clear();
-                                    sense(&tx, "udev");
-                                }
-                            }
-                        }
-                    } else {
-                        let err = std::io::Error::last_os_error();
-                        if count < 0 && err.raw_os_error() == Some(libc::ENOBUFS) {
+                    let count = match receive_uevent(fd.get_ref().as_fd(), &mut buf) {
+                        Ok(0) => break,
+                        Ok(count) => count,
+                        Err(err) if err.raw_os_error() == Some(libc::ENOBUFS) => {
                             history.clear();
                             sense(&tx, "udev");
                             continue;
                         }
-                        if count == 0 || err.kind() != std::io::ErrorKind::WouldBlock {
-                            break;
+                        Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                            ready.clear_ready();
+                            continue;
                         }
-                        ready.clear_ready();
+                        Err(_) => break,
+                    };
+                    if count > buf.len() {
+                        history.clear();
+                        sense(&tx, "udev");
+                    } else {
+                        match udev_change(&buf[..count]) {
+                            Ok(Some((subsystem, device, action))) => {
+                                let identity = (subsystem.clone(), device.clone());
+                                let before = history
+                                    .get(&identity)
+                                    .cloned()
+                                    .unwrap_or(DeviceState::Unknown);
+                                let after = if action == "remove" {
+                                    DeviceState::Absent
+                                } else {
+                                    super::solver_domain::event_device_facts(&subsystem, &device)
+                                };
+                                if action == "remove" {
+                                    history.remove(&identity);
+                                } else {
+                                    if history.len() >= 512 && !history.contains_key(&identity)
+                                    {
+                                        history.clear();
+                                    }
+                                    history.insert(identity, after.clone());
+                                }
+                                tx.push(DirtyKey::Device(subsystem, device, before, after));
+                            }
+                            Ok(None) => {}
+                            Err(()) => {
+                                history.clear();
+                                sense(&tx, "udev");
+                            }
+                        }
                     }
                 }
             }
@@ -1820,16 +1773,16 @@ async fn watch_fd(
 }
 // The cache contains only mountpoint names, not the mountinfo body.  Its
 // fixed byte bound prevents retaining an unbounded kernel snapshot.
-fn mount_snapshot(file: &std::fs::File) -> Result<HashSet<PathBuf>, String> {
+fn mount_snapshot(file: &std::fs::File) -> Result<HashSet<PathBuf>, Pid2Error> {
     let mut file = file;
     file.seek(SeekFrom::Start(0))
-        .map_err(|e| format!("pid2-mountinfo-seek: {e}"))?;
+        .map_err(|e| Pid2Error::runtime(format!("pid2-mountinfo-seek: {e}")))?;
     let mut content = String::new();
     std::io::Read::take(&mut file, 16 * 1024 * 1024 + 1)
         .read_to_string(&mut content)
-        .map_err(|e| format!("pid2-mountinfo-read: {e}"))?;
+        .map_err(|e| Pid2Error::runtime(format!("pid2-mountinfo-read: {e}")))?;
     if content.len() > 16 * 1024 * 1024 {
-        return Err("pid2-mountinfo-too-large".into());
+        return Err(Pid2Error::runtime("pid2-mountinfo-too-large"));
     }
     Ok(content
         .lines()
@@ -1846,28 +1799,28 @@ fn mount_snapshot(file: &std::fs::File) -> Result<HashSet<PathBuf>, String> {
 }
 
 async fn watch_mounts(tx: Wake, mounts: Arc<RwLock<Option<HashSet<PathBuf>>>>) {
-    let watched = (|| -> Result<AsyncFd<std::fs::File>, String> {
-        let file = std::fs::File::open("/proc/self/mountinfo").map_err(|e| e.to_string())?;
-        AsyncFd::with_interest(file, Interest::PRIORITY).map_err(|e| e.to_string())
+    let watched = (|| -> Result<AsyncFd<std::fs::File>, Pid2Error> {
+        let file = std::fs::File::open("/proc/self/mountinfo").map_err(Pid2Error::from)?;
+        AsyncFd::with_interest(file, Interest::PRIORITY).map_err(Pid2Error::from)
     })();
-    let result: Result<(), String> = async {
+    let result: Result<(), Pid2Error> = async {
         let fd = watched?;
         let initial = mount_snapshot(fd.get_ref())?;
         *mounts
             .write()
-            .map_err(|_| "pid2-mount-cache-lock-poisoned")? = Some(initial);
+            .map_err(|_| Pid2Error::runtime("pid2-mount-cache-lock-poisoned"))? = Some(initial);
         sense(&tx, "mount");
         loop {
             let mut ready = fd
                 .ready(Interest::PRIORITY)
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(Pid2Error::from)?;
             let next = mount_snapshot(fd.get_ref())?;
-            let watched = super::solver::watched_mounts()?;
+            let watched = super::solver_domain::watched_mounts()?;
             let changed = {
                 let mut cache = mounts
                     .write()
-                    .map_err(|_| "pid2-mount-cache-lock-poisoned")?;
+                    .map_err(|_| Pid2Error::runtime("pid2-mount-cache-lock-poisoned"))?;
                 let changed: Vec<_> = watched
                     .into_iter()
                     .filter(|path| {
@@ -1918,15 +1871,15 @@ impl Senses {
 fn route_deadlines(
     tx: &Wake,
     fired: &mut HashSet<(String, String, i64, i64)>,
-) -> Result<Option<Duration>, String> {
+) -> Result<Option<Duration>, Pid2Error> {
     let db = super::initialized_db()?;
     let rows: HashSet<(String, String, i64, i64)> = {
-        let mut query=db.prepare("SELECT routine_id,line,step_index,deadline FROM pid2_route_steps WHERE deadline IS NOT NULL").map_err(|e|e.to_string())?;
+        let mut query=db.prepare("SELECT routine_id,line,step_index,deadline FROM pid2_route_steps WHERE deadline IS NOT NULL").map_err(Pid2Error::from)?;
         let rows = query
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
-            .map_err(|e| e.to_string())?
+            .map_err(Pid2Error::from)?
             .collect::<Result<HashSet<_>, _>>()
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         rows
     };
     drop(db);
@@ -1950,7 +1903,7 @@ fn route_deadlines(
     Ok(next.map(|second| Duration::from_secs(second.max(0) as u64).saturating_sub(current)))
 }
 pub async fn run() {
-    if let Err(error) = super::schedule::wake_interrupted() {
+    if let Err(error) = super::schedule_domain::wake_interrupted() {
         eprintln!("pid2-schedule-interrupted-wake: {error}");
     }
     if let Err(error) = refresh_units() {
@@ -2070,7 +2023,7 @@ pub async fn run() {
             if keys.is_empty() {
                 continue;
             }
-            match tokio::task::spawn_blocking(move || super::solver::reconcile(&senses, keys)).await
+            match tokio::task::spawn_blocking(move || super::solver_domain::reconcile(&senses, keys)).await
             {
                 Ok(Ok(())) => {
                     if let Err(error) = acknowledge_wakes(&durable) {
@@ -2099,7 +2052,7 @@ pub async fn run() {
     const WAITING_FIRE_LOOK: Duration = Duration::from_secs(60);
     let mut waiting_look = None;
     'events: loop {
-        let mut delay = match super::schedule::clock(catchup) {
+        let mut delay = match super::schedule_domain::clock(catchup) {
             Ok(delay) => delay,
             Err(error) => {
                 eprintln!("pid2-schedule-clock: {error}");
@@ -2114,21 +2067,21 @@ pub async fn run() {
         catchup = false;
         // Ordinary wakes re-read the queue immediately, but do not slide the
         // backstop. Only expiry or an empty waiting set changes its cadence.
-        match super::schedule::recheck_waiting() {
+        match super::schedule_domain::recheck_waiting() {
             Ok(true) => {
                 waiting_look.get_or_insert_with(|| tokio::time::Instant::now() + WAITING_FIRE_LOOK);
             }
             Ok(false) => waiting_look = None,
             Err(error) => eprintln!("pid2-schedule-waiting: {error}"),
         }
-        match super::schedule::queued() {
+        match super::schedule_domain::queued() {
             Ok(ids) => {
                 for id in ids {
                     let Ok(permit) = fire_slots.clone().try_acquire_owned() else {
                         break;
                     };
                     tokio::task::spawn_blocking(move || {
-                        let result = super::schedule::execute(&id);
+                        let result = super::schedule_domain::execute(&id);
                         drop(permit);
                         match result {
                             Ok(true) => {
@@ -2168,7 +2121,7 @@ pub async fn run() {
                         // A look only asks for a walk. Keep all of its lines
                         // in one key, without turning a full dirty set into
                         // an `All` retry or sending another loop wake.
-                        match super::schedule::waiting_lines() {
+                        match super::schedule_domain::waiting_lines() {
                             Ok(keys) if !keys.is_empty()=>{
                                 let lines=keys.into_iter().filter_map(|key| match key {
                                     DirtyKey::Line(routine,line)=>Some((routine,line)),

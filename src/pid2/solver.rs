@@ -1,4 +1,5 @@
 //! Level-triggered reconciliation: events are hints, current observations are truth.
+use super::Pid2Error;
 use super::events::kernel_senses::{valid_dir_path, DirExtensions, FileFields};
 use super::{initialized_db, now};
 use rusqlite::{params, OptionalExtension};
@@ -11,29 +12,29 @@ use std::{
 static REVISION: AtomicU64 = AtomicU64::new(0);
 pub(super) const UNEXPECTED_STOP: &str = "pid2-unit-stopped-unexpectedly";
 
-fn line(routine: &str, name: &str) -> Result<Option<(Option<String>, String)>, String> {
-    let db = crate::stats::open_db()?
+fn line(routine: &str, name: &str) -> Result<Option<(Option<String>, String)>, Pid2Error> {
+    let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
-        .map_err(|_| "pid2-database-lock-poisoned")?;
+        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
     db.query_row(
         "SELECT value,state FROM pid2_lines WHERE routine_id=?1 AND line=?2",
         params![routine, name],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )
     .optional()
-    .map_err(|e| e.to_string())
+    .map_err(Pid2Error::from)
 }
 
-fn held(routine: &str) -> Result<bool, String> {
-    let db = crate::stats::open_db()?
+fn held(routine: &str) -> Result<bool, Pid2Error> {
+    let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
-        .map_err(|_| "pid2-database-lock-poisoned")?;
+        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
     db.query_row(
         "SELECT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",
         [routine],
         |r| r.get(0),
     )
-    .map_err(|e| e.to_string())
+    .map_err(Pid2Error::from)
 }
 
 fn write_line_changed(
@@ -42,17 +43,17 @@ fn write_line_changed(
     value: Option<&str>,
     state: &str,
     reason: Option<&str>,
-) -> Result<bool, String> {
-    let db = crate::stats::open_db()?
+) -> Result<bool, Pid2Error> {
+    let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
-        .map_err(|_| "pid2-database-lock-poisoned")?;
+        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
     let wake_schedule = if state == "Done" {
-        super::schedule::awaits_done(&db, routine, name)
+        super::schedule_domain::awaits_done(&db, routine, name)
     } else {
         Ok(false)
     };
     // An observation is a boot-scoped election: no wake may replace it.
-    let changed = db.execute("INSERT INTO pid2_lines(routine_id,line,value,state,observed_at,reason) SELECT ?1,?2,?3,?4,?5,?6 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1) ON CONFLICT(routine_id,line) DO UPDATE SET value=excluded.value,state=excluded.state,observed_at=excluded.observed_at,reason=excluded.reason WHERE pid2_lines.state <> 'Observed' AND (pid2_lines.value IS NOT excluded.value OR pid2_lines.state IS NOT excluded.state OR pid2_lines.reason IS NOT excluded.reason)",params![routine,name,value,state,now(),reason]).map_err(|e| e.to_string())?;
+    let changed = db.execute("INSERT INTO pid2_lines(routine_id,line,value,state,observed_at,reason) SELECT ?1,?2,?3,?4,?5,?6 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1) ON CONFLICT(routine_id,line) DO UPDATE SET value=excluded.value,state=excluded.state,observed_at=excluded.observed_at,reason=excluded.reason WHERE pid2_lines.state <> 'Observed' AND (pid2_lines.value IS NOT excluded.value OR pid2_lines.state IS NOT excluded.state OR pid2_lines.reason IS NOT excluded.reason)",params![routine,name,value,state,now(),reason]).map_err(Pid2Error::from)?;
     drop(db);
     if changed != 0 {
         REVISION.fetch_add(1, Ordering::Relaxed);
@@ -76,7 +77,7 @@ fn write_line(
     value: Option<&str>,
     state: &str,
     reason: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(), Pid2Error> {
     write_line_changed(routine, name, value, state, reason).map(|_| ())
 }
 
@@ -87,9 +88,9 @@ pub(super) fn deed(verb: &str, target: &str, outcome: &str, signal: Option<&str>
     }));
 }
 
-fn unit_entry(unit: &str) -> Result<&'static Value, String> {
+fn unit_entry(unit: &str) -> Result<&'static Value, Pid2Error> {
     let seat =
-        crate::routes::leaf_schema::declaration(super::SCHEMA).ok_or("pid2-schema-seat-missing")?;
+        crate::routes::leaf_schema::declaration(super::SCHEMA).ok_or_else(|| Pid2Error::runtime("pid2-schema-seat-missing"))?;
     if let Some(entry) = seat
         .get("unit_enum")
         .and_then(Value::as_array)
@@ -118,17 +119,17 @@ fn unit_entry(unit: &str) -> Result<&'static Value, String> {
             std::sync::LazyLock::new(|| json!({"scope": "system", "observe_only": false}));
         return Ok(&BLOB_GUEST);
     }
-    Err("pid2-unit-not-declared".into())
+    Err(Pid2Error::hold("pid2-unit-not-declared"))
 }
-pub(super) fn unit_scope(unit: &str) -> Result<String, String> {
+pub(super) fn unit_scope(unit: &str) -> Result<String, Pid2Error> {
     unit_entry(unit)?
         .get("scope")
         .and_then(Value::as_str)
         .map(str::to_owned)
-        .ok_or_else(|| "pid2-unit-scope-missing".into())
+        .ok_or_else(|| Pid2Error::hold("pid2-unit-scope-missing"))
 }
 
-fn unit_call(action: &str, unit: &str, scope: &str) -> Result<Value, String> {
+fn unit_call(action: &str, unit: &str, scope: &str) -> Result<Value, Pid2Error> {
     unit_call_timeout(action, unit, scope, std::time::Duration::from_secs(300))
 }
 fn unit_call_timeout(
@@ -136,19 +137,19 @@ fn unit_call_timeout(
     unit: &str,
     scope: &str,
     timeout: std::time::Duration,
-) -> Result<Value, String> {
+) -> Result<Value, Pid2Error> {
     if unit_scope(unit)? != scope {
-        return Err("pid2-unit-scope-mismatch".into());
+        return Err(Pid2Error::hold("pid2-unit-scope-mismatch"));
     }
     if action == "status" {
-        return Err("pid2-status-must-use-cache".into());
+        return Err(Pid2Error::hold("pid2-status-must-use-cache"));
     }
     if unit_entry(unit)?
         .get("observe_only")
         .and_then(Value::as_bool)
         == Some(true)
     {
-        return Err("pid2-unit-observe-only".into());
+        return Err(Pid2Error::hold("pid2-unit-observe-only"));
     }
     let result = crate::routes::leaf_pid2::unit_control_with_timeout(
         &json!({"action":action,"unit":unit,"scope":scope}),
@@ -158,23 +159,23 @@ fn unit_call_timeout(
         action,
         unit,
         if result.is_ok() { "attempted" } else { "held" },
-        result.as_ref().err().map(String::as_str),
+        result.as_ref().err().map(Pid2Error::as_str),
     );
     result
 }
 
-pub(super) fn unit_status(unit: &str, scope: &str) -> Result<Value, String> {
+pub(super) fn unit_status(unit: &str, scope: &str) -> Result<Value, Pid2Error> {
     if unit_scope(unit)? != scope {
-        return Err("pid2-unit-scope-mismatch".into());
+        return Err(Pid2Error::hold("pid2-unit-scope-mismatch"));
     }
     let state = crate::stats::indicators::unit_state::observed(scope, unit)
-        .ok_or("pid2-unit-state-unobserved")?;
+        .ok_or_else(|| Pid2Error::hold("pid2-unit-state-unobserved"))?;
     Ok(
         json!({"ok":true,"readback":{"active_state":state.active_state,"sub_state":state.sub_state,"load_state":state.load_state,"unit_file_state":null}}),
     )
 }
 
-fn running(unit: &str, scope: &str) -> Result<bool, String> {
+fn running(unit: &str, scope: &str) -> Result<bool, Pid2Error> {
     let response = unit_status(unit, scope)?;
     match response
         .pointer("/readback/active_state")
@@ -182,8 +183,8 @@ fn running(unit: &str, scope: &str) -> Result<bool, String> {
     {
         Some("active") => Ok(true),
         Some("inactive" | "failed") => Ok(false),
-        Some(_) => Err("pid2-unit-transitioning".into()),
-        None => Err("pid2-unit-state-unobserved".into()),
+        Some(_) => Err(Pid2Error::hold("pid2-unit-transitioning")),
+        None => Err(Pid2Error::hold("pid2-unit-state-unobserved")),
     }
 }
 
@@ -191,12 +192,12 @@ fn program(
     routine: &str,
     unit: &str,
     scope: &str,
-) -> Result<(String, String, Option<String>), String> {
-    let db = crate::stats::open_db()?
+) -> Result<(String, String, Option<String>), Pid2Error> {
+    let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
-        .map_err(|_| "pid2-database-lock-poisoned")?;
-    let changed=db.execute("INSERT OR IGNORE INTO pid2_programs(unit,scope,routine_id,desired,life,updated_at) VALUES(?1,?2,?3,'Run','Waiting',?4)",params![unit,scope,routine,now()]).map_err(|e|e.to_string())?;
-    let result=db.query_row("SELECT desired,life,last_receipt FROM pid2_programs WHERE unit=?1 AND scope=?2 AND routine_id=?3",params![unit,scope,routine],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(|e|e.to_string())?;
+        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+    let changed=db.execute("INSERT OR IGNORE INTO pid2_programs(unit,scope,routine_id,desired,life,updated_at) VALUES(?1,?2,?3,'Run','Waiting',?4)",params![unit,scope,routine,now()]).map_err(Pid2Error::from)?;
+    let result=db.query_row("SELECT desired,life,last_receipt FROM pid2_programs WHERE unit=?1 AND scope=?2 AND routine_id=?3",params![unit,scope,routine],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(Pid2Error::from)?;
     drop(db);
     if changed != 0 {
         REVISION.fetch_add(1, Ordering::Relaxed);
@@ -211,11 +212,11 @@ fn program_state(
     scope: &str,
     life: &str,
     signal: Option<&str>,
-) -> Result<(), String> {
-    let db = crate::stats::open_db()?
+) -> Result<(), Pid2Error> {
+    let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
-        .map_err(|_| "pid2-database-lock-poisoned")?;
-    let changed=db.execute("UPDATE pid2_programs SET life=?1,last_receipt=?2,updated_at=?3 WHERE unit=?4 AND scope=?5 AND routine_id=?6 AND (life IS NOT ?1 OR last_receipt IS NOT ?2)",params![life,signal,now(),unit,scope,routine]).map_err(|e|e.to_string())?;
+        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+    let changed=db.execute("UPDATE pid2_programs SET life=?1,last_receipt=?2,updated_at=?3 WHERE unit=?4 AND scope=?5 AND routine_id=?6 AND (life IS NOT ?1 OR last_receipt IS NOT ?2)",params![life,signal,now(),unit,scope,routine]).map_err(Pid2Error::from)?;
     drop(db);
     if changed != 0 {
         REVISION.fetch_add(1, Ordering::Relaxed);
@@ -224,27 +225,27 @@ fn program_state(
     Ok(())
 }
 
-fn require_current_stage(routine: &str, expected_stage: &Value) -> Result<(), String> {
+fn require_current_stage(routine: &str, expected_stage: &Value) -> Result<(), Pid2Error> {
     let raw: Option<Vec<u8>> = {
-        let db = crate::stats::open_db()?
+        let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
             .lock()
-            .map_err(|_| "pid2-database-lock-poisoned")?;
+            .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
         db.query_row(
             "SELECT envelope FROM pid2_registrations WHERE routine_id=?1 AND enabled=1",
             [routine],
             |r| r.get(0),
         )
         .optional()
-        .map_err(|e| e.to_string())?
+        .map_err(Pid2Error::from)?
     };
-    let raw = raw.ok_or("pid2-routine-disabled")?;
-    let current: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+    let raw = raw.ok_or_else(|| Pid2Error::hold("pid2-routine-disabled"))?;
+    let current: Value = serde_json::from_slice(&raw).map_err(|e| Pid2Error::storage(e.to_string()))?;
     if !current
         .pointer("/routine/stages")
         .and_then(Value::as_array)
         .is_some_and(|stages| stages.contains(expected_stage))
     {
-        return Err("pid2-routine-changed".into());
+        return Err(Pid2Error::hold("pid2-routine-changed"));
     }
     Ok(())
 }
@@ -304,14 +305,14 @@ fn route_stage(
     token: &str,
     observed: Option<&str>,
     visiting: &mut Visiting,
-) -> Result<(), String> {
+) -> Result<(), Pid2Error> {
     let key = (routine.to_owned(), name.to_owned());
     if visiting.attempted.contains(&key) {
         return Ok(());
     }
     let _action = super::ACTION_LOCK
         .lock()
-        .map_err(|_| "pid2-action-lock-poisoned")?;
+        .map_err(|_| Pid2Error::runtime("pid2-action-lock-poisoned"))?;
     let _process = super::process_action_lock()?;
     if held(routine)? {
         return Ok(());
@@ -323,14 +324,14 @@ fn route_stage(
         let route = step
             .get("route")
             .and_then(Value::as_str)
-            .ok_or("pid2-route-name-missing")?;
+            .ok_or_else(|| Pid2Error::hold("pid2-route-name-missing"))?;
         let backstop_seconds = step
             .get("backstop_seconds")
             .map(|value| {
                 value
                     .as_i64()
                     .filter(|seconds| (1..=21600).contains(seconds))
-                    .ok_or("pid2-route-backstop-invalid")
+                    .ok_or_else(|| Pid2Error::hold("pid2-route-backstop-invalid"))
             })
             .transpose()?;
         let mut seen = std::collections::HashSet::new();
@@ -344,10 +345,10 @@ fn route_stage(
             return write_line(routine, name, None, "Held", Some("pid2-route-keep-invalid"));
         };
         let previous: Option<(String, Option<i64>, Option<bool>, Option<String>)> = {
-            let db = crate::stats::open_db()?
+            let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                 .lock()
-                .map_err(|_| "pid2-database-lock-poisoned")?;
-            db.query_row("SELECT needs_token,deadline,ok,first_missing_signal FROM pid2_route_steps WHERE routine_id=?1 AND line=?2 AND step_index=?3",params![routine,name,index as i64],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional().map_err(|e|e.to_string())?
+                .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+            db.query_row("SELECT needs_token,deadline,ok,first_missing_signal FROM pid2_route_steps WHERE routine_id=?1 AND line=?2 AND step_index=?3",params![routine,name,index as i64],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional().map_err(Pid2Error::from)?
         };
         let due = previous.as_ref().is_none_or(|(old, deadline, _, _)| {
             old != token || deadline.is_some_and(|d| d <= now())
@@ -388,10 +389,10 @@ fn route_stage(
                     .map(|v| v.ceil() as i64)
             });
         {
-            let db = crate::stats::open_db()?
+            let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                 .lock()
-                .map_err(|_| "pid2-database-lock-poisoned")?;
-            db.execute("INSERT INTO pid2_route_steps(routine_id,line,step_index,route,response_status,ok,first_missing_signal,kept,needs_token,deadline,recorded_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(routine_id,line,step_index) DO UPDATE SET route=excluded.route,response_status=excluded.response_status,ok=excluded.ok,first_missing_signal=excluded.first_missing_signal,kept=excluded.kept,needs_token=excluded.needs_token,deadline=excluded.deadline,recorded_at=excluded.recorded_at",params![routine,name,index as i64,route,status,ok,signal,kept,token,deadline,recorded]).map_err(|e|e.to_string())?;
+                .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+            db.execute("INSERT INTO pid2_route_steps(routine_id,line,step_index,route,response_status,ok,first_missing_signal,kept,needs_token,deadline,recorded_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(routine_id,line,step_index) DO UPDATE SET route=excluded.route,response_status=excluded.response_status,ok=excluded.ok,first_missing_signal=excluded.first_missing_signal,kept=excluded.kept,needs_token=excluded.needs_token,deadline=excluded.deadline,recorded_at=excluded.recorded_at",params![routine,name,index as i64,route,status,ok,signal,kept,token,deadline,recorded]).map_err(Pid2Error::from)?;
         }
         deed(
             "route",
@@ -471,7 +472,7 @@ fn rearm_changed_needs(
     stage: &Value,
     token: &str,
     visiting: &Visiting,
-) -> Result<(), String> {
+) -> Result<(), Pid2Error> {
     let opted_in = visiting.latching_units.get(routine);
     for action in stage
         .get("actions")
@@ -515,18 +516,18 @@ fn ensure_running(
     scope: &str,
     expected_stage: &Value,
     needs: &str,
-) -> Result<bool, String> {
+) -> Result<bool, Pid2Error> {
     // The caller holds the cross-process walk lock for the entire walk;
     // unit commands and hold/release acquire it before changing intent.
     if held(routine)? {
-        return Err("pid2-routine-held".into());
+        return Err(Pid2Error::hold("pid2-routine-held"));
     }
     require_current_stage(routine, expected_stage)?;
     let (desired, mut life, receipt) = program(routine, unit, scope)?;
     if life == "Failed" {
         let cause = failed_cause(receipt.as_deref());
         if cause.starts_with("pid2-stop") || desired != "Run" {
-            return Err(cause);
+            return Err(Pid2Error::runtime(cause));
         }
         let mark = receipt_mark(receipt.as_deref());
         let current = super::events::transition_mark();
@@ -553,11 +554,11 @@ fn ensure_running(
                 )?;
                 Ok(true)
             }
-            _ => Err(cause),
+            _ => Err(Pid2Error::runtime(cause)),
         };
     }
     if desired != "Run" {
-        return Err("pid2-program-stopped-by-owner".into());
+        return Err(Pid2Error::hold("pid2-program-stopped-by-owner"));
     }
     if life == "Stopping" {
         if receipt.as_deref() != Some("stop-accepted") {
@@ -574,7 +575,7 @@ fn ensure_running(
                         "Failed",
                         Some(&failed_receipt("pid2-stop-refused", needs, None)),
                     )?;
-                    return Err("pid2-stop-refused".into());
+                    return Err(Pid2Error::runtime("pid2-stop-refused"));
                 }
                 Err(error) => {
                     let cause = format!("pid2-stop: {error}");
@@ -585,7 +586,7 @@ fn ensure_running(
                         "Failed",
                         Some(&failed_receipt(&cause, needs, None)),
                     )?;
-                    return Err(cause);
+                    return Err(Pid2Error::runtime(cause));
                 }
             }
         }
@@ -635,7 +636,7 @@ fn ensure_running(
                     "Failed",
                     Some(&failed_receipt(error, needs, Some(&failed_mark))),
                 )?;
-                return Err(error.into());
+                return Err(Pid2Error::runtime(error));
             }
             if life != "Starting" {
                 let mark = super::events::transition_mark();
@@ -669,7 +670,7 @@ fn ensure_running(
                                 Some(&failed_mark),
                             )),
                         )?;
-                        return Err("pid2-start-refused".into());
+                        return Err(Pid2Error::runtime("pid2-start-refused"));
                     }
                     Err(error) => {
                         let failed_mark = super::events::transition_mark();
@@ -678,7 +679,7 @@ fn ensure_running(
                             unit,
                             scope,
                             "Failed",
-                            Some(&failed_receipt(&error, needs, Some(&failed_mark))),
+                            Some(&failed_receipt(error.as_str(), needs, Some(&failed_mark))),
                         )?;
                         return Err(error);
                     }
@@ -686,10 +687,10 @@ fn ensure_running(
             }
             Ok(false)
         }
-        Err(error) if error == "pid2-unit-transitioning" && life == "Starting" => Ok(false),
+        Err(error) if matches!(&error, Pid2Error::QuietHold(signal) if signal == "pid2-unit-transitioning") && life == "Starting" => Ok(false),
         Err(error) if life == "Starting" || life == "Running" => Err(error),
         Err(error) => {
-            program_state(routine, unit, scope, "Held", Some(&error))?;
+            program_state(routine, unit, scope, "Held", Some(error.as_str()))?;
             Err(error)
         }
     }
@@ -714,7 +715,7 @@ fn glob(pattern: &str, value: &str) -> bool {
     remaining.len() >= parts[parts.len() - 1].len()
 }
 
-pub fn observe_drm(pattern: &str) -> Result<String, String> {
+pub fn observe_drm(pattern: &str) -> Result<String, Pid2Error> {
     observe_connector(pattern).map(|value| {
         if value == "connected" {
             "present".into()
@@ -724,13 +725,13 @@ pub fn observe_drm(pattern: &str) -> Result<String, String> {
     })
 }
 
-pub fn observe_connector(pattern: &str) -> Result<String, String> {
+pub fn observe_connector(pattern: &str) -> Result<String, Pid2Error> {
     let dir =
-        std::fs::read_dir("/sys/class/drm").map_err(|e| format!("pid2-drm-unavailable: {e}"))?;
+        std::fs::read_dir("/sys/class/drm").map_err(|e| Pid2Error::runtime(format!("pid2-drm-unavailable: {e}")))?;
     let mut enumerated = false;
     let mut unknown = false;
     for entry in dir {
-        let entry = entry.map_err(|e| format!("pid2-drm-read-failed: {e}"))?;
+        let entry = entry.map_err(|e| Pid2Error::hold(format!("pid2-drm-read-failed: {e}")))?;
         let path = entry.path().join("status");
         if !path.exists() {
             continue;
@@ -741,7 +742,7 @@ pub fn observe_connector(pattern: &str) -> Result<String, String> {
             continue;
         }
         let status = std::fs::read_to_string(path)
-            .map_err(|e| format!("pid2-drm-status-unavailable: {e}"))?;
+            .map_err(|e| Pid2Error::runtime(format!("pid2-drm-status-unavailable: {e}")))?;
         match status.trim() {
             "connected" => return Ok("connected".into()),
             "disconnected" => {}
@@ -749,15 +750,15 @@ pub fn observe_connector(pattern: &str) -> Result<String, String> {
         }
     }
     if !enumerated {
-        return Err("pid2-drm-connectors-not-enumerated".into());
+        return Err(Pid2Error::hold("pid2-drm-connectors-not-enumerated"));
     }
     if unknown {
-        return Err("pid2-drm-connector-state-unknown".into());
+        return Err(Pid2Error::hold("pid2-drm-connector-state-unknown"));
     }
     Ok("disconnected".into())
 }
 
-pub(super) fn watched_mounts() -> Result<HashSet<std::path::PathBuf>, String> {
+pub(super) fn watched_mounts() -> Result<HashSet<std::path::PathBuf>, Pid2Error> {
     let Some(db) = super::read_db()? else {
         return Ok(HashSet::new());
     };
@@ -767,11 +768,11 @@ pub(super) fn watched_mounts() -> Result<HashSet<std::path::PathBuf>, String> {
     let mut result = HashSet::new();
     let mut query = db
         .prepare("SELECT envelope FROM pid2_registrations WHERE enabled=1")
-        .map_err(|e| e.to_string())?;
-    let mut rows = query.query([]).map_err(|e| e.to_string())?;
-    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-        let raw: Vec<u8> = row.get(0).map_err(|e| e.to_string())?;
-        let envelope: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
+    let mut rows = query.query([]).map_err(Pid2Error::from)?;
+    while let Some(row) = rows.next().map_err(Pid2Error::from)? {
+        let raw: Vec<u8> = row.get(0).map_err(Pid2Error::from)?;
+        let envelope: Value = serde_json::from_slice(&raw).map_err(|e| Pid2Error::storage(e.to_string()))?;
         for stage in envelope
             .pointer("/routine/stages")
             .and_then(Value::as_array)
@@ -797,7 +798,7 @@ pub(super) fn watched_mounts() -> Result<HashSet<std::path::PathBuf>, String> {
     Ok(result)
 }
 
-fn file_fields(need: &Value) -> Result<FileFields, &'static str> {
+fn file_fields(need: &Value) -> Result<FileFields, Pid2Error> {
     let Some(fields) = need.get("fields").filter(|value| !value.is_null()) else {
         return Ok(None);
     };
@@ -809,13 +810,13 @@ fn file_fields(need: &Value) -> Result<FileFields, &'static str> {
                 .map(|v| v.as_str().map(str::to_owned))
                 .collect::<Option<Vec<_>>>()
         })
-        .ok_or("pid2-file-fields-invalid")?;
+        .ok_or_else(|| Pid2Error::hold("pid2-file-fields-invalid"))?;
     fields.sort_unstable();
     fields.dedup();
     Ok(Some(fields))
 }
 
-fn dir_extensions(need: &Value) -> Result<DirExtensions, &'static str> {
+fn dir_extensions(need: &Value) -> Result<DirExtensions, Pid2Error> {
     let Some(value) = need.get("extensions").filter(|v| !v.is_null()) else {
         return Ok(Vec::new());
     };
@@ -827,7 +828,7 @@ fn dir_extensions(need: &Value) -> Result<DirExtensions, &'static str> {
                 .map(|item| item.as_str().map(str::to_owned))
                 .collect::<Option<Vec<_>>>()
         })
-        .ok_or("pid2-dir-extensions-invalid")?;
+        .ok_or_else(|| Pid2Error::hold("pid2-dir-extensions-invalid"))?;
     extensions.sort_unstable();
     extensions.dedup();
     Ok(extensions)
@@ -853,16 +854,16 @@ fn has_hermes_need(stage: &Value) -> bool {
     stage_needs(stage).any(is_hermes_need)
 }
 
-fn hermes_stillness(senses: &super::events::Senses) -> Result<Option<String>, String> {
+fn hermes_stillness(senses: &super::events::Senses) -> Result<Option<String>, Pid2Error> {
     match senses.hermes.last_answer() {
         Some(true) => Ok(None),
-        Some(false) => Err("pid2-await-hermes-stillness".into()),
-        None => Err("pid2-hermes-sense-unavailable".into()),
+        Some(false) => Err(Pid2Error::hold("pid2-await-hermes-stillness")),
+        None => Err(Pid2Error::runtime("pid2-hermes-sense-unavailable")),
     }
 }
 
 // Install only facts named by enabled routine needs, including until needs.
-fn visit_enabled_needs(mut visit: impl FnMut(&str, &Value, &Value)) -> Result<(), String> {
+fn visit_enabled_needs(mut visit: impl FnMut(&str, &Value, &Value)) -> Result<(), Pid2Error> {
     let Some(db) = super::read_db()? else {
         return Ok(());
     };
@@ -871,12 +872,12 @@ fn visit_enabled_needs(mut visit: impl FnMut(&str, &Value, &Value)) -> Result<()
     }
     let mut query = db
         .prepare("SELECT routine_id,envelope FROM pid2_registrations WHERE enabled=1")
-        .map_err(|e| e.to_string())?;
-    let mut rows = query.query([]).map_err(|e| e.to_string())?;
-    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-        let routine: String = row.get(0).map_err(|e| e.to_string())?;
-        let raw: Vec<u8> = row.get(1).map_err(|e| e.to_string())?;
-        let envelope: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
+    let mut rows = query.query([]).map_err(Pid2Error::from)?;
+    while let Some(row) = rows.next().map_err(Pid2Error::from)? {
+        let routine: String = row.get(0).map_err(Pid2Error::from)?;
+        let raw: Vec<u8> = row.get(1).map_err(Pid2Error::from)?;
+        let envelope: Value = serde_json::from_slice(&raw).map_err(|e| Pid2Error::storage(e.to_string()))?;
         for stage in envelope
             .pointer("/routine/stages")
             .and_then(Value::as_array)
@@ -891,7 +892,7 @@ fn visit_enabled_needs(mut visit: impl FnMut(&str, &Value, &Value)) -> Result<()
     Ok(())
 }
 
-pub(super) fn watched_kernel() -> Result<super::events::kernel_senses::Watched, String> {
+pub(super) fn watched_kernel() -> Result<super::events::kernel_senses::Watched, Pid2Error> {
     let mut watched = super::events::kernel_senses::Watched::default();
     visit_enabled_needs(
         |routine, stage, need| match need.get("kind").and_then(Value::as_str) {
@@ -950,15 +951,15 @@ pub(super) fn watched_kernel() -> Result<super::events::kernel_senses::Watched, 
     Ok(watched)
 }
 
-pub(super) fn watched_hermes() -> Result<bool, String> {
+pub(super) fn watched_hermes() -> Result<bool, Pid2Error> {
     let mut watched = false;
     visit_enabled_needs(|_, _, need| watched |= is_hermes_need(need))?;
     Ok(watched)
 }
 
-fn mount_point(path: &str) -> Result<bool, String> {
+fn mount_point(path: &str) -> Result<bool, Pid2Error> {
     let content = std::fs::read_to_string("/proc/self/mountinfo")
-        .map_err(|e| format!("pid2-mountinfo-unavailable: {e}"))?;
+        .map_err(|e| Pid2Error::runtime(format!("pid2-mountinfo-unavailable: {e}")))?;
     let target = Path::new(path);
     Ok(content
         .lines()
@@ -1043,11 +1044,11 @@ pub(super) fn event_device_facts(subsystem: &str, device: &str) -> super::events
     DeviceState::Known { facts, connector }
 }
 
-fn device_present(properties: &Value) -> Result<bool, String> {
+fn device_present(properties: &Value) -> Result<bool, Pid2Error> {
     let wanted = properties
         .as_object()
         .filter(|m| !m.is_empty())
-        .ok_or("pid2-device-properties-missing")?;
+        .ok_or_else(|| Pid2Error::hold("pid2-device-properties-missing"))?;
     let mut observed_directory = false;
     for (class, subsystem, prefix) in [
         ("/sys/class/block", "block", "b"),
@@ -1063,11 +1064,11 @@ fn device_present(properties: &Value) -> Result<bool, String> {
         let entries = match std::fs::read_dir(class) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(format!("pid2-device-observation-failed: {e}")),
+            Err(e) => return Err(Pid2Error::runtime(format!("pid2-device-observation-failed: {e}"))),
         };
         observed_directory = true;
         for entry in entries {
-            let entry = entry.map_err(|e| format!("pid2-device-observation-failed: {e}"))?;
+            let entry = entry.map_err(|e| Pid2Error::runtime(format!("pid2-device-observation-failed: {e}")))?;
             let path = entry.path();
             if !path.is_dir() {
                 continue;
@@ -1088,7 +1089,7 @@ fn device_present(properties: &Value) -> Result<bool, String> {
         }
     }
     if !observed_directory {
-        return Err("pid2-device-sense-unavailable".into());
+        return Err(Pid2Error::runtime("pid2-device-sense-unavailable"));
     }
     Ok(false)
 }
@@ -1104,21 +1105,21 @@ fn resolve_line(
     name: &str,
     _senses: &super::events::Senses,
     _visiting: &mut Visiting,
-) -> Result<(), String> {
+) -> Result<(), Pid2Error> {
     let raw: Option<Vec<u8>> = {
-        let db = crate::stats::open_db()?
+        let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
             .lock()
-            .map_err(|_| "pid2-database-lock-poisoned")?;
+            .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
         db.query_row(
             "SELECT envelope FROM pid2_registrations WHERE routine_id=?1 AND enabled=1",
             [routine],
             |r| r.get(0),
         )
         .optional()
-        .map_err(|e| e.to_string())?
+        .map_err(Pid2Error::from)?
     };
-    let raw = raw.ok_or("pid2-required-routine-unavailable")?;
-    let value: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+    let raw = raw.ok_or_else(|| Pid2Error::hold("pid2-required-routine-unavailable"))?;
+    let value: Value = serde_json::from_slice(&raw).map_err(|e| Pid2Error::storage(e.to_string()))?;
     let found = value
         .pointer("/routine/stages")
         .and_then(Value::as_array)
@@ -1128,7 +1129,7 @@ fn resolve_line(
     if found.is_some() && !held(routine)? {
         Ok(())
     } else {
-        Err("pid2-required-line-unavailable".into())
+        Err(Pid2Error::hold("pid2-required-line-unavailable"))
     }
 }
 
@@ -1140,70 +1141,70 @@ fn needs(
     senses: &super::events::Senses,
     visiting: &mut Visiting,
     separate_election: bool,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, Pid2Error> {
     let kind = need
         .get("kind")
         .and_then(Value::as_str)
-        .ok_or("pid2-need-kind-missing")?;
+        .ok_or_else(|| Pid2Error::hold("pid2-need-kind-missing"))?;
     match kind {
         "observe-unit" => {
             let unit = need
                 .get("unit")
                 .and_then(Value::as_str)
-                .ok_or("pid2-unit-missing")?;
+                .ok_or_else(|| Pid2Error::hold("pid2-unit-missing"))?;
             let scope = need
                 .get("scope")
                 .and_then(Value::as_str)
                 .unwrap_or("system");
             if !matches!(scope, "system" | "owner") {
-                return Err("pid2-unit-scope-invalid".into());
+                return Err(Pid2Error::hold("pid2-unit-scope-invalid"));
             }
             if !senses.online(scope) {
-                return Err("pid2-systemd-sense-unavailable".into());
+                return Err(Pid2Error::runtime("pid2-systemd-sense-unavailable"));
             }
             if !super::events::unit_watch_ready(scope, unit) {
-                return Err("pid2-systemd-sense-unavailable".into());
+                return Err(Pid2Error::runtime("pid2-systemd-sense-unavailable"));
             }
             let state = crate::stats::indicators::unit_state::observed(scope, unit);
             Ok(Some(
                 state
                     .and_then(|s| s.active_state)
-                    .ok_or("pid2-systemd-sense-unavailable")?,
+                    .ok_or_else(|| Pid2Error::runtime("pid2-systemd-sense-unavailable"))?,
             ))
         }
         "await-netns" => {
             let name = need
                 .get("name")
                 .and_then(Value::as_str)
-                .ok_or("pid2-netns-name-missing")?;
+                .ok_or_else(|| Pid2Error::hold("pid2-netns-name-missing"))?;
             match senses.kernel.netns(name) {
                 Some(true) => Ok(None),
-                Some(false) => Err("pid2-await-netns".into()),
-                None => Err("pid2-netns-sense-unavailable".into()),
+                Some(false) => Err(Pid2Error::hold("pid2-await-netns")),
+                None => Err(Pid2Error::runtime("pid2-netns-sense-unavailable")),
             }
         }
         "observe-link" => {
             let ns = need
                 .get("netns")
                 .and_then(Value::as_str)
-                .ok_or("pid2-netns-name-missing")?;
+                .ok_or_else(|| Pid2Error::hold("pid2-netns-name-missing"))?;
             let link = need
                 .get("link")
                 .and_then(Value::as_str)
-                .ok_or("pid2-link-name-missing")?;
+                .ok_or_else(|| Pid2Error::hold("pid2-link-name-missing"))?;
             if !super::events::kernel_senses::valid_link(link) {
-                return Err("pid2-link-name-invalid".into());
+                return Err(Pid2Error::hold("pid2-link-name-invalid"));
             }
             let value = senses
                 .kernel
                 .link(ns, link)
-                .ok_or("pid2-link-sense-unavailable")?;
+                .ok_or_else(|| Pid2Error::runtime("pid2-link-sense-unavailable"))?;
             if need
                 .get("value")
                 .filter(|v| !v.is_null())
                 .is_some_and(|expected| expected.as_str() != Some(&value))
             {
-                return Err("pid2-await-link-value".into());
+                return Err(Pid2Error::hold("pid2-await-link-value"));
             }
             Ok(Some(value))
         }
@@ -1211,15 +1212,15 @@ fn needs(
             let home = need
                 .get("home")
                 .and_then(Value::as_str)
-                .ok_or("pid2-kanban-home-missing")?;
+                .ok_or_else(|| Pid2Error::hold("pid2-kanban-home-missing"))?;
             if !Path::new(home).is_absolute() {
-                return Err("pid2-kanban-home-invalid".into());
+                return Err(Pid2Error::hold("pid2-kanban-home-invalid"));
             }
             Ok(Some(
                 senses
                     .kernel
                     .kanban(Path::new(home))
-                    .ok_or("pid2-kanban-sense-unavailable")?,
+                    .ok_or_else(|| Pid2Error::runtime("pid2-kanban-sense-unavailable"))?,
             ))
         }
         HERMES_STILLNESS => hermes_stillness(senses),
@@ -1227,18 +1228,18 @@ fn needs(
             let path = need
                 .get("path")
                 .and_then(Value::as_str)
-                .ok_or("pid2-file-path-missing")?;
+                .ok_or_else(|| Pid2Error::hold("pid2-file-path-missing"))?;
             let fields = file_fields(need)?;
             let value = senses
                 .kernel
                 .file(Path::new(path), &fields)
-                .ok_or("pid2-file-sense-unavailable")?;
+                .ok_or_else(|| Pid2Error::runtime("pid2-file-sense-unavailable"))?;
             if need
                 .get("value")
                 .filter(|v| !v.is_null())
                 .is_some_and(|expected| expected.as_str() != Some(&value))
             {
-                return Err("pid2-await-file-value".into());
+                return Err(Pid2Error::hold("pid2-await-file-value"));
             }
             Ok(Some(value))
         }
@@ -1246,35 +1247,35 @@ fn needs(
             let path = Path::new(
                 need.get("path")
                     .and_then(Value::as_str)
-                    .ok_or("pid2-dir-path-missing")?,
+                    .ok_or_else(|| Pid2Error::hold("pid2-dir-path-missing"))?,
             );
             if !valid_dir_path(path) {
-                return Err("pid2-dir-path-invalid".into());
+                return Err(Pid2Error::hold("pid2-dir-path-invalid"));
             }
             let extensions = dir_extensions(need)?;
             let non_empty = match need.get("non_empty").filter(|v| !v.is_null()) {
-                Some(v) => v.as_bool().ok_or("pid2-dir-non-empty-invalid")?,
+                Some(v) => v.as_bool().ok_or_else(|| Pid2Error::hold("pid2-dir-non-empty-invalid"))?,
                 None => false,
             };
             let value = senses
                 .kernel
                 .dir(path, &extensions)
-                .ok_or("pid2-dir-sense-unavailable")?;
+                .ok_or_else(|| Pid2Error::runtime("pid2-dir-sense-unavailable"))?;
             if non_empty && matches!(value.as_str(), "empty" | "absent") {
-                return Err("pid2-await-dir-non-empty".into());
+                return Err(Pid2Error::hold("pid2-await-dir-non-empty"));
             }
             if need
                 .get("value")
                 .filter(|v| !v.is_null())
                 .is_some_and(|expected| expected.as_str() != Some(&value))
             {
-                return Err("pid2-await-dir-value".into());
+                return Err(Pid2Error::hold("pid2-await-dir-value"));
             }
             Ok(Some(value))
         }
         "observe-connector" => {
             if !senses.online("udev") {
-                return Err("pid2-udev-sense-unavailable".into());
+                return Err(Pid2Error::runtime("pid2-udev-sense-unavailable"));
             }
             let pattern = need
                 .get("pattern")
@@ -1284,9 +1285,9 @@ fn needs(
         }
         "observe" => {
             if separate_election {
-                let db = crate::stats::open_db()?
+                let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                     .lock()
-                    .map_err(|_| "pid2-database-lock-poisoned")?;
+                    .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
                 let existing: Option<String> = db
                     .query_row(
                         "SELECT value FROM pid2_elections WHERE routine_id=?1 AND line=?2",
@@ -1294,7 +1295,7 @@ fn needs(
                         |r| r.get(0),
                     )
                     .optional()
-                    .map_err(|e| e.to_string())?;
+                    .map_err(Pid2Error::from)?;
                 if let Some(value) = existing {
                     return Ok(Some(value));
                 }
@@ -1304,10 +1305,10 @@ fn needs(
                 }
             }
             if !senses.online("udev") {
-                return Err("pid2-udev-sense-unavailable".into());
+                return Err(Pid2Error::runtime("pid2-udev-sense-unavailable"));
             }
             if need.get("observer").and_then(Value::as_str) != Some("drm-connector") {
-                return Err("pid2-observer-unknown".into());
+                return Err(Pid2Error::hold("pid2-observer-unknown"));
             }
             let pattern = need
                 .get("pattern")
@@ -1315,10 +1316,10 @@ fn needs(
                 .unwrap_or("*-HDMI-*");
             let value = observe_drm(pattern)?;
             if separate_election {
-                let db = crate::stats::open_db()?
+                let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                     .lock()
-                    .map_err(|_| "pid2-database-lock-poisoned")?;
-                db.execute("INSERT OR IGNORE INTO pid2_elections(routine_id,line,value) SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,stage_line,value]).map_err(|e|e.to_string())?;
+                    .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+                db.execute("INSERT OR IGNORE INTO pid2_elections(routine_id,line,value) SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,stage_line,value]).map_err(Pid2Error::from)?;
             } else {
                 write_line(routine, stage_line, Some(&value), "Observed", None)?;
             }
@@ -1328,22 +1329,22 @@ fn needs(
             let path = need
                 .get("path")
                 .and_then(Value::as_str)
-                .ok_or("pid2-mount-path-missing")?;
+                .ok_or_else(|| Pid2Error::hold("pid2-mount-path-missing"))?;
             let cached = senses
                 .mounts
                 .read()
-                .map_err(|_| "pid2-mount-cache-lock-poisoned")?;
+                .map_err(|_| Pid2Error::runtime("pid2-mount-cache-lock-poisoned"))?;
             let present = match cached.as_ref() {
                 Some(mounts) => mounts.contains(Path::new(path)),
                 None => mount_point(path)
-                    .map_err(|error| format!("pid2-await-mount-unsensed: {error}"))?,
+                    .map_err(|error| Pid2Error::hold(format!("pid2-await-mount-unsensed: {error}")))?,
             };
             if present {
                 Ok(None)
             } else if cached.is_some() {
-                Err("pid2-await-mount".into())
+                Err(Pid2Error::hold("pid2-await-mount"))
             } else {
-                Err("pid2-await-mount-unsensed".into())
+                Err(Pid2Error::hold("pid2-await-mount-unsensed"))
             }
         }
         "await-line" => {
@@ -1354,28 +1355,28 @@ fn needs(
             let name = need
                 .get("line")
                 .and_then(Value::as_str)
-                .ok_or("pid2-line-name-missing")?;
+                .ok_or_else(|| Pid2Error::hold("pid2-line-name-missing"))?;
             let expected = need.get("value").and_then(Value::as_str).unwrap_or("true");
             resolve_line(other, name, senses, visiting)?;
             if line(other, name)?.and_then(|x| x.0).as_deref() == Some(expected) {
                 Ok(None)
             } else {
-                Err("pid2-await-line".into())
+                Err(Pid2Error::hold("pid2-await-line"))
             }
         }
         "await-ready" => {
             let unit = need
                 .get("unit")
                 .and_then(Value::as_str)
-                .ok_or("pid2-unit-missing")?;
+                .ok_or_else(|| Pid2Error::hold("pid2-unit-missing"))?;
             let scope = unit_scope(unit)?;
             if !senses.online(&scope) {
-                return Err("pid2-systemd-sense-unavailable".into());
+                return Err(Pid2Error::runtime("pid2-systemd-sense-unavailable"));
             }
             let status = unit_status(unit, &scope)?;
             if let Some(seat) = need.get("seat").and_then(Value::as_str) {
                 if status.pointer("/readback/seat").and_then(Value::as_str) != Some(seat) {
-                    return Err("pid2-await-seat-readiness".into());
+                    return Err(Pid2Error::hold("pid2-await-seat-readiness"));
                 }
             }
             let active = status
@@ -1396,12 +1397,12 @@ fn needs(
                     active
                         && status.pointer("/readback/ready").and_then(Value::as_bool) == Some(true)
                 }
-                Some(_) => return Err("pid2-readiness-rule-unknown".into()),
+                Some(_) => return Err(Pid2Error::hold("pid2-readiness-rule-unknown")),
             };
             if signal {
                 Ok(None)
             } else {
-                Err("pid2-await-ready".into())
+                Err(Pid2Error::hold("pid2-await-ready"))
             }
         }
         "await-owner" => {
@@ -1413,32 +1414,32 @@ fn needs(
             if line(routine, answer_line)?.and_then(|x| x.0).as_deref() == Some(expected) {
                 Ok(None)
             } else {
-                Err("pid2-await-owner".into())
+                Err(Pid2Error::hold("pid2-await-owner"))
             }
         }
         "await-device" => {
             if !senses.online("udev") {
-                return Err("pid2-udev-sense-unavailable".into());
+                return Err(Pid2Error::runtime("pid2-udev-sense-unavailable"));
             }
             let properties = need.get("properties").unwrap_or(&Value::Null);
             if device_present(properties)? {
                 Ok(None)
             } else {
-                Err("pid2-await-device".into())
+                Err(Pid2Error::hold("pid2-await-device"))
             }
         }
         "observe-block-removed" => {
-            let index = need_index.ok_or("pid2-observe-block-removed-pending")?;
-            let db = crate::stats::open_db()?
+            let index = need_index.ok_or_else(|| Pid2Error::hold("pid2-observe-block-removed-pending"))?;
+            let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                 .lock()
-                .map_err(|_| "pid2-database-lock-poisoned")?;
-            let seq:Option<i64>=db.query_row("SELECT removal_seq FROM pid2_block_removals WHERE routine_id=?1 AND line=?2 AND need_index=?3",params![routine,stage_line,index as i64],|r|r.get(0)).optional().map_err(|e|e.to_string())?;
+                .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+            let seq:Option<i64>=db.query_row("SELECT removal_seq FROM pid2_block_removals WHERE routine_id=?1 AND line=?2 AND need_index=?3",params![routine,stage_line,index as i64],|r|r.get(0)).optional().map_err(Pid2Error::from)?;
             match seq {
                 Some(removal_seq) => Ok(Some(removal_seq.to_string())),
-                None => Err("pid2-observe-block-removed-pending".into()),
+                None => Err(Pid2Error::hold("pid2-observe-block-removed-pending")),
             }
         }
-        _ => Err("pid2-need-kind-unknown".into()),
+        _ => Err(Pid2Error::hold("pid2-need-kind-unknown")),
     }
 }
 
@@ -1448,20 +1449,20 @@ fn stage(
     senses: &super::events::Senses,
     visiting: &mut Visiting,
     observe_only: bool,
-) -> Result<(), String> {
+) -> Result<(), Pid2Error> {
     if held(routine)? {
         return Ok(());
     }
     let name = stage
         .get("line")
         .and_then(Value::as_str)
-        .ok_or("pid2-line-name-missing")?;
+        .ok_or_else(|| Pid2Error::hold("pid2-line-name-missing"))?;
     if visiting.active.len() >= 128 {
-        return Err("pid2-dependency-depth-exceeded".into());
+        return Err(Pid2Error::hold("pid2-dependency-depth-exceeded"));
     }
     let key = (routine.to_owned(), name.to_owned());
     if !visiting.active.insert(key.clone()) {
-        return Err("pid2-dependency-cycle".into());
+        return Err(Pid2Error::hold("pid2-dependency-cycle"));
     }
     let result = stage_inner(routine, stage, senses, visiting, observe_only);
     visiting.active.remove(&key);
@@ -1473,22 +1474,22 @@ fn stage_inner(
     senses: &super::events::Senses,
     visiting: &mut Visiting,
     observe_only: bool,
-) -> Result<(), String> {
+) -> Result<(), Pid2Error> {
     let name = stage
         .get("line")
         .and_then(Value::as_str)
-        .ok_or("pid2-line-name-missing")?;
+        .ok_or_else(|| Pid2Error::hold("pid2-line-name-missing"))?;
     if stage
         .get("do")
         .is_some_and(|value| !value.is_null() && !value.is_array())
     {
-        return Err("pid2-do-not-array".into());
+        return Err(Pid2Error::hold("pid2-do-not-array"));
     }
     if stage
         .get("until")
         .is_some_and(|value| !value.is_null() && !value.is_array())
     {
-        return Err("pid2-until-not-array".into());
+        return Err(Pid2Error::hold("pid2-until-not-array"));
     }
     let crossings = stage.get("do").and_then(Value::as_array);
     let actions = stage.get("actions").and_then(Value::as_array);
@@ -1533,9 +1534,9 @@ fn stage_inner(
                 })
                 .any(|n| n.get("kind").and_then(Value::as_str) == Some("observe"));
         let reset_needed = {
-            let db = crate::stats::open_db()?
+            let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                 .lock()
-                .map_err(|_| "pid2-database-lock-poisoned")?;
+                .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
             db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pid2_lines
                  WHERE routine_id=?1 AND line=?2 AND state='Observed'
@@ -1544,18 +1545,18 @@ fn stage_inner(
                 params![routine, name],
                 |row| row.get::<_, bool>(0),
             )
-            .map_err(|e| e.to_string())?
+            .map_err(Pid2Error::from)?
         };
         if reset_needed {
-            let mut db = crate::stats::open_db()?
+            let mut db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                 .lock()
-                .map_err(|_| "pid2-database-lock-poisoned")?;
-            let tx = db.transaction().map_err(|e| e.to_string())?;
+                .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+            let tx = db.transaction().map_err(Pid2Error::from)?;
             if election {
-                tx.execute("INSERT OR IGNORE INTO pid2_elections(routine_id,line,value) SELECT routine_id,line,value FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Observed' AND value IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(|e|e.to_string())?;
+                tx.execute("INSERT OR IGNORE INTO pid2_elections(routine_id,line,value) SELECT routine_id,line,value FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Observed' AND value IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(Pid2Error::from)?;
             }
-            let removed=tx.execute("DELETE FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Observed' AND NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(|e|e.to_string())?;
-            tx.commit().map_err(|e| e.to_string())?;
+            let removed=tx.execute("DELETE FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Observed' AND NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(Pid2Error::from)?;
+            tx.commit().map_err(Pid2Error::from)?;
             drop(db);
             if removed != 0 {
                 REVISION.fetch_add(1, Ordering::Relaxed);
@@ -1569,10 +1570,10 @@ fn stage_inner(
     // fieldless gate. Regress a previous Done even on an observation-only wake.
     if hermes {
         if let Err(reason) = hermes_stillness(senses) {
-            return write_line(routine, name, None, "Waiting", Some(&reason));
+            return write_line(routine, name, None, "Waiting", Some(reason.as_str()));
         }
     }
-    let check_until = |visiting: &mut Visiting| -> Result<(), String> {
+    let check_until = |visiting: &mut Visiting| -> Result<(), Pid2Error> {
         if let Some(conditions) = until {
             for condition in conditions {
                 needs(
@@ -1593,17 +1594,17 @@ fn stage_inner(
         && until.is_some()
         && check_until(visiting).is_ok()
     {
-        let mut db = crate::stats::open_db()?
+        let mut db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
             .lock()
-            .map_err(|_| "pid2-database-lock-poisoned")?;
-        let tx = db.transaction().map_err(|e| e.to_string())?;
-        tx.execute("INSERT OR IGNORE INTO pid2_completed(routine_id,line) SELECT ?1,?2 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(|e|e.to_string())?;
+            .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+        let tx = db.transaction().map_err(Pid2Error::from)?;
+        tx.execute("INSERT OR IGNORE INTO pid2_completed(routine_id,line) SELECT ?1,?2 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(Pid2Error::from)?;
         tx.execute(
             "DELETE FROM pid2_crossings WHERE routine_id=?1 AND line=?2",
             params![routine, name],
         )
-        .map_err(|e| e.to_string())?;
-        tx.commit().map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
+        tx.commit().map_err(Pid2Error::from)?;
         drop(db);
         return write_line(routine, name, Some("true"), "Done", None);
     }
@@ -1624,7 +1625,7 @@ fn stage_inner(
             resolve_line(routine, branch, senses, visiting)?;
             let selected = line(routine, branch)?
                 .and_then(|x| x.0)
-                .ok_or("pid2-need-branch-unobserved")?;
+                .ok_or_else(|| Pid2Error::hold("pid2-need-branch-unobserved"))?;
             let expected = need
                 .get("when_value")
                 .and_then(Value::as_str)
@@ -1675,7 +1676,7 @@ fn stage_inner(
         }
         need_trace.push(json!({"need":declared,"observation":match &observed {
             Ok(Some(value)) if need.get("kind").and_then(Value::as_str)==Some("observe-kanban") => json!({"value":serde_json::from_str::<Value>(value).unwrap_or(Value::Null)}),
-            Ok(value)=>json!({"value":value}),Err(reason)=>json!({"reason":reason})
+            Ok(value)=>json!({"value":value}),Err(reason)=>json!({"reason":reason.as_str()})
         }}));
         match observed {
             Ok(Some(v)) => value = Some(v),
@@ -1684,7 +1685,7 @@ fn stage_inner(
                 if !defer_actions {
                     rearm_changed_needs(routine, stage, &needs_token(name, &need_trace), visiting)?;
                 }
-                return write_line(routine, name, None, "Waiting", Some(&reason));
+                return write_line(routine, name, None, "Waiting", Some(reason.as_str()));
             }
         }
     }
@@ -1709,7 +1710,7 @@ fn stage_inner(
             if !steps.iter().all(|step| {
                 step.get("route").and_then(Value::as_str).is_some() && step.get("staff").is_none()
             }) {
-                return Err("pid2-route-mixed-steps".into());
+                return Err(Pid2Error::hold("pid2-route-mixed-steps"));
             }
             let kanban = stage
                 .get("needs")
@@ -1731,15 +1732,15 @@ fn stage_inner(
     }
     if crossings.is_some() || until.is_some() {
         let done: bool = {
-            let db = crate::stats::open_db()?
+            let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                 .lock()
-                .map_err(|_| "pid2-database-lock-poisoned")?;
+                .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
             db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pid2_completed WHERE routine_id=?1 AND line=?2)",
                 params![routine, name],
                 |r| r.get(0),
             )
-            .map_err(|e| e.to_string())?
+            .map_err(Pid2Error::from)?
         };
 
         if done {
@@ -1748,22 +1749,22 @@ fn stage_inner(
             }
             let reason = check_until(visiting)
                 .err()
-                .unwrap_or_else(|| "pid2-await-until".into());
-            return write_line(routine, name, None, "Waiting", Some(&reason));
+                .unwrap_or_else(|| Pid2Error::hold("pid2-await-until"));
+            return write_line(routine, name, None, "Waiting", Some(reason.as_str()));
         }
         if let Some(steps) = crossings {
             let key = (routine.to_owned(), name.to_owned());
             let previous: Option<i64> = {
-                let db = crate::stats::open_db()?
+                let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                     .lock()
-                    .map_err(|_| "pid2-database-lock-poisoned")?;
+                    .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
                 db.query_row(
                     "SELECT attempted_at FROM pid2_attempts WHERE routine_id=?1 AND line=?2",
                     params![routine, name],
                     |r| r.get(0),
                 )
                 .optional()
-                .map_err(|e| e.to_string())?
+                .map_err(Pid2Error::from)?
             };
             if visiting.attempted.contains(&key)
                 || (previous.is_some() && !visiting.retry.contains(&key))
@@ -1772,7 +1773,7 @@ fn stage_inner(
             }
             let _action = super::ACTION_LOCK
                 .lock()
-                .map_err(|_| "pid2-action-lock-poisoned")?;
+                .map_err(|_| Pid2Error::runtime("pid2-action-lock-poisoned"))?;
             let _process = super::process_action_lock()?;
             if held(routine)? {
                 return Ok(());
@@ -1780,17 +1781,17 @@ fn stage_inner(
             require_current_stage(routine, stage)?;
             visiting.attempted.insert(key);
             {
-                let db = crate::stats::open_db()?
+                let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                     .lock()
-                    .map_err(|_| "pid2-database-lock-poisoned")?;
-                db.execute("INSERT INTO pid2_attempts(routine_id,line,attempted_at) VALUES(?1,?2,?3) ON CONFLICT(routine_id,line) DO UPDATE SET attempted_at=excluded.attempted_at",params![routine,name,now()]).map_err(|e|e.to_string())?;
+                    .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+                db.execute("INSERT INTO pid2_attempts(routine_id,line,attempted_at) VALUES(?1,?2,?3) ON CONFLICT(routine_id,line) DO UPDATE SET attempted_at=excluded.attempted_at",params![routine,name,now()]).map_err(Pid2Error::from)?;
             }
             for (index, step) in steps.iter().enumerate() {
                 let completed: bool = {
-                    let db = crate::stats::open_db()?
+                    let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                         .lock()
-                        .map_err(|_| "pid2-database-lock-poisoned")?;
-                    db.query_row("SELECT EXISTS(SELECT 1 FROM pid2_crossings WHERE routine_id=?1 AND line=?2 AND step_index=?3)",params![routine,name,index as i64],|r|r.get(0)).map_err(|e|e.to_string())?
+                        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+                    db.query_row("SELECT EXISTS(SELECT 1 FROM pid2_crossings WHERE routine_id=?1 AND line=?2 AND step_index=?3)",params![routine,name,index as i64],|r|r.get(0)).map_err(Pid2Error::from)?
                 };
                 if completed {
                     continue;
@@ -1798,13 +1799,13 @@ fn stage_inner(
                 let band = step
                     .get("staff")
                     .and_then(Value::as_str)
-                    .ok_or("pid2-staff-path-missing")?;
+                    .ok_or_else(|| Pid2Error::hold("pid2-staff-path-missing"))?;
                 let payload = step
                     .get("payload")
                     .filter(|v| v.is_object())
-                    .ok_or("pid2-staff-payload-invalid")?;
+                    .ok_or_else(|| Pid2Error::hold("pid2-staff-payload-invalid"))?;
                 // Keep legacy registrations readable while pressing one fixed stop.
-                let safe_band = crate::gate::snake::safe_band_path(band)?;
+                let safe_band = crate::gate::snake::safe_band_path(band).map_err(|error| Pid2Error::hold(String::from(error)))?;
                 let action = if safe_band == "unit/control" {
                     payload.get("action").and_then(Value::as_str)
                 } else {
@@ -1817,7 +1818,7 @@ fn stage_inner(
                     )
                 });
                 if safe_band == "unit/control" && unit_verb.is_none() {
-                    return Err("pid2-action-unknown".into());
+                    return Err(Pid2Error::hold("pid2-action-unknown"));
                 }
                 let mut status_read = None;
                 let mut translated_band = None;
@@ -1826,10 +1827,10 @@ fn stage_inner(
                     let unit = payload
                         .get("unit")
                         .and_then(Value::as_str)
-                        .ok_or("pid2-action-unit-missing")?;
+                        .ok_or_else(|| Pid2Error::hold("pid2-action-unit-missing"))?;
                     let scope = unit_scope(unit)?;
                     if payload.get("scope").and_then(Value::as_str) != Some(scope.as_str()) {
-                        return Err("pid2-unit-scope-mismatch".into());
+                        return Err(Pid2Error::hold("pid2-unit-scope-mismatch"));
                     }
                     if unit_verb == Some("status") {
                         status_read = Some(unit_status(unit, &scope));
@@ -1838,7 +1839,7 @@ fn stage_inner(
                         .and_then(Value::as_bool)
                         == Some(true)
                     {
-                        return Err("pid2-unit-observe-only".into());
+                        return Err(Pid2Error::hold("pid2-unit-observe-only"));
                     }
                     if safe_band == "unit/control" {
                         if let Some(verb) = unit_verb {
@@ -1852,7 +1853,7 @@ fn stage_inner(
                     .and_then(Value::as_u64)
                     .unwrap_or(180);
                 if !(1..=600).contains(&seconds) {
-                    return Err("pid2-staff-deadline-out-of-range".into());
+                    return Err(Pid2Error::hold("pid2-staff-deadline-out-of-range"));
                 }
                 let result = if let Some(status) = status_read {
                     status
@@ -1862,10 +1863,10 @@ fn stage_inner(
                         translated_band.as_deref().unwrap_or(band),
                         translated_payload.as_ref().unwrap_or(payload),
                         std::time::Duration::from_secs(seconds),
-                    ).map_err(String::from)
+                    ).map_err(|error| Pid2Error::runtime(String::from(error)))
                 };
                 let signal = match result {
-                    Err(signal) => Some(signal),
+                    Err(signal) => Some(String::from(signal)),
                     Ok(reply) => {
                         let receipt = reply.get("receiptPayload").unwrap_or(&Value::Null);
                         if reply.get("ok").and_then(Value::as_bool) == Some(true)
@@ -1889,66 +1890,66 @@ fn stage_inner(
                     }
                 };
                 if let Some(reason) = signal {
-                    write_line(routine, name, None, "Held", Some(&reason))?;
-                    let db = crate::stats::open_db()?
+                    write_line(routine, name, None, "Held", Some(reason.as_str()))?;
+                    let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                         .lock()
-                        .map_err(|_| "pid2-database-lock-poisoned")?;
+                        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
                     db.execute(
                         "UPDATE pid2_lines SET observed_at=?3 WHERE routine_id=?1 AND line=?2",
                         params![routine, name, now()],
                     )
-                    .map_err(|e| e.to_string())?;
+                    .map_err(Pid2Error::from)?;
                     db.execute(
                         "UPDATE pid2_attempts SET attempted_at=?3 WHERE routine_id=?1 AND line=?2",
                         params![routine, name, now()],
                     )
-                    .map_err(|e| e.to_string())?;
+                    .map_err(Pid2Error::from)?;
                     return Ok(());
                 }
-                let db = crate::stats::open_db()?
+                let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                     .lock()
-                    .map_err(|_| "pid2-database-lock-poisoned")?;
-                db.execute("INSERT OR IGNORE INTO pid2_crossings(routine_id,line,step_index) SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name,index as i64]).map_err(|e|e.to_string())?;
+                    .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+                db.execute("INSERT OR IGNORE INTO pid2_crossings(routine_id,line,step_index) SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name,index as i64]).map_err(Pid2Error::from)?;
             }
             {
-                let db = crate::stats::open_db()?
+                let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                     .lock()
-                    .map_err(|_| "pid2-database-lock-poisoned")?;
+                    .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
                 db.execute(
                     "UPDATE pid2_attempts SET attempted_at=?3 WHERE routine_id=?1 AND line=?2",
                     params![routine, name, now()],
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(Pid2Error::from)?;
             }
             drop(_process);
             drop(_action);
         }
         if let Err(reason) = check_until(visiting) {
-            return write_line(routine, name, None, "Waiting", Some(&reason));
+            return write_line(routine, name, None, "Waiting", Some(reason.as_str()));
         }
-        let mut db = crate::stats::open_db()?
+        let mut db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
             .lock()
-            .map_err(|_| "pid2-database-lock-poisoned")?;
-        let tx = db.transaction().map_err(|e| e.to_string())?;
-        tx.execute("INSERT OR IGNORE INTO pid2_completed(routine_id,line) SELECT ?1,?2 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(|e|e.to_string())?;
+            .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+        let tx = db.transaction().map_err(Pid2Error::from)?;
+        tx.execute("INSERT OR IGNORE INTO pid2_completed(routine_id,line) SELECT ?1,?2 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(Pid2Error::from)?;
         tx.execute(
             "DELETE FROM pid2_crossings WHERE routine_id=?1 AND line=?2",
             params![routine, name],
         )
-        .map_err(|e| e.to_string())?;
-        tx.commit().map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
+        tx.commit().map_err(Pid2Error::from)?;
         drop(db);
         return write_line(routine, name, Some("true"), "Done", None);
     }
     if let Some(select) = stage.get("select").filter(|v| !v.is_null()) {
         if separate_election {
-            let mut db = crate::stats::open_db()?
+            let mut db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                 .lock()
-                .map_err(|_| "pid2-database-lock-poisoned")?;
-            let tx = db.transaction().map_err(|e| e.to_string())?;
-            tx.execute("INSERT OR IGNORE INTO pid2_elections(routine_id,line,value) SELECT routine_id,line,value FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Observed' AND value IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(|e|e.to_string())?;
-            let changed=tx.execute("UPDATE pid2_lines SET state='Done' WHERE routine_id=?1 AND line=?2 AND state='Observed' AND EXISTS(SELECT 1 FROM pid2_elections WHERE routine_id=?1 AND line=?2) AND NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(|e|e.to_string())?;
-            tx.commit().map_err(|e| e.to_string())?;
+                .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+            let tx = db.transaction().map_err(Pid2Error::from)?;
+            tx.execute("INSERT OR IGNORE INTO pid2_elections(routine_id,line,value) SELECT routine_id,line,value FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Observed' AND value IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(Pid2Error::from)?;
+            let changed=tx.execute("UPDATE pid2_lines SET state='Done' WHERE routine_id=?1 AND line=?2 AND state='Observed' AND EXISTS(SELECT 1 FROM pid2_elections WHERE routine_id=?1 AND line=?2) AND NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(Pid2Error::from)?;
+            tx.commit().map_err(Pid2Error::from)?;
             value = db
                 .query_row(
                     "SELECT value FROM pid2_elections WHERE routine_id=?1 AND line=?2",
@@ -1956,7 +1957,7 @@ fn stage_inner(
                     |r| r.get(0),
                 )
                 .optional()
-                .map_err(|e| e.to_string())?;
+                .map_err(Pid2Error::from)?;
             drop(db);
             if changed != 0 {
                 REVISION.fetch_add(1, Ordering::Relaxed);
@@ -1970,21 +1971,21 @@ fn stage_inner(
             let source = select
                 .get("line")
                 .and_then(Value::as_str)
-                .ok_or("pid2-select-line-missing")?;
+                .ok_or_else(|| Pid2Error::hold("pid2-select-line-missing"))?;
             resolve_line(routine, source, senses, visiting)?;
             let source_value = line(routine, source)?
                 .and_then(|v| v.0)
-                .ok_or("pid2-select-source-not-observed")?;
+                .ok_or_else(|| Pid2Error::hold("pid2-select-source-not-observed"))?;
             let chosen = select
                 .get("map")
                 .and_then(|m| m.get(&source_value))
                 .and_then(Value::as_str)
-                .ok_or("pid2-select-value-undefined")?;
+                .ok_or_else(|| Pid2Error::hold("pid2-select-value-undefined"))?;
             if separate_election {
-                let db = crate::stats::open_db()?
+                let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                     .lock()
-                    .map_err(|_| "pid2-database-lock-poisoned")?;
-                db.execute("INSERT OR IGNORE INTO pid2_elections(routine_id,line,value) SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name,chosen]).map_err(|e|e.to_string())?;
+                    .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+                db.execute("INSERT OR IGNORE INTO pid2_elections(routine_id,line,value) SELECT ?1,?2,?3 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name,chosen]).map_err(Pid2Error::from)?;
                 value = db
                     .query_row(
                         "SELECT value FROM pid2_elections WHERE routine_id=?1 AND line=?2",
@@ -1992,7 +1993,7 @@ fn stage_inner(
                         |r| r.get(0),
                     )
                     .optional()
-                    .map_err(|e| e.to_string())?;
+                    .map_err(Pid2Error::from)?;
             } else {
                 write_line(routine, name, Some(chosen), "Observed", None)?;
                 value = Some(chosen.to_owned());
@@ -2008,7 +2009,7 @@ fn stage_inner(
                 .and_then(Value::as_str)
                 .unwrap_or("true");
             if let Err(reason) = resolve_line(routine, branch, senses, visiting) {
-                ordered.push(Err(("Held".into(), reason)));
+                ordered.push(Err(("Held".into(), String::from(reason))));
                 continue;
             }
             let Some(branch_value) = line(routine, branch)?.and_then(|x| x.0) else {
@@ -2059,11 +2060,11 @@ fn stage_inner(
             });
         ordered.push(Ok(index));
     }
-    let outcomes: Vec<Result<bool, String>> = if let [(unit, scope)] = units.as_slice() {
+    let outcomes: Vec<Result<bool, Pid2Error>> = if let [(unit, scope)] = units.as_slice() {
         // Preserve the same failure projection as the threaded path.
         vec![std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             ensure_running(routine, unit, scope, stage, &needs_fingerprint)
-        })).unwrap_or_else(|_| Err("pid2-unit-attempt-panicked".into()))]
+        })).unwrap_or_else(|_| Err(Pid2Error::runtime("pid2-unit-attempt-panicked")))]
     } else if units.is_empty() {
         Vec::new()
     } else {
@@ -2079,7 +2080,7 @@ fn stage_inner(
             jobs.into_iter()
                 .map(|job| {
                     job.join()
-                        .unwrap_or_else(|_| Err("pid2-unit-attempt-panicked".into()))
+                        .unwrap_or_else(|_| Err(Pid2Error::runtime("pid2-unit-attempt-panicked")))
                 })
                 .collect()
         })
@@ -2097,7 +2098,7 @@ fn stage_inner(
             },
         };
         if let Some((state, reason)) = problem {
-            return write_line(routine, name, None, &state, Some(&reason));
+            return write_line(routine, name, None, &state, Some(reason.as_str()));
         }
     }
     write_line(
@@ -2113,13 +2114,13 @@ fn stage_inner(
     )
 }
 
-pub fn owner_answer(routine: &str, name: &str, answer: &str) -> Result<Value, String> {
+pub fn owner_answer(routine: &str, name: &str, answer: &str) -> Result<Value, Pid2Error> {
     if routine.is_empty() || name.is_empty() || !["true", "false", "yes", "no"].contains(&answer) {
-        return Err("pid2-owner-answer-invalid".into());
+        return Err(Pid2Error::hold("pid2-owner-answer-invalid"));
     }
     let _walk = super::walk_lock()?;
     if held(routine)? {
-        return Err("pid2-routine-held".into());
+        return Err(Pid2Error::hold("pid2-routine-held"));
     }
     if write_line_changed(routine, name, Some(answer), "Answered", None)? {
         super::events::notify_line(routine, name)?;
@@ -2128,48 +2129,48 @@ pub fn owner_answer(routine: &str, name: &str, answer: &str) -> Result<Value, St
 }
 
 /// The swap must not advance merely because Stop intent was queued.
-pub fn quiesce_held(routine: &str, deadline: std::time::Instant) -> Result<(), String> {
+pub fn quiesce_held(routine: &str, deadline: std::time::Instant) -> Result<(), Pid2Error> {
     let _walk = super::walk_lock()?;
     let _guard = super::ACTION_LOCK
         .lock()
-        .map_err(|_| "pid2-action-lock-poisoned")?;
+        .map_err(|_| Pid2Error::runtime("pid2-action-lock-poisoned"))?;
     let _process = super::process_action_lock()?;
     if !held(routine)? {
         return Ok(());
     }
     let rows: Vec<(String, String, String, String, Option<String>)> = {
-        let db = crate::stats::open_db()?
+        let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
             .lock()
-            .map_err(|_| "pid2-database-lock-poisoned")?;
-        let mut query=db.prepare("SELECT unit,scope,desired,life,last_receipt FROM pid2_programs WHERE routine_id=?1 ORDER BY unit,scope").map_err(|e|e.to_string())?;
+            .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+        let mut query=db.prepare("SELECT unit,scope,desired,life,last_receipt FROM pid2_programs WHERE routine_id=?1 ORDER BY unit,scope").map_err(Pid2Error::from)?;
         let result = query
             .query_map([routine], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
             })
-            .map_err(|e| e.to_string())?
+            .map_err(Pid2Error::from)?
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         result
     };
-    let remaining = || -> Result<std::time::Duration, String> {
+    let remaining = || -> Result<std::time::Duration, Pid2Error> {
         let left = deadline.saturating_duration_since(std::time::Instant::now());
         if left.is_zero() {
-            Err("pid2-native-stage-timeout".into())
+            Err(Pid2Error::runtime("pid2-native-stage-timeout"))
         } else {
             Ok(left.min(std::time::Duration::from_secs(300)))
         }
     };
-    let active_state = |unit: &str, scope: &str| -> Result<String, String> {
+    let active_state = |unit: &str, scope: &str| -> Result<String, Pid2Error> {
         remaining()?;
         let response = unit_status(unit, scope)?;
         if response.get("ok").and_then(Value::as_bool) != Some(true) {
-            return Err("pid2-unit-status-refused".into());
+            return Err(Pid2Error::runtime("pid2-unit-status-refused"));
         }
         response
             .pointer("/readback/active_state")
             .and_then(Value::as_str)
             .map(str::to_owned)
-            .ok_or_else(|| "pid2-unit-state-unobserved".into())
+            .ok_or_else(|| Pid2Error::hold("pid2-unit-state-unobserved"))
     };
     for (unit, scope, desired, life, receipt) in rows {
         let state = active_state(&unit, &scope)?;
@@ -2180,13 +2181,13 @@ pub fn quiesce_held(routine: &str, deadline: std::time::Instant) -> Result<(), S
         if !matches!(state.as_str(), "inactive" | "failed") {
             let result = unit_call_timeout("stop", &unit, &scope, remaining()?)?;
             if result.get("ok").and_then(Value::as_bool) != Some(true) {
-                return Err(format!("pid2-stop-refused: {unit}"));
+                return Err(Pid2Error::runtime(format!("pid2-stop-refused: {unit}")));
             }
             if !preserve {
                 program_state(routine, &unit, &scope, "Stopping", Some("stop-accepted"))?;
             }
             if !matches!(active_state(&unit, &scope)?.as_str(), "inactive" | "failed") {
-                return Err(format!("pid2-stop-not-yet-inactive: {unit}"));
+                return Err(Pid2Error::hold(format!("pid2-stop-not-yet-inactive: {unit}")));
             }
         }
         if !preserve {
@@ -2199,15 +2200,15 @@ pub fn quiesce_held(routine: &str, deadline: std::time::Instant) -> Result<(), S
 fn reconcile_stops(
     senses: &super::events::Senses,
     keys: &[super::events::DirtyKey],
-) -> Result<(), String> {
+) -> Result<(), Pid2Error> {
     use super::events::DirtyKey;
     let mut previous = (String::new(), String::new(), String::new());
     loop {
         let item: Option<(String, String, String, String, Option<String>)> = {
-            let db = crate::stats::open_db()?
+            let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                 .lock()
-                .map_err(|_| "pid2-database-lock-poisoned")?;
-            db.query_row("SELECT unit,scope,routine_id,life,last_receipt FROM pid2_programs WHERE desired='Stop' AND (unit,scope,routine_id)>(?1,?2,?3) ORDER BY unit,scope,routine_id LIMIT 1",params![previous.0,previous.1,previous.2],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(|e|e.to_string())?
+                .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+            db.query_row("SELECT unit,scope,routine_id,life,last_receipt FROM pid2_programs WHERE desired='Stop' AND (unit,scope,routine_id)>(?1,?2,?3) ORDER BY unit,scope,routine_id LIMIT 1",params![previous.0,previous.1,previous.2],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(Pid2Error::from)?
         };
         let Some((unit, scope, routine, _, _)) = item else {
             break;
@@ -2224,7 +2225,7 @@ fn reconcile_stops(
         }
         let _guard = super::ACTION_LOCK
             .lock()
-            .map_err(|_| "pid2-action-lock-poisoned")?;
+            .map_err(|_| Pid2Error::runtime("pid2-action-lock-poisoned"))?;
         let _process_guard = super::process_action_lock()?;
         let (desired, life, receipt) = program(&routine, &unit, &scope)?;
         if desired != "Stop" {
@@ -2263,7 +2264,7 @@ fn reconcile_stops(
                     Ok(_) => {
                         program_state(&routine, &unit, &scope, "Failed", Some("pid2-stop-refused"))?
                     }
-                    Err(error) => program_state(&routine, &unit, &scope, "Failed", Some(&error))?,
+                    Err(error) => program_state(&routine, &unit, &scope, "Failed", Some(error.as_str()))?,
                 },
                 None if life == "Stopping" => {}
                 None => program_state(
@@ -2275,7 +2276,7 @@ fn reconcile_stops(
                 )?,
             },
             Err(_) if life == "Stopping" || preserve => {}
-            Err(error) => program_state(&routine, &unit, &scope, "Held", Some(&error))?,
+            Err(error) => program_state(&routine, &unit, &scope, "Held", Some(error.as_str()))?,
         }
     }
     Ok(())
@@ -2531,41 +2532,41 @@ fn stage_matches(routine: &str, stage: &Value, key: &super::events::DirtyKey) ->
 fn line_snapshot(
     routine: &str,
     name: &str,
-) -> Result<Option<(Option<String>, String, Option<String>)>, String> {
-    let db = crate::stats::open_db()?
+) -> Result<Option<(Option<String>, String, Option<String>)>, Pid2Error> {
+    let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
-        .map_err(|_| "pid2-database-lock-poisoned")?;
+        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
     db.query_row(
         "SELECT value,state,reason FROM pid2_lines WHERE routine_id=?1 AND line=?2",
         params![routine, name],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )
     .optional()
-    .map_err(|e| e.to_string())
+    .map_err(Pid2Error::from)
 }
 
 pub(super) fn reconcile(
     senses: &super::events::Senses,
     keys: Vec<super::events::DirtyKey>,
-) -> Result<(), String> {
+) -> Result<(), Pid2Error> {
     use super::events::DirtyKey;
     let _walk = super::walk_lock()?;
     reconcile_stops(senses, &keys)?;
     let registrations: Vec<(String, Vec<u8>)> = {
         let db = initialized_db()?;
-        let mut q=db.prepare("SELECT routine_id,envelope FROM pid2_registrations WHERE enabled=1 ORDER BY routine_id").map_err(|e|e.to_string())?;
+        let mut q=db.prepare("SELECT routine_id,envelope FROM pid2_registrations WHERE enabled=1 ORDER BY routine_id").map_err(Pid2Error::from)?;
         let rows = q
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
-            .map_err(|e| e.to_string())?
+            .map_err(Pid2Error::from)?
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         rows
     };
     let mut stages = BTreeMap::<LineKey, Value>::new();
     let mut reverse = HashMap::<LineKey, HashSet<LineKey>>::new();
     let mut latches = HashMap::new();
     for (routine, raw) in registrations {
-        let envelope: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+        let envelope: Value = serde_json::from_slice(&raw).map_err(|e| Pid2Error::storage(e.to_string()))?;
         // Multiple actions naming the same unit in a routine share one program row.
         let units: HashSet<_> = latching_units(&envelope).map(str::to_owned).collect();
         if !units.is_empty() {
@@ -2642,11 +2643,11 @@ pub(super) fn reconcile(
                         if need.get("kind").and_then(Value::as_str) == Some("observe-block-removed")
                             && device_side_may_match(need, before)
                         {
-                            let db = crate::stats::open_db()?
+                            let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                                 .lock()
-                                .map_err(|_| "pid2-database-lock-poisoned")?;
+                                .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
                             // Sequences need uniqueness only among live rows: reset, changed registration, and disable also clear dependent route-step tokens.
-                            db.execute("INSERT INTO pid2_block_removals(routine_id,line,need_index,devpath,removal_seq) VALUES(?1,?2,?3,?4,(SELECT COALESCE(MAX(removal_seq),0)+1 FROM pid2_block_removals)) ON CONFLICT(routine_id,line,need_index) DO UPDATE SET devpath=excluded.devpath,removal_seq=excluded.removal_seq",params![line.0,line.1,index as i64,devpath]).map_err(|e|e.to_string())?;
+                            db.execute("INSERT INTO pid2_block_removals(routine_id,line,need_index,devpath,removal_seq) VALUES(?1,?2,?3,?4,(SELECT COALESCE(MAX(removal_seq),0)+1 FROM pid2_block_removals)) ON CONFLICT(routine_id,line,need_index) DO UPDATE SET devpath=excluded.devpath,removal_seq=excluded.removal_seq",params![line.0,line.1,index as i64,devpath]).map_err(Pid2Error::from)?;
                         }
                     }
                 }
@@ -2691,7 +2692,7 @@ pub(super) fn reconcile(
                     Some(line.clone())
                 }
             })
-            .ok_or("pid2-dependency-cycle")?;
+            .ok_or_else(|| Pid2Error::hold("pid2-dependency-cycle"))?;
         pending.remove(&next);
         queue.push_back(next);
     }
@@ -2705,7 +2706,7 @@ pub(super) fn reconcile(
     while let Some(line) = queue.pop_front() {
         queued.remove(&line);
         if remaining == 0 {
-            return Err("pid2-reconcile-iteration-limit".into());
+            return Err(Pid2Error::runtime("pid2-reconcile-iteration-limit"));
         }
         remaining -= 1;
         let Some(item) = stages.get(&line) else {
@@ -2714,7 +2715,7 @@ pub(super) fn reconcile(
         let observe_only = !actionable.contains(&line);
         let before = line_snapshot(&line.0, &line.1)?;
         if let Err(error) = stage(&line.0, item, senses, &mut visiting, observe_only) {
-            write_line(&line.0, &line.1, None, "Held", Some(&error))?;
+            write_line(&line.0, &line.1, None, "Held", Some(error.as_str()))?;
         }
         let after = line_snapshot(&line.0, &line.1)?;
         if before != after && !observe_only {

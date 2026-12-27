@@ -1,6 +1,7 @@
 //! Event-fed observation of Hermes boards. All SQLite connections are read-only
 //! and remain open across wakes; neither shm nor WAL inodes are watched.
 use super::{Cache, Wake};
+use crate::pid2::os;
 use futures_util::future::select_all;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::json;
@@ -9,7 +10,7 @@ use std::{
     ffi::CString,
     io,
     os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd},
+        fd::{AsFd, OwnedFd},
         unix::ffi::OsStrExt,
     },
     path::{Path, PathBuf},
@@ -38,12 +39,8 @@ struct Ear {
 }
 impl Ear {
     fn new() -> io::Result<Self> {
-        let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
         Ok(Self {
-            fd: AsyncFd::new(unsafe { OwnedFd::from_raw_fd(fd) })?,
+            fd: AsyncFd::new(os::inotify_open()?)?,
             dirs: HashMap::new(),
             paths: HashMap::new(),
         })
@@ -62,11 +59,7 @@ impl Ear {
             | libc::IN_DELETE
             | libc::IN_MOVED_FROM
             | libc::IN_MOVED_TO;
-        let wd =
-            unsafe { libc::inotify_add_watch(self.fd.get_ref().as_raw_fd(), name.as_ptr(), flags) };
-        if wd < 0 {
-            return Err(io::Error::last_os_error());
-        }
+        let wd = os::inotify_add(self.fd.get_ref().as_fd(), &name, flags)?;
         self.dirs.insert(wd, path.to_owned());
         self.paths.insert(path.to_owned(), wd);
         Ok(())
@@ -81,9 +74,7 @@ impl Ear {
         for p in stale {
             if let Some(wd) = self.paths.remove(&p) {
                 self.dirs.remove(&wd);
-                unsafe {
-                    libc::inotify_rm_watch(self.fd.get_ref().as_raw_fd(), wd);
-                }
+                os::inotify_remove(self.fd.get_ref().as_fd(), wd);
             }
         }
     }
@@ -92,24 +83,15 @@ impl Ear {
         let mut ready = self.fd.readable().await?;
         let mut buf = [0u8; 32768];
         loop {
-            let n = unsafe {
-                libc::read(
-                    self.fd.get_ref().as_raw_fd(),
-                    buf.as_mut_ptr().cast(),
-                    buf.len(),
-                )
-            };
-            if n < 0 {
-                let e = io::Error::last_os_error();
-                if e.kind() == io::ErrorKind::Interrupted {
-                    continue;
-                }
-                if e.kind() == io::ErrorKind::WouldBlock {
+            let n = match os::read(self.fd.get_ref().as_fd(), &mut buf) {
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                     ready.clear_ready();
                     return Ok(result);
                 }
-                return Err(e);
-            }
+                Err(e) => return Err(e),
+            };
             if n == 0 {
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
@@ -117,16 +99,12 @@ impl Ear {
                 ));
             }
             let mut off = 0;
-            while off < n as usize {
-                if off + std::mem::size_of::<libc::inotify_event>() > n as usize {
-                    return Err(io::Error::other("short inotify"));
-                }
-                let ev = unsafe {
-                    std::ptr::read_unaligned(buf.as_ptr().add(off).cast::<libc::inotify_event>())
-                };
+            while off < n {
+                let ev = os::inotify_header(&buf[off..n])
+                    .ok_or_else(|| io::Error::other("short inotify"))?;
                 let start = off + std::mem::size_of::<libc::inotify_event>();
                 let end = start + ev.len as usize;
-                if end > n as usize {
+                if end > n {
                     return Err(io::Error::other("invalid inotify"));
                 }
                 if ev.mask & libc::IN_Q_OVERFLOW != 0 {
@@ -316,11 +294,7 @@ fn read_home(
     Ok((deadline, pids))
 }
 fn open_pid(pid: i32) -> io::Result<AsyncFd<OwnedFd>> {
-    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) as i32 };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    AsyncFd::new(unsafe { OwnedFd::from_raw_fd(fd) })
+    AsyncFd::new(os::pidfd_open(pid)?)
 }
 async fn pid_ready(pids: &HashMap<(PathBuf, i32), AsyncFd<OwnedFd>>) -> Option<(PathBuf, i32)> {
     if pids.is_empty() {

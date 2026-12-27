@@ -16,10 +16,10 @@ pub(super) static ACTION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 // connection to unlink its still-open WAL. This empty coordination inode lives
 // beside the database, outside systemd's removable RuntimeDirectory, and must
 // never be unlinked while any PID-2 process can hold it.
-fn coordination_file() -> Result<std::fs::File, String> {
+fn coordination_file() -> Result<std::fs::File, Pid2Error> {
     let path = crate::shared::config::path(paths::PID2_LOCK);
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("pid2-lock-directory: {e}"))?;
+        std::fs::create_dir_all(parent).map_err(|e| Pid2Error::hold(format!("pid2-lock-directory: {e}")))?;
     }
     std::fs::OpenOptions::new()
         .read(true)
@@ -27,23 +27,23 @@ fn coordination_file() -> Result<std::fs::File, String> {
         .create(true)
         .truncate(false)
         .open(path)
-        .map_err(|e| format!("pid2-lock-open: {e}"))
+        .map_err(|e| Pid2Error::hold(format!("pid2-lock-open: {e}")))
 }
-pub(super) fn process_action_lock() -> Result<std::fs::File, String> {
+pub(super) fn process_action_lock() -> Result<std::fs::File, Pid2Error> {
     use std::os::fd::AsRawFd;
     let file = coordination_file()?;
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
-        return Err(format!(
+        return Err(Pid2Error::runtime(format!(
             "pid2-action-lock: {}",
             std::io::Error::last_os_error()
-        ));
+        )));
     }
     Ok(file)
 }
 
 /// Serialize an entire solver walk against routine and boot transitions.
 /// OFD byte 1 is separate from the swap lease (byte 0).
-pub(super) fn walk_lock() -> Result<std::fs::File, String> {
+pub(super) fn walk_lock() -> Result<std::fs::File, Pid2Error> {
     use std::os::fd::AsRawFd;
     let file = coordination_file()?;
     let lock = libc::flock {
@@ -54,16 +54,16 @@ pub(super) fn walk_lock() -> Result<std::fs::File, String> {
         l_pid: 0,
     };
     if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLKW, &lock) } != 0 {
-        return Err(format!(
+        return Err(Pid2Error::runtime(format!(
             "pid2-walk-lock: {}",
             std::io::Error::last_os_error()
-        ));
+        )));
     }
     Ok(file)
 }
 /// A non-blocking cross-process lease for the complete NAS swap chord.
 /// OFD byte 0 is released by the kernel even if the owner dies.
-pub(crate) fn swap_lease() -> Result<std::fs::File, String> {
+fn swap_lease_typed() -> Result<std::fs::File, Pid2Error> {
     use std::os::fd::AsRawFd;
     let file = coordination_file()?;
     let lock = libc::flock {
@@ -74,14 +74,21 @@ pub(crate) fn swap_lease() -> Result<std::fs::File, String> {
         l_pid: 0,
     };
     if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_OFD_SETLK, &lock) } != 0 {
-        return Err("pid2-swap-busy".into());
+        return Err(Pid2Error::hold("pid2-swap-busy"));
     }
     Ok(file)
 }
 mod declared;
 pub mod events;
-pub mod schedule;
-pub mod solver;
+mod error;
+mod os;
+pub use error::Pid2Error;
+use error::SubscriptionReset;
+#[path = "pid2/schedule.rs"]
+pub(crate) mod schedule_domain;
+#[path = "pid2/solver.rs"]
+pub(crate) mod solver_domain;
+
 
 const SCHEMA: &str = "caduceus.pid2.routine.v1";
 const STILLNESS_ROUTINE: &str = "hermes-stillness";
@@ -97,17 +104,17 @@ fn now() -> i64 {
         .as_secs() as i64
 }
 
-fn initialized_db() -> Result<MutexGuard<'static, rusqlite::Connection>, String> {
-    let mut db = crate::stats::open_db()?
+fn initialized_db() -> Result<MutexGuard<'static, rusqlite::Connection>, Pid2Error> {
+    let mut db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
-        .map_err(|_| "pid2-database-lock-poisoned")?;
+        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
     // A scratch caller may select another root between operations. Follow the
     // new file under the same mutex used by the other stats/PID 2 clients.
     let path = crate::stats::db_path();
     let open_path = db
         .path()
         .map(Path::new)
-        .ok_or("pid2-database-path-unavailable")?;
+        .ok_or_else(|| Pid2Error::storage("pid2-database-path-unavailable"))?;
     if open_path != path
         && open_path
             .canonicalize()
@@ -115,31 +122,31 @@ fn initialized_db() -> Result<MutexGuard<'static, rusqlite::Connection>, String>
             .zip(path.canonicalize().ok())
             .is_none_or(|(open, requested)| open != requested)
     {
-        *db = crate::stats::open_db_at(&path)?;
+        *db = crate::stats::open_db_at(&path).map_err(|error| Pid2Error::storage(String::from(error)))?;
     }
     tables(&db)?;
     Ok(db)
 }
 
-fn tables(db: &rusqlite::Connection) -> Result<(), String> {
+fn tables(db: &rusqlite::Connection) -> Result<(), Pid2Error> {
     type FileIdentity = (PathBuf, u64, u64);
     static MIGRATED: OnceLock<Mutex<HashSet<FileIdentity>>> = OnceLock::new();
 
     let path = Path::new(
         db.path()
             .filter(|path| !path.is_empty())
-            .ok_or("pid2-database-path-unavailable")?,
+            .ok_or_else(|| Pid2Error::storage("pid2-database-path-unavailable"))?,
     )
     .canonicalize()
-    .map_err(|e| format!("pid2-database-path: {e}"))?;
+    .map_err(|e| Pid2Error::storage(format!("pid2-database-path: {e}")))?;
     let file = path
         .metadata()
-        .map_err(|e| format!("pid2-database-identity: {e}"))?;
+        .map_err(|e| Pid2Error::storage(format!("pid2-database-identity: {e}")))?;
     let key = (path, file.dev(), file.ino());
     let mut migrated = MIGRATED
         .get_or_init(Mutex::default)
         .lock()
-        .map_err(|_| "pid2-migration-lock-poisoned")?;
+        .map_err(|_| Pid2Error::storage("pid2-migration-lock-poisoned"))?;
     if migrated.contains(&key) {
         return Ok(());
     }
@@ -157,14 +164,14 @@ fn tables(db: &rusqlite::Connection) -> Result<(), String> {
         )
     };
     if code != rusqlite::ffi::SQLITE_OK || moved != 0 {
-        return Err("pid2-database-file-identity-changed".into());
+        return Err(Pid2Error::storage("pid2-database-file-identity-changed"));
     }
     migrate_tables(db)?;
     migrated.insert(key);
     Ok(())
 }
 
-fn migrate_tables(db: &rusqlite::Connection) -> Result<(), String> {
+fn migrate_tables(db: &rusqlite::Connection) -> Result<(), Pid2Error> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS pid2_boot (id INTEGER PRIMARY KEY CHECK(id=1), boot_id TEXT NOT NULL, began_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS pid2_registrations (routine_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, envelope BLOB NOT NULL, registered_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS pid2_lines (routine_id TEXT NOT NULL, line TEXT NOT NULL, value TEXT, state TEXT NOT NULL, observed_at INTEGER NOT NULL, reason TEXT, PRIMARY KEY(routine_id,line));
@@ -180,7 +187,7 @@ fn migrate_tables(db: &rusqlite::Connection) -> Result<(), String> {
         CREATE TABLE IF NOT EXISTS pid2_schedules (schedule_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, envelope BLOB NOT NULL, frequency TEXT NOT NULL, time TEXT NOT NULL, weekday TEXT, band TEXT NOT NULL, action TEXT NOT NULL, max_seconds INTEGER NOT NULL, registered_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_fired_slot INTEGER);
         CREATE TABLE IF NOT EXISTS pid2_fires (schedule_id TEXT PRIMARY KEY, fire_id TEXT NOT NULL, trigger TEXT NOT NULL, state TEXT NOT NULL, queued_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER, duration_ms INTEGER, first_missing_signal TEXT, rsync_exit_code INTEGER, final_file_count INTEGER, final_total_bytes INTEGER);
         CREATE TABLE IF NOT EXISTS pid2_sync_baselines (schedule_id TEXT PRIMARY KEY, file_count INTEGER NOT NULL, total_bytes INTEGER NOT NULL, updated_at INTEGER NOT NULL, fire_id TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS mirror_pull_baselines (schedule_id TEXT PRIMARY KEY, file_count INTEGER NOT NULL, total_bytes INTEGER NOT NULL, written_at INTEGER NOT NULL);").map_err(|e| e.to_string())?;
+        CREATE TABLE IF NOT EXISTS mirror_pull_baselines (schedule_id TEXT PRIMARY KEY, file_count INTEGER NOT NULL, total_bytes INTEGER NOT NULL, written_at INTEGER NOT NULL);").map_err(Pid2Error::from)?;
     for (table, name) in [
         ("pid2_fires", "slot"),
         ("pid2_fires", "queue_order"),
@@ -196,7 +203,7 @@ fn migrate_tables(db: &rusqlite::Connection) -> Result<(), String> {
                 params![table, name],
                 |r| r.get::<_, bool>(0),
             )
-            .map_err(|e| e.to_string())
+            .map_err(Pid2Error::from)
         };
         if !present()? {
             if let Err(error) = db.execute(
@@ -206,7 +213,7 @@ fn migrate_tables(db: &rusqlite::Connection) -> Result<(), String> {
                 // Another process may have completed this exact migration
                 // between our schema read and ALTER. Other failures stand.
                 if !present()? {
-                    return Err(error.to_string());
+                    return Err(error.into());
                 }
             }
         }
@@ -216,36 +223,36 @@ fn migrate_tables(db: &rusqlite::Connection) -> Result<(), String> {
 
 // Keep the entry and listener decision in the same transaction. An absent
 // registration or one already disabled changes no row.
-fn disable_idle_stillness(tx: &rusqlite::Transaction<'_>) -> Result<bool, String> {
+fn disable_idle_stillness(tx: &rusqlite::Transaction<'_>) -> Result<bool, Pid2Error> {
     tx.execute(
         "UPDATE pid2_registrations SET enabled=0 WHERE routine_id=?1 AND enabled<>0
          AND NOT EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?2 AND state='Waiting')",
         params![STILLNESS_ROUTINE, STILLNESS_SCHEDULE],
     )
     .map(|changed| changed != 0)
-    .map_err(|error| error.to_string())
+    .map_err(Pid2Error::from)
 }
 
 /// The boot id is compared and runtime rows are cleared atomically; registrations survive.
-pub fn reset_gate() -> Result<bool, String> {
+pub fn reset_gate() -> Result<bool, Pid2Error> {
     let boot = std::fs::read_to_string(crate::shared::config::path(
         "proc/sys/kernel/random/boot_id",
     ))
-    .map_err(|e| format!("pid2-boot-id-unavailable: {e}"))?;
+    .map_err(|e| Pid2Error::runtime(format!("pid2-boot-id-unavailable: {e}")))?;
     let boot = boot.trim();
     if boot.is_empty() {
-        return Err("pid2-boot-id-empty".into());
+        return Err(Pid2Error::runtime("pid2-boot-id-empty"));
     }
     let _walk = walk_lock()?;
     let mut db = initialized_db()?;
-    let tx = db.transaction().map_err(|e| e.to_string())?;
+    let tx = db.transaction().map_err(Pid2Error::from)?;
     let previous: Option<String> = tx
         .query_row("SELECT boot_id FROM pid2_boot WHERE id=1", [], |r| r.get(0))
         .optional()
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let changed = previous.as_deref() != Some(boot);
     let interrupted = {
-        let mut query=tx.prepare("SELECT f.schedule_id,f.fire_id,f.slot,f.trigger,f.queued_at,COALESCE(f.queue_order,f.rowid),s.frequency,s.time,s.weekday,f.state FROM pid2_fires f LEFT JOIN pid2_schedules s ON s.schedule_id=f.schedule_id WHERE f.state IN ('Queued','Running','Interrupted') ORDER BY f.queued_at,COALESCE(f.queue_order,f.rowid),f.rowid").map_err(|e|e.to_string())?;
+        let mut query=tx.prepare("SELECT f.schedule_id,f.fire_id,f.slot,f.trigger,f.queued_at,COALESCE(f.queue_order,f.rowid),s.frequency,s.time,s.weekday,f.state FROM pid2_fires f LEFT JOIN pid2_schedules s ON s.schedule_id=f.schedule_id WHERE f.state IN ('Queued','Running','Interrupted') ORDER BY f.queued_at,COALESCE(f.queue_order,f.rowid),f.rowid").map_err(Pid2Error::from)?;
         let rows = query
             .query_map([], |r| {
                 Ok((
@@ -261,9 +268,9 @@ pub fn reset_gate() -> Result<bool, String> {
                     r.get::<_, String>(9)?,
                 ))
             })
-            .map_err(|e| e.to_string())?
+            .map_err(Pid2Error::from)?
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         rows
     };
     if changed {
@@ -271,7 +278,7 @@ pub fn reset_gate() -> Result<bool, String> {
             "UPDATE pid2_schedules SET interrupted_slot=NULL WHERE interrupted_slot IS NOT NULL",
             [],
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     }
     // Keep only the unfinished slot and FIFO position on its schedule;
     // the boot still deletes every fire row. Legacy fires had no slot.
@@ -284,47 +291,47 @@ pub fn reset_gate() -> Result<bool, String> {
                     .as_ref()
                     .zip(time.as_ref())
                     .and_then(|(frequency, time)| {
-                        schedule::slot_at(frequency, time, weekday.clone(), *queued_at)
+                        schedule_domain::slot_at(frequency, time, weekday.clone(), *queued_at)
                     })
             })
         };
         if let Some(slot) = retry {
-            tx.execute("UPDATE pid2_schedules SET retry_slot=COALESCE(retry_slot,?2),retry_queued_at=COALESCE(retry_queued_at,?3),retry_order=COALESCE(retry_order,?4),interrupted_slot=CASE WHEN ?5 THEN interrupted_slot WHEN interrupted_slot IS NULL OR interrupted_slot<?2 THEN ?2 ELSE interrupted_slot END WHERE schedule_id=?1",params![id,slot,queued_at,order,changed]).map_err(|e|e.to_string())?;
+            tx.execute("UPDATE pid2_schedules SET retry_slot=COALESCE(retry_slot,?2),retry_queued_at=COALESCE(retry_queued_at,?3),retry_order=COALESCE(retry_order,?4),interrupted_slot=CASE WHEN ?5 THEN interrupted_slot WHEN interrupted_slot IS NULL OR interrupted_slot<?2 THEN ?2 ELSE interrupted_slot END WHERE schedule_id=?1",params![id,slot,queued_at,order,changed]).map_err(Pid2Error::from)?;
         }
     }
     if changed {
         tx.execute("DELETE FROM pid2_lines", [])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         tx.execute("DELETE FROM pid2_programs", [])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         tx.execute("DELETE FROM pid2_holds", [])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         tx.execute("DELETE FROM pid2_completed", [])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         tx.execute("DELETE FROM pid2_attempts", [])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         tx.execute("DELETE FROM pid2_elections", [])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         tx.execute("DELETE FROM pid2_crossings", [])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         tx.execute("DELETE FROM pid2_route_steps", [])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         tx.execute("DELETE FROM pid2_block_removals", [])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         tx.execute("DELETE FROM pid2_fires", [])
-            .map_err(|e| e.to_string())?;
-        tx.execute("INSERT INTO pid2_boot(id,boot_id,began_at) VALUES(1,?1,?2) ON CONFLICT(id) DO UPDATE SET boot_id=excluded.boot_id,began_at=excluded.began_at", params![boot,now()]).map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
+        tx.execute("INSERT INTO pid2_boot(id,boot_id,began_at) VALUES(1,?1,?2) ON CONFLICT(id) DO UPDATE SET boot_id=excluded.boot_id,began_at=excluded.began_at", params![boot,now()]).map_err(Pid2Error::from)?;
     } else {
-        tx.execute("UPDATE pid2_fires SET state='Interrupted',finished_at=?1,first_missing_signal='pid2-fire-interrupted' WHERE state IN ('Queued','Running')", [now()]).map_err(|e| e.to_string())?;
+        tx.execute("UPDATE pid2_fires SET state='Interrupted',finished_at=?1,first_missing_signal='pid2-fire-interrupted' WHERE state IN ('Queued','Running')", [now()]).map_err(Pid2Error::from)?;
     }
     // This runs before subscriptions start, so no routine wake is needed.
     disable_idle_stillness(&tx)?;
-    tx.commit().map_err(|e| e.to_string())?;
+    tx.commit().map_err(Pid2Error::from)?;
     drop(db);
     if changed {
         for (id, fire, _, _, _, _, _, _, _, state) in interrupted {
             if state != "Interrupted" {
-                schedule::fire_deed(
+                schedule_domain::fire_deed(
                     &id,
                     &fire,
                     "Interrupted",
@@ -337,7 +344,7 @@ pub fn reset_gate() -> Result<bool, String> {
     Ok(changed)
 }
 
-pub fn enable(raw: &[u8]) -> Result<Value, String> {
+pub(crate) fn enable_typed(raw: &[u8]) -> Result<Value, Pid2Error> {
     register_envelope(raw, true)
 }
 
@@ -356,9 +363,13 @@ pub(crate) mod xenia_guests {
     // The HTTP worker reports removal even if the later register snapshot
     // already includes a re-admission of that same name.
     pub(crate) fn note_removed(unit: String) -> Result<(), String> {
+        note_removed_typed(unit).map_err(String::from)
+    }
+
+    fn note_removed_typed(unit: String) -> Result<(), Pid2Error> {
         REMOVED_XENIA_UNITS
             .lock()
-            .map_err(|_| "pid2-xenia-removals-lock-poisoned")?
+            .map_err(|_| Pid2Error::storage("pid2-xenia-removals-lock-poisoned"))?
             .insert(unit);
         Ok(())
     }
@@ -371,7 +382,7 @@ pub(crate) mod xenia_guests {
             .chars()
             .take(80)
             .collect();
-        solver::deed("reconcile", XENIA_GUESTS, "held", Some(&signal));
+        solver_domain::deed("reconcile", XENIA_GUESTS, "held", Some(&signal));
     }
 }
 
@@ -384,20 +395,20 @@ pub(crate) mod xenia_guests {
     leaf_xenia_status,
     leaf_xenia_status__colon_id
 ))]
-pub fn sync_xenia_guests_routine() -> Result<(), String> {
+fn sync_xenia_guests_routine_typed() -> Result<(), Pid2Error> {
     static RECONCILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _reconcile = RECONCILE
         .lock()
-        .map_err(|_| "pid2-xenia-reconcile-lock-poisoned")?;
+        .map_err(|_| Pid2Error::storage("pid2-xenia-reconcile-lock-poisoned"))?;
     let (written_at, units) = crate::routes::xenia_support::store::blob_guest_units()
-        .map_err(|error| format!("pid2-xenia-register: {}", error.message))?;
+        .map_err(|error| Pid2Error::storage(format!("pid2-xenia-register: {}", error.message)))?;
     if units.is_empty() {
         // An absent registration is already disabled.
-        return disable(XENIA_GUESTS).map(|_| ());
+        return disable_typed(XENIA_GUESTS).map(|_| ());
     }
     // The snapshot's timestamp is stable when multiple jobs see the same input.
     let timestamp = chrono::DateTime::from_timestamp(written_at, 0)
-        .ok_or("pid2-xenia-register-timestamp-invalid")?
+        .ok_or_else(|| Pid2Error::hold("pid2-xenia-register-timestamp-invalid"))?
         .to_rfc3339();
     let actions: Vec<_> = units
         .into_iter()
@@ -415,54 +426,54 @@ pub fn sync_xenia_guests_routine() -> Result<(), String> {
              "actions": actions}
         ]}
     });
-    let bytes = serde_json::to_vec(&envelope).map_err(|error| error.to_string())?;
-    enable(&bytes).map(|_| ())
+    let bytes = serde_json::to_vec(&envelope).map_err(|error| Pid2Error::runtime(error.to_string()))?;
+    enable_typed(&bytes).map(|_| ())
 }
 
 /// Save the declared envelope without enabling a paused or new routine.
-pub fn save_envelope_preserving_enabled(raw: &[u8]) -> Result<Value, String> {
+fn save_envelope_preserving_enabled_typed(raw: &[u8]) -> Result<Value, Pid2Error> {
     register_envelope(raw, false)
 }
 
-fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, String> {
+fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, Pid2Error> {
     let envelope: Value =
-        serde_json::from_slice(raw).map_err(|e| format!("pid2-invalid-json: {e}"))?;
+        serde_json::from_slice(raw).map_err(|e| Pid2Error::hold(format!("pid2-invalid-json: {e}")))?;
     if envelope.get("schema").and_then(Value::as_str) != Some(SCHEMA) {
-        return Err(format!(
+        return Err(Pid2Error::hold(format!(
             "pid2-schema-desync: expected {SCHEMA}, observed {}",
             envelope.get("schema").unwrap_or(&Value::Null)
-        ));
+        )));
     }
-    let seat = declared::routine_seat()?;
+    let seat = declared::routine_seat().map_err(Pid2Error::runtime)?;
     let envelope = declared::project(envelope, seat);
     let kernel = seat
         .get("required")
         .and_then(Value::as_array)
-        .ok_or("pid2-schema-kernel-missing")?;
+        .ok_or_else(|| Pid2Error::hold("pid2-schema-kernel-missing"))?;
     for field in kernel {
-        let key = field.as_str().ok_or("pid2-schema-kernel-invalid")?;
+        let key = field.as_str().ok_or_else(|| Pid2Error::hold("pid2-schema-kernel-invalid"))?;
         if envelope.get(key).is_none() {
-            return Err(format!("pid2-kernel-missing: {key}"));
+            return Err(Pid2Error::hold(format!("pid2-kernel-missing: {key}")));
         }
     }
     let id = envelope
         .pointer("/routine/routine_id")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .ok_or("pid2-routine-id-unavailable")?;
+        .ok_or_else(|| Pid2Error::hold("pid2-routine-id-unavailable"))?;
     let projected = envelope.to_string();
     let _swap_guard = if matches!(id, "nas" | "nas-backup") {
-        Some(swap_lease()?)
+        Some(swap_lease_typed()?)
     } else {
         None
     };
     let _walk = walk_lock()?;
     let action_guard = ACTION_LOCK
         .lock()
-        .map_err(|_| "pid2-action-lock-poisoned")?;
+        .map_err(|_| Pid2Error::runtime("pid2-action-lock-poisoned"))?;
     let process_guard = process_action_lock()?;
     let mut db = initialized_db()?;
-    let tx = db.transaction().map_err(|e| e.to_string())?;
+    let tx = db.transaction().map_err(Pid2Error::from)?;
     let previous: Option<(bool, Vec<u8>)> = tx
         .query_row(
             "SELECT enabled=1,envelope FROM pid2_registrations WHERE routine_id=?1",
@@ -470,23 +481,23 @@ fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, String> {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let previous_raw = previous.as_ref().map(|(_, raw)| raw.as_slice());
     let prior = previous_raw
-        .map(|raw| declared::stored(raw, seat))
+        .map(|raw| declared::stored(raw, seat).map_err(Pid2Error::storage))
         .transpose()?;
     let enabled = activate || previous.as_ref().is_some_and(|(enabled, _)| *enabled);
     // An enabled legacy row with the same declared content is not a new registration.
     let declared_changed = prior.as_ref().is_some_and(|prior| prior != &envelope);
     let changed = if activate {
-        let changed = tx.execute("INSERT INTO pid2_registrations(routine_id,enabled,envelope,registered_at) VALUES(?1,1,?2,?3) ON CONFLICT(routine_id) DO UPDATE SET enabled=1,envelope=excluded.envelope,registered_at=excluded.registered_at WHERE enabled<>1 OR ?4", params![id, projected.as_bytes(), now(), declared_changed]).map_err(|e| e.to_string())?;
+        let changed = tx.execute("INSERT INTO pid2_registrations(routine_id,enabled,envelope,registered_at) VALUES(?1,1,?2,?3) ON CONFLICT(routine_id) DO UPDATE SET enabled=1,envelope=excluded.envelope,registered_at=excluded.registered_at WHERE enabled<>1 OR ?4", params![id, projected.as_bytes(), now(), declared_changed]).map_err(Pid2Error::from)?;
         // Normalize a legacy row without re-registering or waking the solver.
         if changed == 0 && previous_raw.is_some_and(|raw| raw != projected.as_bytes()) {
             tx.execute(
                 "UPDATE pid2_registrations SET envelope=?2 WHERE routine_id=?1",
                 params![id, projected.as_bytes()],
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         }
         changed
     } else {
@@ -495,7 +506,7 @@ fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, String> {
              ON CONFLICT(routine_id) DO UPDATE SET envelope=excluded.envelope
              WHERE pid2_registrations.envelope<>excluded.envelope",
             params![id, projected.as_bytes(), now()],
-        ).map_err(|e| e.to_string())?
+        ).map_err(Pid2Error::from)?
     };
     let mut removed_routes = 0;
     if declared_changed {
@@ -503,7 +514,7 @@ fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, String> {
             "DELETE FROM pid2_lines WHERE routine_id=?1 AND state<>'Observed'",
             [id],
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
         // A formerly observation-only line may now also execute a crossing
         // or action; its old value must not masquerade as completion.
         for stage in envelope
@@ -520,19 +531,19 @@ fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, String> {
                     .is_some_and(|a| !a.is_empty());
             if mixed {
                 if let Some(line) = stage.get("line").and_then(Value::as_str) {
-                    tx.execute("DELETE FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Observed'",params![id,line]).map_err(|e|e.to_string())?;
+                    tx.execute("DELETE FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Observed'",params![id,line]).map_err(Pid2Error::from)?;
                 }
             }
         }
         tx.execute("DELETE FROM pid2_attempts WHERE routine_id=?1", [id])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         tx.execute("DELETE FROM pid2_crossings WHERE routine_id=?1", [id])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         removed_routes = tx
             .execute("DELETE FROM pid2_route_steps WHERE routine_id=?1", [id])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         tx.execute("DELETE FROM pid2_block_removals WHERE routine_id=?1", [id])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
     }
     // A remove and re-admit can leave the same envelope. Retire that unit's
     // old program state even then, without rearming other guests' attempts.
@@ -540,7 +551,7 @@ fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, String> {
         Some(
             REMOVED_XENIA_UNITS
                 .lock()
-                .map_err(|_| "pid2-xenia-removals-lock-poisoned")?,
+                .map_err(|_| Pid2Error::storage("pid2-xenia-removals-lock-poisoned"))?,
         )
     } else {
         None
@@ -553,10 +564,10 @@ fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, String> {
                     "DELETE FROM pid2_programs WHERE routine_id=?1 AND unit=?2 AND scope='system'",
                     params![id, unit],
                 )
-                .map_err(|error| error.to_string())?;
+                .map_err(Pid2Error::from)?;
         }
     }
-    tx.commit().map_err(|e| e.to_string())?;
+    tx.commit().map_err(Pid2Error::from)?;
     if let Some(units) = removed_units.as_mut() {
         units.clear();
     }
@@ -571,48 +582,48 @@ fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, String> {
         events::notify_routine(id)?;
     }
     if activate && changed != 0 {
-        solver::deed("enable", id, "success", None);
+        solver_domain::deed("enable", id, "success", None);
     }
     Ok(
-        json!({"ok":true,"routine_id":id,"enabled":enabled,"changed":changed!=0,"readback":status(id)?}),
+        json!({"ok":true,"routine_id":id,"enabled":enabled,"changed":changed!=0,"readback":status_typed(id)?}),
     )
 }
 
-pub fn disable(id: &str) -> Result<Value, String> {
+pub(crate) fn disable_typed(id: &str) -> Result<Value, Pid2Error> {
     let _swap_guard = if matches!(id, "nas" | "nas-backup") {
-        Some(swap_lease()?)
+        Some(swap_lease_typed()?)
     } else {
         None
     };
     let _walk = walk_lock()?;
     let action_guard = ACTION_LOCK
         .lock()
-        .map_err(|_| "pid2-action-lock-poisoned")?;
+        .map_err(|_| Pid2Error::runtime("pid2-action-lock-poisoned"))?;
     let process_guard = process_action_lock()?;
     let mut db = initialized_db()?;
-    let tx = db.transaction().map_err(|e| e.to_string())?;
+    let tx = db.transaction().map_err(Pid2Error::from)?;
     let changed = tx
         .execute(
             "UPDATE pid2_registrations SET enabled=0 WHERE routine_id=?1 AND enabled<>0",
             [id],
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let removed = tx
         .execute("DELETE FROM pid2_route_steps WHERE routine_id=?1", [id])
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     tx.execute("DELETE FROM pid2_block_removals WHERE routine_id=?1", [id])
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let mut removed_units = if id == XENIA_GUESTS {
         let units = REMOVED_XENIA_UNITS
             .lock()
-            .map_err(|_| "pid2-xenia-removals-lock-poisoned")?;
+            .map_err(|_| Pid2Error::storage("pid2-xenia-removals-lock-poisoned"))?;
         tx.execute("DELETE FROM pid2_programs WHERE routine_id=?1", [id])
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         Some(units)
     } else {
         None
     };
-    tx.commit().map_err(|e| e.to_string())?;
+    tx.commit().map_err(Pid2Error::from)?;
     if let Some(units) = removed_units.as_mut() {
         units.clear();
     }
@@ -625,9 +636,9 @@ pub fn disable(id: &str) -> Result<Value, String> {
     }
     if changed != 0 {
         events::notify_routine(id)?;
-        solver::deed("disable", id, "success", None);
+        solver_domain::deed("disable", id, "success", None);
     }
-    Ok(json!({"ok":true,"routine_id":id,"changed":changed != 0,"readback":status(id)?}))
+    Ok(json!({"ok":true,"routine_id":id,"changed":changed != 0,"readback":status_typed(id)?}))
 }
 
 fn set_routine_program_intent(
@@ -635,8 +646,8 @@ fn set_routine_program_intent(
     id: &str,
     envelope: &Value,
     hold: bool,
-) -> Result<usize, String> {
-    let opted_in: Vec<_> = solver::latching_units(envelope).collect();
+) -> Result<usize, Pid2Error> {
+    let opted_in: Vec<_> = solver_domain::latching_units(envelope).collect();
     let opted_in = json!(opted_in).to_string();
     let (desired, life) = if hold {
         ("Stop", "Queued")
@@ -652,21 +663,21 @@ fn set_routine_program_intent(
             life=CASE WHEN (unit,scope) IN latched THEN life ELSE ?3 END,
             last_receipt=CASE WHEN (unit,scope) IN latched THEN last_receipt ELSE NULL END,
             updated_at=?4 WHERE routine_id=?1 AND (?2='Run' OR desired<>'Stop')",
-        params![id,desired,life,now(),opted_in,solver::UNEXPECTED_STOP]).map_err(|e|e.to_string())
+        params![id,desired,life,now(),opted_in,solver_domain::UNEXPECTED_STOP]).map_err(Pid2Error::from)
 }
 
 /// Hold and release serialize with the solver's staff actions.
-fn change_hold(id: &str, hold: bool) -> Result<Value, String> {
+fn change_hold(id: &str, hold: bool) -> Result<Value, Pid2Error> {
     if id.is_empty() {
-        return Err("pid2-routine-id-unavailable".into());
+        return Err(Pid2Error::hold("pid2-routine-id-unavailable"));
     }
     let _walk = walk_lock()?;
     let guard = ACTION_LOCK
         .lock()
-        .map_err(|_| "pid2-action-lock-poisoned")?;
+        .map_err(|_| Pid2Error::runtime("pid2-action-lock-poisoned"))?;
     let process_guard = process_action_lock()?;
     let mut db = initialized_db()?;
-    let tx = db.transaction().map_err(|e| e.to_string())?;
+    let tx = db.transaction().map_err(Pid2Error::from)?;
     let envelope: Option<Vec<u8>> = tx
         .query_row(
             "SELECT envelope FROM pid2_registrations WHERE routine_id=?1",
@@ -674,7 +685,7 @@ fn change_hold(id: &str, hold: bool) -> Result<Value, String> {
             |r| r.get(0),
         )
         .optional()
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let registered = envelope.is_some();
     let was_held: bool = tx
         .query_row(
@@ -682,7 +693,7 @@ fn change_hold(id: &str, hold: bool) -> Result<Value, String> {
             [id],
             |r| r.get(0),
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let changed = match (envelope, hold) {
         (None, _) => false,
         (Some(raw), true) => {
@@ -691,8 +702,8 @@ fn change_hold(id: &str, hold: bool) -> Result<Value, String> {
                     "INSERT OR IGNORE INTO pid2_holds(routine_id,held_at) VALUES(?1,?2)",
                     params![id, now()],
                 )
-                .map_err(|e| e.to_string())?;
-            let envelope: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+                .map_err(Pid2Error::from)?;
+            let envelope: Value = serde_json::from_slice(&raw).map_err(|e| Pid2Error::storage(e.to_string()))?;
             for action in envelope
                 .pointer("/routine/stages")
                 .and_then(Value::as_array)
@@ -708,8 +719,8 @@ fn change_hold(id: &str, hold: bool) -> Result<Value, String> {
                 let Some(unit) = action.get("unit").and_then(Value::as_str) else {
                     continue;
                 };
-                let scope = solver::unit_scope(unit)?;
-                n+=tx.execute("INSERT OR IGNORE INTO pid2_programs(unit,scope,routine_id,desired,life,updated_at) VALUES(?1,?2,?3,'Stop','Queued',?4)",params![unit,scope,id,now()]).map_err(|e|e.to_string())?;
+                let scope = solver_domain::unit_scope(unit)?;
+                n+=tx.execute("INSERT OR IGNORE INTO pid2_programs(unit,scope,routine_id,desired,life,updated_at) VALUES(?1,?2,?3,'Stop','Queued',?4)",params![unit,scope,id,now()]).map_err(Pid2Error::from)?;
             }
             n += set_routine_program_intent(&tx, id, &envelope, true)?;
             n != 0
@@ -717,59 +728,59 @@ fn change_hold(id: &str, hold: bool) -> Result<Value, String> {
         (Some(raw), false) => {
             let n = tx
                 .execute("DELETE FROM pid2_holds WHERE routine_id=?1", [id])
-                .map_err(|e| e.to_string())?;
+                .map_err(Pid2Error::from)?;
             if n != 0 {
-                let envelope: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+                let envelope: Value = serde_json::from_slice(&raw).map_err(|e| Pid2Error::storage(e.to_string()))?;
                 tx.execute("DELETE FROM pid2_lines WHERE routine_id=?1", [id])
-                    .map_err(|e| e.to_string())?;
+                    .map_err(Pid2Error::from)?;
                 tx.execute("DELETE FROM pid2_completed WHERE routine_id=?1", [id])
-                    .map_err(|e| e.to_string())?;
+                    .map_err(Pid2Error::from)?;
                 tx.execute("DELETE FROM pid2_attempts WHERE routine_id=?1", [id])
-                    .map_err(|e| e.to_string())?;
+                    .map_err(Pid2Error::from)?;
                 tx.execute("DELETE FROM pid2_elections WHERE routine_id=?1", [id])
-                    .map_err(|e| e.to_string())?;
+                    .map_err(Pid2Error::from)?;
                 tx.execute("DELETE FROM pid2_crossings WHERE routine_id=?1", [id])
-                    .map_err(|e| e.to_string())?;
+                    .map_err(Pid2Error::from)?;
                 set_routine_program_intent(&tx, id, &envelope, false)?;
             }
             n != 0
         }
     };
-    tx.commit().map_err(|e| e.to_string())?;
+    tx.commit().map_err(Pid2Error::from)?;
     drop(db);
     drop(process_guard);
     drop(guard);
     if changed {
         events::notify_routine(id)?;
-        solver::deed(if hold { "hold" } else { "release" }, id, "success", None);
+        solver_domain::deed(if hold { "hold" } else { "release" }, id, "success", None);
     }
     Ok(
         json!({"ok":true,"routine_id":id,"held":hold && registered,"changed":changed,"acquired":hold && registered && !was_held}),
     )
 }
-pub fn hold(id: &str) -> Result<Value, String> {
+pub(crate) fn hold_typed(id: &str) -> Result<Value, Pid2Error> {
     let _swap_guard = if matches!(id, "nas" | "nas-backup") {
-        Some(swap_lease()?)
+        Some(swap_lease_typed()?)
     } else {
         None
     };
     change_hold(id, true)
 }
-pub(crate) fn hold_from_swap(id: &str) -> Result<Value, String> {
+fn hold_from_swap_typed(id: &str) -> Result<Value, Pid2Error> {
     change_hold(id, true)
 }
-pub fn release(id: &str) -> Result<Value, String> {
+pub(crate) fn release_typed(id: &str) -> Result<Value, Pid2Error> {
     let _swap_guard = if matches!(id, "nas" | "nas-backup") {
-        Some(swap_lease()?)
+        Some(swap_lease_typed()?)
     } else {
         None
     };
     change_hold(id, false)
 }
-pub(crate) fn release_from_swap(id: &str) -> Result<Value, String> {
+fn release_from_swap_typed(id: &str) -> Result<Value, Pid2Error> {
     change_hold(id, false)
 }
-fn held_at(db: &rusqlite::Connection, id: &str) -> Result<Option<i64>, String> {
+fn held_at(db: &rusqlite::Connection, id: &str) -> Result<Option<i64>, Pid2Error> {
     if !table_exists(db, "pid2_holds")? {
         return Ok(None);
     }
@@ -779,17 +790,17 @@ fn held_at(db: &rusqlite::Connection, id: &str) -> Result<Option<i64>, String> {
         |r| r.get(0),
     )
     .optional()
-    .map_err(|e| e.to_string())
+    .map_err(Pid2Error::from)
 }
 
-pub fn list() -> Result<Value, String> {
+pub fn list() -> Result<Value, Pid2Error> {
     let Some(db) = read_db()? else {
         return Ok(json!({"registrations":[],"programs":[]}));
     };
     if !table_exists(&db, "pid2_registrations")? {
         return Ok(json!({"registrations":[],"programs":[]}));
     }
-    let mut q = db.prepare("SELECT routine_id,enabled,envelope,registered_at FROM pid2_registrations ORDER BY routine_id").map_err(|e| e.to_string())?;
+    let mut q = db.prepare("SELECT routine_id,enabled,envelope,registered_at FROM pid2_registrations ORDER BY routine_id").map_err(Pid2Error::from)?;
     let rows = q
         .query_map([], |r| {
             Ok((
@@ -799,21 +810,21 @@ pub fn list() -> Result<Value, String> {
                 r.get::<_, i64>(3)?,
             ))
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let mut out = Vec::new();
     for row in rows {
-        let (id, enabled, raw, at) = row.map_err(|e| e.to_string())?;
-        let (envelope, raw_envelope) = declared::echo(&raw)?;
+        let (id, enabled, raw, at) = row.map_err(Pid2Error::from)?;
+        let (envelope, raw_envelope) = declared::echo(&raw).map_err(Pid2Error::storage)?;
         let hold = held_at(&db, &id)?;
         out.push(json!({"routine_id":id,"enabled":enabled,"registered_at":at,"held":hold.is_some(),"held_at":hold,"envelope":envelope,"raw_envelope":raw_envelope}));
     }
     drop(q);
     let mut programs = Vec::new();
     if table_exists(&db, "pid2_programs")? {
-        let mut query=db.prepare("SELECT unit,scope,routine_id,desired,life,last_receipt,updated_at FROM pid2_programs ORDER BY unit,scope,routine_id").map_err(|e|e.to_string())?;
-        let rows=query.query_map([],|r|Ok(json!({"unit":r.get::<_,String>(0)?,"scope":r.get::<_,String>(1)?,"routine_id":r.get::<_,String>(2)?,"desired":r.get::<_,String>(3)?,"life":r.get::<_,String>(4)?,"last_receipt":r.get::<_,Option<String>>(5)?,"updated_at":r.get::<_,i64>(6)?}))).map_err(|e|e.to_string())?;
+        let mut query=db.prepare("SELECT unit,scope,routine_id,desired,life,last_receipt,updated_at FROM pid2_programs ORDER BY unit,scope,routine_id").map_err(Pid2Error::from)?;
+        let rows=query.query_map([],|r|Ok(json!({"unit":r.get::<_,String>(0)?,"scope":r.get::<_,String>(1)?,"routine_id":r.get::<_,String>(2)?,"desired":r.get::<_,String>(3)?,"life":r.get::<_,String>(4)?,"last_receipt":r.get::<_,Option<String>>(5)?,"updated_at":r.get::<_,i64>(6)?}))).map_err(Pid2Error::from)?;
         for row in rows {
-            programs.push(row.map_err(|e| e.to_string())?);
+            programs.push(row.map_err(Pid2Error::from)?);
         }
     }
     drop(db);
@@ -821,37 +832,37 @@ pub fn list() -> Result<Value, String> {
     Ok(json!({"registrations":out,"programs":programs}))
 }
 
-fn read_db() -> Result<Option<rusqlite::Connection>, String> {
+fn read_db() -> Result<Option<rusqlite::Connection>, Pid2Error> {
     let path = crate::stats::db_path();
     if !path.exists() {
         return Ok(None);
     }
     rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map(Some)
-        .map_err(|e| e.to_string())
+        .map_err(Pid2Error::from)
 }
 
-fn table_exists(db: &rusqlite::Connection, name: &str) -> Result<bool, String> {
+fn table_exists(db: &rusqlite::Connection, name: &str) -> Result<bool, Pid2Error> {
     db.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
         [name],
         |row| row.get(0),
     )
-    .map_err(|e| e.to_string())
+    .map_err(Pid2Error::from)
 }
 
-pub fn status(id: &str) -> Result<Value, String> {
+pub(crate) fn status_typed(id: &str) -> Result<Value, Pid2Error> {
     let Some(db) = read_db()? else {
         return Ok(json!({"registration":null,"lines":[],"programs":[]}));
     };
     if !table_exists(&db, "pid2_registrations")? {
         return Ok(json!({"registration":null,"lines":[],"programs":[]}));
     }
-    let stored: Option<(String,bool,Vec<u8>,i64)> = db.query_row("SELECT routine_id,enabled,envelope,registered_at FROM pid2_registrations WHERE routine_id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional().map_err(|e|e.to_string())?;
+    let stored: Option<(String,bool,Vec<u8>,i64)> = db.query_row("SELECT routine_id,enabled,envelope,registered_at FROM pid2_registrations WHERE routine_id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional().map_err(Pid2Error::from)?;
     let registration = match stored {
         None => None,
         Some((name, enabled, raw, registered_at)) => {
-            let (envelope, raw_envelope) = declared::echo(&raw)?;
+            let (envelope, raw_envelope) = declared::echo(&raw).map_err(Pid2Error::storage)?;
             Some(
                 json!({"routine_id":name,"enabled":enabled,"registered_at":registered_at,"envelope":envelope,"raw_envelope":raw_envelope}),
             )
@@ -864,17 +875,17 @@ pub fn status(id: &str) -> Result<Value, String> {
         );
     }
     let mut lines = Vec::new();
-    let mut statement = db.prepare("SELECT routine_id,line,value,state,observed_at,reason FROM pid2_lines WHERE routine_id=?1 ORDER BY line").map_err(|e| e.to_string())?;
-    let rows = statement.query_map([id], |r| Ok(json!({"routine_id":r.get::<_,String>(0)?, "line":r.get::<_,String>(1)?, "value":r.get::<_,Option<String>>(2)?, "state":r.get::<_,String>(3)?, "observed_at":r.get::<_,i64>(4)?, "reason":r.get::<_,Option<String>>(5)?}))).map_err(|e| e.to_string())?;
+    let mut statement = db.prepare("SELECT routine_id,line,value,state,observed_at,reason FROM pid2_lines WHERE routine_id=?1 ORDER BY line").map_err(Pid2Error::from)?;
+    let rows = statement.query_map([id], |r| Ok(json!({"routine_id":r.get::<_,String>(0)?, "line":r.get::<_,String>(1)?, "value":r.get::<_,Option<String>>(2)?, "state":r.get::<_,String>(3)?, "observed_at":r.get::<_,i64>(4)?, "reason":r.get::<_,Option<String>>(5)?}))).map_err(Pid2Error::from)?;
     for row in rows {
-        lines.push(row.map_err(|e| e.to_string())?);
+        lines.push(row.map_err(Pid2Error::from)?);
     }
     drop(statement);
     let mut programs = Vec::new();
-    let mut statement = db.prepare("SELECT unit,scope,routine_id,desired,life,last_receipt,updated_at FROM pid2_programs WHERE routine_id=?1 OR unit=?1 ORDER BY unit,scope,routine_id").map_err(|e| e.to_string())?;
-    let rows = statement.query_map([id], |r| Ok(json!({"unit":r.get::<_,String>(0)?, "scope":r.get::<_,String>(1)?, "routine_id":r.get::<_,String>(2)?, "desired":r.get::<_,String>(3)?, "life":r.get::<_,String>(4)?, "last_receipt":r.get::<_,Option<String>>(5)?, "updated_at":r.get::<_,i64>(6)?}))).map_err(|e| e.to_string())?;
+    let mut statement = db.prepare("SELECT unit,scope,routine_id,desired,life,last_receipt,updated_at FROM pid2_programs WHERE routine_id=?1 OR unit=?1 ORDER BY unit,scope,routine_id").map_err(Pid2Error::from)?;
+    let rows = statement.query_map([id], |r| Ok(json!({"unit":r.get::<_,String>(0)?, "scope":r.get::<_,String>(1)?, "routine_id":r.get::<_,String>(2)?, "desired":r.get::<_,String>(3)?, "life":r.get::<_,String>(4)?, "last_receipt":r.get::<_,Option<String>>(5)?, "updated_at":r.get::<_,i64>(6)?}))).map_err(Pid2Error::from)?;
     for row in rows {
-        programs.push(row.map_err(|e| e.to_string())?);
+        programs.push(row.map_err(Pid2Error::from)?);
     }
     drop(statement);
     drop(db);
@@ -888,16 +899,16 @@ fn observe_programs(programs: &mut [Value]) {
     for entry in programs {
         let unit = entry["unit"].as_str().unwrap_or("");
         let scope = entry["scope"].as_str().unwrap_or("");
-        let observed = match solver::unit_status(unit, scope) {
+        let observed = match solver_domain::unit_status(unit, scope) {
             Ok(value) => json!({"observed":true,"readback":value.get("readback").cloned()}),
-            Err(signal) => json!({"observed":false,"firstMissingSignal":signal}),
+            Err(signal) => json!({"observed":false,"firstMissingSignal":signal.as_str()}),
         };
         entry["systemd"] = observed;
     }
 }
 
-pub fn request_unit(action: &str, unit: &str) -> Result<Value, String> {
-    let seat = crate::routes::leaf_schema::declaration(SCHEMA).ok_or("pid2-schema-seat-missing")?;
+pub fn request_unit(action: &str, unit: &str) -> Result<Value, Pid2Error> {
+    let seat = crate::routes::leaf_schema::declaration(SCHEMA).ok_or_else(|| Pid2Error::runtime("pid2-schema-seat-missing"))?;
     let entry = seat
         .get("unit_enum")
         .and_then(Value::as_array)
@@ -906,35 +917,35 @@ pub fn request_unit(action: &str, unit: &str) -> Result<Value, String> {
                 .iter()
                 .find(|entry| entry.get("unit").and_then(Value::as_str) == Some(unit))
         })
-        .ok_or("pid2-unit-not-declared")?;
+        .ok_or_else(|| Pid2Error::hold("pid2-unit-not-declared"))?;
     if entry.get("observe_only").and_then(Value::as_bool) == Some(true) {
-        return Err("pid2-unit-observe-only".into());
+        return Err(Pid2Error::hold("pid2-unit-observe-only"));
     }
     let scope = entry
         .get("scope")
         .and_then(Value::as_str)
-        .ok_or("pid2-unit-scope-missing")?;
+        .ok_or_else(|| Pid2Error::hold("pid2-unit-scope-missing"))?;
     let (desired, life) = match action {
         "start" => ("Run", "Queued"),
         "stop" => ("Stop", "Queued"),
         "restart" => ("Run", "Stopping"),
-        _ => return Err("pid2-action-unknown".into()),
+        _ => return Err(Pid2Error::hold("pid2-action-unknown")),
     };
     let _walk = walk_lock()?;
     let action_guard = ACTION_LOCK
         .lock()
-        .map_err(|_| "pid2-action-lock-poisoned")?;
+        .map_err(|_| Pid2Error::runtime("pid2-action-lock-poisoned"))?;
     let process_guard = process_action_lock()?;
     let db = initialized_db()?;
     let mut after = String::new();
     let mut owner: Option<String> = None;
     loop {
-        let row: Option<(String,Vec<u8>)> = db.query_row("SELECT routine_id,envelope FROM pid2_registrations WHERE routine_id>?1 ORDER BY routine_id LIMIT 1", [&after], |r| Ok((r.get(0)?,r.get(1)?))).optional().map_err(|e|e.to_string())?;
+        let row: Option<(String,Vec<u8>)> = db.query_row("SELECT routine_id,envelope FROM pid2_registrations WHERE routine_id>?1 ORDER BY routine_id LIMIT 1", [&after], |r| Ok((r.get(0)?,r.get(1)?))).optional().map_err(Pid2Error::from)?;
         let Some((id, raw)) = row else {
             break;
         };
         after = id.clone();
-        let value: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+        let value: Value = serde_json::from_slice(&raw).map_err(|e| Pid2Error::storage(e.to_string()))?;
         let contains = value
             .pointer("/routine/stages")
             .and_then(Value::as_array)
@@ -949,41 +960,41 @@ pub fn request_unit(action: &str, unit: &str) -> Result<Value, String> {
             .any(|a| a.get("unit").and_then(Value::as_str) == Some(unit));
         if contains {
             if owner.is_some() {
-                return Err("pid2-unit-registration-ambiguous".into());
+                return Err(Pid2Error::hold("pid2-unit-registration-ambiguous"));
             }
             owner = Some(id);
         }
     }
-    let routine_id = owner.ok_or("pid2-unit-not-registered")?;
+    let routine_id = owner.ok_or_else(|| Pid2Error::hold("pid2-unit-not-registered"))?;
     let is_held: bool = db
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",
             [&routine_id],
             |r| r.get(0),
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     // Release is contractually a re-walk with Run intent; do not acknowledge
     // a Stop during the hold only to silently overwrite it on release.
     if is_held {
-        return Err("pid2-routine-held".into());
+        return Err(Pid2Error::hold("pid2-routine-held"));
     }
-    let changed=db.execute("INSERT INTO pid2_programs(unit,scope,routine_id,desired,life,updated_at) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(unit,scope,routine_id) DO UPDATE SET desired=excluded.desired,life=excluded.life,last_receipt=NULL,updated_at=excluded.updated_at WHERE pid2_programs.desired IS NOT excluded.desired OR pid2_programs.life IS NOT excluded.life OR pid2_programs.last_receipt IS NOT NULL", params![unit,scope,routine_id,desired,life,now()]).map_err(|e| e.to_string())?;
+    let changed=db.execute("INSERT INTO pid2_programs(unit,scope,routine_id,desired,life,updated_at) VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(unit,scope,routine_id) DO UPDATE SET desired=excluded.desired,life=excluded.life,last_receipt=NULL,updated_at=excluded.updated_at WHERE pid2_programs.desired IS NOT excluded.desired OR pid2_programs.life IS NOT excluded.life OR pid2_programs.last_receipt IS NOT NULL", params![unit,scope,routine_id,desired,life,now()]).map_err(Pid2Error::from)?;
     drop(db);
     drop(process_guard);
     drop(action_guard);
     if changed != 0 {
         events::notify_unit(scope, unit)?;
-        solver::deed(action, unit, "queued", None);
+        solver_domain::deed(action, unit, "queued", None);
     }
     Ok(
-        json!({"ok":true,"unit":unit,"scope":scope,"desired":desired,"life":life,"readback":status(unit)?}),
+        json!({"ok":true,"unit":unit,"scope":scope,"desired":desired,"life":life,"readback":status_typed(unit)?}),
     )
 }
 
 pub fn cli(args: &[String]) -> i32 {
     if let [verb, pattern] = args {
         if verb == "pid2-observe-drm" {
-            return match solver::observe_drm(pattern) {
+            return match solver_domain::observe_drm(pattern) {
                 Ok(value) => {
                     let live = if value == "present" {
                         "connected"
@@ -1004,4 +1015,96 @@ pub fn cli(args: &[String]) -> i32 {
         }
     }
     crate::routes::cli::cli_staff::pid2(args)
+}
+
+// Compatibility for callers outside PID 2. Internal and PID 2 HTTP callers use the typed seats.
+pub fn enable(raw: &[u8]) -> Result<Value, String> {
+    enable_typed(raw).map_err(String::from)
+}
+
+pub fn status(id: &str) -> Result<Value, String> {
+    status_typed(id).map_err(String::from)
+}
+
+pub fn disable(id: &str) -> Result<Value, String> {
+    disable_typed(id).map_err(String::from)
+}
+
+pub fn hold(id: &str) -> Result<Value, String> {
+    hold_typed(id).map_err(String::from)
+}
+
+pub fn release(id: &str) -> Result<Value, String> {
+    release_typed(id).map_err(String::from)
+}
+
+pub(crate) fn hold_from_swap(id: &str) -> Result<Value, String> {
+    hold_from_swap_typed(id).map_err(String::from)
+}
+
+pub(crate) fn release_from_swap(id: &str) -> Result<Value, String> {
+    release_from_swap_typed(id).map_err(String::from)
+}
+
+pub fn save_envelope_preserving_enabled(raw: &[u8]) -> Result<Value, String> {
+    save_envelope_preserving_enabled_typed(raw).map_err(String::from)
+}
+
+#[cfg(any(
+    leaf_xenia_validate,
+    leaf_xenia_admit,
+    leaf_xenia__colon_id_observe,
+    leaf_xenia__colon_id_run,
+    leaf_xenia_remove,
+    leaf_xenia_status,
+    leaf_xenia_status__colon_id
+))]
+pub fn sync_xenia_guests_routine() -> Result<(), String> {
+    sync_xenia_guests_routine_typed().map_err(String::from)
+}
+
+pub(crate) fn swap_lease() -> Result<std::fs::File, String> {
+    swap_lease_typed().map_err(String::from)
+}
+
+pub mod schedule {
+    use super::{schedule_domain, Value};
+
+    pub use schedule_domain::{cli, clock, execute, face, list, queued, set_enabled, update};
+    pub(crate) use schedule_domain::ApplianceUpdateRequest;
+
+    pub fn status(id: &str) -> Result<Value, String> {
+        schedule_domain::status(id).map_err(String::from)
+    }
+
+    pub fn register(raw: &[u8]) -> Result<Value, String> {
+        schedule_domain::register(raw).map_err(String::from)
+    }
+
+    pub fn pause_for_swap(id: &str) -> Result<Value, String> {
+        schedule_domain::pause_for_swap(id).map_err(String::from)
+    }
+
+    pub fn queue(id: &str, trigger: &str, slot: Option<i64>) -> Result<Value, String> {
+        schedule_domain::queue(id, trigger, slot).map_err(String::from)
+    }
+
+    pub fn mark_running_reheld(id: &str) -> Result<bool, String> {
+        schedule_domain::mark_running_reheld(id).map_err(String::from)
+    }
+
+    pub(crate) fn request_appliance_update() -> Result<ApplianceUpdateRequest, String> {
+        schedule_domain::request_appliance_update().map_err(String::from)
+    }
+}
+
+pub mod solver {
+    pub use super::solver_domain::{observe_connector, observe_drm, owner_answer};
+    #[cfg(leaf_transmission_status_look)]
+    pub(crate) use super::solver_domain::queue_vpn_look;
+    pub(super) use super::solver_domain::watched_kernel;
+
+    pub fn quiesce_held(routine: &str, deadline: std::time::Instant) -> Result<(), String> {
+        super::solver_domain::quiesce_held(routine, deadline).map_err(String::from)
+    }
 }

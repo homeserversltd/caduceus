@@ -1,15 +1,16 @@
 //! The Hermes home is private to its account. Only the listening child enters
 //! it; its parent receives one bit, and stdin carries only requests to look.
-use crate::shared::paths;
+use crate::pid2::os;
+use crate::shared::{os::effective_uid, paths};
 use super::{DirtyKey, Wake};
 use crate::shared::config;
 use serde::{de::IgnoredAny, Deserialize};
 use std::{
-    ffi::{CStr, CString},
-    fs::{self, File, OpenOptions},
+    ffi::CString,
+    fs::{self, OpenOptions},
     io::{self, ErrorKind, Read, Write},
     os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd},
+        fd::{AsFd, OwnedFd},
         unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     },
     path::{Path, PathBuf},
@@ -37,38 +38,16 @@ const RESPONSE_BOUND: usize = 512 * 1024;
 const REQUEST: &[u8] = b"{\"verb\":\"active-work\",\"id\":1,\"protocol\":1}\n";
 
 fn account() -> io::Result<(libc::uid_t, PathBuf)> {
-    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
-    let mut result = std::ptr::null_mut();
-    let mut buf = [0u8; 16384];
-    let status = unsafe {
-        libc::getpwnam_r(
-            c"hermes".as_ptr(),
-            &mut pwd,
-            buf.as_mut_ptr().cast(),
-            buf.len(),
-            &mut result,
-        )
-    };
-    if status != 0 {
-        return Err(io::Error::from_raw_os_error(status));
-    }
-    if result.is_null() || pwd.pw_dir.is_null() {
-        return Err(io::Error::new(
-            ErrorKind::NotFound,
-            "Hermes account unavailable",
-        ));
-    }
-    // getpwnam_r keeps the returned string in our scratch buffer.
-    let home = unsafe { CStr::from_ptr(pwd.pw_dir) }
-        .to_str()
-        .map_err(io::Error::other)?;
-    if !Path::new(home).is_absolute() {
+    let (uid, home) = os::account_home(c"hermes")?.ok_or_else(|| {
+        io::Error::new(ErrorKind::NotFound, "Hermes account unavailable")
+    })?;
+    if !Path::new(&home).is_absolute() {
         return Err(io::Error::new(
             ErrorKind::InvalidData,
             "invalid Hermes account home",
         ));
     }
-    Ok((pwd.pw_uid, config::path(home).join(".hermes")))
+    Ok((uid, config::path(&home).join(".hermes")))
 }
 
 // The question, accepted answers, and absence rules match Harmonia's
@@ -210,19 +189,10 @@ struct HomeWatch {
 
 impl HomeWatch {
     fn open(home: &Path) -> io::Result<Self> {
-        let raw = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
-        if raw < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+        let fd = os::inotify_open()?;
         let add = |path: &Path, events| {
             let path = CString::new(path.as_os_str().as_bytes()).map_err(io::Error::other)?;
-            let wd = unsafe { libc::inotify_add_watch(fd.as_raw_fd(), path.as_ptr(), events) };
-            if wd < 0 {
-                Err(io::Error::last_os_error())
-            } else {
-                Ok(wd)
-            }
+            os::inotify_add(fd.as_fd(), &path, events)
         };
         let entries = libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_FROM | libc::IN_MOVED_TO;
         let dirs = libc::IN_ONLYDIR | libc::IN_DELETE_SELF | libc::IN_MOVE_SELF;
@@ -251,15 +221,7 @@ impl HomeWatch {
         let mut buffer = [0u8; 8192];
         loop {
             let mut ready = self.fd.readable().await?;
-            let n = match ready.try_io(|fd| {
-                let n =
-                    unsafe { libc::read(fd.as_raw_fd(), buffer.as_mut_ptr().cast(), buffer.len()) };
-                if n < 0 {
-                    Err(io::Error::last_os_error())
-                } else {
-                    Ok(n as usize)
-                }
-            }) {
+            let n = match ready.try_io(|fd| os::read(fd.get_ref().as_fd(), &mut buffer)) {
                 Ok(Ok(0)) => return Err(ErrorKind::UnexpectedEof.into()),
                 Ok(Ok(n)) => n,
                 Ok(Err(e)) if e.kind() != ErrorKind::Interrupted => return Err(e),
@@ -269,11 +231,7 @@ impl HomeWatch {
             let mut relevant = false;
             while !bytes.is_empty() {
                 let header = std::mem::size_of::<libc::inotify_event>();
-                if bytes.len() < header {
-                    return Err(ErrorKind::InvalidData.into());
-                }
-                let ev: libc::inotify_event =
-                    unsafe { std::ptr::read_unaligned(bytes.as_ptr().cast()) };
+                let ev = os::inotify_header(bytes).ok_or(ErrorKind::InvalidData)?;
                 let end = header + ev.len as usize;
                 if end > bytes.len() {
                     return Err(ErrorKind::InvalidData.into());
@@ -310,11 +268,7 @@ impl HomeWatch {
 }
 
 async fn receive_looks(looks: watch::Sender<u64>) -> io::Result<()> {
-    let fd = unsafe { libc::fcntl(libc::STDIN_FILENO, libc::F_DUPFD_CLOEXEC, 0) };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let file = File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    let file = os::duplicate_stdin()?;
     let mut input = tokio::fs::File::from_std(file);
     let mut buf = [0u8; 256];
     loop {
@@ -357,7 +311,7 @@ async fn observe(home: &Path, uid: libc::uid_t, mut looks: watch::Receiver<u64>)
 pub(crate) fn cli() -> i32 {
     let result = (|| -> io::Result<()> {
         let (uid, home) = account()?;
-        if unsafe { libc::geteuid() } != uid {
+        if effective_uid() != uid {
             return Err(io::Error::new(ErrorKind::PermissionDenied, "wrong account"));
         }
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -405,12 +359,7 @@ impl Sense {
         if let Some(pipe) = &state.input {
             // Tokio registers this pipe nonblocking. A full pipe already has
             // queued looks; never stall the solver, or fork to make the ask.
-            loop {
-                let n = unsafe { libc::write(pipe.as_raw_fd(), b"\n".as_ptr().cast(), 1) };
-                if n >= 0 || io::Error::last_os_error().kind() != ErrorKind::Interrupted {
-                    break;
-                }
-            }
+            os::queue_look(pipe.as_fd());
         }
     }
 
@@ -445,7 +394,7 @@ impl Drop for Attached<'_> {
 
 fn child_command() -> Result<Command, String> {
     let (uid, _) = account().map_err(|e| e.to_string())?;
-    let euid = unsafe { libc::geteuid() };
+    let euid = effective_uid();
     let mut command = if euid == 0 {
         let mut command = Command::new("runuser");
         command
@@ -488,7 +437,7 @@ async fn listen(
             tokio::select! {
                 biased;
                 changed = config.changed() => {
-                    if changed.is_err() || !super::super::solver::watched_hermes()? {
+                    if changed.is_err() || !super::super::solver_domain::watched_hermes().map_err(String::from)? {
                         return Ok(());
                     }
                     continue;
@@ -521,7 +470,7 @@ pub(super) async fn watch(wake: Wake, sense: Arc<Sense>, mut config: watch::Rece
     let mut retry_at = None;
     loop {
         config.borrow_and_update();
-        match super::super::solver::watched_hermes() {
+        match super::super::solver_domain::watched_hermes() {
             Ok(true) => {}
             other => {
                 if let Err(e) = other {

@@ -4,7 +4,10 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
+#[path = "schedule/conductor.rs"]
 mod conductor;
+
+use super::Pid2Error;
 
 const SCHEMA: &str = "caduceus.pid2.schedule.v1";
 const UPDATE_NOW_BAND: &str =
@@ -16,10 +19,10 @@ pub(crate) enum ApplianceUpdateRequest {
     Coalesced,
 }
 
-pub(crate) fn request_appliance_update() -> Result<ApplianceUpdateRequest, String> {
+pub(crate) fn request_appliance_update() -> Result<ApplianceUpdateRequest, Pid2Error> {
     use crate::shared::harmonia::{live_harmonia_engine_pid, EngineLockObservation};
     if matches!(
-        live_harmonia_engine_pid().map_err(str::to_owned)?,
+        live_harmonia_engine_pid().map_err(Pid2Error::runtime)?,
         EngineLockObservation::Live(_)
     ) {
         return Ok(ApplianceUpdateRequest::Coalesced);
@@ -27,11 +30,11 @@ pub(crate) fn request_appliance_update() -> Result<ApplianceUpdateRequest, Strin
     let mut db = super::initialized_db()?;
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let active: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND state IN ('Waiting','Queued','Running'))",
         [APPLIANCE_UPDATE_SCHEDULE], |row| row.get(0),
-    ).map_err(|e| e.to_string())?;
+    ).map_err(Pid2Error::from)?;
     if active {
         return Ok(ApplianceUpdateRequest::Coalesced);
     }
@@ -42,7 +45,7 @@ pub(crate) fn request_appliance_update() -> Result<ApplianceUpdateRequest, Strin
             "job":{"band":UPDATE_NOW_BAND,"action":"update-now","max_seconds":21600}}}).to_string();
     tx.execute("INSERT OR IGNORE INTO pid2_schedules(schedule_id,enabled,envelope,frequency,time,weekday,band,action,max_seconds,registered_at,updated_at,last_fired_slot)
         VALUES(?1,1,?2,'','',NULL,?3,'update-now',21600,?4,?4,NULL)",
-        params![APPLIANCE_UPDATE_SCHEDULE,envelope.as_bytes(),UPDATE_NOW_BAND,now]).map_err(|e| e.to_string())?;
+        params![APPLIANCE_UPDATE_SCHEDULE,envelope.as_bytes(),UPDATE_NOW_BAND,now]).map_err(Pid2Error::from)?;
     let suitable: bool = tx
         .query_row(
             "SELECT enabled=1 AND frequency='' AND time='' AND weekday IS NULL
@@ -57,9 +60,9 @@ pub(crate) fn request_appliance_update() -> Result<ApplianceUpdateRequest, Strin
             params![APPLIANCE_UPDATE_SCHEDULE, UPDATE_NOW_BAND],
             |row| row.get(0),
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     if !suitable {
-        return Err("pid2-appliance-update-schedule-conflict".into());
+        return Err(Pid2Error::hold("pid2-appliance-update-schedule-conflict"));
     }
     let fire = uuid::Uuid::new_v4().simple().to_string();
     let order: i64 = tx
@@ -68,14 +71,14 @@ pub(crate) fn request_appliance_update() -> Result<ApplianceUpdateRequest, Strin
             [],
             |row| row.get(0),
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     tx.execute("INSERT INTO pid2_fires(schedule_id,fire_id,trigger,state,queued_at,queue_order,reheld)
         VALUES(?1,?2,'owner','Queued',?3,?4,0)
         ON CONFLICT(schedule_id) DO UPDATE SET fire_id=excluded.fire_id,trigger=excluded.trigger,state=excluded.state,
         queued_at=excluded.queued_at,started_at=NULL,finished_at=NULL,duration_ms=NULL,first_missing_signal=NULL,
         rsync_exit_code=NULL,final_file_count=NULL,final_total_bytes=NULL,slot=NULL,queue_order=excluded.queue_order,reheld=0",
-        params![APPLIANCE_UPDATE_SCHEDULE,fire,now,order]).map_err(|e| e.to_string())?;
-    tx.commit().map_err(|e| e.to_string())?;
+        params![APPLIANCE_UPDATE_SCHEDULE,fire,now,order]).map_err(Pid2Error::from)?;
+    tx.commit().map_err(Pid2Error::from)?;
     drop(db);
     if let Err(error) = super::events::notify_schedule() {
         eprintln!("pid2-schedule-wake-after-queue: {error}");
@@ -102,10 +105,10 @@ struct Calendar {
     weekday: Option<String>,
 }
 
-fn calendar(value: &Value) -> Result<Calendar, String> {
+fn calendar(value: &Value) -> Result<Calendar, Pid2Error> {
     let frequency = value.get("frequency").and_then(Value::as_str).unwrap_or("");
     if frequency != "daily" && frequency != "weekly" {
-        return Err("pid2-schedule-frequency-unusable".into());
+        return Err(Pid2Error::hold("pid2-schedule-frequency-unusable"));
     }
     let time = value
         .get("time")
@@ -113,7 +116,7 @@ fn calendar(value: &Value) -> Result<Calendar, String> {
         .and_then(Value::as_str)
         .unwrap_or("");
     if time.len() != 5 || NaiveTime::parse_from_str(time, "%H:%M").is_err() {
-        return Err("pid2-schedule-time-unusable".into());
+        return Err(Pid2Error::hold("pid2-schedule-time-unusable"));
     }
     let weekday = value
         .get("weekday")
@@ -125,7 +128,7 @@ fn calendar(value: &Value) -> Result<Calendar, String> {
             .as_deref()
             .is_some_and(|v| ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].contains(&v))
     {
-        return Err("pid2-schedule-weekday-unusable".into());
+        return Err(Pid2Error::hold("pid2-schedule-weekday-unusable"));
     }
     Ok(Calendar {
         frequency: frequency.into(),
@@ -205,7 +208,7 @@ fn fire_json(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
 // One abstract datagram address per fire. The waiter binds before queueing;
 // the worker signals only after its terminal transaction commits. The kernel
 // removes the address when the waiter exits, without touching the fire.
-fn fire_address(fire: &str) -> Result<std::os::unix::net::SocketAddr, String> {
+fn fire_address(fire: &str) -> Result<std::os::unix::net::SocketAddr, Pid2Error> {
     use std::{
         hash::{Hash, Hasher},
         os::linux::net::SocketAddrExt,
@@ -216,10 +219,10 @@ fn fire_address(fire: &str) -> Result<std::os::unix::net::SocketAddr, String> {
         "caduceus-fire-{:016x}-{fire}",
         hash.finish()
     ))
-    .map_err(|e| e.to_string())
+    .map_err(Pid2Error::from)
 }
-fn fire_row(db: &rusqlite::Connection, id: &str, fire: &str) -> Result<Option<Value>, String> {
-    db.query_row("SELECT fire_id,trigger,state,queued_at,started_at,finished_at,duration_ms,first_missing_signal,rsync_exit_code,final_file_count,final_total_bytes FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2",params![id,fire],fire_json).optional().map_err(|e|e.to_string())
+fn fire_row(db: &rusqlite::Connection, id: &str, fire: &str) -> Result<Option<Value>, Pid2Error> {
+    db.query_row("SELECT fire_id,trigger,state,queued_at,started_at,finished_at,duration_ms,first_missing_signal,rsync_exit_code,final_file_count,final_total_bytes FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2",params![id,fire],fire_json).optional().map_err(Pid2Error::from)
 }
 fn signal_fire(fire: &str, row: &Value) {
     if let (Ok(address), Ok(socket)) = (
@@ -235,7 +238,7 @@ fn disarm_after_terminal(
     tx: &rusqlite::Transaction<'_>,
     id: &str,
     changed: usize,
-) -> Result<bool, String> {
+) -> Result<bool, Pid2Error> {
     if changed != 0 && id == super::STILLNESS_SCHEDULE {
         super::disable_idle_stillness(tx)
     } else {
@@ -254,30 +257,30 @@ fn commit_terminal(
     id: &str,
     fire: &str,
     changed: usize,
-) -> Result<bool, String> {
+) -> Result<bool, Pid2Error> {
     let disarmed = disarm_after_terminal(&tx, id, changed)?;
     let row = if changed != 0 {
         fire_row(&tx, id, fire)?
     } else {
         None
     };
-    tx.commit().map_err(|e| e.to_string())?;
+    tx.commit().map_err(Pid2Error::from)?;
     if let Some(row) = row {
         signal_fire(fire, &row);
     }
     Ok(disarmed)
 }
-pub(super) fn wake_interrupted() -> Result<(), String> {
+pub(super) fn wake_interrupted() -> Result<(), Pid2Error> {
     let Some(db) = super::read_db()? else {
         return Ok(());
     };
     if !super::table_exists(&db, "pid2_fires")? {
         return Ok(());
     }
-    let mut q=db.prepare("SELECT fire_id,trigger,state,queued_at,started_at,finished_at,duration_ms,first_missing_signal,rsync_exit_code,final_file_count,final_total_bytes FROM pid2_fires WHERE state='Interrupted'").map_err(|e|e.to_string())?;
-    let rows = q.query_map([], fire_json).map_err(|e| e.to_string())?;
+    let mut q=db.prepare("SELECT fire_id,trigger,state,queued_at,started_at,finished_at,duration_ms,first_missing_signal,rsync_exit_code,final_file_count,final_total_bytes FROM pid2_fires WHERE state='Interrupted'").map_err(Pid2Error::from)?;
+    let rows = q.query_map([], fire_json).map_err(Pid2Error::from)?;
     for row in rows {
-        let row = row.map_err(|e| e.to_string())?;
+        let row = row.map_err(Pid2Error::from)?;
         if let Some(fire) = row["fire_id"].as_str() {
             signal_fire(fire, &row);
         }
@@ -285,7 +288,7 @@ pub(super) fn wake_interrupted() -> Result<(), String> {
     Ok(())
 }
 
-pub fn status(id: &str) -> Result<Value, String> {
+pub fn status(id: &str) -> Result<Value, Pid2Error> {
     let Some(db) = super::read_db()? else {
         return Ok(json!({"schedule":null,"next_fire":null,"last_fire":null,"baseline":null}));
     };
@@ -294,7 +297,7 @@ pub fn status(id: &str) -> Result<Value, String> {
     }
     let row:Option<(bool,Vec<u8>,String,String,Option<String>,String,String,i64,i64,i64,Option<i64>)>=db.query_row(
         "SELECT enabled,envelope,frequency,time,weekday,band,action,max_seconds,registered_at,updated_at,last_fired_slot FROM pid2_schedules WHERE schedule_id=?1",[id],
-        |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?,r.get(8)?,r.get(9)?,r.get(10)?))).optional().map_err(|e|e.to_string())?;
+        |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?,r.get(8)?,r.get(9)?,r.get(10)?))).optional().map_err(Pid2Error::from)?;
     let Some((
         enabled,
         raw,
@@ -312,7 +315,7 @@ pub fn status(id: &str) -> Result<Value, String> {
         return Ok(json!({"schedule":null,"next_fire":null,"last_fire":null,"baseline":null}));
     };
     let (envelope, raw_envelope) =
-        super::declared::echo_for(&raw, super::declared::schedule_seat(SCHEMA)?)?;
+        super::declared::echo_for(&raw, super::declared::schedule_seat(SCHEMA).map_err(Pid2Error::runtime)?).map_err(Pid2Error::storage)?;
     let cal = if frequency.is_empty() {
         None
     } else {
@@ -331,18 +334,18 @@ pub fn status(id: &str) -> Result<Value, String> {
         None
     };
     let fire = if super::table_exists(&db, "pid2_fires")? {
-        db.query_row("SELECT fire_id,trigger,state,queued_at,started_at,finished_at,duration_ms,first_missing_signal,rsync_exit_code,final_file_count,final_total_bytes FROM pid2_fires WHERE schedule_id=?1",[id],fire_json).optional().map_err(|e|e.to_string())?
+        db.query_row("SELECT fire_id,trigger,state,queued_at,started_at,finished_at,duration_ms,first_missing_signal,rsync_exit_code,final_file_count,final_total_bytes FROM pid2_fires WHERE schedule_id=?1",[id],fire_json).optional().map_err(Pid2Error::from)?
     } else {
         None
     };
     let baseline = if band == "storage/backup/mirror/pull" {
         if super::table_exists(&db, "mirror_pull_baselines")? {
-            db.query_row("SELECT file_count,total_bytes,written_at FROM mirror_pull_baselines WHERE schedule_id=?1",[id],|r|Ok(json!({"fileCount":r.get::<_,i64>(0)?,"totalBytes":r.get::<_,i64>(1)?,"updated_at":r.get::<_,i64>(2)?,"fire_id":null}))).optional().map_err(|e|e.to_string())?
+            db.query_row("SELECT file_count,total_bytes,written_at FROM mirror_pull_baselines WHERE schedule_id=?1",[id],|r|Ok(json!({"fileCount":r.get::<_,i64>(0)?,"totalBytes":r.get::<_,i64>(1)?,"updated_at":r.get::<_,i64>(2)?,"fire_id":null}))).optional().map_err(Pid2Error::from)?
         } else {
             None
         }
     } else if super::table_exists(&db, "pid2_sync_baselines")? {
-        db.query_row("SELECT file_count,total_bytes,updated_at,fire_id FROM pid2_sync_baselines WHERE schedule_id=?1",[id],|r|Ok(json!({"fileCount":r.get::<_,i64>(0)?,"totalBytes":r.get::<_,i64>(1)?,"updated_at":r.get::<_,i64>(2)?,"fire_id":r.get::<_,String>(3)?}))).optional().map_err(|e|e.to_string())?
+        db.query_row("SELECT file_count,total_bytes,updated_at,fire_id FROM pid2_sync_baselines WHERE schedule_id=?1",[id],|r|Ok(json!({"fileCount":r.get::<_,i64>(0)?,"totalBytes":r.get::<_,i64>(1)?,"updated_at":r.get::<_,i64>(2)?,"fire_id":r.get::<_,String>(3)?}))).optional().map_err(Pid2Error::from)?
     } else {
         None
     };
@@ -350,7 +353,7 @@ pub fn status(id: &str) -> Result<Value, String> {
         json!({"schedule":{"schedule_id":id,"enabled":enabled,"calendar":cal.as_ref().map(|_|json!({"frequency":frequency,"time":time,"weekday":weekday})),"frequency":cal.as_ref().map(|_|frequency),"time":cal.as_ref().map(|_|time),"weekday":weekday,"band":band,"action":action,"max_seconds":max_seconds,"registered_at":registered_at,"updated_at":updated_at,"last_fired_slot":last_fired_slot,"envelope":envelope,"raw_envelope":raw_envelope},"next_fire":next,"last_fire":fire,"baseline":baseline}),
     )
 }
-pub fn list() -> Result<Value, String> {
+pub fn list() -> Result<Value, Pid2Error> {
     let Some(db) = super::read_db()? else {
         return Ok(json!({"schedules":[]}));
     };
@@ -359,12 +362,12 @@ pub fn list() -> Result<Value, String> {
     }
     let mut q = db
         .prepare("SELECT schedule_id FROM pid2_schedules ORDER BY schedule_id")
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let ids = q
         .query_map([], |r| r.get::<_, String>(0))
-        .map_err(|e| e.to_string())?
+        .map_err(Pid2Error::from)?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     drop(q);
     drop(db);
     let rows = ids
@@ -374,35 +377,35 @@ pub fn list() -> Result<Value, String> {
     Ok(json!({"schedules":rows}))
 }
 
-pub fn register(raw: &[u8]) -> Result<Value, String> {
+pub fn register(raw: &[u8]) -> Result<Value, Pid2Error> {
     let mut envelope: Value =
-        serde_json::from_slice(raw).map_err(|e| format!("pid2-schedule-json-invalid: {e}"))?;
+        serde_json::from_slice(raw).map_err(|e| Pid2Error::hold(format!("pid2-schedule-json-invalid: {e}")))?;
     clear_pause(&mut envelope);
     if envelope.get("schema").and_then(Value::as_str) != Some(SCHEMA) {
-        return Err("pid2-schedule-schema-desync".into());
+        return Err(Pid2Error::hold("pid2-schedule-schema-desync"));
     }
-    let seat = super::declared::schedule_seat(SCHEMA)?;
+    let seat = super::declared::schedule_seat(SCHEMA).map_err(Pid2Error::runtime)?;
     for key in seat
         .get("required")
         .and_then(Value::as_array)
-        .ok_or("pid2-schedule-schema-kernel-missing")?
+        .ok_or_else(|| Pid2Error::hold("pid2-schedule-schema-kernel-missing"))?
     {
-        let name = key.as_str().ok_or("pid2-schedule-schema-kernel-invalid")?;
+        let name = key.as_str().ok_or_else(|| Pid2Error::hold("pid2-schedule-schema-kernel-invalid"))?;
         if envelope
             .get(name)
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty())
             .is_none()
         {
-            return Err(format!("pid2-schedule-kernel-unusable: {name}"));
+            return Err(Pid2Error::hold(format!("pid2-schedule-kernel-unusable: {name}")));
         }
     }
-    let spec = envelope.get("schedule").ok_or("pid2-schedule-unusable")?;
+    let spec = envelope.get("schedule").ok_or_else(|| Pid2Error::hold("pid2-schedule-unusable"))?;
     let id = spec
         .get("schedule_id")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .ok_or("pid2-schedule-id-unusable")?
+        .ok_or_else(|| Pid2Error::hold("pid2-schedule-id-unusable"))?
         .to_owned();
     let enabled = enabled_value(spec.get("enabled"));
     // Empty frequency/time are an internal marker, compatible with existing
@@ -416,20 +419,20 @@ pub fn register(raw: &[u8]) -> Result<Value, String> {
         .get("band")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .ok_or("pid2-schedule-band-unusable")?
+        .ok_or_else(|| Pid2Error::hold("pid2-schedule-band-unusable"))?
         .to_owned();
     let action = job
         .get("action")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .ok_or("pid2-schedule-action-unusable")?
+        .ok_or_else(|| Pid2Error::hold("pid2-schedule-action-unusable"))?
         .to_owned();
     let max = match job.get("max_seconds") {
         None | Some(Value::Null) => 21600,
-        Some(value) => value.as_u64().ok_or("pid2-schedule-deadline-unusable")?,
+        Some(value) => value.as_u64().ok_or_else(|| Pid2Error::hold("pid2-schedule-deadline-unusable"))?,
     };
     if !(1..=86400).contains(&max) {
-        return Err("pid2-schedule-deadline-unusable".into());
+        return Err(Pid2Error::hold("pid2-schedule-deadline-unusable"));
     }
     let now = super::now();
     let slot = cal.as_ref().and_then(|cal| previous_slot(cal, now));
@@ -443,7 +446,7 @@ pub fn register(raw: &[u8]) -> Result<Value, String> {
     let mut db = super::initialized_db()?;
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let previous: Option<Vec<u8>> = tx
         .query_row(
             "SELECT envelope FROM pid2_schedules WHERE schedule_id=?1",
@@ -451,16 +454,16 @@ pub fn register(raw: &[u8]) -> Result<Value, String> {
             |r| r.get(0),
         )
         .optional()
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let prior = previous
         .as_deref()
-        .map(|raw| super::declared::stored(raw, seat))
+        .map(|raw| super::declared::stored(raw, seat).map_err(Pid2Error::storage))
         .transpose()?;
     let declared_changed = prior.as_ref().is_some_and(|prior| prior != &envelope);
     let changed=tx.execute("INSERT INTO pid2_schedules(schedule_id,enabled,envelope,frequency,time,weekday,band,action,max_seconds,registered_at,updated_at,last_fired_slot)
         VALUES(?1,COALESCE(?11,1),?2,?3,?4,?5,?6,?7,?8,?9,?9,?10)
         ON CONFLICT(schedule_id) DO UPDATE SET enabled=COALESCE(?11,pid2_schedules.enabled),envelope=excluded.envelope,frequency=excluded.frequency,time=excluded.time,weekday=excluded.weekday,band=excluded.band,action=excluded.action,max_seconds=excluded.max_seconds,updated_at=excluded.updated_at
-        WHERE ?12 OR pid2_schedules.frequency IS NOT excluded.frequency OR pid2_schedules.time IS NOT excluded.time OR pid2_schedules.weekday IS NOT excluded.weekday OR pid2_schedules.band IS NOT excluded.band OR pid2_schedules.action IS NOT excluded.action OR pid2_schedules.max_seconds IS NOT excluded.max_seconds OR (?11 IS NOT NULL AND pid2_schedules.enabled IS NOT ?11)",params![id,encoded.as_bytes(),cal.frequency,cal.time,cal.weekday,band,action,max as i64,now,slot,enabled,declared_changed]).map_err(|e|e.to_string())?;
+        WHERE ?12 OR pid2_schedules.frequency IS NOT excluded.frequency OR pid2_schedules.time IS NOT excluded.time OR pid2_schedules.weekday IS NOT excluded.weekday OR pid2_schedules.band IS NOT excluded.band OR pid2_schedules.action IS NOT excluded.action OR pid2_schedules.max_seconds IS NOT excluded.max_seconds OR (?11 IS NOT NULL AND pid2_schedules.enabled IS NOT ?11)",params![id,encoded.as_bytes(),cal.frequency,cal.time,cal.weekday,band,action,max as i64,now,slot,enabled,declared_changed]).map_err(Pid2Error::from)?;
     // Re-registering unchanged declared content may only normalize the bytes.
     if changed == 0
         && previous
@@ -471,13 +474,13 @@ pub fn register(raw: &[u8]) -> Result<Value, String> {
             "UPDATE pid2_schedules SET envelope=?2 WHERE schedule_id=?1",
             params![id, encoded.as_bytes()],
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     }
-    tx.commit().map_err(|e| e.to_string())?;
+    tx.commit().map_err(Pid2Error::from)?;
     drop(db);
     if changed != 0 {
         super::events::notify_schedule()?;
-        super::solver::deed("schedule-register", &id, "success", None);
+        super::solver_domain::deed("schedule-register", &id, "success", None);
     }
     Ok(json!({"ok":true,"readback":status(&id)?}))
 }
@@ -488,11 +491,11 @@ fn clear_pause(envelope: &mut Value) -> bool {
         .and_then(Value::as_object_mut)
         .is_some_and(|schedule| schedule.remove("paused").is_some())
 }
-pub fn set_enabled(id: &str, enabled: bool, missing_noop: bool) -> Result<Value, String> {
+pub fn set_enabled(id: &str, enabled: bool, missing_noop: bool) -> Result<Value, Pid2Error> {
     let mut db = super::initialized_db()?;
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let row: Option<(bool, Vec<u8>)> = tx
         .query_row(
             "SELECT enabled,envelope FROM pid2_schedules WHERE schedule_id=?1",
@@ -500,13 +503,13 @@ pub fn set_enabled(id: &str, enabled: bool, missing_noop: bool) -> Result<Value,
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     if row.is_none() && !missing_noop {
-        return Err("pid2-schedule-not-found".into());
+        return Err(Pid2Error::hold("pid2-schedule-not-found"));
     }
     let mut changed = 0;
     if let Some((old, raw)) = row {
-        let mut envelope: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+        let mut envelope: Value = serde_json::from_slice(&raw).map_err(|e| Pid2Error::storage(e.to_string()))?;
         let paused = clear_pause(&mut envelope);
         if old != enabled || paused {
             let encoded = if paused {
@@ -514,14 +517,14 @@ pub fn set_enabled(id: &str, enabled: bool, missing_noop: bool) -> Result<Value,
             } else {
                 raw
             };
-            changed=tx.execute("UPDATE pid2_schedules SET enabled=?2,envelope=?3,updated_at=?4 WHERE schedule_id=?1",params![id,enabled,encoded,super::now()]).map_err(|e|e.to_string())?;
+            changed=tx.execute("UPDATE pid2_schedules SET enabled=?2,envelope=?3,updated_at=?4 WHERE schedule_id=?1",params![id,enabled,encoded,super::now()]).map_err(Pid2Error::from)?;
         }
     }
-    tx.commit().map_err(|e| e.to_string())?;
+    tx.commit().map_err(Pid2Error::from)?;
     drop(db);
     if changed != 0 {
         super::events::notify_schedule()?;
-        super::solver::deed(
+        super::solver_domain::deed(
             if enabled {
                 "schedule-enable"
             } else {
@@ -534,11 +537,11 @@ pub fn set_enabled(id: &str, enabled: bool, missing_noop: bool) -> Result<Value,
     }
     Ok(json!({"ok":true,"changed":changed!=0,"readback":status(id)?}))
 }
-pub fn pause_for_swap(id: &str) -> Result<Value, String> {
+pub fn pause_for_swap(id: &str) -> Result<Value, Pid2Error> {
     let mut db = super::initialized_db()?;
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let raw: Option<Vec<u8>> = tx
         .query_row(
             "SELECT envelope FROM pid2_schedules WHERE schedule_id=?1 AND enabled=1",
@@ -546,32 +549,32 @@ pub fn pause_for_swap(id: &str) -> Result<Value, String> {
             |r| r.get(0),
         )
         .optional()
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let mut changed = 0;
     if let Some(raw) = raw {
-        let mut envelope: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+        let mut envelope: Value = serde_json::from_slice(&raw).map_err(|e| Pid2Error::storage(e.to_string()))?;
         let schedule = envelope
             .get_mut("schedule")
             .and_then(Value::as_object_mut)
-            .ok_or("pid2-schedule-unusable")?;
+            .ok_or_else(|| Pid2Error::hold("pid2-schedule-unusable"))?;
         let now = super::now();
         schedule.insert("paused".into(), json!({"reason":"drive-swap","at":now}));
-        changed=tx.execute("UPDATE pid2_schedules SET enabled=0,envelope=?2,updated_at=?3 WHERE schedule_id=?1",params![id,envelope.to_string().as_bytes(),now]).map_err(|e|e.to_string())?;
+        changed=tx.execute("UPDATE pid2_schedules SET enabled=0,envelope=?2,updated_at=?3 WHERE schedule_id=?1",params![id,envelope.to_string().as_bytes(),now]).map_err(Pid2Error::from)?;
     }
-    tx.commit().map_err(|e| e.to_string())?;
+    tx.commit().map_err(Pid2Error::from)?;
     drop(db);
     if changed != 0 {
         super::events::notify_schedule()?;
-        super::solver::deed("schedule-disable", id, "success", None);
+        super::solver_domain::deed("schedule-disable", id, "success", None);
     }
     Ok(json!({"ok":true,"changed":changed!=0,"readback":status(id)?}))
 }
-pub fn update(id: &str, patch: &Value) -> Result<Value, String> {
-    let seat = super::declared::schedule_seat(SCHEMA)?;
+pub fn update(id: &str, patch: &Value) -> Result<Value, Pid2Error> {
+    let seat = super::declared::schedule_seat(SCHEMA).map_err(Pid2Error::runtime)?;
     let mut db = super::initialized_db()?;
-    let tx = db.transaction().map_err(|e| e.to_string())?;
-    let row:Option<(Vec<u8>,String,String,Option<String>,bool)>=tx.query_row("SELECT envelope,frequency,time,weekday,enabled FROM pid2_schedules WHERE schedule_id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(|e|e.to_string())?;
-    let (raw, frequency, time, weekday, old_enabled) = row.ok_or("pid2-schedule-not-found")?;
+    let tx = db.transaction().map_err(Pid2Error::from)?;
+    let row:Option<(Vec<u8>,String,String,Option<String>,bool)>=tx.query_row("SELECT envelope,frequency,time,weekday,enabled FROM pid2_schedules WHERE schedule_id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(Pid2Error::from)?;
+    let (raw, frequency, time, weekday, old_enabled) = row.ok_or_else(|| Pid2Error::hold("pid2-schedule-not-found"))?;
     let mut input = json!({"frequency":frequency,"time":time,"weekday":weekday});
     let calendar_patch = patch
         .get("calendar")
@@ -610,20 +613,20 @@ pub fn update(id: &str, patch: &Value) -> Result<Value, String> {
             .or_else(|| calendar_patch.get("enabled")),
     )
     .unwrap_or(old_enabled);
-    let mut envelope: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+    let mut envelope: Value = serde_json::from_slice(&raw).map_err(|e| Pid2Error::storage(e.to_string()))?;
     let paused = clear_pause(&mut envelope);
     if !cal.frequency.is_empty() {
         let schedule = envelope
             .get_mut("schedule")
             .and_then(Value::as_object_mut)
-            .ok_or("pid2-schedule-unusable")?;
+            .ok_or_else(|| Pid2Error::hold("pid2-schedule-unusable"))?;
         let target = schedule.entry("calendar").or_insert_with(|| json!({}));
         if target.is_null() {
             *target = json!({});
         }
         let target = target
             .as_object_mut()
-            .ok_or("pid2-schedule-calendar-unusable")?;
+            .ok_or_else(|| Pid2Error::hold("pid2-schedule-calendar-unusable"))?;
         target.insert("frequency".into(), json!(cal.frequency));
         target.insert("time".into(), json!(cal.time));
         target.insert("weekday".into(), json!(cal.weekday));
@@ -634,10 +637,10 @@ pub fn update(id: &str, patch: &Value) -> Result<Value, String> {
     } else {
         None
     };
-    let mut changed=tx.execute("UPDATE pid2_schedules SET envelope=?2,frequency=?3,time=?4,weekday=?5,enabled=?6,updated_at=?7,last_fired_slot=CASE WHEN frequency='' AND ?3<>'' THEN ?8 ELSE last_fired_slot END WHERE schedule_id=?1 AND (frequency IS NOT ?3 OR time IS NOT ?4 OR weekday IS NOT ?5 OR enabled IS NOT ?6)",params![id,encoded.as_bytes(),cal.frequency,cal.time,cal.weekday,enabled,super::now(),first_slot]).map_err(|e|e.to_string())?;
+    let mut changed=tx.execute("UPDATE pid2_schedules SET envelope=?2,frequency=?3,time=?4,weekday=?5,enabled=?6,updated_at=?7,last_fired_slot=CASE WHEN frequency='' AND ?3<>'' THEN ?8 ELSE last_fired_slot END WHERE schedule_id=?1 AND (frequency IS NOT ?3 OR time IS NOT ?4 OR weekday IS NOT ?5 OR enabled IS NOT ?6)",params![id,encoded.as_bytes(),cal.frequency,cal.time,cal.weekday,enabled,super::now(),first_slot]).map_err(Pid2Error::from)?;
     if changed == 0 {
         // A no-op calendar patch leaves the declared values as they were.
-        let mut stored = super::declared::stored(&raw, seat)?;
+        let mut stored = super::declared::stored(&raw, seat).map_err(Pid2Error::storage)?;
         clear_pause(&mut stored);
         let stored = stored.to_string();
         if paused {
@@ -646,20 +649,20 @@ pub fn update(id: &str, patch: &Value) -> Result<Value, String> {
                     "UPDATE pid2_schedules SET envelope=?2,updated_at=?3 WHERE schedule_id=?1",
                     params![id, stored.as_bytes(), super::now()],
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(Pid2Error::from)?;
         } else if raw != stored.as_bytes() {
             tx.execute(
                 "UPDATE pid2_schedules SET envelope=?2 WHERE schedule_id=?1",
                 params![id, stored.as_bytes()],
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         }
     }
-    tx.commit().map_err(|e| e.to_string())?;
+    tx.commit().map_err(Pid2Error::from)?;
     drop(db);
     if changed != 0 {
         super::events::notify_schedule()?;
-        super::solver::deed("schedule-update", id, "success", None);
+        super::solver_domain::deed("schedule-update", id, "success", None);
     }
     Ok(json!({"ok":true,"readback":status(id)?}))
 }
@@ -688,7 +691,7 @@ fn needs(env: &Value) -> impl Iterator<Item = Option<(&str, &str)>> {
         })
 }
 
-fn readiness(tx: &rusqlite::Transaction<'_>, env: &Value) -> Result<Readiness, String> {
+fn readiness(tx: &rusqlite::Transaction<'_>, env: &Value) -> Result<Readiness, Pid2Error> {
     let wait = waits_for_needs(env);
     let mut waiting = false;
     for need in needs(env) {
@@ -701,11 +704,11 @@ fn readiness(tx: &rusqlite::Transaction<'_>, env: &Value) -> Result<Readiness, S
                 [routine],
                 |r| r.get(0),
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
         if held && !wait {
             return Ok(Readiness::Refused("pid2-routine-held".into()));
         }
-        let done:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Done')",params![routine,line],|r|r.get(0)).map_err(|e|e.to_string())?;
+        let done:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Done')",params![routine,line],|r|r.get(0)).map_err(Pid2Error::from)?;
         if wait {
             // A declared line need not have a runtime row yet. An absent
             // declaration, unlike an unwalked line, cannot ever wake a fire.
@@ -718,7 +721,7 @@ fn readiness(tx: &rusqlite::Transaction<'_>, env: &Value) -> Result<Readiness, S
                     params![routine, line],
                     |r| r.get(0),
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(Pid2Error::from)?;
             if declared {
                 waiting |= held || !done;
                 continue;
@@ -743,24 +746,24 @@ const WAITING_ROWS: &str = "SELECT f.schedule_id,f.fire_id,s.envelope FROM pid2_
     JOIN pid2_schedules s USING(schedule_id) WHERE f.state='Waiting'
     ORDER BY f.queued_at,f.queue_order,f.rowid";
 
-fn waiting_rows(db: &rusqlite::Connection) -> Result<Vec<(String, String, Vec<u8>)>, String> {
-    let mut query = db.prepare(WAITING_ROWS).map_err(|e| e.to_string())?;
+fn waiting_rows(db: &rusqlite::Connection) -> Result<Vec<(String, String, Vec<u8>)>, Pid2Error> {
+    let mut query = db.prepare(WAITING_ROWS).map_err(Pid2Error::from)?;
     let rows = query
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-        .map_err(|e| e.to_string())?
+        .map_err(Pid2Error::from)?
         .collect::<Result<_, _>>()
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     Ok(rows)
 }
 
-pub(super) fn waiting_lines() -> Result<Vec<super::events::DirtyKey>, String> {
+pub(super) fn waiting_lines() -> Result<Vec<super::events::DirtyKey>, Pid2Error> {
     use super::events::DirtyKey;
     let Some(db) = super::read_db()? else {
         return Ok(Vec::new());
     };
     let mut lines = std::collections::HashSet::new();
     for (_, _, raw) in waiting_rows(&db)? {
-        let env: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+        let env: Value = serde_json::from_slice(&raw).map_err(|e| Pid2Error::storage(e.to_string()))?;
         lines.extend(
             needs(&env)
                 .flatten()
@@ -776,7 +779,7 @@ pub(super) fn awaits_done(
     db: &rusqlite::Connection,
     routine: &str,
     line: &str,
-) -> Result<bool, String> {
+) -> Result<bool, Pid2Error> {
     db.query_row(
         "SELECT EXISTS(SELECT 1 FROM pid2_fires f JOIN pid2_schedules s USING(schedule_id),
           json_each(CAST(s.envelope AS TEXT), '$.schedule.needs') AS need
@@ -785,21 +788,21 @@ pub(super) fn awaits_done(
           json_extract(CAST(s.envelope AS TEXT), need.fullkey || '.line')=?2)
           AND NOT EXISTS(SELECT 1 FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Done')",
         params![routine, line], |r| r.get(0),
-    ).map_err(|e| e.to_string())
+    ).map_err(Pid2Error::from)
 }
 
 // Read the existing rows, not the world. A promotion joins the tail of the
 // Queued FIFO. Refusals can occur if a registration changed while waiting.
-pub(super) fn recheck_waiting() -> Result<bool, String> {
-    let mut db = crate::stats::open_db()?
+pub(super) fn recheck_waiting() -> Result<bool, Pid2Error> {
+    let mut db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
-        .map_err(|_| "pid2-database-lock-poisoned")?;
-    let tx = db.transaction().map_err(|e| e.to_string())?;
+        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+    let tx = db.transaction().map_err(Pid2Error::from)?;
     let mut still_waiting = false;
     let mut disarmed = false;
     let mut transitions = Vec::new();
     for (id, fire, raw) in waiting_rows(&tx)? {
-        let env: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+        let env: Value = serde_json::from_slice(&raw).map_err(|e| Pid2Error::storage(e.to_string()))?;
         let signal = match readiness(&tx, &env)? {
             Readiness::Waiting => {
                 still_waiting = true;
@@ -816,7 +819,7 @@ pub(super) fn recheck_waiting() -> Result<bool, String> {
                         WHERE schedule_id=?1 AND fire_id=?2 AND state='Waiting'",
                     params![id, fire, now, signal],
                 )
-                .map_err(|e| e.to_string())?;
+                .map_err(Pid2Error::from)?;
             advance_slot(&tx, &id, &fire)?;
             disarmed |= disarm_after_terminal(&tx, &id, changed)?;
             fire_row(&tx, &id, &fire)?
@@ -827,12 +830,12 @@ pub(super) fn recheck_waiting() -> Result<bool, String> {
                         WHERE schedule_id=?1 AND fire_id=?2 AND state='Waiting'",
                 params![id, fire, now],
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
             None
         };
         transitions.push((id, fire, signal, row));
     }
-    tx.commit().map_err(|e| e.to_string())?;
+    tx.commit().map_err(Pid2Error::from)?;
     drop(db);
     notify_stillness_disabled(disarmed);
     for (id, fire, signal, row) in transitions {
@@ -853,11 +856,11 @@ pub(super) fn recheck_waiting() -> Result<bool, String> {
     }
     Ok(still_waiting)
 }
-fn advance_slot(tx: &rusqlite::Transaction<'_>, id: &str, fire: &str) -> Result<(), String> {
-    tx.execute("UPDATE pid2_schedules SET last_fired_slot=CASE WHEN last_fired_slot IS NULL OR last_fired_slot<(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN (SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) ELSE last_fired_slot END,retry_slot=CASE WHEN retry_slot=(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN NULL ELSE retry_slot END,retry_queued_at=CASE WHEN retry_slot=(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN NULL ELSE retry_queued_at END,retry_order=CASE WHEN retry_slot=(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN NULL ELSE retry_order END WHERE schedule_id=?1 AND EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2 AND slot IS NOT NULL AND (last_fired_slot IS NULL OR slot>last_fired_slot OR slot=retry_slot))",params![id,fire]).map_err(|e|e.to_string())?;
+fn advance_slot(tx: &rusqlite::Transaction<'_>, id: &str, fire: &str) -> Result<(), Pid2Error> {
+    tx.execute("UPDATE pid2_schedules SET last_fired_slot=CASE WHEN last_fired_slot IS NULL OR last_fired_slot<(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN (SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) ELSE last_fired_slot END,retry_slot=CASE WHEN retry_slot=(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN NULL ELSE retry_slot END,retry_queued_at=CASE WHEN retry_slot=(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN NULL ELSE retry_queued_at END,retry_order=CASE WHEN retry_slot=(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN NULL ELSE retry_order END WHERE schedule_id=?1 AND EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2 AND slot IS NOT NULL AND (last_fired_slot IS NULL OR slot>last_fired_slot OR slot=retry_slot))",params![id,fire]).map_err(Pid2Error::from)?;
     Ok(())
 }
-pub fn queue(id: &str, trigger: &str, slot: Option<i64>) -> Result<Value, String> {
+pub fn queue(id: &str, trigger: &str, slot: Option<i64>) -> Result<Value, Pid2Error> {
     let mut result = queue_with_id(
         id,
         trigger,
@@ -876,9 +879,9 @@ fn queue_with_id(
     slot: Option<i64>,
     fire_id: &str,
     waiter: bool,
-) -> Result<Value, String> {
+) -> Result<Value, Pid2Error> {
     let mut db = super::initialized_db()?;
-    let tx = db.transaction().map_err(|e| e.to_string())?;
+    let tx = db.transaction().map_err(Pid2Error::from)?;
     let (raw, enabled, max): (Vec<u8>, bool, u64) = tx
         .query_row(
             "SELECT envelope,enabled,max_seconds FROM pid2_schedules WHERE schedule_id=?1",
@@ -886,8 +889,8 @@ fn queue_with_id(
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()
-        .map_err(|e| e.to_string())?
-        .ok_or("pid2-schedule-not-found")?;
+        .map_err(Pid2Error::from)?
+        .ok_or_else(|| Pid2Error::hold("pid2-schedule-not-found"))?;
     if matches!(trigger, "round" | "road") && !enabled {
         drop(tx);
         drop(db);
@@ -898,9 +901,9 @@ fn queue_with_id(
             0,
             Some("pid2-schedule-disabled"),
         );
-        return Err("pid2-schedule-disabled".into());
+        return Err(Pid2Error::hold("pid2-schedule-disabled"));
     }
-    let active:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND state IN ('Waiting','Queued','Running'))",[id],|r|r.get(0)).map_err(|e|e.to_string())?;
+    let active:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND state IN ('Waiting','Queued','Running'))",[id],|r|r.get(0)).map_err(Pid2Error::from)?;
     if active {
         drop(tx);
         drop(db);
@@ -911,9 +914,9 @@ fn queue_with_id(
             0,
             Some("pid2-schedule-fire-running"),
         );
-        return Err("pid2-schedule-fire-running".into());
+        return Err(Pid2Error::hold("pid2-schedule-fire-running"));
     }
-    let env: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+    let env: Value = serde_json::from_slice(&raw).map_err(|e| Pid2Error::storage(e.to_string()))?;
     let (state, signal) = match readiness(&tx, &env)? {
         Readiness::Ready => ("Queued", None),
         Readiness::Waiting => ("Waiting", None),
@@ -926,20 +929,20 @@ fn queue_with_id(
             [],
             |r| r.get(0),
         )
-        .map_err(|e| e.to_string())?;
-    let changed=tx.execute("INSERT INTO pid2_fires(schedule_id,fire_id,trigger,state,queued_at,finished_at,first_missing_signal,slot,queue_order,reheld) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,0) ON CONFLICT(schedule_id) DO UPDATE SET fire_id=excluded.fire_id,trigger=excluded.trigger,state=excluded.state,queued_at=excluded.queued_at,started_at=NULL,finished_at=excluded.finished_at,duration_ms=NULL,first_missing_signal=excluded.first_missing_signal,rsync_exit_code=NULL,final_file_count=NULL,final_total_bytes=NULL,slot=excluded.slot,queue_order=excluded.queue_order,reheld=0",params![id,fire_id,trigger,state,now,if signal.is_some(){Some(now)}else{None},signal,slot,order]).map_err(|e|e.to_string())?;
+        .map_err(Pid2Error::from)?;
+    let changed=tx.execute("INSERT INTO pid2_fires(schedule_id,fire_id,trigger,state,queued_at,finished_at,first_missing_signal,slot,queue_order,reheld) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,0) ON CONFLICT(schedule_id) DO UPDATE SET fire_id=excluded.fire_id,trigger=excluded.trigger,state=excluded.state,queued_at=excluded.queued_at,started_at=NULL,finished_at=excluded.finished_at,duration_ms=NULL,first_missing_signal=excluded.first_missing_signal,rsync_exit_code=NULL,final_file_count=NULL,final_total_bytes=NULL,slot=excluded.slot,queue_order=excluded.queue_order,reheld=0",params![id,fire_id,trigger,state,now,if signal.is_some(){Some(now)}else{None},signal,slot,order]).map_err(Pid2Error::from)?;
     let disarmed = if signal.is_some() {
         advance_slot(&tx, id, &fire_id)?;
         disarm_after_terminal(&tx, id, changed)?
     } else {
         false
     };
-    tx.commit().map_err(|e| e.to_string())?;
+    tx.commit().map_err(Pid2Error::from)?;
     drop(db);
     notify_stillness_disabled(disarmed);
     if let Some(signal) = signal {
         fire_deed(id, &fire_id, "Refused", 0, Some(&signal));
-        return Err(signal);
+        return Err(Pid2Error::hold(signal));
     }
     if state == "Waiting" {
         fire_deed(id, fire_id, "Waiting", 0, None);
@@ -956,14 +959,14 @@ fn queue_with_id(
 }
 
 /// Return the next clock delay and queue any missed slots. No periodic polling.
-pub fn clock(catchup: bool) -> Result<Duration, String> {
+pub fn clock(catchup: bool) -> Result<Duration, Pid2Error> {
     let Some(db) = super::read_db()? else {
         return Ok(Duration::from_secs(86400 * 365));
     };
     if !super::table_exists(&db, "pid2_schedules")? {
         return Ok(Duration::from_secs(86400 * 365));
     }
-    let mut q=db.prepare("SELECT schedule_id,frequency,time,weekday,last_fired_slot,retry_slot,interrupted_slot FROM pid2_schedules WHERE enabled=1 ORDER BY retry_queued_at IS NULL,retry_queued_at,retry_order,schedule_id").map_err(|e|e.to_string())?;
+    let mut q=db.prepare("SELECT schedule_id,frequency,time,weekday,last_fired_slot,retry_slot,interrupted_slot FROM pid2_schedules WHERE enabled=1 ORDER BY retry_queued_at IS NULL,retry_queued_at,retry_order,schedule_id").map_err(Pid2Error::from)?;
     let rows = q
         .query_map([], |r| {
             Ok((
@@ -976,9 +979,9 @@ pub fn clock(catchup: bool) -> Result<Duration, String> {
                 r.get::<_, Option<i64>>(6)?,
             ))
         })
-        .map_err(|e| e.to_string())?
+        .map_err(Pid2Error::from)?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     drop(q);
     drop(db);
     let now = super::now();
@@ -999,10 +1002,10 @@ pub fn clock(catchup: bool) -> Result<Duration, String> {
             .or_else(current)
         {
             let already_held = {
-                let db = crate::stats::open_db()?
+                let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                     .lock()
-                    .map_err(|_| "pid2-database-lock-poisoned")?;
-                db.query_row("SELECT EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND (state IN ('Waiting','Queued','Running') OR (state='Interrupted' AND slot=?2)))",params![id,slot],|r|r.get::<_,bool>(0)).map_err(|e|e.to_string())?
+                    .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+                db.query_row("SELECT EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND (state IN ('Waiting','Queued','Running') OR (state='Interrupted' AND slot=?2)))",params![id,slot],|r|r.get::<_,bool>(0)).map_err(Pid2Error::from)?
             };
             if !already_held {
                 let _ = queue(
@@ -1027,42 +1030,42 @@ pub fn clock(catchup: bool) -> Result<Duration, String> {
     ))
 }
 
-pub fn queued() -> Result<Vec<String>, String> {
+pub fn queued() -> Result<Vec<String>, Pid2Error> {
     let Some(db) = super::read_db()? else {
         return Ok(vec![]);
     };
     if !super::table_exists(&db, "pid2_fires")? {
         return Ok(vec![]);
     }
-    let mut q=db.prepare("SELECT schedule_id FROM pid2_fires WHERE state='Queued' ORDER BY queued_at, queue_order, rowid").map_err(|e|e.to_string())?;
+    let mut q=db.prepare("SELECT schedule_id FROM pid2_fires WHERE state='Queued' ORDER BY queued_at, queue_order, rowid").map_err(Pid2Error::from)?;
     let rows = q
         .query_map([], |r| r.get(0))
-        .map_err(|e| e.to_string())?
+        .map_err(Pid2Error::from)?
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     Ok(rows)
 }
 
-pub fn mark_running_reheld(id: &str) -> Result<bool, String> {
-    let db = crate::stats::open_db()?
+pub fn mark_running_reheld(id: &str) -> Result<bool, Pid2Error> {
+    let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
-        .map_err(|_| "pid2-database-lock-poisoned")?;
+        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
     db.execute(
         "UPDATE pid2_fires SET reheld=1 WHERE schedule_id=?1 AND state='Running'",
         [id],
     )
     .map(|changed| changed != 0)
-    .map_err(|e| e.to_string())
+    .map_err(Pid2Error::from)
 }
 
-fn return_to_waiting(tx: &rusqlite::Transaction<'_>, id: &str, fire: &str) -> Result<bool, String> {
+fn return_to_waiting(tx: &rusqlite::Transaction<'_>, id: &str, fire: &str) -> Result<bool, Pid2Error> {
     tx.execute(
         "UPDATE pid2_fires SET state='Waiting',started_at=NULL,reheld=0
                 WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",
         params![id, fire],
     )
     .map(|changed| changed != 0)
-    .map_err(|e| e.to_string())
+    .map_err(Pid2Error::from)
 }
 
 enum UpdateStep<'a> {
@@ -1078,17 +1081,17 @@ fn settle_update_step(
     fire: &str,
     started: Instant,
     step: UpdateStep<'_>,
-) -> Result<Option<bool>, String> {
-    let mut db = crate::stats::open_db()?
+) -> Result<Option<bool>, Pid2Error> {
+    let mut db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
-        .map_err(|_| "pid2-database-lock-poisoned")?;
+        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
+        .map_err(Pid2Error::from)?;
     let reheld: Option<i64> = tx.query_row(
         "SELECT COALESCE(reheld,0) FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",
         params![id, fire], |r| r.get(0),
-    ).optional().map_err(|e| e.to_string())?;
+    ).optional().map_err(Pid2Error::from)?;
     let Some(reheld) = reheld else {
         return Ok(Some(false));
     };
@@ -1096,7 +1099,7 @@ fn settle_update_step(
         UpdateStep::BeforePress(env) => match readiness(&tx, env)? {
             Readiness::Refused(signal) => ("Refused", Some(signal)),
             Readiness::Ready if reheld == 0 => {
-                tx.commit().map_err(|e| e.to_string())?;
+                tx.commit().map_err(Pid2Error::from)?;
                 return Ok(None);
             }
             Readiness::Ready | Readiness::Waiting => ("Waiting", None),
@@ -1108,14 +1111,14 @@ fn settle_update_step(
     let elapsed = started.elapsed().as_millis().min(i64::MAX as u128) as i64;
     let (changed, disarmed) = if state == "Waiting" {
         let changed = return_to_waiting(&tx, id, fire)?;
-        tx.commit().map_err(|e| e.to_string())?;
+        tx.commit().map_err(Pid2Error::from)?;
         (changed, false)
     } else {
         let changed = tx.execute(
             "UPDATE pid2_fires SET state=?3,finished_at=?4,duration_ms=?5,first_missing_signal=?6
              WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",
             params![id, fire, state, super::now(), elapsed, signal],
-        ).map_err(|e| e.to_string())?;
+        ).map_err(Pid2Error::from)?;
         if changed != 0 {
             advance_slot(&tx, id, fire)?;
         }
@@ -1136,7 +1139,7 @@ fn execute_update_now(
     env: &Value,
     started: Instant,
     deadline: Instant,
-) -> Result<bool, String> {
+) -> Result<bool, Pid2Error> {
     use crate::shared::harmonia::{self, UpdateWait, UPDATE_WAIT_TIMED_OUT};
 
     let transition = loop {
@@ -1171,7 +1174,7 @@ fn execute_update_now(
         }
         let signal = receipt["firstMissingSignal"]
             .as_str()
-            .ok_or("pid2-schedule-update-now-signal-missing")?;
+            .ok_or_else(|| Pid2Error::hold("pid2-schedule-update-now-signal-missing"))?;
         if signal != "harmonia-update-busy" {
             break UpdateStep::Failed(signal.to_owned());
         }
@@ -1181,19 +1184,19 @@ fn execute_update_now(
     Ok(settle_update_step(id, fire, started, transition)?.unwrap_or(false))
 }
 
-pub fn execute(id: &str) -> Result<bool, String> {
+pub fn execute(id: &str) -> Result<bool, Pid2Error> {
     // Claim the specific queued fire before the NAS lease or any crossing.
     // Duplicate wakeups may dispatch this worker more than once.
     let (fire, envelope, band, action, max) = {
         let mut db = super::initialized_db()?;
         let tx = db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|e| e.to_string())?;
-        let row:Option<(String,Vec<u8>,String,String,i64)>=tx.query_row("SELECT f.fire_id,s.envelope,s.band,s.action,s.max_seconds FROM pid2_fires f JOIN pid2_schedules s ON s.schedule_id=f.schedule_id WHERE f.schedule_id=?1 AND f.state='Queued'",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(|e|e.to_string())?;
+            .map_err(Pid2Error::from)?;
+        let row:Option<(String,Vec<u8>,String,String,i64)>=tx.query_row("SELECT f.fire_id,s.envelope,s.band,s.action,s.max_seconds FROM pid2_fires f JOIN pid2_schedules s ON s.schedule_id=f.schedule_id WHERE f.schedule_id=?1 AND f.state='Queued'",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(Pid2Error::from)?;
         let Some((fire, raw, band, action, max)) = row else {
             return Ok(false);
         };
-        let changed=tx.execute("UPDATE pid2_fires SET state='Running',started_at=?2,reheld=0 WHERE schedule_id=?1 AND fire_id=?3 AND state='Queued' AND NOT EXISTS(SELECT 1 FROM pid2_fires WHERE state='Running') AND schedule_id=(SELECT schedule_id FROM pid2_fires WHERE state='Queued' ORDER BY queued_at,queue_order,rowid LIMIT 1)",params![id,super::now(),fire]).map_err(|e|e.to_string())?;
+        let changed=tx.execute("UPDATE pid2_fires SET state='Running',started_at=?2,reheld=0 WHERE schedule_id=?1 AND fire_id=?3 AND state='Queued' AND NOT EXISTS(SELECT 1 FROM pid2_fires WHERE state='Running') AND schedule_id=(SELECT schedule_id FROM pid2_fires WHERE state='Queued' ORDER BY queued_at,queue_order,rowid LIMIT 1)",params![id,super::now(),fire]).map_err(Pid2Error::from)?;
         if changed != 1 {
             return Ok(false);
         }
@@ -1203,7 +1206,7 @@ pub fn execute(id: &str) -> Result<bool, String> {
         if let Ok(env) = &envelope {
             if waits_for_needs(env) && matches!(readiness(&tx, env)?, Readiness::Waiting) {
                 let changed = return_to_waiting(&tx, id, &fire)?;
-                tx.commit().map_err(|e| e.to_string())?;
+                tx.commit().map_err(Pid2Error::from)?;
                 drop(db);
                 if changed {
                     fire_deed(id, &fire, "Waiting", 0, None);
@@ -1211,10 +1214,10 @@ pub fn execute(id: &str) -> Result<bool, String> {
                 return Ok(changed);
             }
         }
-        tx.commit().map_err(|e| e.to_string())?;
+        tx.commit().map_err(Pid2Error::from)?;
         (fire, envelope, band, action, max)
     };
-    let result = (|| -> Result<bool, String> {
+    let result = (|| -> Result<bool, Pid2Error> {
         // A NAS fire and a NAS role swap must never cross the staff concurrently.
         // The shared nonblocking lease is held until the crossing has ended.
         // Existing registrations keep their parent band and raw envelope.  Resolve
@@ -1229,14 +1232,14 @@ pub fn execute(id: &str) -> Result<bool, String> {
             "storage/backup/forgejo/backup-b2" | "storage/backup/forgejo/backup-b2/run"
         );
         let _nas_lease = if nas_sync {
-            match super::swap_lease() {
+            match super::swap_lease_typed() {
                 Ok(lease) => Some(lease),
-                Err(signal) if signal == "pid2-swap-busy" => {
-                    let mut db = crate::stats::open_db()?
+                Err(signal) if matches!(&signal, Pid2Error::QuietHold(reason) if reason == "pid2-swap-busy") => {
+                    let mut db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                         .lock()
-                        .map_err(|_| "pid2-database-lock-poisoned")?;
-                    let tx = db.transaction().map_err(|e| e.to_string())?;
-                    let changed=tx.execute("UPDATE pid2_fires SET state='Refused',finished_at=?3,first_missing_signal='pid2-routine-held' WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",params![id,fire,super::now()]).map_err(|e|e.to_string())?;
+                        .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+                    let tx = db.transaction().map_err(Pid2Error::from)?;
+                    let changed=tx.execute("UPDATE pid2_fires SET state='Refused',finished_at=?3,first_missing_signal='pid2-routine-held' WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",params![id,fire,super::now()]).map_err(Pid2Error::from)?;
                     if changed != 0 {
                         advance_slot(&tx, id, &fire)?;
                     }
@@ -1254,7 +1257,7 @@ pub fn execute(id: &str) -> Result<bool, String> {
             None
         };
         let started = Instant::now();
-        let envelope = envelope.map_err(|e| e.to_string())?;
+        let envelope = envelope.map_err(|e| Pid2Error::storage(e.to_string()))?;
         if band == UPDATE_NOW_BAND {
             return execute_update_now(
                 id,
@@ -1264,15 +1267,15 @@ pub fn execute(id: &str) -> Result<bool, String> {
                 started + Duration::from_secs(max as u64),
             );
         }
-        let mut db = crate::stats::open_db()?
+        let mut db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
             .lock()
-            .map_err(|_| "pid2-database-lock-poisoned")?;
-        let tx = db.transaction().map_err(|e| e.to_string())?;
+            .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+        let tx = db.transaction().map_err(Pid2Error::from)?;
         match readiness(&tx, &envelope)? {
             Readiness::Ready => {}
             Readiness::Waiting => {
                 let changed = return_to_waiting(&tx, id, &fire)?;
-                tx.commit().map_err(|e| e.to_string())?;
+                tx.commit().map_err(Pid2Error::from)?;
                 drop(db);
                 if changed {
                     fire_deed(id, &fire, "Waiting", 0, None);
@@ -1280,7 +1283,7 @@ pub fn execute(id: &str) -> Result<bool, String> {
                 return Ok(changed);
             }
             Readiness::Refused(signal) => {
-                let changed=tx.execute("UPDATE pid2_fires SET state='Refused',finished_at=?3,first_missing_signal=?4 WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",params![id,fire,super::now(),signal]).map_err(|e|e.to_string())?;
+                let changed=tx.execute("UPDATE pid2_fires SET state='Refused',finished_at=?3,first_missing_signal=?4 WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",params![id,fire,super::now(),signal.as_str()]).map_err(Pid2Error::from)?;
                 if changed != 0 {
                     advance_slot(&tx, id, &fire)?;
                 }
@@ -1301,8 +1304,8 @@ pub fn execute(id: &str) -> Result<bool, String> {
         let baseline: Option<(i64, i64)> = tx
             .query_row(baseline_query, [id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()
-            .map_err(|e| e.to_string())?;
-        tx.commit().map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
+        tx.commit().map_err(Pid2Error::from)?;
         drop(db);
         let baseline = baseline.map(|(f, b)| json!({"fileCount":f,"totalBytes":b}));
 
@@ -1333,7 +1336,7 @@ pub fn execute(id: &str) -> Result<bool, String> {
             {
                 let target = input
                     .as_object_mut()
-                    .ok_or("pid2-schedule-input-unusable")?;
+                    .ok_or_else(|| Pid2Error::hold("pid2-schedule-input-unusable"))?;
                 for (key, value) in payload {
                     if !matches!(
                         key.as_str(),
@@ -1368,7 +1371,7 @@ pub fn execute(id: &str) -> Result<bool, String> {
         };
         let skip_local = if conduct {
             let mounts = std::fs::read_to_string("/proc/self/mountinfo")
-                .map_err(|e| format!("pid2-mountinfo-unavailable: {e}"))?;
+                .map_err(|e| Pid2Error::runtime(format!("pid2-mountinfo-unavailable: {e}")))?;
             !mounts
                 .lines()
                 .filter_map(|line| line.split_whitespace().nth(4))
@@ -1384,7 +1387,7 @@ pub fn execute(id: &str) -> Result<bool, String> {
                 None,
             )
         } else if skip_local {
-            if conductor::has_backup_drive_pairs()? {
+            if conductor::has_backup_drive_pairs().map_err(Pid2Error::runtime)? {
                 ("Done", None, None, None)
             } else {
                 (
@@ -1494,20 +1497,20 @@ pub fn execute(id: &str) -> Result<bool, String> {
             }
         }
         let elapsed = started.elapsed().as_millis().min(i64::MAX as u128) as i64;
-        let mut db = crate::stats::open_db()?
+        let mut db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
             .lock()
-            .map_err(|_| "pid2-database-lock-poisoned")?;
-        let tx = db.transaction().map_err(|e| e.to_string())?;
-        let changed=tx.execute("UPDATE pid2_fires SET state=?3,finished_at=?4,duration_ms=?5,first_missing_signal=?6,rsync_exit_code=?7,final_file_count=?8,final_total_bytes=?9 WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",params![id,fire,state,super::now(),elapsed,signal,exit,counts.map(|v|v.0),counts.map(|v|v.1)]).map_err(|e|e.to_string())?;
+            .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
+        let tx = db.transaction().map_err(Pid2Error::from)?;
+        let changed=tx.execute("UPDATE pid2_fires SET state=?3,finished_at=?4,duration_ms=?5,first_missing_signal=?6,rsync_exit_code=?7,final_file_count=?8,final_total_bytes=?9 WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",params![id,fire,state,super::now(),elapsed,signal,exit,counts.map(|v|v.0),counts.map(|v|v.1)]).map_err(Pid2Error::from)?;
         if changed != 0 {
             advance_slot(&tx, id, &fire)?;
         }
         if changed != 0 {
             if let Some((f, b)) = counts {
                 if band == "storage/backup/mirror/pull" {
-                    tx.execute("INSERT INTO mirror_pull_baselines(schedule_id,file_count,total_bytes,written_at) VALUES(?1,?2,?3,?4) ON CONFLICT(schedule_id) DO UPDATE SET file_count=excluded.file_count,total_bytes=excluded.total_bytes,written_at=excluded.written_at",params![id,f,b,super::now()]).map_err(|e|e.to_string())?;
+                    tx.execute("INSERT INTO mirror_pull_baselines(schedule_id,file_count,total_bytes,written_at) VALUES(?1,?2,?3,?4) ON CONFLICT(schedule_id) DO UPDATE SET file_count=excluded.file_count,total_bytes=excluded.total_bytes,written_at=excluded.written_at",params![id,f,b,super::now()]).map_err(Pid2Error::from)?;
                 } else {
-                    tx.execute("INSERT INTO pid2_sync_baselines(schedule_id,file_count,total_bytes,updated_at,fire_id) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(schedule_id) DO UPDATE SET file_count=excluded.file_count,total_bytes=excluded.total_bytes,updated_at=excluded.updated_at,fire_id=excluded.fire_id",params![id,f,b,super::now(),fire]).map_err(|e|e.to_string())?;
+                    tx.execute("INSERT INTO pid2_sync_baselines(schedule_id,file_count,total_bytes,updated_at,fire_id) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(schedule_id) DO UPDATE SET file_count=excluded.file_count,total_bytes=excluded.total_bytes,updated_at=excluded.updated_at,fire_id=excluded.fire_id",params![id,f,b,super::now(),fire]).map_err(Pid2Error::from)?;
                 }
             }
         }
@@ -1522,16 +1525,16 @@ pub fn execute(id: &str) -> Result<bool, String> {
     if let Err(signal) = &result {
         // The cached connection or its mutex may itself be the failure.  Use
         // a fresh write connection and touch only the claimed running fire.
-        let recovery = (|| -> Result<(usize, bool), String> {
+        let recovery = (|| -> Result<(usize, bool), Pid2Error> {
             let mut db = rusqlite::Connection::open_with_flags(
                 crate::stats::db_path(),
                 rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
             )
-            .map_err(|e| e.to_string())?;
+            .map_err(Pid2Error::from)?;
             db.busy_timeout(Duration::from_secs(5))
-                .map_err(|e| e.to_string())?;
-            let tx = db.transaction().map_err(|e| e.to_string())?;
-            let changed=tx.execute("UPDATE pid2_fires SET state='Failed',finished_at=?3,first_missing_signal=?4 WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",params![id,fire,super::now(),signal]).map_err(|e|e.to_string())?;
+                .map_err(Pid2Error::from)?;
+            let tx = db.transaction().map_err(Pid2Error::from)?;
+            let changed=tx.execute("UPDATE pid2_fires SET state='Failed',finished_at=?3,first_missing_signal=?4 WHERE schedule_id=?1 AND fire_id=?2 AND state='Running'",params![id,fire,super::now(),signal.as_str()]).map_err(Pid2Error::from)?;
             if changed != 0 {
                 advance_slot(&tx, id, &fire)?;
             }
@@ -1541,7 +1544,7 @@ pub fn execute(id: &str) -> Result<bool, String> {
         match recovery {
             Ok((changed, disarmed)) if changed != 0 => {
                 notify_stillness_disabled(disarmed);
-                fire_deed(id, &fire, "Failed", 0, Some(signal));
+                fire_deed(id, &fire, "Failed", 0, Some(signal.as_str()));
                 return Ok(true);
             }
             Ok(_) => {}
@@ -1825,7 +1828,7 @@ fn run_cli(id: &str, options: RunOptions) -> i32 {
             }
             Err(signal) => {
                 if round {
-                    println!("{}", json!({"ok":false,"signal":signal,"fire":null}));
+                    println!("{}", json!({"ok":false,"signal":signal.as_str(),"fire":null}));
                 } else {
                     eprintln!("{signal}");
                 }
@@ -1834,29 +1837,29 @@ fn run_cli(id: &str, options: RunOptions) -> i32 {
         };
     }
     let mut committed_fire = None;
-    let result = (|| -> Result<(Value, i32), String> {
+    let result = (|| -> Result<(Value, i32), Pid2Error> {
         let begin = std::time::Instant::now();
         if deadline.is_some_and(|seconds| begin.checked_add(Duration::from_secs(seconds)).is_none())
         {
-            return Err("pid2-schedule-deadline-unusable".into());
+            return Err(Pid2Error::hold("pid2-schedule-deadline-unusable"));
         }
         let fire = uuid::Uuid::new_v4().simple().to_string();
         let address = fire_address(&fire)?;
         let socket = std::os::unix::net::UnixDatagram::bind_addr(&address)
-            .map_err(|e| format!("pid2-schedule-wait-socket: {e}"))?;
+            .map_err(|e| Pid2Error::runtime(format!("pid2-schedule-wait-socket: {e}")))?;
         let queued = queue_with_id(id, trigger, None, &fire, true)?;
         committed_fire = Some(fire.clone());
         let max = queued
             .get("max_seconds")
             .and_then(Value::as_u64)
-            .ok_or("pid2-schedule-deadline-unusable")?;
+            .ok_or_else(|| Pid2Error::hold("pid2-schedule-deadline-unusable"))?;
         let seconds = deadline.unwrap_or(max.saturating_add(300));
         let end = begin
             .checked_add(Duration::from_secs(seconds))
-            .ok_or("pid2-schedule-deadline-unusable")?;
+            .ok_or_else(|| Pid2Error::hold("pid2-schedule-deadline-unusable"))?;
         let mut terminal_notice: Option<Value> = None;
         loop {
-            let db = super::read_db()?.ok_or("pid2-schedule-database-unavailable")?;
+            let db = super::read_db()?.ok_or_else(|| Pid2Error::storage("pid2-schedule-database-unavailable"))?;
             let current = fire_row(&db, id, &fire)?;
             drop(db);
             let row = terminal_notice.take().or(current);
@@ -1878,7 +1881,7 @@ fn run_cli(id: &str, options: RunOptions) -> i32 {
             }
             socket
                 .set_read_timeout(Some(remaining))
-                .map_err(|e| e.to_string())?;
+                .map_err(Pid2Error::from)?;
             let mut buffer = [0u8; 65536];
             match socket.recv(&mut buffer) {
                 Ok(count) => {
@@ -1900,7 +1903,7 @@ fn run_cli(id: &str, options: RunOptions) -> i32 {
                             | std::io::ErrorKind::TimedOut
                             | std::io::ErrorKind::Interrupted
                     ) => {}
-                Err(error) => return Err(format!("pid2-schedule-wait-socket: {error}")),
+                Err(error) => return Err(Pid2Error::runtime(format!("pid2-schedule-wait-socket: {error}"))),
             }
         }
     })();
@@ -1912,7 +1915,7 @@ fn run_cli(id: &str, options: RunOptions) -> i32 {
         Err(signal) => {
             println!(
                 "{}",
-                json!({"ok":false,"signal":signal,"fire":committed_fire.map(|fire_id|json!({"fire_id":fire_id}))})
+                json!({"ok":false,"signal":signal.as_str(),"fire":committed_fire.map(|fire_id|json!({"fire_id":fire_id}))})
             );
             1
         }
@@ -1961,10 +1964,10 @@ pub fn cli(args: &[String]) -> i32 {
         CliCommand::Register => std::io::stdin()
             .take(1024 * 1024 + 1)
             .read_to_end(&mut raw)
-            .map_err(|e| e.to_string())
+            .map_err(Pid2Error::from)
             .and_then(|_| {
                 if raw.len() > 1024 * 1024 {
-                    Err("pid2-envelope-too-large".into())
+                    Err(Pid2Error::hold("pid2-envelope-too-large"))
                 } else {
                     register(&raw)
                 }
@@ -1975,13 +1978,13 @@ pub fn cli(args: &[String]) -> i32 {
         CliCommand::Update => std::io::stdin()
             .take(1024 * 1024 + 1)
             .read_to_end(&mut raw)
-            .map_err(|e| e.to_string())
+            .map_err(Pid2Error::from)
             .and_then(|_| {
                 if raw.len() > 1024 * 1024 {
-                    Err("pid2-envelope-too-large".into())
+                    Err(Pid2Error::hold("pid2-envelope-too-large"))
                 } else {
                     serde_json::from_slice::<Value>(&raw)
-                        .map_err(|e| e.to_string())
+                        .map_err(|e| Pid2Error::hold(e.to_string()))
                         .and_then(|value| update(&args[1], &value))
                 }
             }),
@@ -2024,7 +2027,7 @@ fn face_receipt(
     answer
 }
 
-pub fn face(metadata: &Value) -> Result<Value, String> {
+pub fn face(metadata: &Value) -> Result<Value, Pid2Error> {
     let action = metadata.get("action").and_then(Value::as_str).unwrap_or("");
     let id = "nas-sync";
     match action {
@@ -2046,7 +2049,7 @@ pub fn face(metadata: &Value) -> Result<Value, String> {
             let view = status(id)?;
             let fire = &view["last_fire"];
             if fire.get("fire_id").and_then(Value::as_str) != Some(handle) {
-                return Err("agathodaimon-nas-job-not-found".into());
+                return Err(Pid2Error::hold("agathodaimon-nas-job-not-found"));
             }
             let state = fire["state"].as_str().unwrap_or("Failed");
             let s = match state {
@@ -2070,7 +2073,7 @@ pub fn face(metadata: &Value) -> Result<Value, String> {
             let view = status(id)?;
             let schedule = &view["schedule"];
             if schedule.is_null() {
-                return Err("pid2-schedule-not-found".into());
+                return Err(Pid2Error::hold("pid2-schedule-not-found"));
             }
             let updating = action == "sync-schedule-update";
             Ok(face_receipt(
@@ -2088,6 +2091,6 @@ pub fn face(metadata: &Value) -> Result<Value, String> {
                 },
             ))
         }
-        _ => Err("pid2-schedule-action-unknown".into()),
+        _ => Err(Pid2Error::hold("pid2-schedule-action-unknown")),
     }
 }
