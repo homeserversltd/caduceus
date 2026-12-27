@@ -2059,22 +2059,31 @@ fn stage_inner(
             });
         ordered.push(Ok(index));
     }
-    let outcomes: Vec<Result<bool, String>> = std::thread::scope(|threads| {
-        let needs_fingerprint = &needs_fingerprint;
-        let jobs: Vec<_> = units
-            .iter()
-            .map(|(unit, scope)| {
-                threads
-                    .spawn(move || ensure_running(routine, unit, scope, stage, needs_fingerprint))
-            })
-            .collect();
-        jobs.into_iter()
-            .map(|job| {
-                job.join()
-                    .unwrap_or_else(|_| Err("pid2-unit-attempt-panicked".into()))
-            })
-            .collect()
-    });
+    let outcomes: Vec<Result<bool, String>> = if let [(unit, scope)] = units.as_slice() {
+        // Preserve the same failure projection as the threaded path.
+        vec![std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            ensure_running(routine, unit, scope, stage, &needs_fingerprint)
+        })).unwrap_or_else(|_| Err("pid2-unit-attempt-panicked".into()))]
+    } else if units.is_empty() {
+        Vec::new()
+    } else {
+        std::thread::scope(|threads| {
+            let needs_fingerprint = &needs_fingerprint;
+            let jobs: Vec<_> = units
+                .iter()
+                .map(|(unit, scope)| {
+                    threads
+                        .spawn(move || ensure_running(routine, unit, scope, stage, needs_fingerprint))
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|job| {
+                    job.join()
+                        .unwrap_or_else(|_| Err("pid2-unit-attempt-panicked".into()))
+                })
+                .collect()
+        })
+    };
     for result in ordered {
         let problem = match result {
             Err(problem) => Some(problem),

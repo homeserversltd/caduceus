@@ -2,10 +2,12 @@ use crate::shared::paths;
 use super::{observation, seat, Refusal, Result, XENIA};
 use crate::shared::{config, os};
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::ffi::{CStr, CString};
 use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 pub const CONFIG: &str = paths::APPLIANCE_CONFIG;
 pub const REGISTER: &str = paths::XENIA_REGISTER;
@@ -323,14 +325,18 @@ pub(crate) fn has_blob_guest(id: &str) -> bool {
 
 #[cfg(leaf_pid2)]
 pub(crate) fn blob_guest_units() -> Result<(i64, Vec<String>)> {
-    // Wait for any in-flight install/rollback before taking a durable slot
-    // snapshot. Release this lock before PID 2 takes its own action locks.
+    // The launcher needs a staged registration before it can act. Keep a
+    // newly staged guest out of PID 2's durable snapshot without waiting for
+    // the launcher or suppressing unrelated committed guests.
     let _xenia = xenia_lock()?;
+    let operations = lock_guest_operations()?;
     let register = read_register()?;
     let written_at = register["written_at"].as_i64()
         .ok_or_else(|| observation("A", "register.written_at", "register-timestamp-invalid"))?;
     let mut units: Vec<_> = register["xenoi"].as_object().into_iter()
-        .flat_map(|entries| entries.values().filter_map(blob_guest_unit))
+        .flat_map(|entries| entries.iter())
+        .filter(|(id, _)| !operations.staged.contains(*id))
+        .filter_map(|(_, entry)| blob_guest_unit(entry))
         .collect();
     units.sort_unstable();
     Ok((written_at, units))
@@ -428,6 +434,55 @@ fn xenia_lock() -> Result<std::sync::MutexGuard<'static, ()>> {
     LOCK.lock().map_err(|_| observation("transaction", "xenia.lock", "xenia-lock-poisoned"))
 }
 
+#[derive(Default)]
+struct GuestOperations {
+    active: HashSet<String>,
+    staged: HashSet<String>,
+}
+
+fn guest_operations() -> &'static Mutex<GuestOperations> {
+    static OPERATIONS: OnceLock<Mutex<GuestOperations>> = OnceLock::new();
+    OPERATIONS.get_or_init(|| Mutex::new(GuestOperations::default()))
+}
+
+fn lock_guest_operations() -> Result<MutexGuard<'static, GuestOperations>> {
+    guest_operations().lock()
+        .map_err(|_| observation("transaction", "xenia.in-flight", "xenia-in-flight-lock-poisoned"))
+}
+
+struct GuestClaim {
+    id: String,
+}
+
+fn claim_guest(id: &str) -> Result<GuestClaim> {
+    let mut operations = lock_guest_operations()?;
+    if !operations.active.insert(id.to_owned()) {
+        return Err(Refusal::new(
+            "transaction",
+            "id",
+            "guest-operation-in-flight",
+            "Wait for the current Xenia operation for this guest to finish, then repeat.",
+        ));
+    }
+    Ok(GuestClaim { id: id.to_owned() })
+}
+
+impl GuestClaim {
+    // Called under xenia_lock before writing a new registration.
+    fn mark_staged(&self) -> Result<()> {
+        lock_guest_operations()?.staged.insert(self.id.clone());
+        Ok(())
+    }
+}
+
+impl Drop for GuestClaim {
+    fn drop(&mut self) {
+        let mut operations = guest_operations().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        operations.staged.remove(&self.id);
+        operations.active.remove(&self.id);
+    }
+}
+
 fn rollback_admit(previous: &House, current: &mut House, id: &str, register_was_present: bool, entry_changed: bool, row_changed: bool) -> Result<()> {
     let row_result = (|| -> Result<()> {
         if row_changed {
@@ -462,106 +517,141 @@ fn rollback_admit(previous: &House, current: &mut House, id: &str, register_was_
     }
 }
 
-/// Called after network validation, under the same process-wide config lock.
-/// A changed snapshot is refused rather than validating new bytes using stale
-/// remote evidence. Repeating the call observes and validates the new world.
+/// Called after network validation. A changed snapshot is refused rather than
+/// validating new bytes using stale remote evidence. The guest claim prevents
+/// same-id mutations while both process-wide locks are free for launcher work.
 pub fn admit(before: &House, proposed: &Value, row: &Value) -> Result<Value> {
-    let _xenia = xenia_lock()?;
-    let _lock =
-        config::transaction_lock().map_err(|e| observation("transaction", "config.lock", e))?;
-    let register_path = config::path(REGISTER);
-    let register_was_present = match fs::symlink_metadata(&register_path) {
-        Ok(_) => true,
-        Err(error) if error.kind() == ErrorKind::NotFound => false,
-        Err(error) => return Err(observation("transaction", REGISTER, error.to_string())),
-    };
-    let mut current = read()?;
-    validate_maps(&current)?;
-    if current.config != before.config || current.register != before.register {
-        return Err(observation(
-            "transaction",
-            "house",
-            "house-changed-during-validation: repeat against current bytes",
-        ));
-    }
     let id = proposed["id"]
         .as_str()
         .ok_or_else(|| observation("transaction", "entry.id", "entry-id-absent"))?;
-    let prior = current.register["xenoi"].get(id);
-    let entry = match prior {
-        Some(existing) if same_declaration(existing, proposed) => existing.clone(),
-        Some(_) => {
-            return Err(Refusal::new(
-                "D",
-                "entry.id",
-                "owned-entry-differs",
-                "Remove the existing guest before replacing its declaration.",
-            ))
+    let claim = claim_guest(id)?;
+    let register_path = config::path(REGISTER);
+    let (previous, register_was_present, entry, entry_changed, row_changed) = {
+        let _xenia = xenia_lock()?;
+        let _lock =
+            config::transaction_lock().map_err(|e| observation("transaction", "config.lock", e))?;
+        let register_was_present = match fs::symlink_metadata(&register_path) {
+            Ok(_) => true,
+            Err(error) if error.kind() == ErrorKind::NotFound => false,
+            Err(error) => return Err(observation("transaction", REGISTER, error.to_string())),
+        };
+        let mut current = read()?;
+        validate_maps(&current)?;
+        if current.config != before.config || current.register != before.register {
+            return Err(observation(
+                "transaction",
+                "house",
+                "house-changed-during-validation: repeat against current bytes",
+            ));
         }
-        None => proposed.clone(),
+        let previous = current.clone();
+        let prior = current.register["xenoi"].get(id);
+        let entry = match prior {
+            Some(existing) if same_declaration(existing, proposed) => existing.clone(),
+            Some(_) => {
+                return Err(Refusal::new(
+                    "D",
+                    "entry.id",
+                    "owned-entry-differs",
+                    "Remove the existing guest before replacing its declaration.",
+                ))
+            }
+            None => proposed.clone(),
+        };
+        let entry_changed = prior.is_none();
+        let row_changed = current.config["tabs"].get(id) != Some(row);
+        if entry_changed {
+            claim.mark_staged()?;
+            current
+                .register
+                .get_mut("xenoi")
+                .and_then(Value::as_object_mut)
+                .ok_or_else(|| {
+                    observation("transaction", "register.xenoi", "register-map-invalid")
+                })?
+                .insert(id.into(), entry.clone());
+            current.register["written_at"] = json!(chrono::Utc::now().timestamp());
+            write(REGISTER, &current.register)?;
+        }
+        (previous, register_was_present, entry, entry_changed, row_changed)
     };
-    let entry_changed = prior.is_none();
-    let row_changed = current.config["tabs"].get(id) != Some(row);
-    let previous_register = current.register.clone();
-    if entry_changed {
-        current
-            .register
-            .get_mut("xenoi")
-            .and_then(Value::as_object_mut)
-            .ok_or_else(|| {
-                observation("transaction", "register.xenoi", "register-map-invalid")
-            })?
-            .insert(id.into(), entry.clone());
-        current.register["written_at"] = json!(chrono::Utc::now().timestamp());
-        write(REGISTER, &current.register)?;
-    }
+
+    // The seat launcher consumes the registration; keep that ordering while
+    // leaving both global locks free during the process call.
     let seat = match ensure_process_seat(proposed, id) {
         Ok(seat) => seat,
-        Err(seat_error) => {
+        Err(mut error) => {
             if entry_changed {
-                let rollback = if register_was_present {
-                    write(REGISTER, &previous_register)
-                } else {
-                    match fs::remove_file(&register_path) {
-                        Ok(()) => Ok(()),
-                        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-                        Err(error) => Err(observation("transaction", REGISTER, error.to_string())),
+                let rollback = (|| -> Result<()> {
+                    let _xenia = xenia_lock()?;
+                    let _lock = config::transaction_lock()
+                        .map_err(|e| observation("transaction", "config.lock", e))?;
+                    let mut current = read()?;
+                    validate_maps(&current)?;
+                    if current.register["xenoi"].get(id) != Some(&entry) {
+                        return Err(observation(
+                            "transaction",
+                            "house",
+                            "house-changed-during-seat: concurrent changes preserved",
+                        ));
                     }
-                };
-                if let Err(rollback_error) = rollback {
-                    return Err(observation(
-                        "transaction",
-                        REGISTER,
-                        format!("seat-register-rollback-failed: {}", rollback_error.message),
-                    ));
+                    rollback_admit(&previous, &mut current, id, register_was_present, true, false)
+                })();
+                if let Err(rollback) = rollback {
+                    error.message = format!("{}; seat-register-rollback-failed: {}", error.message, rollback.message);
                 }
-            }
-            return Err(seat_error);
-        }
-    };
-    // The launcher reads the paired declaration itself; both writes precede it.
-    if row_changed {
-        current
-            .config
-            .get_mut("tabs")
-            .and_then(Value::as_object_mut)
-            .ok_or_else(|| observation("transaction", "tabs", "tabs-map-invalid"))?
-            .insert(id.into(), row.clone());
-        if let Err(error) = write(CONFIG, &current.config) {
-            if let Err(rollback) = rollback_admit(before, &mut current, id, register_was_present, entry_changed, true) {
-                return Err(observation("transaction", "house", format!("admit-rollback-failed: {}; original: {}", rollback.message, error.message)));
             }
             return Err(error);
         }
-    }
+    };
+
+    // Re-read before committing the row: unrelated guests may have changed
+    // while seat setup ran, but this guest's staged declaration must still match.
+    let mut current = {
+        let _xenia = xenia_lock()?;
+        let _lock =
+            config::transaction_lock().map_err(|e| observation("transaction", "config.lock", e))?;
+        let mut current = read()?;
+        validate_maps(&current)?;
+        let entry_matches = current.register["xenoi"].get(id) == Some(&entry);
+        let row_matches = current.config["tabs"].get(id) == previous.config["tabs"].get(id);
+        if !entry_matches || !row_matches {
+            let mut error = observation("transaction", "house", "house-changed-during-seat: concurrent changes preserved");
+            if entry_changed && entry_matches {
+                if let Err(rollback) = rollback_admit(&previous, &mut current, id, register_was_present, true, false) {
+                    error.message = format!("{}; admit-rollback-failed: {}", error.message, rollback.message);
+                }
+            }
+            return Err(error);
+        }
+        if row_changed {
+            current
+                .config
+                .get_mut("tabs")
+                .and_then(Value::as_object_mut)
+                .ok_or_else(|| observation("transaction", "tabs", "tabs-map-invalid"))?
+                .insert(id.into(), row.clone());
+            if let Err(error) = write(CONFIG, &current.config) {
+                if let Err(rollback) = rollback_admit(&previous, &mut current, id, register_was_present, entry_changed, true) {
+                    return Err(observation("transaction", "house", format!("admit-rollback-failed: {}; original: {}", rollback.message, error.message)));
+                }
+                return Err(error);
+            }
+        }
+        current
+    };
+    let expected_entry = current.register["xenoi"][id].clone();
+    let expected_row = current.config["tabs"][id].clone();
     let own_service = proposed.pointer("/source/kind").and_then(Value::as_str) == Some("own-service");
-    let mut config_guard = Some(_lock);
-    let receipt = if own_service { None } else {
-        let expected_entry = current.register["xenoi"][id].clone();
-        let expected_row = current.config["tabs"][id].clone();
-        drop(config_guard.take());
+    let mut entry = entry;
+    let mut stamp_changed = false;
+    let receipt = if own_service {
+        None
+    } else {
         let launched = launcher("install", id);
-        config_guard = Some(config::transaction_lock().map_err(|e| observation("transaction", "config.lock", e))?);
+        let _xenia = xenia_lock()?;
+        let _lock =
+            config::transaction_lock().map_err(|e| observation("transaction", "config.lock", e))?;
         current = read().map_err(|mut error| {
             error.message = format!("install-returned-house-read-failed: {}", error.message);
             error.receipt = match &launched { Ok(value) => Some(value.clone()), Err(failure) => failure.receipt.clone() };
@@ -570,8 +660,8 @@ pub fn admit(before: &House, proposed: &Value, row: &Value) -> Result<Value> {
         validate_maps(&current)?;
         let entry_matches = current.register["xenoi"].get(id) == Some(&expected_entry);
         let row_matches = current.config["tabs"].get(id) == Some(&expected_row);
-        match launched {
-            Ok(receipt) if entry_matches && row_matches => Some(receipt),
+        let receipt = match launched {
+            Ok(receipt) if entry_matches && row_matches => receipt,
             Ok(receipt) => {
                 let mut error = observation("transaction", "house", "house-changed-during-install: install succeeded; concurrent changes preserved");
                 error.receipt = Some(receipt);
@@ -579,7 +669,7 @@ pub fn admit(before: &House, proposed: &Value, row: &Value) -> Result<Value> {
             }
             Err(mut error) => {
                 if error.confirmed_launcher_failure {
-                    if let Err(rollback) = rollback_admit(before, &mut current, id, register_was_present,
+                    if let Err(rollback) = rollback_admit(&previous, &mut current, id, register_was_present,
                         entry_changed && entry_matches, row_changed && row_matches) {
                         error.message = format!("{}; admit-rollback-failed: {}", error.message, rollback.message);
                     }
@@ -591,11 +681,7 @@ pub fn admit(before: &House, proposed: &Value, row: &Value) -> Result<Value> {
                 }
                 return Err(error);
             }
-        }
-    };
-    let mut entry = entry;
-    let mut stamp_changed = false;
-    if let Some(receipt) = &receipt {
+        };
         let installed = json!({"version": proposed["version"], "source_sha": receipt["source_sha"],
             "kit_band": null, "proved_at": chrono::Utc::now().timestamp(),
             "health": if receipt.pointer("/health/ok").and_then(Value::as_bool) == Some(true) { "healthy" } else { "unknown" }});
@@ -613,7 +699,8 @@ pub fn admit(before: &House, proposed: &Value, row: &Value) -> Result<Value> {
             })?;
             stamp_changed = true;
         }
-    }
+        Some(receipt)
+    };
     let mut result = json!({"entry": entry, "tabs": row, "changed": entry_changed || row_changed || stamp_changed || seat.as_ref().is_some_and(|seat| seat.changed) || receipt.as_ref().is_some_and(|value| value["changed"] == true),
         "attempt": {"entry": if entry_changed {"renamed"} else {"unchanged"}, "row": if row_changed {"renamed"} else {"unchanged"}},
         "final": {"entry_present": true, "row_present": true, "converged": true}});
@@ -623,11 +710,11 @@ pub fn admit(before: &House, proposed: &Value, row: &Value) -> Result<Value> {
         result["observed"] = json!({"seat": seat.observed});
         result["attempt"]["seat"] = json!(seat.attempt);
     }
-    drop(config_guard);
     Ok(result)
 }
 
 pub fn observe(id: &str, field: &str, snapshot: &Value) -> Result<Value> {
+    let _claim = claim_guest(id)?;
     let _xenia = xenia_lock()?;
     let _lock =
         config::transaction_lock().map_err(|e| observation("transaction", "config.lock", e))?;
@@ -673,39 +760,49 @@ pub fn observe(id: &str, field: &str, snapshot: &Value) -> Result<Value> {
 
 pub fn remove(id: &str) -> Result<Value> {
     seat::field(XENIA, "id", &json!(id), "C", "id")?;
+    let _claim = claim_guest(id)?;
+    let (entry, expected_row, uses_launcher) = {
+        let _xenia = xenia_lock()?;
+        let _lock =
+            config::transaction_lock().map_err(|e| observation("transaction", "config.lock", e))?;
+        let current = read()?;
+        validate_maps(&current)?;
+        let Some(entry) = current.register["xenoi"].get(id).cloned() else {
+            // A native row is never removed on the strength of its id alone.
+            return Ok(
+                json!({"changed": false, "seat_retained": true, "final": {"entry_present": false, "native_row_preserved": true, "converged": true}}),
+            );
+        };
+        let uses_launcher = !matches!(entry.pointer("/source/kind").and_then(Value::as_str), Some("own-service" | "clone"));
+        (entry, current.config["tabs"].get(id).cloned(), uses_launcher)
+    };
+
+    // Uninstall must see the registration, but neither process-wide lock may
+    // be held while the launcher waits or acts on the guest.
+    let receipt = if uses_launcher { Some(launcher("uninstall", id)?) } else { None };
+
     let _xenia = xenia_lock()?;
     let _lock =
         config::transaction_lock().map_err(|e| observation("transaction", "config.lock", e))?;
-    let mut current = read()?;
-    validate_maps(&current)?;
-    let Some(entry) = current.register["xenoi"].get(id).cloned() else {
-        // A native row is never removed on the strength of its id alone.
-        return Ok(
-            json!({"changed": false, "seat_retained": true, "final": {"entry_present": false, "native_row_preserved": true, "converged": true}}),
-        );
-    };
-    let mut config_guard = Some(_lock);
-    // Legacy clone registrations remain removable; the retired launcher refuses them.
-    let receipt = if matches!(entry.pointer("/source/kind").and_then(Value::as_str), Some("own-service" | "clone")) {
-        None
-    } else {
-        let expected_row = current.config["tabs"].get(id).cloned();
-        drop(config_guard.take());
-        let receipt = launcher("uninstall", id)?;
-        config_guard = Some(config::transaction_lock().map_err(|e| observation("transaction", "config.lock", e))?);
-        current = read().map_err(|mut error| {
+    let mut current = read().map_err(|mut error| {
+        if let Some(receipt) = &receipt {
             error.message = format!("uninstall-succeeded-house-read-failed: {}", error.message);
-            error.receipt = Some(receipt.clone()); error
-        })?;
-        validate_maps(&current)?;
-        if current.register["xenoi"].get(id) != Some(&entry)
-            || current.config["tabs"].get(id) != expected_row.as_ref() {
-            let mut error = observation("transaction", "house", "house-changed-during-uninstall: uninstall succeeded; concurrent changes preserved");
-            error.receipt = Some(receipt);
-            return Err(error);
+            error.receipt = Some(receipt.clone());
         }
-        Some(receipt)
-    };
+        error
+    })?;
+    validate_maps(&current)?;
+    if current.register["xenoi"].get(id) != Some(&entry)
+        || current.config["tabs"].get(id) != expected_row.as_ref() {
+        let signal = if receipt.is_some() {
+            "house-changed-during-uninstall: uninstall succeeded; concurrent changes preserved"
+        } else {
+            "house-changed-during-removal: concurrent changes preserved"
+        };
+        let mut error = observation("transaction", "house", signal);
+        error.receipt = receipt;
+        return Err(error);
+    }
     let previous_row = current.config["tabs"].get(id).cloned();
     let row_changed = current
         .config
@@ -758,6 +855,5 @@ pub fn remove(id: &str) -> Result<Value> {
         "attempt": {"row": if row_changed {"removed"} else {"already-absent"}, "entry": "removed"},
         "final": {"entry_present": false, "row_present": false, "converged": true}});
     if let Some(receipt) = receipt { result["receipt"] = receipt; }
-    drop(config_guard);
     Ok(result)
 }

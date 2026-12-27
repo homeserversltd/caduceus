@@ -241,6 +241,7 @@ fn unit_path(unit: &str) -> String {
 struct UnitSets {
     scopes: HashMap<String, HashSet<String>>,
     owner_manager: Option<String>,
+    routine_senses: u8,
 }
 impl UnitSets {
     fn insert(&mut self, scope: String, units: HashSet<String>) {
@@ -258,8 +259,9 @@ fn unit_sets() -> &'static RwLock<UnitSets> {
     static SETS: OnceLock<RwLock<UnitSets>> = OnceLock::new();
     SETS.get_or_init(|| {
         RwLock::new(UnitSets {
-            scopes: enum_units(),
+            scopes: system_enum_units(),
             owner_manager: None,
+            routine_senses: 0,
         })
     })
 }
@@ -282,12 +284,21 @@ fn enum_units() -> HashMap<String, HashSet<String>> {
     }
     sets
 }
+fn system_enum_units() -> HashMap<String, HashSet<String>> {
+    let mut sets = enum_units();
+    // The enum is an allowlist, not a request to start an owner subscriber.
+    sets.remove("owner");
+    sets
+}
+
 fn refresh_units() -> Result<(), String> {
     static REFRESH: Mutex<()> = Mutex::new(());
     let _refresh = REFRESH
         .lock()
         .map_err(|_| "pid2-unit-refresh-lock-poisoned")?;
     let mut sets = enum_units();
+    let owner_enum = sets.remove("owner").unwrap_or_default();
+    let mut routine_senses = 0;
     if let Some(db) = super::read_db()? {
         if super::table_exists(&db, "pid2_registrations")? {
             let mut q = db
@@ -314,28 +325,37 @@ fn refresh_units() -> Result<(), String> {
                     .into_iter()
                     .flatten()
                 {
-                    let observed = ["needs", "until"]
-                        .into_iter()
-                        .flat_map(|key| {
-                            stage
-                                .get(key)
-                                .and_then(Value::as_array)
-                                .into_iter()
-                                .flatten()
-                        })
-                        .filter(|need| need["kind"].as_str() == Some("observe-unit"));
-                    let actions = stage
-                        .get("actions")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten();
-                    for declaration in observed.chain(actions) {
-                        if let Some(name) = declaration["unit"].as_str() {
-                            let scope = declaration["scope"].as_str().unwrap_or("system");
+                    let needs = ["needs", "until"].into_iter().flat_map(|key| {
+                        stage.get(key).and_then(Value::as_array).into_iter().flatten()
+                    });
+                    for need in needs {
+                        let name = need["unit"].as_str();
+                        let scope = match need["kind"].as_str() {
+                            Some("observe-unit") => need["scope"].as_str().unwrap_or("system"),
+                            Some("await-ready") if name.is_some_and(|n| owner_enum.contains(n)) => "owner",
+                            Some("await-ready") => "system",
+                            Some("await-mount") => "mount",
+                            Some("await-device" | "observe" | "observe-block-removed" | "observe-connector") => "udev",
+                            _ => continue,
+                        };
+                        match scope {
+                            "system" | "owner" => {
+                                if let Some(name) = name {
+                                    sets.entry(scope.to_owned()).or_default().insert(name.to_owned());
+                                    routine_senses |= if scope == "system" { 1 } else { 2 };
+                                }
+                            }
+                            "mount" => routine_senses |= 8,
+                            "udev" => routine_senses |= 4,
+                            _ => {}
+                        }
+                    }
+                    for action in stage["actions"].as_array().into_iter().flatten() {
+                        if let Some(name) = action["unit"].as_str() {
+                            let scope = action["scope"].as_str().unwrap_or("system");
                             if matches!(scope, "system" | "owner") {
-                                sets.entry(scope.to_owned())
-                                    .or_default()
-                                    .insert(name.to_owned());
+                                sets.entry(scope.to_owned()).or_default().insert(name.to_owned());
+                                routine_senses |= if scope == "system" { 1 } else { 2 };
                             }
                         }
                     }
@@ -347,10 +367,9 @@ fn refresh_units() -> Result<(), String> {
     } else {
         return Err("pid2-unit-watch-db-absent".into());
     }
-    unit_sets()
-        .write()
-        .map_err(|_| "pid2-unit-watch-lock-poisoned")?
-        .scopes = sets;
+    let mut watched = unit_sets().write().map_err(|_| "pid2-unit-watch-lock-poisoned")?;
+    watched.scopes = sets;
+    watched.routine_senses = routine_senses;
     Ok(())
 }
 fn refresh_system_units() -> Result<(), String> {
@@ -1193,6 +1212,14 @@ pub fn owner_sense_cli() -> i32 {
     }
 }
 
+async fn refresh_owner_units() {
+    match tokio::task::spawn_blocking(refresh_units).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => eprintln!("pid2-owner-unit-config: {error}"),
+        Err(error) => eprintln!("pid2-owner-unit-config: {error}"),
+    }
+}
+
 async fn watch_owner(
     tx: Wake,
     online: Arc<AtomicBool>,
@@ -1201,34 +1228,57 @@ async fn watch_owner(
     startup_ready: oneshot::Sender<()>,
 ) {
     let mut startup_ready = Some(startup_ready);
-    if scoped_units("owner").is_empty() {
-        signal_startup_settled(&mut startup_ready);
-    } else {
-        // A cold system cache is not evidence of an inactive manager.
-        let _ = manager_updates.changed().await;
-    }
-    loop {
-        let uid = owner_uid();
-        let unit = uid.as_ref().ok().copied().map(owner_manager_unit);
-        let fence = if let Some(unit) = unit.as_deref() {
-            if !owner_manager_installed(unit) {
-                tx.reconfigure.send_replace(());
-            }
-            let Some(fence) =
-                wait_for_owner_manager(&mut manager_updates, unit, &mut startup_ready).await
-            else {
-                return;
-            };
-            fence
-        } else {
-            0
-        }; // Unavailable owner account: keep the existing error/retry path.
-        if let Err(error) = refresh_units() {
-            eprintln!("pid2-owner-unit-config: {error}");
-        }
+    let mut cold_manager = !scoped_units("owner").is_empty();
+    let mut requested_manager = None;
+    'watch_set: loop {
+        config.borrow_and_update();
+        refresh_owner_units().await;
         let watched = scoped_units("owner");
         if watched.is_empty() {
             signal_startup_settled(&mut startup_ready);
+            if config.changed().await.is_err() { return; }
+            continue;
+        }
+        if cold_manager {
+            // A cold system cache is not evidence of an inactive manager.
+            tokio::select! {
+                result = manager_updates.changed() => if result.is_err() { return; },
+                result = config.changed() => {
+                    if result.is_err() { return; }
+                    continue;
+                }
+            }
+            cold_manager = false;
+        }
+        let uid = owner_uid();
+        let unit = uid.as_ref().ok().copied().map(owner_manager_unit);
+        let fence = if let Some(unit) = unit.as_deref() {
+            if owner_manager_installed(unit) {
+                requested_manager = None;
+            } else if requested_manager.as_deref() != Some(unit) {
+                // This channel also wakes us. Ask only once for this missing manager.
+                requested_manager = Some(unit.to_owned());
+                tx.reconfigure.send_replace(());
+            }
+            tokio::select! {
+                biased;
+                result = config.changed() => {
+                    if result.is_err() { return; }
+                    continue;
+                }
+                fence = wait_for_owner_manager(&mut manager_updates, unit, &mut startup_ready) => {
+                    let Some(fence) = fence else { return; };
+                    fence
+                }
+            }
+        } else {
+            0
+        }; // Unavailable owner account: keep the existing error/retry path.
+        match config.has_changed() {
+            Err(_) => return,
+            Ok(true) => continue,
+            Ok(false) if watched != scoped_units("owner") => continue,
+            Ok(false) => {}
         }
         let connected = async {
             let executable = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -1279,7 +1329,14 @@ async fn watch_owner(
                 } else {
                     let mut bounded = (&mut lines).take(4097u64.saturating_sub(bytes.len() as u64));
                     tokio::select! {
-                        result=config.changed()=>{result.map_err(|_|"pid2-unit-config-closed")?;if let Err(error)=refresh_units(){eprintln!("pid2-owner-unit-config: {error}");continue;}reconfigure_pending=watched!=scoped_units("owner");continue;},
+                        result=config.changed()=>{
+                            result.map_err(|_|"pid2-unit-config-closed")?;
+                            refresh_owner_units().await;
+                            let next=scoped_units("owner");
+                            if next.is_empty() {return Err("pid2-unit-watch-reconfigured".into());}
+                            reconfigure_pending=watched!=next;
+                            continue;
+                        },
                         result=bounded.read_until(b'\n',&mut bytes)=>result.map_err(|e|e.to_string())?,
                     }
                 };
@@ -1392,10 +1449,21 @@ async fn watch_owner(
             continue;
         }
         let backstop = tokio::time::sleep(Duration::from_secs(300));
-        tokio::select! {
-            biased;
-            result=manager_updates.wait_for(|last|*last!=fence), if unit.is_some()=>if result.is_err() {return;},
-            _=backstop=>{},
+        tokio::pin!(backstop);
+        loop {
+            tokio::select! {
+                biased;
+                result=async { manager_updates.wait_for(|last|*last!=fence).await.map(|_| ()) }, if unit.is_some()=>{
+                    if result.is_err() {return;}
+                    break;
+                },
+                result=config.changed()=>{
+                    if result.is_err() {return;}
+                    refresh_owner_units().await;
+                    if watched!=scoped_units("owner") {continue 'watch_set;}
+                },
+                _=&mut backstop=>break,
+            }
         }
     }
 }
@@ -2084,9 +2152,10 @@ pub async fn run() {
                     // The heartbeat checks only our durable wake set, not the world.
                     let durable=match wakes_waiting() {Ok(changed)=>changed,Err(error)=>{eprintln!("pid2-command-wake-read-failed: {error}");false}};
                     let bits=tx.offline.load(Ordering::Acquire);
+                    let watched=unit_sets().read().map_or(0, |sets| sets.routine_senses);
                     for (scope,bit) in [("system",1),("owner",2),("udev",4),("mount",8),("netns",16),("link",32),("file",64)] {
                         let is_offline=if scope=="mount" { senses.mounts.read().map_or(true,|m|m.is_none()) } else if matches!(scope,"netns"|"link"|"file") { false } else { !senses.online(scope) };
-                        if bits&bit!=0 || is_offline { tx.push(DirtyKey::Offline(scope.to_owned())); }
+                        if bits&bit!=0 || (is_offline && watched&bit!=0) { tx.push(DirtyKey::Offline(scope.to_owned())); }
                     }
                     for key in senses.kernel.offline_keys() {tx.push(key);}
                     senses.kernel.retry_kanban();

@@ -11,7 +11,7 @@ use std::fs::{self, File, Metadata};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const STATUS_PATH: &str = "/var/lib/dpkg/status";
@@ -47,6 +47,27 @@ const HOMETV_SPINE: &str = "chromium mpv moonlight-qt dolphin gwenview kate kcal
 const HOMESI_SPINE: &str = "nginx wsdd2 smartmontools python3-yaml fontconfig";
 
 static CATALOG: OnceLock<RwLock<Option<CachedCatalog>>> = OnceLock::new();
+static CATALOG_BUILD: Mutex<CatalogBuildState> = Mutex::new(CatalogBuildState {
+    in_flight: false,
+    checked_at: None,
+});
+static CATALOG_READY: Condvar = Condvar::new();
+const FINGERPRINT_TTL: Duration = Duration::from_secs(3);
+
+struct CatalogBuildState {
+    in_flight: bool,
+    checked_at: Option<Instant>,
+}
+
+struct CatalogBuildClaim;
+
+impl Drop for CatalogBuildClaim {
+    fn drop(&mut self) {
+        let mut state = CATALOG_BUILD.lock().unwrap_or_else(|err| err.into_inner());
+        state.in_flight = false;
+        CATALOG_READY.notify_all();
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct FingerprintEntry {
@@ -153,6 +174,7 @@ struct Package {
 }
 
 struct Catalog {
+    icons: IconIndex,
     packages: Vec<Package>,
     search_masks: Vec<u128>,
     by_name: HashMap<String, usize>,
@@ -230,6 +252,7 @@ fn fingerprint() -> Fingerprint {
         EXTENDED_STATES_PATH,
         APT_LISTS_PATH,
         SWCATALOG_YAML_PATH,
+        SWCATALOG_ICONS_PATH,
         APP_INFO_YAML_PATH,
         paths::APPLIANCE_PROFILE,
         "/var/lib/dpkg/updates",
@@ -256,30 +279,55 @@ fn fingerprint() -> Fingerprint {
             add_fingerprint_entry(&mut entries, &child);
         }
     }
+    if let Ok(origins) = fs::read_dir(SWCATALOG_ICONS_PATH) {
+        let mut origins: Vec<_> = origins.flatten().map(|entry| entry.path()).collect();
+        origins.sort();
+        for origin in origins {
+            for size in ["64x64", "48x48"] {
+                add_fingerprint_entry(&mut entries, &origin.join(size));
+            }
+        }
+    }
     Fingerprint(entries)
 }
 
 fn get_catalog() -> Result<Arc<Catalog>, ()> {
-    if !Path::new(STATUS_PATH).is_file() {
-        return Err(());
-    }
-    let wanted = fingerprint();
-    if let Ok(guard) = cache_lock().read() {
-        if let Some(cached) = guard.as_ref().filter(|cached| cached.fingerprint == wanted) {
-            return Ok(Arc::clone(&cached.catalog));
+    let mut state = CATALOG_BUILD.lock().unwrap_or_else(|err| err.into_inner());
+    loop {
+        {
+            let cached = cache_lock().read().unwrap_or_else(|err| err.into_inner());
+            if let Some(cached) = cached.as_ref() {
+                if state.in_flight || state.checked_at.is_some_and(|at| at.elapsed() < FINGERPRINT_TTL) {
+                    return Ok(Arc::clone(&cached.catalog));
+                }
+            }
         }
+        if !state.in_flight {
+            state.in_flight = true;
+            break;
+        }
+        state = CATALOG_READY.wait(state).unwrap_or_else(|err| err.into_inner());
     }
-    let mut guard = cache_lock()
-        .write()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some(cached) = guard.as_ref().filter(|cached| cached.fingerprint == wanted) {
-        return Ok(Arc::clone(&cached.catalog));
-    }
-    let catalog = Arc::new(build_catalog()?);
-    *guard = Some(CachedCatalog {
-        fingerprint: wanted,
-        catalog: Arc::clone(&catalog),
-    });
+    drop(state);
+    let _claim = CatalogBuildClaim;
+    let checked_at = Instant::now();
+    let wanted = fingerprint();
+    let current = {
+        let cached = cache_lock().read().unwrap_or_else(|err| err.into_inner());
+        cached.as_ref().filter(|entry| entry.fingerprint == wanted)
+            .map(|entry| Arc::clone(&entry.catalog))
+    };
+    let catalog = match current {
+        Some(catalog) => catalog,
+        None => {
+            let catalog = Arc::new(build_catalog()?);
+            let old = cache_lock().write().unwrap_or_else(|err| err.into_inner())
+                .replace(CachedCatalog { fingerprint: wanted, catalog: Arc::clone(&catalog) });
+            drop(old);
+            catalog
+        }
+    };
+    CATALOG_BUILD.lock().unwrap_or_else(|err| err.into_inner()).checked_at = Some(checked_at);
     Ok(catalog)
 }
 
@@ -1333,43 +1381,53 @@ fn desktop_infos(installed: &InstalledStates) -> HashMap<String, (String, String
     result
 }
 
-fn cached_icon_path(appstream_origin: Option<&str>, origin: &str, cached: Option<&str>) -> Option<String> {
-    let icon = cached?.trim_start_matches('/');
+#[derive(Default)]
+struct IconIndex {
+    by_origin: HashMap<String, HashMap<String, String>>,
+    fallback: HashMap<String, String>,
+}
+
+impl IconIndex {
+    fn read() -> Self {
+        let mut index = Self::default();
+        let Ok(entries) = fs::read_dir(SWCATALOG_ICONS_PATH) else { return index; };
+        let mut origins: Vec<_> = entries.flatten().map(|entry| entry.path())
+            .filter(|path| path.is_dir()).collect();
+        origins.sort();
+        for origin in origins {
+            let mut icons = HashMap::new();
+            for size in ["64x64", "48x48"] {
+                let Ok(entries) = fs::read_dir(origin.join(size)) else { continue; };
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    let Some(name) = path.file_name().and_then(|name| name.to_str()) else { continue; };
+                    if path.is_file() {
+                        icons.entry(name.to_owned()).or_insert_with(|| path.to_string_lossy().into_owned());
+                    }
+                }
+            }
+            for (name, path) in &icons {
+                index.fallback.entry(name.clone()).or_insert_with(|| path.clone());
+            }
+            if let Some(name) = origin.file_name().and_then(|name| name.to_str()) {
+                index.by_origin.insert(name.to_owned(), icons);
+            }
+        }
+        index
+    }
+}
+
+fn cached_icon_path<'a>(icons: &'a IconIndex, package: &Package) -> Option<&'a str> {
+    let icon = package.cached_icon.as_deref()?.trim_start_matches('/');
     let basename = Path::new(icon).file_name()?.to_str()?;
-    let root = Path::new(SWCATALOG_ICONS_PATH);
-    let mut origins = Vec::new();
-    for name in appstream_origin.into_iter().chain(std::iter::once(origin)) {
-        if let Some(name) = Path::new(name).file_name().and_then(|part| part.to_str()) {
-            if !name.is_empty() && name != "." && name != ".." {
-                let path = root.join(name);
-                if !origins.contains(&path) {
-                    origins.push(path);
-                }
+    for name in package.appstream_origin.as_deref().into_iter().chain(std::iter::once(package.origin.as_str())) {
+        if let Some(origin) = Path::new(name).file_name().and_then(|name| name.to_str()) {
+            if let Some(path) = icons.by_origin.get(origin).and_then(|entries| entries.get(basename)) {
+                return Some(path);
             }
         }
     }
-    let probe = |dir: &Path| {
-        ["64x64", "48x48"].into_iter().map(|size| dir.join(size).join(basename))
-            .find(|path| path.is_file())
-            .map(|path| path.to_string_lossy().into_owned())
-    };
-    for dir in &origins {
-        if let Some(path) = probe(dir) {
-            return Some(path);
-        }
-    }
-    if let Ok(entries) = fs::read_dir(root) {
-        let mut remaining: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
-        remaining.sort();
-        for dir in remaining {
-            if !origins.contains(&dir) {
-                if let Some(path) = probe(&dir) {
-                    return Some(path);
-                }
-            }
-        }
-    }
-    None
+    icons.fallback.get(basename).map(String::as_str)
 }
 
 fn build_catalog() -> Result<Catalog, ()> {
@@ -1597,6 +1655,7 @@ fn build_catalog() -> Result<Catalog, ()> {
     }
     let total_available = packages.iter().filter(|package| package.available).count();
     Ok(Catalog {
+        icons: IconIndex::read(),
         packages,
         search_masks,
         by_name,
@@ -1914,7 +1973,7 @@ impl Ord for RankedCandidate<'_> {
     }
 }
 
-fn search_item(package: &Package) -> Value {
+fn search_item(package: &Package, icons: &IconIndex) -> Value {
     json!({
         "name": package.name,
         "display_name": package.display_name,
@@ -1934,7 +1993,7 @@ fn search_item(package: &Package) -> Value {
         "section": package.section,
         "installed_size_kb": package.installed_size_kb,
         "download_size_bytes": package.download_size_bytes,
-        "icon_path": cached_icon_path(package.appstream_origin.as_deref(), &package.origin, package.cached_icon.as_deref()),
+        "icon_path": cached_icon_path(icons, package),
         "icon_name": package.icon_name,
         "desktop_id": package.desktop_id
     })
@@ -2001,7 +2060,7 @@ pub fn search(payload: &Value) -> Value {
     ranked.sort_by(|left, right| rank_precedence(right, left));
     let items: Vec<Value> = ranked
         .into_iter()
-        .map(|item| search_item(&catalog.packages[item.index]))
+        .map(|item| search_item(&catalog.packages[item.index], &catalog.icons))
         .collect();
     json!({
         "ok": true,
@@ -2017,7 +2076,7 @@ pub fn search(payload: &Value) -> Value {
     })
 }
 
-fn installed_item(package: &Package) -> Value {
+fn installed_item(package: &Package, icons: &IconIndex) -> Value {
     json!({
         "name": package.name,
         "display_name": package.display_name,
@@ -2034,7 +2093,7 @@ fn installed_item(package: &Package) -> Value {
         "is_app": package.is_app,
         "section": package.section,
         "installed_size_kb": package.installed_size_kb,
-        "icon_path": cached_icon_path(package.appstream_origin.as_deref(), &package.origin, package.cached_icon.as_deref()),
+        "icon_path": cached_icon_path(icons, package),
         "icon_name": package.icon_name,
         "desktop_id": package.desktop_id
     })
@@ -2089,7 +2148,7 @@ pub fn list(payload: &Value) -> Value {
     let items: Vec<Value> = matching
         .into_iter()
         .take(limit)
-        .map(installed_item)
+        .map(|package| installed_item(package, &catalog.icons))
         .collect();
     json!({
         "ok": true,
@@ -2110,6 +2169,7 @@ pub fn list(payload: &Value) -> Value {
 }
 
 fn package_details(package: &Package, catalog: &Catalog, include_files: bool) -> Value {
+    let icons = &catalog.icons;
     let description = catalog
         .translations
         .get(&package.name)
@@ -2166,7 +2226,7 @@ fn package_details(package: &Package, catalog: &Catalog, include_files: bool) ->
         "is_app": package.is_app,
         "installed_size_kb": package.installed_size_kb,
         "download_size_bytes": package.download_size_bytes,
-        "icon_path": cached_icon_path(package.appstream_origin.as_deref(), &package.origin, package.cached_icon.as_deref()),
+        "icon_path": cached_icon_path(icons, package),
         "icon_name": package.icon_name,
         "desktop_id": package.desktop_id,
         "depends": package.depends,

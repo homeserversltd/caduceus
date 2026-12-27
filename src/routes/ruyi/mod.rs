@@ -181,6 +181,31 @@ pub(crate) struct RuyiListBody {
     dns_unresolved: Vec<Value>,
 }
 
+impl RuyiListBody {
+    #[cfg(leaf_notifications)]
+    pub(crate) fn notification_projection(self) -> Value {
+        let staves = self.staves.into_iter().map(|staff| match staff {
+            RuyiStaff::Announced(row) => json!({
+                "mac": row.mac,
+                "ipv4": row.ipv4,
+                "caduceus_port": row.caduceus_port,
+                "hostname": row.hostname,
+                "canonical_name": row.canonical_name,
+                "services": row.services,
+            }),
+            RuyiStaff::Discovered(row) => json!({
+                "mac": row.mac,
+                "ipv4": row.ipv4,
+                "caduceus_port": null,
+                "hostname": row.hostname,
+                "canonical_name": row.canonical_name,
+                "services": null,
+            }),
+        }).collect::<Vec<_>>();
+        json!({"ok": self.ok, "seat": self.seat, "staves": staves})
+    }
+}
+
 fn error(
     status: StatusCode,
     signal: &'static str,

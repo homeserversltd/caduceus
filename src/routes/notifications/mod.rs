@@ -1,15 +1,13 @@
 // Household notifications; declarations are facts, never admission authority.
 use axum::http::StatusCode;
 use axum::{
-    body::Body,
-    http::{HeaderMap, Request},
+    http::HeaderMap,
     response::{IntoResponse, Response},
     Json, Router,
 };
 use serde_json::{json, Value};
 use std::{collections::BTreeSet, time::{Duration, Instant}};
 use tokio::sync::Semaphore;
-use tower::ServiceExt;
 
 mod house;
 mod ledger;
@@ -61,36 +59,6 @@ impl Drop for SatelliteMutation {
     }
 }
 
-// Reuse the roster's actual live-probe route, not another interpretation of its
-// stored announcements, nor an HTTP call to a pinned copy of ourselves.
-// This is a semantic projection reader, not a second Ruyi schema. Serde skips
-// unknown top-level and row fields without retaining the perspective bodies.
-#[derive(serde::Deserialize, serde::Serialize)]
-struct Stave {
-    #[serde(default)]
-    mac: Value,
-    #[serde(default)]
-    ipv4: Value,
-    #[serde(default)]
-    caduceus_port: Value,
-    #[serde(default)]
-    hostname: Value,
-    #[serde(default)]
-    canonical_name: Value,
-    #[serde(default)]
-    services: Value,
-}
-
-#[derive(serde::Deserialize, serde::Serialize)]
-struct RosterProjection {
-    #[serde(default)]
-    ok: bool,
-    #[serde(default)]
-    seat: Value,
-    #[serde(default)]
-    staves: Vec<Stave>,
-}
-
 struct RosterStream {
     receiver: tokio::sync::mpsc::Receiver<axum::body::Bytes>,
     current: axum::body::Bytes,
@@ -115,54 +83,14 @@ impl std::io::Read for RosterStream {
 }
 
 async fn roster() -> Result<Value, Failure> {
-    use http_body_util::BodyExt;
-    let request = Request::builder()
-        .uri("/api/v1/ruyi")
-        .body(Body::empty())
-        .map_err(|_| unavailable("link-up-roster-unavailable"))?;
-    let response = crate::routes::leaf_ruyi::register(Router::new())
-        .oneshot(request)
-        .await
-        .map_err(|_| unavailable("link-up-roster-unavailable"))?;
-    if !response.status().is_success() {
-        return Err(unavailable("link-up-roster-unavailable"));
-    }
-    // One bounded in-flight frame. Do not copy the complete roster into a
-    // second byte buffer or deserialize its unrelated perspectives and trust.
-    let (sender, receiver) = tokio::sync::mpsc::channel(1);
-    let parser = tokio::task::spawn_blocking(move || {
-        serde_json::from_reader::<_, RosterProjection>(RosterStream {
-            receiver,
-            current: axum::body::Bytes::new(),
-        })
-    });
-    let mut body = response.into_body();
-    let mut failed = false;
-    while let Some(frame) = body.frame().await {
-        match frame {
-            Ok(frame) => {
-                if let Ok(bytes) = frame.into_data() {
-                    if sender.send(bytes).await.is_err() {
-                        failed = true;
-                        break;
-                    }
-                }
-            }
-            Err(_) => {
-                failed = true;
-                break;
-            }
-        }
-    }
-    drop(sender);
-    let projection = parser
+    let projection = crate::routes::leaf_ruyi::list_roster(false, false)
         .await
         .map_err(|_| unavailable("link-up-roster-unavailable"))?
-        .map_err(|_| unavailable("link-up-roster-unavailable"))?;
-    if failed || !projection.ok {
+        .notification_projection();
+    if projection["ok"] != true {
         return Err(unavailable("link-up-roster-unavailable"));
     }
-    serde_json::to_value(projection).map_err(|_| unavailable("link-up-roster-unavailable"))
+    Ok(projection)
 }
 
 fn candidates(roster: &Value) -> Vec<Value> {
@@ -379,18 +307,20 @@ pub(crate) async fn signal_child_portals() {
                 let live: BTreeSet<String> = roster["staves"].as_array().into_iter().flatten()
                     .filter_map(|child| child["mac"].as_str()).map(str::to_ascii_lowercase).collect();
                 if let Ok(mut failed) = failed_binds().lock() { failed.retain(|_, (_, mac)| live.contains(mac)); }
+                let mut status = PortalStatus::Pending;
                 for child in roster["staves"].as_array().into_iter().flatten() {
                     let started = Instant::now();
                     let result = if Instant::now() >= deadline {
                         Err(unavailable("link-up-sweep-budget-exhausted"))
                     } else {
-                        bind_child_portals(child, &roster, false, Some(deadline)).await.map(|_| ())
+                        bind_child_portals_with_status(child, &roster, false, Some(deadline), &mut status).await.map(|_| ())
                     };
                     if let Err((_, signal)) = result {
                         let id = child["mac"].as_str().unwrap_or("unknown-child");
                         record(id, "auto-bind", &json!({"ok":false,"firstMissingSignal":signal}), started);
                         if signal == "link-up-sweep-budget-exhausted" { break; }
                     }
+                    if matches!(status, PortalStatus::Invalidated) { break; }
                 }
             }
         });
@@ -404,6 +334,26 @@ pub(crate) async fn signal_child_portals() {
 // it once before its sweep. Authority is the gateway's current status, never
 // the announcement, the child's registry, or Hestia membership.
 async fn bind_child_portals(child: &Value, roster: &Value, dry_run: bool, deadline: Option<Instant>) -> Result<Vec<Value>, Failure> {
+    bind_child_portals_inner(child, roster, dry_run, deadline, None).await
+}
+
+async fn bind_child_portals_with_status(child: &Value, roster: &Value, dry_run: bool, deadline: Option<Instant>, status: &mut PortalStatus) -> Result<Vec<Value>, Failure> {
+    bind_child_portals_inner(child, roster, dry_run, deadline, Some(status)).await
+}
+
+enum PortalStatus {
+    Pending,
+    Read(Result<Value, Failure>),
+    Invalidated,
+}
+
+impl PortalStatus {
+    fn as_ref(&self) -> Option<&Value> {
+        match self { Self::Read(Ok(value)) => Some(value), _ => None }
+    }
+}
+
+async fn bind_child_portals_inner(child: &Value, roster: &Value, dry_run: bool, deadline: Option<Instant>, shared_status: Option<&mut PortalStatus>) -> Result<Vec<Value>, Failure> {
     if deadline.is_some_and(|end| Instant::now() >= end) { return Err(unavailable("link-up-sweep-budget-exhausted")); }
     if !gateway_on_worker().await? { return Ok(Vec::new()); }
     let ip = child["ipv4"].as_str().and_then(|v| v.parse::<std::net::Ipv4Addr>().ok())
@@ -411,9 +361,19 @@ async fn bind_child_portals(child: &Value, roster: &Value, dry_run: bool, deadli
     let mac = child["mac"].as_str().filter(|s| !s.is_empty())
         .ok_or_else(|| unavailable("link-up-child-mac-unavailable"))?.to_ascii_lowercase();
     if roster["seat"]["ipv4"].as_str() == Some(ip.to_string().as_str()) { return Ok(Vec::new()); }
-    let mut status = house::portals(deadline).await?;
+    let from_sweep = shared_status.is_some();
+    let mut owned_status = PortalStatus::Pending;
+    let status = shared_status.unwrap_or(&mut owned_status);
+    if matches!(status, PortalStatus::Pending) {
+        *status = PortalStatus::Read(house::portals(deadline).await);
+    }
+    let current_status = match &*status {
+        PortalStatus::Read(Ok(value)) => value,
+        PortalStatus::Read(Err(error)) => return Err(*error),
+        _ => return Err(unavailable("link-up-portal-status-unavailable")),
+    };
     if deadline.is_some_and(|end| Instant::now() >= end) { return Err(unavailable("link-up-sweep-budget-exhausted")); }
-    let accepted = status["portals"].as_array().into_iter().flatten().any(|portal| {
+    let accepted = current_status["portals"].as_array().into_iter().flatten().any(|portal| {
         portal["origin"] == "face" && portal["owner_mac"].as_str().is_some_and(|owner| owner.eq_ignore_ascii_case(&mac))
     });
     if !accepted { return Ok(Vec::new()); }
@@ -450,19 +410,20 @@ async fn bind_child_portals(child: &Value, roster: &Value, dry_run: bool, deadli
         let Some(port) = entry.port.as_u64().and_then(|port| u16::try_from(port).ok()).filter(|port| *port != 0) else { continue; };
         let started = Instant::now();
         let upstream = format!("http://{ip}:{port}");
-        let existing = status["portals"].as_array().into_iter().flatten().find(|p| p["fqdn"] == name);
-        if existing.is_some_and(|p| p["origin"] == "face") { continue; }
-        if existing.is_some_and(|p| p["upstream"] == upstream && p["lan_ip"] == ip.to_string() && p["owner_mac"].as_str().is_some_and(|owner| owner.eq_ignore_ascii_case(&mac))) {
+        let existing = status.as_ref().and_then(|status| status["portals"].as_array().into_iter().flatten()
+            .find(|portal| portal["fqdn"] == name)).cloned();
+        if existing.as_ref().is_some_and(|portal| portal["origin"] == "face") { continue; }
+        if existing.as_ref().is_some_and(|portal| portal["upstream"] == upstream && portal["lan_ip"] == ip.to_string() && portal["owner_mac"].as_str().is_some_and(|owner| owner.eq_ignore_ascii_case(&mac))) {
             continue;
         }
-        let aliases: Vec<String> = existing.and_then(|p| p["aliases"].as_array()).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+        let aliases: Vec<String> = existing.as_ref().and_then(|portal| portal["aliases"].as_array()).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
         let candidate = json!({"from":{"ipv4":ip.to_string(),"mac":mac}, "upstream":upstream});
         let names = vec![name.to_owned()];
         let validation = if house::valid_name(name) {
             let names = names.clone();
             let roster = roster.clone();
-            let status = status.clone();
-            let task = tokio::task::spawn_blocking(move || house::validate_names(&names, &candidate, &roster, &status, false));
+            let status_snapshot = status.as_ref().ok_or_else(|| unavailable("link-up-portal-status-unavailable"))?.clone();
+            let task = tokio::task::spawn_blocking(move || house::validate_names(&names, &candidate, &roster, &status_snapshot, false));
             if let Some(end) = deadline {
                 tokio::time::timeout_at(end.into(), task).await
                     .map_err(|_| unavailable("link-up-sweep-budget-exhausted"))?
@@ -513,13 +474,21 @@ async fn bind_child_portals(child: &Value, roster: &Value, dry_run: bool, deadli
             if succeeded { failed.remove(name); } else { failed.insert(name.to_owned(), pair); }
         }
         results.push(result);
+        // A failed crossing may have changed the gateway before losing its
+        // receipt. Never authorize another background deed from that snapshot.
+        if from_sweep && !succeeded {
+            *status = PortalStatus::Invalidated;
+            break;
+        }
         if succeeded {
             match house::portals(deadline).await {
-                Ok(current) => status = current,
+                Ok(current) => *status = PortalStatus::Read(Ok(current)),
                 Err((_, "link-up-sweep-budget-exhausted")) if deadline.is_some() => {
+                    *status = PortalStatus::Invalidated;
                     return Err(unavailable("link-up-sweep-budget-exhausted"));
                 }
                 Err((_, signal)) => {
+                    *status = PortalStatus::Invalidated;
                     let failure = json!({"portal":name,"ok":false,"firstMissingSignal":signal});
                     record(name, "auto-bind-refresh", &failure, started);
                     results.push(failure);
@@ -530,14 +499,21 @@ async fn bind_child_portals(child: &Value, roster: &Value, dry_run: bool, deadli
     }
     if deadline.is_some_and(|end| Instant::now() >= end) { return Err(unavailable("link-up-sweep-budget-exhausted")); }
     if safe_to_retire {
-        for portal in status["portals"].as_array().into_iter().flatten() {
+        let retire_candidates: Vec<String> = status.as_ref().into_iter().flat_map(|status| status["portals"].as_array().into_iter().flatten())
+            .filter(|portal| portal["origin"] == "tile"
+                && portal["owner_mac"].as_str().is_some_and(|owner| owner.eq_ignore_ascii_case(&mac))
+                && portal["fqdn"].as_str().is_some_and(|name| !declared.contains(name))
+                && !portal["lan_ip"].as_str().is_some_and(|address| roster["seat"]["ipv4"].as_str() == Some(address)))
+            .filter_map(|portal| portal["fqdn"].as_str().map(str::to_owned)).collect();
+        for name in retire_candidates {
             if deadline.is_some_and(|end| Instant::now() >= end) { return Err(unavailable("link-up-sweep-budget-exhausted")); }
-            let Some(name) = portal["fqdn"].as_str() else { continue; };
-            if portal["origin"] != "tile" || !portal["owner_mac"].as_str().is_some_and(|owner| owner.eq_ignore_ascii_case(&mac)) || declared.contains(name)
+            let Some(portal) = status.as_ref().and_then(|status| status["portals"].as_array().into_iter().flatten()
+                .find(|portal| portal["fqdn"] == name)).cloned() else { continue; };
+            if portal["origin"] != "tile" || !portal["owner_mac"].as_str().is_some_and(|owner| owner.eq_ignore_ascii_case(&mac)) || declared.contains(&name)
                 || portal["lan_ip"].as_str().is_some_and(|address| roster["seat"]["ipv4"].as_str() == Some(address)) { continue; }
             if dry_run { results.push(json!({"portal":name,"ok":true,"attempted":false,"argv":["caduceus","cert","portal-retire","--dry-run",name,&mac]})); continue; }
             let started = Instant::now();
-            let result = match house::retire(name.to_owned(), mac.clone(), deadline).await {
+            let result = match house::retire(name.clone(), mac.clone(), deadline).await {
                 Ok(value) if deadline.is_some() && matches!(value["firstMissingSignal"].as_str(), Some("caduceus-agathodaimon-timeout" | "link-up-sweep-budget-exhausted")) => {
                     return Err(unavailable("link-up-sweep-budget-exhausted"));
                 }
@@ -547,8 +523,29 @@ async fn bind_child_portals(child: &Value, roster: &Value, dry_run: bool, deadli
                 Ok(value) => value,
                 Err((_, signal)) => json!({"ok":false,"firstMissingSignal":signal}),
             };
-            record(name, "auto-retire", &result, started);
+            let succeeded = result["ok"] == true && result["converged"] != false;
+            record(&name, "auto-retire", &result, started);
             results.push(result);
+            if from_sweep && !succeeded {
+                *status = PortalStatus::Invalidated;
+                break;
+            }
+            if from_sweep {
+                match house::portals(deadline).await {
+                    Ok(current) => *status = PortalStatus::Read(Ok(current)),
+                    Err((_, "link-up-sweep-budget-exhausted")) if deadline.is_some() => {
+                        *status = PortalStatus::Invalidated;
+                        return Err(unavailable("link-up-sweep-budget-exhausted"));
+                    }
+                    Err((_, signal)) => {
+                        *status = PortalStatus::Invalidated;
+                        let failure = json!({"portal":name,"ok":false,"firstMissingSignal":signal});
+                        record(&name, "auto-retire-refresh", &failure, started);
+                        results.push(failure);
+                        break;
+                    }
+                }
+            }
         }
     }
     Ok(results)

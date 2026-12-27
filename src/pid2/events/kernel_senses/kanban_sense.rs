@@ -355,18 +355,46 @@ pub(super) async fn run(
     cache: Arc<Cache>,
     mut changes: watch::Receiver<HashSet<PathBuf>>,
 ) {
-    let mut ear = match Ear::new() {
-        Ok(ear) => ear,
-        Err(e) => {
-            eprintln!("pid2-kanban-inotify: {e}");
-            return;
-        }
-    };
+    const INITIAL_BACKOFF: Duration = Duration::from_millis(100);
+    const MAX_BACKOFF: Duration = Duration::from_secs(5);
+    let mut backoff = INITIAL_BACKOFF;
+    let mut retry_at = None;
+    let mut ear = None;
     let mut homes: HashMap<PathBuf, Home> = HashMap::new();
     let mut pids: HashMap<(PathBuf, i32), AsyncFd<OwnedFd>> = HashMap::new();
     let mut deadline;
     loop {
         let requested = changes.borrow_and_update().clone();
+        if requested.is_empty() {
+            ear = None;
+            homes.clear();
+            pids.clear();
+            backoff = INITIAL_BACKOFF;
+            retry_at = None;
+            if changes.changed().await.is_err() { return; }
+            continue;
+        }
+        if let Some(at) = retry_at.filter(|at| *at > Instant::now()) {
+            // The deadline limits retries after a failed subscription; it
+            // never discovers ordinary changes or speeds up on reloads.
+            tokio::select! {
+                _ = tokio::time::sleep_until(at) => {},
+                result = changes.changed() => if result.is_err() { return; },
+            }
+            continue;
+        }
+        if ear.is_none() {
+            match Ear::new() {
+                Ok(new) => ear = Some(new),
+                Err(error) => {
+                    eprintln!("pid2-kanban-inotify: {error}");
+                    retry_at = Some(Instant::now() + backoff);
+                    backoff = (backoff * 2).min(MAX_BACKOFF);
+                    continue;
+                }
+            }
+        }
+        let Some(active_ear) = ear.as_mut() else { continue; };
         homes.retain(|h, _| requested.contains(h));
         for home in &requested {
             homes.entry(home.clone()).or_default();
@@ -374,7 +402,7 @@ pub(super) async fn run(
         let mut dirs = HashSet::new();
         let mut dirty = HashSet::new();
         for (home, state) in &mut homes {
-            match scan(home, state, &mut ear, &mut dirs) {
+            match scan(home, state, active_ear, &mut dirs) {
                 Ok(()) => {
                     state.scan_failed = false;
                     cache.kanban_scan_failed(home, false);
@@ -392,7 +420,7 @@ pub(super) async fn run(
                 }
             }
         }
-        ear.retain(&dirs);
+        active_ear.retain(&dirs);
         'refresh: loop {
             let mut next = None;
             let mut live = HashSet::new();
@@ -453,9 +481,18 @@ pub(super) async fn run(
             tokio::select! {
                 changed=changes.changed()=>if changed.is_err(){return;}else{break;},
                 _=cache.kanban_retry.notified()=>break,
-                events=ear.events()=>match events {
-                    Err(e)=>{eprintln!("pid2-kanban-lost: {e}");for home in homes.keys(){cache.kanban_value(&tx,home,None);}break;},
+                events=active_ear.events()=>match events {
+                    Err(error)=>{
+                        eprintln!("pid2-kanban-lost: {error}");
+                        for home in homes.keys() {cache.kanban_value(&tx,home,None);}
+                        ear = None;
+                        retry_at = Some(Instant::now() + backoff);
+                        backoff = (backoff * 2).min(MAX_BACKOFF);
+                        break;
+                    },
                     Ok(events)=>{
+                        backoff = INITIAL_BACKOFF;
+                        retry_at = None;
                         let mut relevant=false;
                         for (dir,mask,name) in events {
                             for (home,state) in &mut homes {
