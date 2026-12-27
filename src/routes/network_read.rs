@@ -3,6 +3,9 @@ use crate::shared::config;
 use crate::error::CaduceusError;
 use axum::response::Json;
 use serde_json::{json, Value};
+use std::cell::OnceCell;
+use std::ffi::CStr;
+use std::io::Read;
 use std::path::Path;
 use std::{env, fs, process::Command, time::{Duration, Instant}};
 
@@ -40,16 +43,17 @@ pub fn status_json() -> Result<Value, String> {
 fn probe_network() -> NetworkProbe {
     let openvpn_interface = find_openvpn_interface();
     let tailscale_present = interface_present("tailscale0");
+    let addresses = OnceCell::new();
     NetworkProbe {
         openvpn_present: openvpn_interface.is_some(),
         openvpn_has_address: openvpn_interface
             .as_deref()
-            .map(interface_has_address)
+            .map(|interface| interface_has_address(interface, &addresses))
             .unwrap_or(false),
         openvpn_interface,
-        port_forwarding_process_present: process_cmdline_contains("port_forwarding.sh"),
+        port_forwarding_process_present: process_cmdline_contains(b"port_forwarding.sh"),
         tailscale_present,
-        tailscale_has_address: tailscale_present && interface_has_address("tailscale0"),
+        tailscale_has_address: tailscale_present && interface_has_address("tailscale0", &addresses),
     }
 }
 
@@ -83,7 +87,43 @@ fn interface_present(interface: &str) -> bool {
     config::path(&format!("sys/class/net/{interface}")).exists()
 }
 
-fn interface_has_address(interface: &str) -> bool {
+struct IfAddrs(*mut libc::ifaddrs);
+
+impl IfAddrs {
+    fn read() -> Option<Self> {
+        let mut head = std::ptr::null_mut();
+        // On success libc owns the linked storage until freeifaddrs.
+        if unsafe { libc::getifaddrs(&mut head) } == 0 {
+            Some(Self(head))
+        } else {
+            None
+        }
+    }
+
+    fn has_ipv4(&self, interface: &str) -> bool {
+        let mut next = self.0;
+        // Only borrow nodes and their sockaddr/name pointers while the guard lives.
+        while let Some(entry) = unsafe { next.as_ref() } {
+            if !entry.ifa_addr.is_null()
+                && !entry.ifa_name.is_null()
+                && unsafe { (*entry.ifa_addr).sa_family } as libc::c_int == libc::AF_INET
+                && unsafe { CStr::from_ptr(entry.ifa_name) }.to_bytes() == interface.as_bytes()
+            {
+                return true;
+            }
+            next = entry.ifa_next;
+        }
+        false
+    }
+}
+
+impl Drop for IfAddrs {
+    fn drop(&mut self) {
+        unsafe { libc::freeifaddrs(self.0) };
+    }
+}
+
+fn interface_has_address(interface: &str, addresses: &OnceCell<Option<IfAddrs>>) -> bool {
     let fixture_addr = config::path(&format!("{}/{interface}.addr", paths::NETWORK_FIXTURE_DIR));
     if fixture_addr.exists() {
         return fs::read_to_string(fixture_addr)
@@ -95,17 +135,14 @@ fn interface_has_address(interface: &str) -> bool {
         return false;
     }
 
-    let mut command = Command::new("ip");
-    command.args(["-o", "addr", "show", "dev", interface]);
-    crate::shared::command::capture_sync(&mut command, None,
-        Instant::now() + Duration::from_secs(5), 64 * 1024, 0)
-        .map(|output| {
-            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("inet ")
-        })
-        .unwrap_or(false)
+    // The old `inet ` predicate did not count IPv6-only interfaces.
+    addresses.get_or_init(IfAddrs::read).as_ref().is_some_and(|list| list.has_ipv4(interface))
 }
 
-fn process_cmdline_contains(needle: &str) -> bool {
+fn process_cmdline_contains(needle: &[u8]) -> bool {
+    // This marker is ASCII without spaces, so NUL separators and invalid UTF-8
+    // cannot create or mask a match. A comm name can truncate or omit the script.
+    let mut bytes = Vec::new();
     let proc_root = config::path("proc");
     fs::read_dir(proc_root)
         .ok()
@@ -119,13 +156,11 @@ fn process_cmdline_contains(needle: &str) -> bool {
             })
         })
         .any(|pid_path| {
-            fs::read(pid_path.join("cmdline"))
-                .map(|bytes| {
-                    String::from_utf8_lossy(&bytes)
-                        .replace('\0', " ")
-                        .contains(needle)
-                })
-                .unwrap_or(false)
+            bytes.clear();
+            fs::File::open(pid_path.join("cmdline"))
+                .and_then(|mut file| file.read_to_end(&mut bytes))
+                .is_ok()
+                && bytes.windows(needle.len()).any(|window| window == needle)
         })
 }
 

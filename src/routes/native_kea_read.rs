@@ -173,7 +173,17 @@ fn cell<'a>(row: &'a [String], index: Option<usize>) -> Option<&'a str> {
 
 pub fn read_leases() -> Result<Vec<LeaseRow>, String> {
     let root = read_config()?;
+    leases_from(&root["Dhcp4"])
+}
+
+#[cfg(carapace_feature_kea)]
+pub(crate) fn read_leases_and_reservations() -> Result<(Vec<LeaseRow>, Vec<ReservationRow>), String> {
+    let root = read_config()?;
     let dhcp = &root["Dhcp4"];
+    Ok((leases_from(dhcp)?, reservations_from(dhcp)?))
+}
+
+fn leases_from(dhcp: &Value) -> Result<Vec<LeaseRow>, String> {
     let base = lease_file(dhcp);
     let candidates = [
         PathBuf::from(format!("{}.2", base.display())),
@@ -203,8 +213,10 @@ pub fn read_leases() -> Result<Vec<LeaseRow>, String> {
         let mut lines = text.lines().filter(|line| !line.trim().is_empty());
         let header_line = lines.next().ok_or_else(|| missing("leases-invalid"))?;
         let header = csv_record(header_line).ok_or_else(|| missing("leases-invalid"))?;
-        let required = ["address", "hwaddr", "expire", "hostname", "state"];
-        if required.iter().any(|name| column(&header, name).is_none()) {
+        let [address, hwaddr, expire, hostname, state, valid_lifetime] =
+            ["address", "hwaddr", "expire", "hostname", "state", "valid_lifetime"]
+                .map(|name| column(&header, name));
+        if [address, hwaddr, expire, hostname, state].contains(&None) {
             return Err(missing("leases-invalid"));
         }
         for line in lines {
@@ -214,32 +226,28 @@ pub fn read_leases() -> Result<Vec<LeaseRow>, String> {
             if fields.len() != header.len() {
                 continue;
             }
-            let Some(mac) = cell(
-                &fields,
-                column(&header, "hwaddr").or_else(|| column(&header, "hw-address")),
-            )
-            .and_then(normalized_mac) else {
+            let Some(mac) = cell(&fields, hwaddr).and_then(normalized_mac) else {
                 continue;
             };
-            let Some(expiry) = cell(&fields, column(&header, "expire"))
+            let Some(expiry) = cell(&fields, expire)
                 .and_then(|value| value.parse::<u64>().ok())
             else {
                 continue;
             };
             let Some(state) =
-                cell(&fields, column(&header, "state")).and_then(|value| value.parse::<u32>().ok())
+                cell(&fields, state).and_then(|value| value.parse::<u32>().ok())
             else {
                 continue;
             };
-            let ip = cell(&fields, column(&header, "address")).unwrap_or("");
+            let ip = cell(&fields, address).unwrap_or("");
             let row = if state == 0 && expiry > now {
                 Some((expiry, LeaseRow {
                     mac: mac.clone(),
                     ip: ip.to_string(),
-                    hostname: cell(&fields, column(&header, "hostname"))
+                    hostname: cell(&fields, hostname)
                         .unwrap_or("")
                         .to_string(),
-                    last_activity: cell(&fields, column(&header, "valid_lifetime"))
+                    last_activity: cell(&fields, valid_lifetime)
                         .and_then(|value| value.parse::<u64>().ok())
                         .and_then(|lifetime| expiry.checked_sub(lifetime))
                         .map(|renewal| renewal.to_string())
@@ -286,7 +294,10 @@ fn reservation(value: &Value) -> Result<ReservationRow, String> {
 
 pub fn read_reservations() -> Result<Vec<ReservationRow>, String> {
     let root = read_config()?;
-    let dhcp = &root["Dhcp4"];
+    reservations_from(&root["Dhcp4"])
+}
+
+fn reservations_from(dhcp: &Value) -> Result<Vec<ReservationRow>, String> {
     let mut rows = Vec::new();
     if let Some(global) = dhcp.get("reservations").and_then(Value::as_array) {
         rows.extend(

@@ -10,7 +10,7 @@ pub mod doors;
 pub const XENIA: &str = "appliance.xenia.v1";
 pub const VERDICT: &str = "caduceus.xenia.verdict.v1";
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Refusal {
     pub check: String,
     pub field: String,

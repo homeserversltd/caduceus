@@ -746,10 +746,10 @@ fn merge_kea_candidates(
 
 #[cfg(carapace_feature_kea)]
 fn local_kea_candidates() -> Candidates {
-    use crate::routes::native_kea_read::{read_leases, read_reservations};
+    use crate::routes::native_kea_read::read_leases_and_reservations;
 
-    match (read_leases(), read_reservations()) {
-        (Ok(leases), Ok(reservations)) => merge_kea_candidates(
+    match read_leases_and_reservations() {
+        Ok((leases, reservations)) => merge_kea_candidates(
             leases.into_iter().map(|row| KeaRow {
                 mac: row.mac,
                 ip: row.ip,

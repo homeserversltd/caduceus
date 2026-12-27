@@ -1,7 +1,8 @@
 use crate::shared::paths;
 use super::{observation, seat, Refusal, Result};
 use serde_json::{json, Value};
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -152,7 +153,8 @@ fn https(url: &str, token: &str) -> Result<HttpsResponse> {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| crate::shared::config::path(paths::CADUCEUS_CERTS))
         .join("ca.pem");
-    let mut loopback = true;
+    // Only the gateway seats Forgejo on its own loopback.
+    let mut loopback = crate::routes::profile_routes::ACTIVE_PROFILE == "homeserver";
     loop {
         let mut command = Command::new("/usr/bin/curl");
         command.arg("--disable");
@@ -399,18 +401,31 @@ fn local_response(
     stream.write_all(format!("GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nAccept: application/json\r\n\r\n").as_bytes())
         .map_err(|e| observation(check, path, e.to_string()))?;
     let deadline = deadline.unwrap_or_else(|| Instant::now() + Duration::from_secs(5));
+    stream.set_nonblocking(true).map_err(|e| observation(check, path, e.to_string()))?;
+    let mut interest = libc::pollfd { fd: stream.as_raw_fd(), events: libc::POLLIN, revents: 0 };
     let mut bytes = Vec::new();
+    let mut block = [0u8; 4096];
     loop {
-        let left = deadline
-            .checked_duration_since(Instant::now())
+        let left = deadline.checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())
             .ok_or_else(|| observation(check, path, "observation-timeout"))?;
-        stream
-            .set_read_timeout(Some(left))
-            .map_err(|e| observation(check, path, e.to_string()))?;
-        let mut block = [0u8; 4096];
-        let count = stream
-            .read(&mut block)
-            .map_err(|e| observation(check, path, e.to_string()))?;
+        let count = match stream.read(&mut block) {
+            Ok(count) => count,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                // Only wait when the socket has no buffered data. A fresh budget
+                // prevents a slow stream or an interrupted poll extending the deadline.
+                let millis = left.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32;
+                if unsafe { libc::poll(&mut interest, 1, millis) } < 0 {
+                    let error = io::Error::last_os_error();
+                    if error.kind() != io::ErrorKind::Interrupted {
+                        return Err(observation(check, path, error.to_string()));
+                    }
+                }
+                continue;
+            }
+            Err(e) => return Err(observation(check, path, e.to_string())),
+        };
         if count == 0 {
             break;
         }

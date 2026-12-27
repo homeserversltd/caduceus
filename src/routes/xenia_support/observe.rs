@@ -1,5 +1,6 @@
 use super::{observation, Result};
 use serde_json::{json, Value};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -252,6 +253,10 @@ fn cgroup_pids(path: &Path, out: &mut BTreeSet<u32>) -> Result<()> {
 }
 
 pub fn runtime(entry: &Value) -> Result<Value> {
+    runtime_with_sockets(entry, &OnceCell::new())
+}
+
+fn runtime_with_sockets(entry: &Value, listeners: &OnceCell<Result<Vec<Listener>>>) -> Result<Value> {
     if entry["kind"].as_str() != Some("cartridge-process")
         && entry.pointer("/source/kind").and_then(Value::as_str) != Some("own-service") {
         return Ok(
@@ -301,7 +306,9 @@ pub fn runtime(entry: &Value) -> Result<Value> {
             .filter(|address| address.ip().is_loopback() && address.port() != 0)
             .map(|address| address.port())
             .ok_or_else(|| observation("status", "entry.transport.declared", "own-service-port-invalid"))?;
-        sockets()?.into_iter().filter(|listener| listener.loopback && listener.port == Some(port)).collect()
+        listeners.get_or_init(sockets).as_ref().map_err(Clone::clone)?
+            .iter().filter(|listener| listener.loopback && listener.port == Some(port))
+            .cloned().collect()
     } else { census_listeners(id)? };
     let inodes = observed_listeners
         .iter()
@@ -337,8 +344,8 @@ fn health_address(endpoint: &str) -> Option<std::net::SocketAddr> {
 
 /// Status evidence is request-local. Validation's socket census deliberately
 /// keeps calling runtime(), without a health request or a stored observation.
-fn status_snapshot(entry: &Value) -> Value {
-    let mut value = runtime(entry).unwrap_or_else(|error| {
+fn status_snapshot(entry: &Value, listeners: &OnceCell<Result<Vec<Listener>>>) -> Value {
+    let mut value = runtime_with_sockets(entry, listeners).unwrap_or_else(|error| {
         json!({"state": "observation-failed", "ok": false, "error": error.value()})
     });
     value["installed_source_sha"] = entry["installed"]["source_sha"].clone();
@@ -364,7 +371,7 @@ fn status_projection(value: &Value) -> Result<()> {
 }
 
 pub fn status_runtime(entry: &Value) -> Result<Value> {
-    let mut value = status_snapshot(entry);
+    let mut value = status_snapshot(entry, &OnceCell::new());
     status_health(entry, &mut value);
     status_projection(&value)?;
     Ok(value)
@@ -376,9 +383,11 @@ pub fn status_runtimes(entries: &serde_json::Map<String, Value>) -> Result<serde
     use std::future::Future;
     use std::task::Poll;
 
-    let mut values: serde_json::Map<String, Value> = entries.iter()
-        .map(|(id, entry)| (id.clone(), status_snapshot(entry)))
-        .collect();
+    let mut values: serde_json::Map<String, Value> = {
+        // Share even a failed census; only an eligible own-service read initializes it.
+        let listeners = OnceCell::new();
+        entries.iter().map(|(id, entry)| (id.clone(), status_snapshot(entry, &listeners))).collect()
+    };
     let deadline = Instant::now() + Duration::from_millis(750);
     let handle = tokio::runtime::Handle::try_current()
         .map_err(|error| observation("status", "worker", error.to_string()))?;
