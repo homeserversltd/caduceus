@@ -7,8 +7,8 @@ use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::process::Command;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn house_ca_stop(verb: &str) -> Option<&'static str> {
     match verb {
@@ -259,26 +259,9 @@ fn openssl_x509_sha256_fingerprint(bytes: &[u8], der: bool) -> Result<String, St
     if der {
         command.args(["-inform", "DER"]);
     }
-    let mut child = command
-        .args(["-noout", "-fingerprint", "-sha256"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "caduceus-cert-bundle-fingerprint-invalid".to_string())?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| "caduceus-cert-bundle-fingerprint-invalid".to_string())?;
-    if stdin.write_all(bytes).is_err() {
-        drop(stdin);
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err("caduceus-cert-bundle-fingerprint-invalid".into());
-    }
-    drop(stdin);
-    let output = child
-        .wait_with_output()
+    command.args(["-noout", "-fingerprint", "-sha256"]);
+    let output = crate::shared::command::capture_sync(&mut command, Some(bytes),
+        Instant::now() + Duration::from_secs(5), 1024, 0)
         .map_err(|_| "caduceus-cert-bundle-fingerprint-invalid".to_string())?;
     if !output.status.success() {
         return Err("caduceus-cert-bundle-fingerprint-invalid".into());

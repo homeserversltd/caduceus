@@ -7,8 +7,7 @@ use axum::{
 };
 use serde_json::{json, Map, Value};
 use std::{
-    io::{Read, Write},
-    process::{Command, Stdio},
+    process::Command,
     time::{Duration, Instant},
 };
 
@@ -259,7 +258,7 @@ fn staff_input(
     Ok(input)
 }
 
-fn invoke(verb: Verb, payload: Map<String, Value>, secret: Secret) -> Result<Value, &'static str> {
+async fn invoke(verb: Verb, payload: Map<String, Value>, secret: Secret) -> Result<Value, &'static str> {
     let input = staff_input(verb, payload, &secret)?;
     let cli = crate::gate::snake::cli_path();
     let mut command = if std::env::var_os("CADUCEUS_AGATHODAIMON_CLI").is_some() {
@@ -269,49 +268,21 @@ fn invoke(verb: Verb, payload: Map<String, Value>, secret: Secret) -> Result<Val
         command.arg("-n").arg(&cli);
         command
     };
-    let mut child = command
-        .args(["thyrsus", verb.name()])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| "thyrsus-staff-unavailable")?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or("thyrsus-staff-output-unavailable")?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout
-            .take(OUTPUT_LIMIT + 1)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes)
-    });
-    let stdin = child.stdin.take();
-    let writer = std::thread::spawn(move || {
-        let written = stdin.map_or(Ok(()), |mut stdin| stdin.write_all(&input.0));
-        (written, secret)
-    });
-    let deadline = Instant::now() + DEADLINE;
-    let status = match crate::shared::child_wait::until(&mut child, deadline) {
-        Ok(Some(status)) => Some(status),
-        _ => {
-            let _ = child.kill();
-            let _ = child.wait();
-            None
-        }
-    };
-    let (written, secret) = writer.join().map_err(|_| "thyrsus-staff-stdin-failed")?;
-    let bytes = reader
-        .join()
-        .map_err(|_| "thyrsus-staff-output-invalid")?
-        .map_err(|_| "thyrsus-staff-output-invalid")?;
-    let status = status.ok_or("thyrsus-staff-timeout")?;
+    use crate::shared::command::{run_async, RunError, Stream};
+    command.args(["thyrsus", verb.name()]);
+    let output = run_async(command, Some(&input.0), Instant::now() + DEADLINE,
+        Stream::Sensitive(OUTPUT_LIMIT as usize), Stream::Discard, None).await.map_err(|error| match error {
+            RunError::Spawn(_) => "thyrsus-staff-unavailable",
+            _ => "thyrsus-staff-timeout",
+        })?;
+    let status = output.status;
+    let written = output.stdin;
+    let bytes = output.stdout.map_err(|_| "thyrsus-staff-output-invalid")?;
     // Preserve a structured staff refusal even if it exits before reading stdin.
-    if bytes.len() > OUTPUT_LIMIT as usize {
+    if bytes.truncated() {
         return Err("thyrsus-staff-output-too-large");
     }
-    let value = serde_json::from_slice(&bytes).map_err(|_| "thyrsus-staff-receipt-invalid")?;
+    let value = serde_json::from_slice(bytes.as_bytes()).map_err(|_| "thyrsus-staff-receipt-invalid")?;
     let value = receipt(verb, value, status.success(), &secret)?;
     if written.is_err() && status.success() {
         return Err("thyrsus-staff-stdin-failed");
@@ -336,7 +307,7 @@ pub(crate) async fn handle(verb: Verb, body: Result<Json<Value>, JsonRejection>)
     let value = match body {
         Ok(Json(body)) => match request(verb, body) {
             Ok((payload, secret)) => {
-                match tokio::task::spawn_blocking(move || invoke(verb, payload, secret)).await {
+                match tokio::spawn(invoke(verb, payload, secret)).await {
                     Ok(Ok(value)) => value,
                     Ok(Err(signal)) => refusal(verb, signal),
                     Err(_) => refusal(verb, "thyrsus-staff-task-failed"),

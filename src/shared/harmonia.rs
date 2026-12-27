@@ -6,7 +6,7 @@ use std::os::fd::AsRawFd;
 #[cfg(leaf_pid2)]
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 pub const DEFAULT_HARMONIA_BIN: &str = "/usr/local/bin/harmonia";
@@ -698,42 +698,15 @@ fn transient_owner(
     if deadline.is_some_and(|end| Instant::now() >= end) {
         return TransientOwner::Unproven;
     }
-    let mut child = match Command::new("/usr/bin/systemctl")
-        .arg("show")
-        .arg("--no-pager")
-        .arg("--property=ControlGroup")
-        .arg("--property=ExecStopPost")
-        .arg(unit)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(_) => return TransientOwner::Unproven,
-    };
+    let mut command = Command::new("/usr/bin/systemctl");
+    command.args(["show", "--no-pager", "--property=ControlGroup", "--property=ExecStopPost", unit]);
     let end = Instant::now() + UPDATE_NOW_SYSTEMCTL_WAIT;
-    let status = match crate::shared::child_wait::until(&mut child, deadline.map_or(end, |limit| end.min(limit))) {
-        Ok(Some(status)) => status,
-        _ => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return TransientOwner::Unproven;
-        }
-    };
-    if !status.success() {
-        return TransientOwner::Unproven;
-    }
-    let Some(stdout) = child.stdout.take() else {
+    let Ok(output) = super::command::capture_sync(&mut command, None,
+        deadline.map_or(end, |limit| end.min(limit)), 16 * 1024, 0) else {
         return TransientOwner::Unproven;
     };
-    let mut properties = String::new();
-    if stdout
-        .take(16 * 1024)
-        .read_to_string(&mut properties)
-        .is_err()
-    {
-        return TransientOwner::Unproven;
-    }
+    if !output.status.success() { return TransientOwner::Unproven; }
+    let Ok(properties) = String::from_utf8(output.stdout) else { return TransientOwner::Unproven; };
     let observed_cgroup = properties
         .lines()
         .find_map(|line| line.strip_prefix("ControlGroup="));

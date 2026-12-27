@@ -3,7 +3,8 @@ use axum::extract::OriginalUri;
 use axum::{extract::ConnectInfo, http::StatusCode, response::{IntoResponse, Response}, Json, Router};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
-use std::{io::Write, process::{Command, Stdio}, time::{Instant, SystemTime, UNIX_EPOCH}};
+use sha2::{Digest, Sha256};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 // A report and its generation are serialized under this mutex. Waiters read
 // the store only after a changed generation, never on a timer.
@@ -158,15 +159,8 @@ fn valid_credential(value: &str) -> bool {
     (32..=128).contains(&value.len()) && value.bytes().all(|c| (0x20..=0x7e).contains(&c))
 }
 
-// Coreutils is part of the appliance OS. The credential crosses stdin, never argv.
-fn digest(credential: &str) -> Result<String, Failure> {
-    let mut child = Command::new("/usr/bin/sha256sum").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_| UNAVAILABLE)?;
-    let sent = child.stdin.take().ok_or(UNAVAILABLE)?.write_all(credential.as_bytes());
-    let output = child.wait_with_output().map_err(|_| UNAVAILABLE)?;
-    if sent.is_err() || !output.status.success() { return Err(UNAVAILABLE); }
-    let digest = std::str::from_utf8(&output.stdout).ok().and_then(|s| s.split_whitespace().next()).ok_or(UNAVAILABLE)?;
-    if !valid_digest(digest) { return Err(UNAVAILABLE); }
-    Ok(digest.to_owned())
+fn digest(credential: &str) -> String {
+    format!("{:x}", Sha256::digest(credential.as_bytes()))
 }
 
 // Both values are fixed-size lowercase hex. Do not exit early on a mismatch.
@@ -179,7 +173,7 @@ fn equal_digest(left: &str, right: &str) -> bool {
 
 fn matching_state(mac: &str, credential: &str) -> Result<Option<String>, Failure> {
     if !valid_mac(mac) || !valid_credential(credential) { return Ok(None); }
-    let supplied = digest(credential)?;
+    let supplied = digest(credential);
     with_db(|db| {
         let row: Option<(String, String)> = db.query_row("SELECT credential_sha256,state FROM backup_pairs WHERE mac=?1", [mac], |r| Ok((r.get(0)?,r.get(1)?))).optional().map_err(|_| UNAVAILABLE)?;
         Ok(row.and_then(|(stored,state)| if equal_digest(&stored,&supplied) { Some(state) } else { None }))
@@ -194,7 +188,7 @@ pub fn admitted(mac: &str, credential: &str) -> bool {
 /// Only accepted pairs with a backup drive may read the NAS mirror.
 pub(crate) fn verify_drive_peer(mac: &str, credential: &str) -> Result<bool, Failure> {
     if !valid_mac(mac) || !valid_credential(credential) { return Ok(false); }
-    let supplied = digest(credential)?;
+    let supplied = digest(credential);
     with_db(|db| {
         let stored: Option<String> = db.query_row(
             "SELECT credential_sha256 FROM backup_pairs WHERE mac=?1 AND state='accepted' AND has_backup_drive != 0",

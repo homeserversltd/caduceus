@@ -2,7 +2,7 @@ use crate::shared::config;
 use axum::response::Json;
 use serde_json::{json, Value};
 use std::path::Path;
-use std::{env, fs, process::Command};
+use std::{env, fs, process::Command, time::{Duration, Instant}};
 
 #[derive(Debug, Clone)]
 struct NetworkProbe {
@@ -93,9 +93,10 @@ fn interface_has_address(interface: &str) -> bool {
         return false;
     }
 
-    Command::new("ip")
-        .args(["-o", "addr", "show", "dev", interface])
-        .output()
+    let mut command = Command::new("ip");
+    command.args(["-o", "addr", "show", "dev", interface]);
+    crate::shared::command::capture_sync(&mut command, None,
+        Instant::now() + Duration::from_secs(5), 64 * 1024, 0)
         .map(|output| {
             output.status.success() && String::from_utf8_lossy(&output.stdout).contains("inet ")
         })
@@ -282,11 +283,10 @@ pub(crate) fn invoke_with_origin(command: &ReadCommand) -> Result<(Value, bool),
         let (program, prefix) = parts
             .split_first()
             .ok_or_else(|| "caduceus-network-read-command-empty".to_string())?;
-        let output = Command::new(program)
-            .args(prefix)
-            .args(command.args)
-            .env("CADUCEUS_STAFF_ACTUATOR_ID", command.actuator_id)
-            .output()
+        let mut child = Command::new(program);
+        child.args(prefix).args(command.args).env("CADUCEUS_STAFF_ACTUATOR_ID", command.actuator_id);
+        let output = crate::shared::command::capture_sync(&mut child, None,
+            Instant::now() + Duration::from_secs(30), 1024 * 1024, 64 * 1024)
             .map_err(|err| {
                 format!(
                     "caduceus-network-read-unavailable:{}:{err}",

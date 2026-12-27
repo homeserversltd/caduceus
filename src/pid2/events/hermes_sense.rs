@@ -471,7 +471,10 @@ async fn listen(
     sense: &Sense,
     config: &mut watch::Receiver<()>,
 ) -> Result<(), String> {
-    let mut child = child_command()?.spawn().map_err(|e| e.to_string())?;
+    // Account lookup may reach NSS; only command construction goes to the
+    // blocking pool. This long-lived framed subscription is not a batch child.
+    let mut child = task::spawn_blocking(child_command).await.map_err(|e| e.to_string())??
+        .spawn().map_err(|e| e.to_string())?;
     let mut stdout = BufReader::new(child.stdout.take().ok_or("child stdout missing")?);
     sense.0.lock().map_err(|_| "sense lock poisoned")?.input =
         Some(child.stdin.take().ok_or("child stdin missing")?);

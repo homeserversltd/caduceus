@@ -4,7 +4,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub(crate) const LEASE_COMMAND: &str = "network dhcp leases";
@@ -40,11 +40,10 @@ fn read_kea_file(path: &Path) -> Option<Vec<u8>> {
     if unsafe { libc::geteuid() } == 0 {
         fs::read(path).ok()
     } else {
-        let output = Command::new("/usr/bin/sudo")
-            .args(["-n", "/usr/bin/cat"])
-            .arg(path)
-            .output()
-            .ok()?;
+        let mut command = Command::new("/usr/bin/sudo");
+        command.args(["-n", "/usr/bin/cat"]).arg(path);
+        let output = crate::shared::command::capture_sync(&mut command, None,
+            Instant::now() + Duration::from_secs(5), 32 * 1024 * 1024, 0).ok()?;
         output.status.success().then_some(output.stdout)
     }
 }

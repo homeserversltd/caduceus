@@ -2,10 +2,9 @@ use super::{observation, Result};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 #[derive(Clone)]
@@ -175,51 +174,31 @@ fn census_listeners(id: &str) -> Result<Vec<Listener>> {
 }
 
 fn unit_properties(unit: &str) -> Result<BTreeMap<String, String>> {
-    let mut child = Command::new("systemctl")
-        .args([
+    let mut command = Command::new("systemctl");
+    command.args([
             "show",
             "--no-pager",
             "--property=LoadState,ActiveState,SubState,ControlGroup,MainPID",
             "--",
             unit,
         ])
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| observation("status", "systemctl", e.to_string()))?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| observation("status", "systemctl", "unit-pipe-absent"))?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout.take(65537).read_to_end(&mut bytes).map(|_| bytes)
-    });
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let status = match crate::shared::child_wait::until(&mut child, deadline) {
-        Ok(Some(status)) => status,
-        other => {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = reader.join();
-            return Err(observation(
-                "status",
-                "systemctl",
-                format!("unit-observation-timeout-or-failed: {other:?}"),
-            ));
-        }
-    };
-    let bytes = reader
-        .join()
-        .map_err(|_| observation("status", "systemctl", "unit-reader-failed"))?
-        .map_err(|e| observation("status", "systemctl", e.to_string()))?;
-    if bytes.len() > 65536 {
+        .env("LC_ALL", "C");
+    use crate::shared::command::{run_sync, RunError, Stream};
+    let output = run_sync(&mut command, None, Instant::now() + Duration::from_secs(5),
+        Stream::Capture(65_536), Stream::Discard).map_err(|error| {
+        let detail = match error {
+            RunError::Spawn(error) => error.to_string(),
+            RunError::Timeout => "unit-observation-timeout-or-failed: Ok(None)".into(),
+            RunError::Wait(error) => format!("unit-observation-timeout-or-failed: Err({error:?})"),
+        };
+        observation("status", "systemctl", detail)
+    })?;
+    let status = output.status;
+    let bytes = output.stdout.map_err(|e| observation("status", "systemctl", e.to_string()))?;
+    if bytes.truncated() {
         return Err(observation("status", "systemctl", "unit-output-too-large"));
     }
-    let text =
-        String::from_utf8(bytes).map_err(|e| observation("status", "systemctl", e.to_string()))?;
+    let text = String::from_utf8(bytes.into_bytes()).map_err(|e| observation("status", "systemctl", e.to_string()))?;
     let props: BTreeMap<_, _> = text
         .lines()
         .filter_map(|line| line.split_once('='))

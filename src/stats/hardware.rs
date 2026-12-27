@@ -91,16 +91,11 @@ fn nvidia_at(pci: Option<&str>) -> Option<NvidiaGpuCache> {
     if let Some(pci) = pci {
         command.args(["-i", pci]);
     }
-    command.args(["--query-gpu=uuid,utilization.gpu,temperature.gpu,fan.speed,memory.used,memory.total,power.draw", "--format=csv,noheader,nounits"])
-        .stdout(Stdio::piped()).stderr(Stdio::null());
-    let mut child = command.spawn().ok()?;
-    let status = match crate::shared::child_wait::until(&mut child, Instant::now() + Duration::from_millis(900)).ok()? {
-        Some(status) => status,
-        None => { let _ = child.kill(); let _ = child.wait(); return None; }
-    };
-    if !status.success() { return None; }
-    let mut output = String::new();
-    child.stdout.take()?.read_to_string(&mut output).ok()?;
+    command.args(["--query-gpu=uuid,utilization.gpu,temperature.gpu,fan.speed,memory.used,memory.total,power.draw", "--format=csv,noheader,nounits"]);
+    let output = crate::shared::command::capture_sync(&mut command, None,
+        Instant::now() + Duration::from_millis(900), 64 * 1024, 0).ok()?;
+    if !output.status.success() { return None; }
+    let output = String::from_utf8(output.stdout).ok()?;
     // Without a PCI selector the driver lists its GPUs; bind only an unambiguous row.
     if output.lines().filter(|line| !line.trim().is_empty()).count() != 1 { return None; }
     Some(nvidia_gpu_output(&output))

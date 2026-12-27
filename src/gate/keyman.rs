@@ -1,6 +1,6 @@
 use crate::error::CaduceusError;
 use serde_json::{json, Map, Value};
-use std::{collections::{HashMap, HashSet}, io::{Read, Write}, os::unix::process::CommandExt, process::{Command, Stdio}, time::{Duration, Instant}};
+use std::{collections::{HashMap, HashSet}, process::Command, time::{Duration, Instant}};
 
 const LIMIT: usize = 1024 * 1024;
 const INPUT_LIMIT: usize = 64 * 1024;
@@ -209,25 +209,22 @@ fn execute_inner(verb: &str, payload: &Value, timeout: Duration) -> Result<Value
         std::env::var("CADUCEUS_KEYMAN_FAKE_TIMEOUT_MS").ok().and_then(|s| s.parse::<u64>().ok()).filter(|v| *v > 0 && *v <= timeout.as_millis() as u64).map(Duration::from_millis).unwrap_or(timeout)
     } else { timeout };
     let mut command = if let Some(path) = override_bin { Command::new(path) } else { let mut c = Command::new("/usr/bin/sudo"); c.arg("-n").arg("/vault/keyman/keyman"); c };
-    command.arg(verb).args(&args).process_group(0).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
-    let mut child = match command.spawn() { Ok(c) => c, Err(_) => return Ok(finish(verb,failure(verb,"keyman-crown-timeout-or-unavailable",planned,json!({"command":"not-started"}),json!(false),false),payload,None)) };
-    let pid = child.id();
-    let mut stdin = match child.stdin.take() { Some(stdin) => stdin, None => return Ok(finish(verb,failure(verb,"keyman-crown-command-failed",planned,json!({"returnCode":null}),Value::Null,true),payload,None)) };
-    let writer = std::thread::spawn(move || { let r = stdin.write_all(&input); drop(stdin); r });
-    let mut stdout = match child.stdout.take() { Some(stdout) => stdout, None => return Ok(finish(verb,failure(verb,"keyman-crown-command-failed",planned,json!({"returnCode":null}),Value::Null,true),payload,None)) };
-    let reader = std::thread::spawn(move || { let mut out = Vec::new(); let r = stdout.by_ref().take((LIMIT+1) as u64).read_to_end(&mut out); (r,out) });
-    let deadline = Instant::now() + timeout;
-    let mut status = None;
-    loop {
-        if status.is_none() { status = match child.try_wait() { Ok(status) => status, Err(_) => return Ok(finish(verb,failure(verb,"keyman-crown-command-failed",planned,json!({"returnCode":null}),Value::Null,true),payload,None)) }; }
-        if status.is_some() && writer.is_finished() && reader.is_finished() { break; }
-        if Instant::now() >= deadline { unsafe { libc::kill(-(pid as i32), libc::SIGKILL); } let _ = child.wait(); let _ = writer.join(); let _ = reader.join(); return Ok(finish(verb,failure(verb,"keyman-crown-timeout-or-unavailable",planned,json!({"returnCode":null,"command":"timed-out"}),Value::Null,true),payload,None)); }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let _ = writer.join(); let output = match reader.join() { Ok(output) => output, Err(_) => return Ok(finish(verb,failure(verb,"keyman-crown-command-failed",planned,json!({"returnCode":null}),Value::Null,true),payload,None)) };
-    let stdout = output.1; let code = status.and_then(|s| s.code()).map(Value::from).unwrap_or(Value::Null);
-    if stdout.len() > LIMIT { return Ok(finish(verb,failure(verb,"keyman-crown-output-too-large",planned,json!({"returnCode":code}),Value::Null,true),payload,None)); }
-    let backend: Value = match serde_json::from_slice::<Value>(&stdout) { Ok(v) if v.is_object() => v, _ => return Ok(finish(verb,failure(verb,"keyman-crown-receipt-invalid",planned,json!({"returnCode":code}),Value::Null,true),payload,None)) };
+    use crate::shared::command::{run_sync, RunError, Stream};
+    command.arg(verb).args(&args);
+    let command_failed = || finish(verb, failure(verb, "keyman-crown-command-failed", planned,
+        json!({"returnCode":null}), Value::Null, true), payload, None);
+    let output = match run_sync(&mut command, Some(&input), Instant::now() + timeout, Stream::Sensitive(LIMIT), Stream::Discard) {
+        Ok(output) => output,
+        Err(RunError::Spawn(_)) => return Ok(finish(verb, failure(verb, "keyman-crown-timeout-or-unavailable", planned,
+            json!({"command":"not-started"}), json!(false), false), payload, None)),
+        Err(RunError::Timeout) => return Ok(finish(verb, failure(verb, "keyman-crown-timeout-or-unavailable", planned,
+            json!({"returnCode":null,"command":"timed-out"}), Value::Null, true), payload, None)),
+        Err(RunError::Wait(_)) => return Ok(command_failed()),
+    };
+    let code = output.status.code().map(Value::from).unwrap_or(Value::Null);
+    let stdout = match output.stdout { Ok(stdout) => stdout, Err(_) => return Ok(command_failed()) };
+    if stdout.truncated() { return Ok(finish(verb,failure(verb,"keyman-crown-output-too-large",planned,json!({"returnCode":code}),Value::Null,true),payload,None)); }
+    let backend: Value = match serde_json::from_slice::<Value>(stdout.as_bytes()) { Ok(v) if v.is_object() => v, _ => return Ok(finish(verb,failure(verb,"keyman-crown-receipt-invalid",planned,json!({"returnCode":code}),Value::Null,true),payload,None)) };
     let changed = backend.get("changed").and_then(Value::as_bool);
     let signal = backend.get("firstMissingSignal");
     if backend.get("ok").and_then(Value::as_bool).is_none() || changed.is_none() || backend.get("operation").and_then(Value::as_str) != Some(verb) || backend.get("planned").and_then(Value::as_bool) != Some(planned) || !(signal.is_some_and(Value::is_string) || (backend["ok"] == true && signal == Some(&Value::Null))) {

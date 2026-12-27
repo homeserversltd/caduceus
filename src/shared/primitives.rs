@@ -1499,16 +1499,25 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             }
         }
         Some(NativeCommand::PackagesSearch) => {
-            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
-            package_index_receipt(crate::shared::packages_index::search(payload), name)
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            match crate::gate::blocking_task(name, move || crate::shared::packages_index::search(&payload)).await {
+                Ok(value) => package_index_receipt(value, name),
+                Err(error) => Ok(native_api_error(error)),
+            }
         }
         Some(NativeCommand::PackagesList) => {
-            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
-            package_index_receipt(crate::shared::packages_index::list(payload), name)
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            match crate::gate::blocking_task(name, move || crate::shared::packages_index::list(&payload)).await {
+                Ok(value) => package_index_receipt(value, name),
+                Err(error) => Ok(native_api_error(error)),
+            }
         }
         Some(NativeCommand::PackagesDetails) => {
-            let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
-            package_index_receipt(crate::shared::packages_index::details(payload), name)
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            match crate::gate::blocking_task(name, move || crate::shared::packages_index::details(&payload)).await {
+                Ok(value) => package_index_receipt(value, name),
+                Err(error) => Ok(native_api_error(error)),
+            }
         }
         #[cfg(leaf_transmission_keys)]
         Some(NativeCommand::TransmissionKeysStatus) => {
@@ -2032,10 +2041,22 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)
         }
-        Some(NativeCommand::KeaDoorways) => kea_read_answer(crate::routes::native_kea_read::response(crate::routes::native_kea_read::DOORWAYS_COMMAND)),
-        Some(NativeCommand::KeaLeases) => kea_read_answer(crate::routes::native_kea_read::response(crate::routes::native_kea_read::LEASE_COMMAND)),
-        Some(NativeCommand::KeaReservations) => kea_read_answer(crate::routes::native_kea_read::response(crate::routes::native_kea_read::RESERVATION_COMMAND)),
-        Some(NativeCommand::UpdateNow) => Ok(crate::routes::update_appliance::invoke_now_json(&[])),
+        Some(command @ (NativeCommand::KeaDoorways | NativeCommand::KeaLeases | NativeCommand::KeaReservations)) => {
+            use crate::routes::native_kea_read as kea;
+            let read = match command {
+                NativeCommand::KeaDoorways => kea::DOORWAYS_COMMAND,
+                NativeCommand::KeaLeases => kea::LEASE_COMMAND,
+                _ => kea::RESERVATION_COMMAND,
+            };
+            match crate::gate::blocking_task(name, move || kea::response(read)).await {
+                Ok(value) => kea_read_answer(value),
+                Err(error) => Ok(native_api_error(error)),
+            }
+        }
+        Some(NativeCommand::UpdateNow) => {
+            Ok(crate::gate::blocking_task(name, || crate::routes::update_appliance::invoke_now_json(&[]))
+                .await.unwrap_or_else(native_api_error))
+        }
         Some(NativeCommand::UpdateCheck) => {
             let mut value = crate::stats::run_update_check();
             if let Some(object) = value.as_object_mut() {
@@ -2104,14 +2125,15 @@ pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_j
             Ok(value)
         }
         Some(NativeCommand::SeatTunnels) => {
-            let mut value = match crate::routes::network::status_json() {
-                Ok(mut value) => {
+            let mut value = match crate::gate::blocking_task(name, crate::routes::network::status_json).await {
+                Ok(Ok(mut value)) => {
                     if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
                         value["outcome"] = serde_json::json!("tunnel-down");
                     }
                     value
                 }
-                Err(error) => native_read_failure(&error),
+                Ok(Err(error)) => native_read_failure(&error),
+                Err(error) => native_api_error(error),
             };
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)

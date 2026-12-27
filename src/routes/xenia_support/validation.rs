@@ -2,11 +2,11 @@ use super::{observation, observe, remote, seat, store, Refusal, Result, VERDICT,
 use crate::shared::policy;
 use serde_json::{json, Value};
 use std::fs;
-use std::io::Read;
+use crate::shared::command::{run_sync, Stream};
 use std::net::ToSocketAddrs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 pub struct Candidate {
@@ -378,45 +378,13 @@ fn check_permissions(id: &str) -> Result<()> {
                 "visudo-absent",
             )
         })?;
-    let mut child = Command::new(visudo)
-        .args(["-c", "-f"])
-        .arg(&path)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| {
-            refuse(
-                "F",
-                &format!("{seat_root}/permissions/xenia"),
-                "permissions-visudo-refused",
-            )
-        })?;
-    let reader = child.stdout.take().ok_or_else(|| {
-        refuse(
-            "F",
-            &format!("{seat_root}/permissions/xenia"),
-            "permissions-visudo-refused",
-        )
-    })?;
-    let reader = std::thread::spawn(move || {
-        let mut output = Vec::new();
-        reader.take(65_537).read_to_end(&mut output).map(|_| output)
-    });
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let status = match crate::shared::child_wait::until(&mut child, deadline) {
-        Ok(Some(status)) => Some(status),
-        _ => {
-            let _ = child.kill();
-            let _ = child.wait();
-            None
-        }
-    };
-    let output = reader.join().ok().and_then(std::result::Result::ok);
-    if status.is_none()
-        || output.as_ref().is_none_or(|output| output.len() > 65_536)
-        || !status.is_some_and(|status| status.success())
-    {
+    let mut command = Command::new(visudo);
+    command.args(["-c", "-f"]).arg(&path);
+    let valid = run_sync(&mut command, None, Instant::now() + Duration::from_secs(5),
+        Stream::Capture(65_536), Stream::Discard).is_ok_and(|output| {
+            output.status.success() && output.stdout.is_ok_and(|bytes| !bytes.truncated())
+        });
+    if !valid {
         return Err(refuse(
             "F",
             &format!("{seat_root}/permissions/xenia"),
@@ -691,22 +659,13 @@ fn own_service(manifest: &Value) -> Result<()> {
             (address.ip() == std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
              || address.ip() == std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)))
         .ok_or_else(|| refuse("H", "manifest.transport.declared", "own-service-port-silent"))?;
-    let mut child = Command::new("systemctl")
-        .args(["show", "-p", "LoadState", "--value", "--", unit])
-        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .spawn().map_err(|_| refuse("G", "manifest.install.unit", "own-service-unit-not-loaded"))?;
-    let pipe = child.stdout.take().ok_or_else(|| refuse("G", "manifest.install.unit", "own-service-unit-not-loaded"))?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        pipe.take(1025).read_to_end(&mut bytes).map(|_| bytes)
-    });
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let status = match crate::shared::child_wait::until(&mut child, deadline) {
-        Ok(Some(status)) => Some(status),
-        _ => { let _ = child.kill(); let _ = child.wait(); None }
-    };
-    let output = reader.join().ok().and_then(std::result::Result::ok).unwrap_or_default();
-    if !status.is_some_and(|s| s.success()) || output.len() > 1024 || output != b"loaded\n" {
+    let mut command = Command::new("systemctl");
+    command.args(["show", "-p", "LoadState", "--value", "--", unit]);
+    let loaded = run_sync(&mut command, None, Instant::now() + Duration::from_secs(5),
+        Stream::Capture(1024), Stream::Discard).is_ok_and(|output| {
+            output.status.success() && output.stdout.is_ok_and(|bytes| bytes.as_bytes() == b"loaded\n")
+        });
+    if !loaded {
         return Err(refuse("G", "manifest.install.unit", "own-service-unit-not-loaded"));
     }
     std::net::TcpStream::connect_timeout(&address, Duration::from_millis(750))

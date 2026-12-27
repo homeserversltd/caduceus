@@ -1,10 +1,10 @@
 use axum::{http::StatusCode, response::{IntoResponse, Response}, Json};
 use serde_json::{json, Value};
-use std::{io::Read, process::{Command, Stdio}, time::{Duration, Instant}};
+use std::{process::Command, time::{Duration, Instant}};
 
 const LIMIT: usize = 64 * 1024;
 
-fn invoke() -> Result<Value, &'static str> {
+async fn invoke() -> Result<Value, &'static str> {
     let cli = crate::gate::snake::cli_path();
     let mut command = if std::env::var_os("CADUCEUS_AGATHODAIMON_CLI").is_some() {
         Command::new(&cli)
@@ -13,24 +13,18 @@ fn invoke() -> Result<Value, &'static str> {
         command.arg("-n").arg(&cli);
         command
     };
-    let mut child = command.args(["woodpecker", "agent"])
-        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .spawn().map_err(|_| "woodpecker-agent-staff-unavailable")?;
-    let stdout = child.stdout.take().ok_or("woodpecker-agent-staff-output-unavailable")?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout.take((LIMIT + 1) as u64).read_to_end(&mut bytes).map(|_| bytes)
-    });
-    let status = match crate::shared::child_wait::until(&mut child, Instant::now() + Duration::from_secs(60)) {
-        Ok(Some(status)) => Some(status),
-        _ => { let _ = child.kill(); let _ = child.wait(); None }
-    };
-    let bytes = reader.join().map_err(|_| "woodpecker-agent-staff-output-invalid")?
-        .map_err(|_| "woodpecker-agent-staff-output-invalid")?;
-    let status = status.ok_or("woodpecker-agent-staff-timeout")?;
+    use crate::shared::command::{run_async, RunError, Stream};
+    command.args(["woodpecker", "agent"]);
+    let output = run_async(command, None, Instant::now() + Duration::from_secs(60),
+        Stream::Capture(LIMIT), Stream::Discard, None).await.map_err(|error| match error {
+            RunError::Spawn(_) => "woodpecker-agent-staff-unavailable",
+            _ => "woodpecker-agent-staff-timeout",
+        })?;
+    let status = output.status;
+    let bytes = output.stdout.map_err(|_| "woodpecker-agent-staff-output-invalid")?;
     if !status.success() { return Err("woodpecker-agent-staff-refused"); }
-    if bytes.len() > LIMIT { return Err("woodpecker-agent-staff-output-too-large"); }
-    let value: Value = serde_json::from_slice(&bytes).map_err(|_| "woodpecker-agent-staff-receipt-invalid")?;
+    if bytes.truncated() { return Err("woodpecker-agent-staff-output-too-large"); }
+    let value: Value = serde_json::from_slice(bytes.as_bytes()).map_err(|_| "woodpecker-agent-staff-receipt-invalid")?;
     let token_present = value.get("token_present").and_then(Value::as_bool)
         .ok_or("woodpecker-agent-staff-receipt-invalid")?;
     let unit_active = value.get("unit_active").and_then(Value::as_bool)
@@ -39,7 +33,7 @@ fn invoke() -> Result<Value, &'static str> {
 }
 
 async fn posture() -> Response {
-    match tokio::task::spawn_blocking(invoke).await {
+    match tokio::spawn(invoke()).await {
         Ok(Ok(value)) => (StatusCode::OK, Json(value)).into_response(),
         Ok(Err(signal)) => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"ok": false, "firstMissingSignal": signal}))).into_response(),
         Err(_) => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"ok": false, "firstMissingSignal": "woodpecker-agent-staff-task-failed"}))).into_response(),

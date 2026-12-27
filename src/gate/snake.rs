@@ -440,58 +440,15 @@ async fn fork_exchange(
     termination_grace: Option<Duration>,
     output_bound: usize,
 ) -> Result<(ExitStatus, Option<Vec<u8>>, Option<Vec<u8>>, bool), CaduceusError> {
-    use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-
-    async fn read(pipe: Option<impl AsyncRead + Unpin>, bound: usize) -> Option<Vec<u8>> {
-        let mut bytes = Vec::new();
-        pipe?.take(bound.saturating_add(1) as u64).read_to_end(&mut bytes).await.ok()?;
-        Some(bytes)
-    }
-
-    time_left(deadline, timeout_error)?;
-    let mut child = tokio::process::Command::from(command)
-        .process_group(0)
-        .kill_on_drop(true)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| CaduceusError::unavailable(spawn_error).caused_by(error))?;
-    let stdin = child.stdin.take();
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    // These are cancellable futures, not detached pipe threads. Do not reap
-    // the group leader before the pipes finish: even an exited leader may
-    // have descendants that still hold them open.
-    let result = tokio::time::timeout_at(deadline.into(), async {
-        let (stdin_ok, stdout, stderr) = tokio::join!(
-            async move {
-                match stdin {
-                    Some(mut pipe) => pipe.write_all(raw.as_bytes()).await.is_ok(),
-                    None => false,
-                }
-            },
-            read(stdout, output_bound),
-            read(stderr, MAX_OUTPUT_BYTES),
-        );
-        child.wait().await.map(|status| (status, stdout, stderr, stdin_ok))
-    }).await;
-    if let Ok(Ok(output)) = result {
-        return Ok(output);
-    }
-
-    // On expiry the pipe futures have been dropped; even descendants that
-    // left the group cannot keep this invocation stuck draining their pipes.
-    if let Some(pid) = child.id() {
-        if let Some(grace) = termination_grace {
-            crate::shared::child_wait::signal_owned_group(pid, libc::SIGTERM);
-            tokio::time::sleep(grace).await;
-        }
-        crate::shared::child_wait::signal_owned_group(pid, libc::SIGKILL);
-    }
-    let _ = child.start_kill();
-    let _ = child.wait().await;
-    Err(CaduceusError::unavailable(timeout_error))
+    use crate::shared::command::{run_async, RunError, Stream};
+    let output = run_async(command, Some(raw.as_bytes()), deadline,
+        Stream::Capture(output_bound), Stream::Capture(MAX_OUTPUT_BYTES), termination_grace)
+        .await.map_err(|error| match error {
+            RunError::Spawn(error) => CaduceusError::unavailable(spawn_error).caused_by(error),
+            _ => CaduceusError::unavailable(timeout_error),
+        })?;
+    Ok((output.status, output.stdout.ok().map(|out| out.into_bytes()),
+        output.stderr.ok().map(|out| out.into_bytes()), output.stdin.is_ok()))
 }
 
 fn execute_command_raw(
@@ -991,44 +948,15 @@ pub fn crossing_path_with_streamed_output(
         .map_err(|signal| io::Error::new(io::ErrorKind::InvalidInput, signal))?;
     let (mut command, _face_path) =
         band_invocation(&band).map_err(|signal| io::Error::new(io::ErrorKind::NotFound, signal))?;
-    let started = Instant::now();
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::from(stdout_file.try_clone()?))
-        .stderr(Stdio::from(stderr_file.try_clone()?))
-        .spawn()?;
-    let Some(mut stdin) = child.stdin.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(io::Error::new(
-            io::ErrorKind::BrokenPipe,
-            "caduceus-agathodaimon-cli-stdin-unavailable",
-        ));
-    };
-    let writer = std::thread::spawn(move || stdin.write_all(raw.as_bytes()));
-    let deadline = started + timeout;
-    let status = match crate::shared::child_wait::until(&mut child, deadline) {
-        Ok(Some(status)) => status,
-        Ok(None) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = writer.join();
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "caduceus-agathodaimon-timeout",
-            ));
-        }
-        Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = writer.join();
-            return Err(error);
-        }
-    };
-    writer.join().map_err(|_| {
-        io::Error::new(io::ErrorKind::Other, "caduceus-snake-stdin-writer-failed")
-    })??;
-    Ok(status)
+    use crate::shared::command::{run_sync, RunError, Stream};
+    let output = run_sync(&mut command, Some(raw.as_bytes()), Instant::now() + timeout,
+        Stream::File(stdout_file.try_clone()?), Stream::File(stderr_file.try_clone()?))
+        .map_err(|error| match error {
+            RunError::Timeout => io::Error::new(io::ErrorKind::TimedOut, "caduceus-agathodaimon-timeout"),
+            other => other.into_io(),
+        })?;
+    output.stdin?;
+    Ok(output.status)
 }
 
 /// Run a shared staff crossing with a bounded deadline while retaining the
@@ -1929,6 +1857,7 @@ async fn execute_owned_chord(
         &mut state,
     )
     .await;
+    #[cfg(leaf_storage_nas_role_swap)]
     if namespace == "storage/nas/role/swap" && state.completed.contains_key("snake-swap") {
         // The drive roles changed even if releasing a hold fails later.
         crate::stats::nas_drives::request_refresh();

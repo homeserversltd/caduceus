@@ -6,8 +6,7 @@ use axum::{
 };
 use serde_json::{json, Value};
 use std::{
-    io::{Read, Write},
-    process::{Command, Stdio},
+    process::Command,
     time::{Duration, Instant},
 };
 
@@ -96,7 +95,7 @@ fn project(value: Value, exited_ok: bool, secret: &Secret) -> Result<Value, &'st
     Ok(Value::Object(result))
 }
 
-fn invoke(secret: Secret, input: Secret) -> Result<Value, &'static str> {
+async fn invoke(secret: Secret, input: Secret) -> Result<Value, &'static str> {
     let cli = crate::gate::snake::cli_path();
     let mut command = if std::env::var_os("CADUCEUS_AGATHODAIMON_CLI").is_some() {
         Command::new(&cli)
@@ -105,28 +104,18 @@ fn invoke(secret: Secret, input: Secret) -> Result<Value, &'static str> {
         command.arg("-n").arg(&cli);
         command
     };
-    let mut child = command.args(["woodpecker", "agent-token"])
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .spawn().map_err(|_| "woodpecker-agent-token-staff-unavailable")?;
-    let stdout = child.stdout.take().ok_or("woodpecker-agent-token-staff-output-unavailable")?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Secret(Vec::new());
-        stdout.take((LIMIT + 1) as u64).read_to_end(&mut bytes.0).map(|_| bytes)
-    });
-    let stdin = child.stdin.take();
-    let writer = std::thread::spawn(move || {
-        stdin.ok_or(()).and_then(|mut stdin| stdin.write_all(&input.0).map_err(|_| ()))
-    });
-    let status = match crate::shared::child_wait::until(&mut child, Instant::now() + Duration::from_secs(60)) {
-        Ok(Some(status)) => Some(status),
-        _ => { let _ = child.kill(); let _ = child.wait(); None }
-    };
-    let written = writer.join().map_err(|_| "woodpecker-agent-token-staff-stdin-failed")?;
-    let bytes = reader.join().map_err(|_| "woodpecker-agent-token-staff-output-invalid")?
-        .map_err(|_| "woodpecker-agent-token-staff-output-invalid")?;
-    let status = status.ok_or("woodpecker-agent-token-staff-timeout")?;
-    if bytes.0.len() > LIMIT { return Err("woodpecker-agent-token-staff-output-too-large"); }
-    let value = serde_json::from_slice(&bytes.0).map_err(|_| "woodpecker-agent-token-staff-receipt-invalid")?;
+    use crate::shared::command::{run_async, RunError, Stream};
+    command.args(["woodpecker", "agent-token"]);
+    let output = run_async(command, Some(&input.0), Instant::now() + Duration::from_secs(60),
+        Stream::Sensitive(LIMIT), Stream::Discard, None).await.map_err(|error| match error {
+            RunError::Spawn(_) => "woodpecker-agent-token-staff-unavailable",
+            _ => "woodpecker-agent-token-staff-timeout",
+        })?;
+    let status = output.status;
+    let written = output.stdin;
+    let bytes = output.stdout.map_err(|_| "woodpecker-agent-token-staff-output-invalid")?;
+    if bytes.truncated() { return Err("woodpecker-agent-token-staff-output-too-large"); }
+    let value = serde_json::from_slice(bytes.as_bytes()).map_err(|_| "woodpecker-agent-token-staff-receipt-invalid")?;
     let value = project(value, status.success(), &secret)?;
     if written.is_err() && status.success() { return Err("woodpecker-agent-token-staff-stdin-failed"); }
     Ok(value)
@@ -135,7 +124,7 @@ fn invoke(secret: Secret, input: Secret) -> Result<Value, &'static str> {
 async fn set(body: Result<Json<Value>, JsonRejection>) -> Response {
     let result = match body {
         Ok(Json(body)) => match request(body) {
-            Ok((secret, input)) => match tokio::task::spawn_blocking(move || invoke(secret, input)).await {
+            Ok((secret, input)) => match tokio::spawn(invoke(secret, input)).await {
                 Ok(Ok(value)) => value,
                 Ok(Err(signal)) => refusal(signal),
                 Err(_) => refusal("woodpecker-agent-token-staff-task-failed"),

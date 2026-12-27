@@ -9,9 +9,9 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, Metadata};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::{Arc, OnceLock, RwLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const STATUS_PATH: &str = "/var/lib/dpkg/status";
 const EXTENDED_STATES_PATH: &str = "/var/lib/apt/extended_states";
@@ -1211,22 +1211,13 @@ fn spine_closure<'a>(
 }
 
 fn run_read_only_autoremove() -> HashSet<String> {
-    let Ok(mut child) = Command::new("apt-get")
-        .args(["-s", "autoremove"])
-        .env("LC_ALL", "C")
-        .env("DEBIAN_FRONTEND", "noninteractive")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
+    let mut command = Command::new("apt-get");
+    command.args(["-s", "autoremove"]).env("LC_ALL", "C").env("DEBIAN_FRONTEND", "noninteractive");
+    let Ok(output) = super::command::capture_sync(&mut command, None,
+        Instant::now() + Duration::from_secs(30), 16 * 1024 * 1024, 0) else {
         return HashSet::new();
     };
-    let Some(stdout) = child.stdout.take() else {
-        let _ = child.kill();
-        return HashSet::new();
-    };
-    let mut output = BufReader::new(stdout);
+    let mut output = output.stdout.as_slice();
     let mut names = HashSet::new();
     let mut line = String::new();
     loop {
@@ -1244,7 +1235,6 @@ fn run_read_only_autoremove() -> HashSet<String> {
             }
         }
     }
-    let _ = child.wait();
     names
 }
 
@@ -2184,46 +2174,19 @@ fn package_details(package: &Package, catalog: &Catalog, include_files: bool) ->
 }
 
 fn query_installed_files(name: &str) -> Vec<String> {
-    let Ok(mut child) = Command::new("dpkg-query")
-        .arg("-L")
-        .arg(name)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    else {
-        return Vec::new();
-    };
-    let Some(stdout) = child.stdout.take() else {
-        let _ = child.kill();
-        return Vec::new();
-    };
-    let mut reader = BufReader::new(stdout);
-    let mut files = Vec::new();
-    let mut line = String::new();
-    let mut overflow = false;
-    loop {
-        line.clear();
-        match reader.read_line(&mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {
-                if files.len() >= 500 {
-                    overflow = true;
-                    break;
-                }
-                let path = line.trim_end_matches(['\r', '\n']);
-                if !path.is_empty() {
-                    files.push(path.to_owned());
-                }
-            }
-        }
-    }
-    if overflow {
-        let _ = child.kill();
-    }
-    let _ = child.wait();
-    files.truncate(500);
-    files
+    use super::command::{run_sync, Stream};
+    let mut command = Command::new("dpkg-query");
+    command.arg("-L").arg(name);
+    let Ok(output) = run_sync(&mut command, None, Instant::now() + Duration::from_secs(5),
+        Stream::Capture(4 * 1024 * 1024), Stream::Discard) else { return Vec::new(); };
+    let Ok(stdout) = output.stdout else { return Vec::new(); };
+    let bytes = stdout.as_bytes();
+    // If the byte cap was reached, do not treat the final incomplete line as a path.
+    let bytes = if stdout.truncated() {
+        &bytes[..bytes[..4 * 1024 * 1024].iter().rposition(|&byte| byte == b'\n').map_or(0, |n| n + 1)]
+    } else { bytes };
+    bytes.lines().map_while(Result::ok)
+        .filter(|path| !path.is_empty()).take(500).collect()
 }
 
 /// Read one package's candidate, installed state, and optional installed file list.
