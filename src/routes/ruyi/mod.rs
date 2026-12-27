@@ -1882,7 +1882,7 @@ pub(crate) async fn remove_row(mac: String) -> Result<Json<Value>, (StatusCode, 
 
 pub fn register(router: axum::Router) -> axum::Router {
     router
-        .route("/api/v1/ruyi/road", axum::routing::get(road::get).post(road::post))
+        .route("/api/v1/ruyi/road", axum::routing::get(road::get).post(road::post_http))
         .route("/api/v1/ruyi/:mac", axum::routing::put(put).delete(remove))
         .route("/api/v1/ruyi", axum::routing::get(list))
 }

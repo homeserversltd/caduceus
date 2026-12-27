@@ -42,10 +42,12 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             let result = if attended {
                 crate::routes::leaf_ruyi::road::update_self(identity.mac.as_deref().unwrap_or_default()).await
             } else {
-                crate::routes::leaf_ruyi::road::post_value(request).await
+                crate::routes::leaf_ruyi::road::post_value_from_peer(request, caller.peer).await
             };
             let (status, value) = match result {
                 Ok((status, axum::Json(value))) => (status, value),
+                Err((axum::http::StatusCode::TOO_MANY_REQUESTS, _)) =>
+                    return Err(crate::shared::attendance::pin_rate_limited()),
                 Err(error) => ruyi_error_parts(error, name),
             };
             let accepted = status == axum::http::StatusCode::ACCEPTED;

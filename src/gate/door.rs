@@ -19,7 +19,6 @@ use std::{
 #[derive(Clone, Default)]
 pub(crate) struct CallerContext {
     pub(crate) headers: HeaderMap,
-    #[cfg(leaf_storage_backup_pair)]
     pub(crate) peer: Option<crate::gate::ConnectionInfo>,
     pub(crate) raw_body: Option<Arc<Mutex<Option<Body>>>>,
 }
@@ -164,7 +163,11 @@ impl DoorFailure {
     // The generic door has always used 503 for failures after dispatch,
     // independently of the underlying primitive or transport category.
     fn dispatch(error: CaduceusError) -> Self {
-        Self::from_error(error.with_status(StatusCode::SERVICE_UNAVAILABLE))
+        if error.signal() == crate::shared::attendance::PIN_RATE_LIMITED {
+            Self::from_error(error)
+        } else {
+            Self::from_error(error.with_status(StatusCode::SERVICE_UNAVAILABLE))
+        }
     }
 
     fn after_attempt(mut self) -> Self {
@@ -217,7 +220,9 @@ pub fn register(router: Router, source: &'static str) -> Router {
     } else { None };
     let compiled = Arc::new(CompiledDoor {
         execution_class: execution_class(&declaration),
-        required_payload: crate::routes::leaf_schema::intent_required_payload(namespace),
+        // This migrated check owns its legacy `verified: false` missing-PIN receipt.
+        required_payload: (namespace != "exousia/verify")
+            .then(|| crate::routes::leaf_schema::intent_required_payload(namespace)).flatten(),
         declaration: Arc::new(declaration),
     });
     let expected_method = method.clone();
@@ -348,7 +353,6 @@ async fn handle_request(
     };
     let caller = CallerContext {
         headers: caller_headers,
-        #[cfg(leaf_storage_backup_pair)]
         peer: parts.extensions.get::<axum::extract::ConnectInfo<crate::gate::ConnectionInfo>>().map(|c| c.0),
         raw_body,
     };

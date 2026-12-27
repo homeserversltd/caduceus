@@ -59,10 +59,13 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
                 NativeCommand::BackupPairRevoke => "revoke",
                 _ => "copy-now",
             };
-            let peer = if verb == "link-folder-box" {
+            let peer = if matches!(verb, "link-folder-box" | "accept") {
                 crate::gate::door::current_caller().unwrap_or_default().peer.map(axum::extract::ConnectInfo)
             } else { None };
             let (status, value) = crate::routes::leaf_storage_backup_pair::handle_named(verb, peer, body).await;
+            if status == axum::http::StatusCode::TOO_MANY_REQUESTS {
+                return Err(crate::shared::attendance::pin_rate_limited());
+            }
             let mut value = value_with_status_outcome(status, value)?;
             // Success uses the route's `ok` status alias; only refusals need the adapter's outcome.
             if verb == "link-folder-box" && value["ok"] == true {

@@ -123,11 +123,8 @@ pub fn read_file_at(absolute: &str) -> Result<String, String> {
     fs::read_to_string(absolute).map_err(|err| format!("{absolute}: {err}"))
 }
 
-/// Household configuration documents are read-write for the service user and
-/// the service group because the owner account is a member of that group by
-/// ruling. This is asserted after every write, not delegated to the process
-/// umask or directory defaults.
-const OWNED_FILE_MODE: u32 = 0o660;
+/// Only the Caduceus service account may read or write the household PIN seat.
+pub(crate) const OWNED_FILE_MODE: u32 = 0o600;
 const CONFIG_TARGET_SYMLINK: &str = "caduceus-config-target-symlink";
 
 #[derive(Debug, Clone)]
@@ -597,8 +594,14 @@ pub fn atomic_write_owned(path: &Path, bytes: &[u8], mode: u32) -> Result<(), St
     };
     let result = (|| -> Result<(), String> {
         if is_household_config && unsafe { libc::geteuid() } == 0 {
+            let (uid, _) = super::os::passwd_ids_by_name(c"caduceus")
+                .map_err(|error| match error {
+                    super::os::NssError::Lookup(error) => format!("caduceus-config-user-lookup-failed: {error}"),
+                    _ => "caduceus-config-user-lookup-failed".to_owned(),
+                })?
+                .ok_or_else(|| "caduceus-config-user-missing".to_owned())?;
             let gid = caduceus_group_id()?;
-            if unsafe { libc::fchown(file.as_raw_fd(), 0 as libc::uid_t, gid) } != 0 {
+            if unsafe { libc::fchown(file.as_raw_fd(), uid, gid) } != 0 {
                 return Err(std::io::Error::last_os_error().to_string());
             }
         }

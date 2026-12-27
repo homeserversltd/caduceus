@@ -4,6 +4,35 @@ use super::registry::NativeCommand;
 use super::receipt_adapters::{value_with_status_outcome};
 pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde_json::Value) -> Result<serde_json::Value, CaduceusError> {
     match command {
+        NativeCommand::ExousiaCheckPin => {
+            let pin = envelope.pointer("/payload/pin").and_then(serde_json::Value::as_str)
+                .filter(|pin| !pin.is_empty() && pin.len() <= 512).map(str::to_owned);
+            let peer = crate::gate::door::current_caller().and_then(|caller| caller.peer)
+                .map(crate::gate::ConnectionInfo::pin_peer_key);
+            let result = match pin {
+                Some(pin) => crate::gate::blocking_task("exousia verify", move || {
+                    crate::shared::attendance::pin_matches_for_peer(&pin, peer.as_deref())
+                }).await.map_err(|_| CaduceusError::unavailable("caduceus-blocking-task-join-failed"))?,
+                None => Err(CaduceusError::unauthorized("exousia-pin-required")),
+            };
+            let (ok, verified, signal) = match result {
+                Ok(verified) => (true, verified, "none"),
+                Err(error) if error.signal() == crate::shared::attendance::PIN_RATE_LIMITED => return Err(error),
+                Err(error) if error.signal() == "exousia-pin-required" => (false, false, "exousia-pin-required"),
+                Err(_) => (false, false, "exousia-pin-not-yet-provisioned"),
+            };
+            Ok(serde_json::json!({
+                "schema": "caduceus.staff.receipt.v1",
+                "stop": {"noun": "exousia", "verb": "verify"},
+                "ok": ok,
+                "verified": verified,
+                "firstMissingSignal": signal,
+                "observed": null,
+                "could_change_to": null,
+                "attempt": null,
+                "final_receipt": {"ok": ok, "firstMissingSignal": signal}
+            }))
+        }
         NativeCommand::AttendanceLimitRead => Ok(serde_json::json!({
             "ok": true,
             "seconds": crate::shared::attendance::inactivity_limit_seconds(),
@@ -48,8 +77,12 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             let (verb, result) = match action {
                 NativeCommand::ExousiaOpen => {
                     let caller = crate::gate::door::current_caller().unwrap_or_default();
-                    let result = crate::gate::attendance_origin(&caller.headers)
-                        .and_then(|origin| crate::shared::attendance::open_request_json(payload, origin));
+                    let peer = caller.peer.map(crate::gate::ConnectionInfo::pin_peer_key);
+                    let origin = crate::gate::attendance_origin(&caller.headers).map(|origin| origin.map(str::to_owned));
+                    let payload = payload.clone();
+                    let result = crate::gate::blocking_task("exousia open", move || {
+                        origin.and_then(|origin| crate::shared::attendance::open_request_json(&payload, origin.as_deref(), peer.as_deref()))
+                    }).await.map_err(|_| CaduceusError::unavailable("caduceus-blocking-task-join-failed"))?;
                     ("open", result)
                 }
                 NativeCommand::ExousiaTouch => ("touch", crate::shared::attendance::touch_json(payload)),
@@ -74,6 +107,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             match result {
                 Ok(value) if value.get("ok").and_then(serde_json::Value::as_bool) == Some(true) => Ok(value),
                 Ok(value) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": value.get("code").and_then(serde_json::Value::as_str).unwrap_or("caduceus-attendance-refused"), "outcome": "forbidden"})),
+                Err(signal) if signal.signal() == crate::shared::attendance::PIN_RATE_LIMITED => Err(signal),
                 Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal.wire_message(), "outcome": "forbidden"})),
             }
         }

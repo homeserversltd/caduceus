@@ -357,7 +357,8 @@ fn write(path: &str, value: &Value) -> Result<()> {
     let mut bytes = serde_json::to_vec_pretty(value)
         .map_err(|e| observation("transaction", path, e.to_string()))?;
     bytes.push(b'\n');
-    config::atomic_write_owned(&config::path(path), &bytes, 0o660)
+    let mode = if path == CONFIG { config::OWNED_FILE_MODE } else { 0o660 };
+    config::atomic_write_owned(&config::path(path), &bytes, mode)
         .map_err(|e| observation("transaction", path, e))
 }
 

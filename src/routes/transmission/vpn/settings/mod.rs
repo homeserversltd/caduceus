@@ -386,7 +386,7 @@ fn update_settings(
     if let Err(error) = crate::shared::config::atomic_write_owned(
         &crate::shared::config::path(paths::APPLIANCE_CONFIG),
         &bytes,
-        0o660,
+        crate::shared::config::OWNED_FILE_MODE,
     ) {
         let signal = if error == "caduceus-config-target-symlink" {
             "caduceus-config-target-symlink"

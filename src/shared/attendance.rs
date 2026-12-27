@@ -1,6 +1,7 @@
 use crate::shared::paths;
 use crate::error::CaduceusError;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
 use std::sync::{Mutex, OnceLock};
@@ -138,7 +139,10 @@ fn pin_matches(pin: &str) -> Result<bool, CaduceusError> {
     if pin == crate::gate::ADMINISTRATIVE_PIN_REDACTED {
         return Err(CaduceusError::unauthorized("exousia-pin-required"));
     }
-    Ok(pin == configured_pin()?)
+    let candidate = Sha256::digest(pin.as_bytes());
+    let configured = Sha256::digest(configured_pin()?.as_bytes());
+    let diff = candidate.iter().zip(configured.iter()).fold(0u8, |diff, (a, b)| diff | (a ^ b));
+    Ok(std::hint::black_box(diff) == 0)
 }
 
 /// Startup posture is the live config seat, independent of staff or signer material.
@@ -158,11 +162,49 @@ pub fn bind() {
     );
 }
 
-pub(crate) fn verify_administrative_pin(pin: &str) -> Result<(), CaduceusError> {
+const FREE_PIN_FAILURES: u8 = 5;
+const MAX_PIN_FAILURES: u8 = FREE_PIN_FAILURES + 6;
+pub(crate) const PIN_RATE_LIMITED: &str = "exousia-pin-rate-limited";
+
+#[derive(Default)]
+struct PinFailures {
+    count: u8,
+    retry_at: Option<Instant>,
+}
+
+pub(crate) fn pin_rate_limited() -> CaduceusError {
+    CaduceusError::refusal(axum::http::StatusCode::TOO_MANY_REQUESTS, PIN_RATE_LIMITED)
+}
+
+pub(crate) fn pin_matches_for_peer(pin: &str, peer: Option<&str>) -> Result<bool, CaduceusError> {
+    let Some(peer) = peer else { return pin_matches(pin); };
+    static FAILURES: OnceLock<Mutex<HashMap<String, PinFailures>>> = OnceLock::new();
+    let mut peers = FAILURES.get_or_init(|| Mutex::new(HashMap::new())).lock()
+        .map_err(|_| CaduceusError::unavailable("exousia-pin-throttle-unavailable"))?;
+    // Serialize the cooldown check and attempt so concurrent requests cannot
+    // all pass the same peer's admission check before failures are counted.
+    if peers.get(peer).and_then(|state| state.retry_at).is_some_and(|retry_at| Instant::now() < retry_at) {
+        return Err(pin_rate_limited());
+    }
+    let matched = pin_matches(pin)?;
+    if matched {
+        peers.remove(peer);
+    } else {
+        let state = peers.entry(peer.to_owned()).or_default();
+        state.count = (state.count + 1).min(MAX_PIN_FAILURES);
+        if state.count > FREE_PIN_FAILURES {
+            let seconds = (1u64 << (state.count - FREE_PIN_FAILURES - 1)).min(30);
+            state.retry_at = Some(Instant::now() + Duration::from_secs(seconds));
+        }
+    }
+    Ok(matched)
+}
+
+pub(crate) fn verify_administrative_pin(pin: &str, peer: Option<&str>) -> Result<(), CaduceusError> {
     if pin.is_empty() || pin.len() > 512 {
         return Err(CaduceusError::unauthorized("exousia-pin-required"));
     }
-    if pin_matches(pin)? {
+    if pin_matches_for_peer(pin, peer)? {
         Ok(())
     } else {
         Err(CaduceusError::unauthorized("exousia-pin-wrong"))
@@ -173,11 +215,11 @@ fn mint_attendance() -> String {
     format!("attendance-{}", uuid::Uuid::new_v4().simple())
 }
 
-fn open_verified_json(body: &Value, origin: Option<&str>) -> Result<Value, CaduceusError> {
+fn open_verified_json(body: &Value, origin: Option<&str>, peer: Option<&str>) -> Result<Value, CaduceusError> {
     let document_id = text(body, "documentId")?;
     let document_incarnation = text(body, "documentIncarnation")?;
     let pin = text(body, "pin").map_err(|_| CaduceusError::unauthorized("exousia-pin-required"))?;
-    if !pin_matches(&pin)? {
+    if !pin_matches_for_peer(&pin, peer)? {
         return Ok(envelope(false, "exousia-pin-wrong"));
     }
     let now = Instant::now();
@@ -248,10 +290,10 @@ fn agent_target(body: &Value) -> Result<(String, String, String, String), Caduce
     ))
 }
 
-pub fn open_request_json(body: &Value, origin: Option<&str>) -> Result<Value, CaduceusError> {
+pub(crate) fn open_request_json(body: &Value, origin: Option<&str>, peer: Option<&str>) -> Result<Value, CaduceusError> {
     if body.get("schema").and_then(Value::as_str) == Some("caduceus.staff.v1") {
         let (document, service, action, pin) = agent_target(body)?;
-        if !pin_matches(&pin)? {
+        if !pin_matches_for_peer(&pin, peer)? {
             return Ok(envelope(false, "exousia-pin-wrong"));
         }
         let now = Instant::now();
@@ -277,7 +319,7 @@ pub fn open_request_json(body: &Value, origin: Option<&str>) -> Result<Value, Ca
         result["target"] = json!({"service": service, "action": action});
         Ok(result)
     } else {
-        open_verified_json(body, origin)
+        open_verified_json(body, origin, peer)
     }
 }
 

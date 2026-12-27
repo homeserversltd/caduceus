@@ -430,8 +430,10 @@ fn put_inlet(mac: &str, name: &str, pin: &str) -> Result<(), Failure> {
     }
 }
 
-async fn verify_owner_pin(pin: String) -> Result<(), Failure> {
-    blocking(move || crate::shared::attendance::verify_administrative_pin(&pin).map_err(|signal| match signal.signal() {
+async fn verify_owner_pin(pin: String, peer: Option<crate::gate::ConnectionInfo>) -> Result<(), Failure> {
+    let peer = peer.map(crate::gate::ConnectionInfo::pin_peer_key);
+    blocking(move || crate::shared::attendance::verify_administrative_pin(&pin, peer.as_deref()).map_err(|signal| match signal.signal() {
+        crate::shared::attendance::PIN_RATE_LIMITED => (StatusCode::TOO_MANY_REQUESTS, crate::shared::attendance::PIN_RATE_LIMITED),
         "exousia-pin-required" => (StatusCode::FORBIDDEN, "exousia-pin-required"),
         "exousia-pin-wrong" => (StatusCode::FORBIDDEN, "exousia-pin-wrong"),
         _ => UNAVAILABLE,
@@ -459,7 +461,7 @@ async fn link_folder_box(body: Value, peer: Option<ConnectInfo<crate::gate::Conn
         },
     };
     drop(body);
-    verify_owner_pin(pin).await?;
+    verify_owner_pin(pin, peer.map(|ConnectInfo(peer)| peer)).await?;
     let _guard = PAIR_LOCK.lock().await;
     blocking(move || {
         let inlet = if let Some(pin) = box_pin {
@@ -878,7 +880,7 @@ pub(crate) async fn handle_named(
             let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();
             let box_pin = body.pointer("/flags/inlet/pin").and_then(Value::as_str).unwrap_or("").to_owned();
             drop(body);
-            match verify_owner_pin(pin).await {
+            match verify_owner_pin(pin, peer.map(|ConnectInfo(peer)| peer)).await {
                 Err(error) => Err(error),
                 Ok(()) => {
                     let _guard = PAIR_LOCK.lock().await;

@@ -1,6 +1,6 @@
 use crate::shared::paths;
 use super::*;
-use axum::extract::Query;
+use axum::extract::{ConnectInfo, Query};
 
 pub(crate) const BOX_SYNC_PUSH_ACT: &str = "box-sync-push";
 #[cfg(all(carapace_feature_backups, leaf_pid2))]
@@ -229,7 +229,19 @@ pub(crate) fn project_update(value: &mut Value, target: &str) {
     value["pinRequired"] = json!(pin_required);
 }
 
+pub(super) async fn post_http(
+    peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>,
+    body: Bytes,
+) -> Result<(StatusCode, Json<Value>), Failure> {
+    post_from_peer(body, peer.map(|ConnectInfo(peer)| peer)).await
+}
+
+#[cfg(leaf_storage_backup_pair)]
 pub(crate) async fn post(body: Bytes) -> Result<(StatusCode, Json<Value>), Failure> {
+    post_from_peer(body, None).await
+}
+
+async fn post_from_peer(body: Bytes, peer: Option<crate::gate::ConnectionInfo>) -> Result<(StatusCode, Json<Value>), Failure> {
     if body.len() > 4096 {
         return Err(error(StatusCode::BAD_REQUEST, "road-act-body-invalid"));
     }
@@ -238,10 +250,18 @@ pub(crate) async fn post(body: Bytes) -> Result<(StatusCode, Json<Value>), Failu
     }
     let request: Value = serde_json::from_slice(&body)
         .map_err(|_| error(StatusCode::BAD_REQUEST, "road-act-body-invalid"))?;
-    post_value(request).await
+    post_value_from_peer(request, peer).await
 }
 
+#[cfg(leaf_storage_backup_pair)]
 pub(crate) async fn post_value(request: Value) -> Result<(StatusCode, Json<Value>), Failure> {
+    post_value_from_peer(request, None).await
+}
+
+pub(crate) async fn post_value_from_peer(
+    request: Value,
+    peer: Option<crate::gate::ConnectionInfo>,
+) -> Result<(StatusCode, Json<Value>), Failure> {
     let request = DriveRequest(request);
     let started = Instant::now();
     if !request.is_object() || request.get("schema").and_then(Value::as_str) != Some(row_schema()) {
@@ -260,8 +280,17 @@ pub(crate) async fn post_value(request: Value) -> Result<(StatusCode, Json<Value
     if identity.mac.as_deref() == Some(target.as_str()) {
         let pin_path = if drive_act(&thing) { "/flags/inlet" } else { "/flags/exousia" };
         let pin = request.pointer(pin_path).and_then(|flags| flags.get("pin")).and_then(Value::as_str).unwrap_or("");
-        crate::shared::attendance::verify_administrative_pin(pin)
-            .map_err(|signal| crate::gate::api_error_signal("ruyi", signal.wire_message()))?;
+        let candidate = pin.to_owned();
+        let peer = peer.map(crate::gate::ConnectionInfo::pin_peer_key);
+        crate::gate::blocking_task("ruyi", move || {
+            crate::shared::attendance::verify_administrative_pin(&candidate, peer.as_deref())
+        }).await?.map_err(|signal| {
+            if signal.status_code() == StatusCode::TOO_MANY_REQUESTS {
+                crate::gate::api_error_from("ruyi", signal)
+            } else {
+                crate::gate::api_error_signal("ruyi", signal.wire_message())
+            }
+        })?;
         let enroll_home = if thing == "backup-enroll" {
             Some(enroll_mac(request.get("payload")).ok_or_else(|| error(StatusCode::BAD_REQUEST, "payload-invalid"))?.to_owned())
         } else {

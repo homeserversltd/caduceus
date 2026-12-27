@@ -38,13 +38,14 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
         #[cfg(leaf_portals_deploy)]
         action @ (NativeCommand::UploadSessionStart | NativeCommand::UploadSessionRemove | NativeCommand::UploadSessionComplete) => {
             let mut payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
-            let headers = crate::gate::door::current_caller().unwrap_or_default().headers;
+            let caller = crate::gate::door::current_caller().unwrap_or_default();
+            let headers = caller.headers;
             let (status, value) = match action {
                 NativeCommand::UploadSessionStart => {
                     if let (Some(object), Some(flags)) = (payload.as_object_mut(), envelope.get("flags")) {
                         object.insert("flags".into(), flags.clone());
                     }
-                    crate::routes::leaf_portals_deploy::start_session(headers, payload).await
+                    crate::routes::leaf_portals_deploy::start_session(headers, caller.peer, payload).await
                 }
                 NativeCommand::UploadSessionRemove | NativeCommand::UploadSessionComplete => {
                     match payload.get("upload_id").and_then(serde_json::Value::as_str).map(str::to_owned) {
@@ -57,6 +58,9 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 }
                 _ => unreachable!(),
             };
+            if status == axum::http::StatusCode::TOO_MANY_REQUESTS {
+                return Err(crate::shared::attendance::pin_rate_limited());
+            }
             let success = status.is_success();
             let internal = status == axum::http::StatusCode::INTERNAL_SERVER_ERROR;
             let mut value = value_with_status_outcome(status, value)?;

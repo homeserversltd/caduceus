@@ -92,15 +92,6 @@ pub(crate) enum NssError {
     NameAbsent,
 }
 
-#[cfg(any(
-    leaf_xenia_validate,
-    leaf_xenia_admit,
-    leaf_xenia__colon_id_observe,
-    leaf_xenia__colon_id_run,
-    leaf_xenia_remove,
-    leaf_xenia_status,
-    leaf_xenia_status__colon_id
-))]
 pub(crate) const MAX_NSS_BUFFER_SIZE: usize = 1_048_576;
 
 fn nss_buffer(size_hint: libc::c_int, limit: usize) -> Vec<u8> {
@@ -124,15 +115,6 @@ fn grow_nss_buffer(buffer: &mut Vec<u8>, limit: usize) -> Result<(), NssError> {
     Ok(())
 }
 
-#[cfg(any(
-    leaf_xenia_validate,
-    leaf_xenia_admit,
-    leaf_xenia__colon_id_observe,
-    leaf_xenia__colon_id_run,
-    leaf_xenia_remove,
-    leaf_xenia_status,
-    leaf_xenia_status__colon_id
-))]
 pub(crate) fn passwd_ids_by_name(name: &CStr) -> Result<Option<(libc::uid_t, libc::gid_t)>, NssError> {
     let mut buffer = nss_buffer(libc::_SC_GETPW_R_SIZE_MAX, MAX_NSS_BUFFER_SIZE);
     loop {

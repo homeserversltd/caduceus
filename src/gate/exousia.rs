@@ -221,16 +221,23 @@ fn administrative_attendance_admits(headers: &HeaderMap) -> bool {
     document_attendance_admits(headers).is_ok()
 }
 
-fn administrative_credentials_admit(headers: &HeaderMap, body: &Value) -> Result<(), CaduceusError> {
-    if !administrative_pin_required()? || administrative_attendance_admits(headers) {
+fn administrative_credentials_admit(
+    headers: &HeaderMap,
+    candidate: Option<&str>,
+    is_local: bool,
+    peer: Option<&str>,
+) -> Result<(), CaduceusError> {
+    let pin_required = administrative_pin_required()?;
+    if (is_local && !pin_required) || administrative_attendance_admits(headers) {
         return Ok(());
     }
-    let pin = body
-        .pointer("/flags/exousia/pin")
-        .and_then(Value::as_str)
-        .filter(|pin| !pin.is_empty() && pin.len() <= 512 && *pin != ADMINISTRATIVE_PIN_REDACTED)
+    let pin = candidate.filter(|pin| !pin.is_empty() && pin.len() <= 512 && *pin != ADMINISTRATIVE_PIN_REDACTED)
         .ok_or_else(|| CaduceusError::forbidden("exousia-pin-required"))?;
-    attendance::verify_administrative_pin(pin)
+    attendance::verify_administrative_pin(pin, peer)
+}
+
+fn inline_administrative_pin(body: &Value) -> Option<&str> {
+    body.pointer("/flags/exousia/pin").and_then(Value::as_str)
 }
 
 const INTERNAL_ADMIN_GATE_HEADER: &str = "x-caduceus-internal-administrative-gate";
@@ -246,7 +253,7 @@ pub(crate) fn administrative_admits(
     if !administrative_routes_match(None, route)? {
         return Ok(());
     }
-    administrative_credentials_admit(headers, body)
+    administrative_credentials_admit(headers, inline_administrative_pin(body), false, None)
 }
 
 pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: middleware::Next) -> Response {
@@ -323,6 +330,8 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
     }
 
     let started = Instant::now();
+    let is_local = is_local_connection(&request);
+    let peer = request_connection(&request).map(ConnectionInfo::pin_peer_key);
     let (mut parts, body) = request.into_parts();
     let bytes = match to_bytes(body, ADMINISTRATIVE_REQUEST_BODY_MAX_BYTES).await {
         Ok(bytes) => bytes,
@@ -341,11 +350,21 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
         }
     };
     let parsed_body = serde_json::from_slice::<Value>(&bytes).ok();
-    let empty_body = Value::Null;
-    let admission_body = parsed_body.as_ref().unwrap_or(&empty_body);
-    if let Err(signal) = administrative_credentials_admit(&parts.headers, admission_body) {
-        record_admission_refusal(&method, &path, signal.wire_message(), started);
-        return api_error_signal("administrative route gate", signal.wire_message()).into_response();
+    let candidate = parsed_body.as_ref().and_then(inline_administrative_pin).map(str::to_owned);
+    let headers = parts.headers.clone();
+    match super::blocking_task("administrative route gate", move || {
+        administrative_credentials_admit(&headers, candidate.as_deref(), is_local, peer.as_deref())
+    }).await {
+        Ok(Ok(())) => {},
+        Ok(Err(signal)) => {
+            record_admission_refusal(&method, &path, signal.wire_message(), started);
+            return if signal.status_code() == StatusCode::TOO_MANY_REQUESTS {
+                super::api_error_from("administrative route gate", signal)
+            } else {
+                api_error_signal("administrative route gate", signal.wire_message())
+            }.into_response();
+        }
+        Err(error) => return error.into_response(),
     }
 
     let mut stripped_pin = false;

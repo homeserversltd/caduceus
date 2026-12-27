@@ -15,6 +15,15 @@ impl std::fmt::Display for ConnectionInfo {
         }
     }
 }
+impl ConnectionInfo {
+    pub(crate) fn pin_peer_key(self) -> String {
+        match self {
+            Self::Tcp(address) => address.ip().to_canonical().to_string(),
+            Self::Unix { .. } => "local".to_owned(),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct TcpLocalIp(pub(super) Option<IpAddr>);
 

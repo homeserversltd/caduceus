@@ -128,6 +128,7 @@ fn next_spool_path(root: &FsPath) -> Result<PathBuf, &'static str> {
 
 pub(crate) async fn start_session(
     headers: HeaderMap,
+    peer: Option<crate::gate::ConnectionInfo>,
     mut body: Value,
 ) -> (StatusCode, Value) {
     let pin = body.pointer_mut("/flags/exousia/pin").map(Value::take);
@@ -140,18 +141,31 @@ pub(crate) async fn start_session(
     };
     let result = if document_attendance_admitted(&headers) {
         Ok(UploadBasis::Attendance)
-    } else if !upload_pin_required() {
-        Ok(UploadBasis::Open)
     } else {
-        match pin.as_ref().and_then(Value::as_str).filter(|pin| !pin.is_empty()) {
-            Some(pin) => crate::shared::attendance::verify_administrative_pin(pin).map(|()| UploadBasis::Pin),
-            None => Err(crate::error::CaduceusError::unauthorized("exousia-pin-required")),
+        let peer = peer.map(crate::gate::ConnectionInfo::pin_peer_key);
+        match crate::gate::blocking_task("upload start", move || {
+            if !upload_pin_required() {
+                return Ok(UploadBasis::Open);
+            }
+            match pin.as_ref().and_then(Value::as_str).filter(|pin| !pin.is_empty()) {
+                Some(pin) => crate::shared::attendance::verify_administrative_pin(pin, peer.as_deref()).map(|()| UploadBasis::Pin),
+                None => Err(crate::error::CaduceusError::unauthorized("exousia-pin-required")),
+            }
+        }).await {
+            Ok(result) => result,
+            Err((status, error)) => return ingress_refusal(status, "start", &error.first_missing_signal),
         }
     };
-    drop(pin);
     let basis = match result {
         Ok(basis) => basis,
-        Err(signal) => return ingress_refusal(StatusCode::FORBIDDEN, "start", signal.wire_message()),
+        Err(signal) => {
+            let status = if signal.status_code() == StatusCode::TOO_MANY_REQUESTS {
+                StatusCode::TOO_MANY_REQUESTS
+            } else {
+                StatusCode::FORBIDDEN
+            };
+            return ingress_refusal(status, "start", signal.wire_message());
+        }
     };
     let body: UploadStart = match serde_json::from_value(body) {
         Ok(body) => body,
