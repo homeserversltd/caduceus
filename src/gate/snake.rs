@@ -1927,6 +1927,10 @@ async fn execute_owned_chord(
         &mut state,
     )
     .await;
+    if namespace == "storage/nas/role/swap" && state.completed.contains_key("snake-swap") {
+        // The drive roles changed even if releasing a hold fails later.
+        crate::stats::nas_drives::request_refresh();
+    }
     native_chord_run_steps(
         routine_id, &rescue, base_envelope, request_payload, total_started,
         total_deadline.saturating_sub(reserve), false, true, false, &mut state,

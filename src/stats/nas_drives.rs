@@ -5,8 +5,8 @@ use serde_json::{json, Value};
 use std::sync::{Condvar, Mutex, Once};
 use std::time::{Duration, Instant};
 
-const CADENCE: Duration = Duration::from_secs(300);
-const MAX_AGE: Duration = Duration::from_secs(30);
+const CADENCE: Duration = Duration::from_secs(60);
+const MAX_AGE: Duration = Duration::from_secs(120);
 const DEADLINE: Duration = Duration::from_secs(45);
 const UNAVAILABLE: &str = "caduceus-nas-drives-unavailable";
 
