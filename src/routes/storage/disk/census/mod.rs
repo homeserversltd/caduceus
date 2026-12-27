@@ -125,6 +125,7 @@ struct Mount {
     major: u32,
     minor: u32,
     target: Vec<u8>,
+    fstype: String,
 }
 
 fn read_mounts() -> Result<Vec<Mount>, String> {
@@ -141,10 +142,11 @@ fn read_mounts() -> Result<Vec<Mount>, String> {
             .split(|byte| byte.is_ascii_whitespace())
             .filter(|field| !field.is_empty())
             .collect();
-        let separator = fields.iter().position(|field| *field == b"-");
-        if fields.len() < 10
-            || separator.map_or(true, |index| index < 6 || fields.len() <= index + 2)
-        {
+        let separator = fields
+            .iter()
+            .position(|field| *field == b"-")
+            .ok_or_else(|| "caduceus-disk-census-mountinfo-invalid".to_string())?;
+        if fields.len() < 10 || separator < 6 || fields.len() <= separator + 2 {
             return Err("caduceus-disk-census-mountinfo-invalid".into());
         }
         let mount_id = parse_decimal(fields[0])
@@ -160,6 +162,7 @@ fn read_mounts() -> Result<Vec<Mount>, String> {
             major,
             minor,
             target: unescape_octal_bytes(fields[4]),
+            fstype: String::from_utf8_lossy(fields[separator + 1]).into_owned(),
         });
     }
     Ok(mounts)
@@ -699,7 +702,11 @@ fn space_usage(mounts: &[Mount]) -> (Vec<Value>, BTreeMap<String, Value>) {
     let mut projection: BTreeMap<String, (Vec<u8>, Option<Value>)> = BTreeMap::new();
     let mut ambiguous = BTreeSet::new();
     for mount in mounts {
-        let space = stat_space(&mount.target);
+        let space = if crate::stats::statvfs_mount_allowed(&mount.fstype) {
+            stat_space(&mount.target)
+        } else {
+            None
+        };
         let target = String::from_utf8_lossy(&mount.target).into_owned();
         mount_rows.push(json!({
             "mountNs": String::from_utf8_lossy(&mount.mount_ns).into_owned(),

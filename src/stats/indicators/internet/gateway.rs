@@ -136,11 +136,12 @@ pub(in crate::stats::indicators) fn start(
 
 fn worker_loop(publish: impl Fn(InternetObservation), cancel: OwnedFd) {
     let mut backoff = RECONNECT_MIN;
+    let mut receive_buffer = vec![0u8; MAX_DATAGRAM];
     loop {
         if cancel_requested(&cancel).unwrap_or(true) {
             return;
         }
-        match connect_and_seed(&cancel, None) {
+        match connect_and_seed(&cancel, None, &mut receive_buffer) {
             Ok(None) => return,
             Err(_) => {
                 publish(unavailable());
@@ -155,7 +156,13 @@ fn worker_loop(publish: impl Fn(InternetObservation), cancel: OwnedFd) {
                 }
                 publish(state.observation());
                 backoff = RECONNECT_MIN;
-                let result = watch_session(&socket, &cancel, &mut state, &publish);
+                let result = watch_session(
+                    &socket,
+                    &cancel,
+                    &mut state,
+                    &publish,
+                    &mut receive_buffer,
+                );
                 drop(socket);
                 match result {
                     Ok(false) => return,
@@ -194,7 +201,8 @@ pub(super) fn snapshot_once() -> InternetObservation {
         return unavailable();
     }
     let cancel = unsafe { OwnedFd::from_raw_fd(raw) };
-    match connect_and_seed(&cancel, Some(deadline)) {
+    let mut receive_buffer = vec![0u8; MAX_DATAGRAM];
+    match connect_and_seed(&cancel, Some(deadline), &mut receive_buffer) {
         Ok(Some((socket, state))) => {
             let observation = state.observation();
             drop(socket);
@@ -404,8 +412,7 @@ fn send_dump(socket: &OwnedFd, request: DumpRequest, sequence: u32) -> io::Resul
     Ok(())
 }
 
-fn receive_datagram(socket: &OwnedFd) -> io::Result<Option<Vec<u8>>> {
-    let mut bytes = vec![0u8; MAX_DATAGRAM];
+fn receive_datagram(socket: &OwnedFd, bytes: &mut [u8]) -> io::Result<Option<usize>> {
     let mut sender: libc::sockaddr_nl = unsafe { std::mem::zeroed() };
     let mut vector = libc::iovec {
         iov_base: bytes.as_mut_ptr().cast(),
@@ -455,8 +462,7 @@ fn receive_datagram(socket: &OwnedFd) -> io::Result<Option<Vec<u8>>> {
                 "rtnetlink datagram was not sent by the kernel",
             ));
         }
-        bytes.truncate(received as usize);
-        return Ok(Some(bytes));
+        return Ok(Some(received as usize));
     }
 }
 
@@ -546,7 +552,11 @@ fn parse_done(message: Message<'_>) -> io::Result<()> {
     Ok(())
 }
 
-fn connect_and_seed(cancel: &OwnedFd, deadline: Option<Instant>) -> io::Result<Option<(OwnedFd, State)>> {
+fn connect_and_seed(
+    cancel: &OwnedFd,
+    deadline: Option<Instant>,
+    receive_buffer: &mut [u8],
+) -> io::Result<Option<(OwnedFd, State)>> {
     check_deadline(deadline)?;
     let socket = route_socket()?;
     let mut state = State::default();
@@ -567,14 +577,15 @@ fn connect_and_seed(cancel: &OwnedFd, deadline: Option<Instant>) -> io::Result<O
             if !wait_for_socket(&socket, cancel, deadline)? {
                 return Ok(None);
             }
-            let Some(datagram) = receive_datagram(&socket)? else {
+            let Some(length) = receive_datagram(&socket, receive_buffer)? else {
                 continue;
             };
+            let datagram = &receive_buffer[..length];
             if cancel_requested(cancel)? {
                 return Ok(None);
             }
             let mut done_in_packet = false;
-            visit_datagram(&datagram, |message| {
+            visit_datagram(datagram, |message| {
                 check_deadline(deadline)?;
                 if message.kind == NLMSG_NOOP {
                     return Ok(());
@@ -646,10 +657,11 @@ fn connect_and_seed(cancel: &OwnedFd, deadline: Option<Instant>) -> io::Result<O
         if cancel_requested(cancel)? {
             return Ok(None);
         }
-        let Some(datagram) = receive_datagram(&socket)? else {
+        let Some(length) = receive_datagram(&socket, receive_buffer)? else {
             break;
         };
-        visit_datagram(&datagram, |message| {
+        let datagram = &receive_buffer[..length];
+        visit_datagram(datagram, |message| {
             check_deadline(deadline)?;
             if message.kind == NLMSG_NOOP {
                 return Ok(());
@@ -721,6 +733,7 @@ fn watch_session(
     cancel: &OwnedFd,
     state: &mut State,
     publish: &dyn Fn(InternetObservation),
+    receive_buffer: &mut [u8],
 ) -> io::Result<bool> {
     loop {
         if !wait_for_socket(socket, cancel, None)? {
@@ -731,10 +744,11 @@ fn watch_session(
             if cancel_requested(cancel)? {
                 return Ok(false);
             }
-            let Some(datagram) = receive_datagram(socket)? else {
+            let Some(length) = receive_datagram(socket, receive_buffer)? else {
                 break;
             };
-            visit_datagram(&datagram, |message| {
+            let datagram = &receive_buffer[..length];
+            visit_datagram(datagram, |message| {
                 if message.kind == NLMSG_NOOP {
                     return Ok(());
                 }

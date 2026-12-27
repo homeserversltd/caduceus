@@ -306,6 +306,7 @@ struct EnergyCounter {
     name: String,
     energy_path: PathBuf,
     range_path: PathBuf,
+    range_uj: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -360,15 +361,15 @@ impl PowerCache {
         }
 
         let mut readings = Vec::new();
-        for package in &self.packages {
-            let read_pair = package.core_uncore.as_ref().and_then(|(core, uncore)| {
+        for package in &mut self.packages {
+            let read_pair = package.core_uncore.as_mut().and_then(|(core, uncore)| {
                 let core_reading = read_energy_counter(core).ok()?;
                 let uncore_reading = read_energy_counter(uncore).ok()?;
                 Some(vec![core_reading, uncore_reading])
             });
             let package_reading = match read_pair {
                 Some(pair) => pair,
-                None => match read_energy_counter(&package.package) {
+                None => match read_energy_counter(&mut package.package) {
                     Ok(reading) => vec![reading],
                     Err(_) => {
                         self.previous.clear();
@@ -510,16 +511,23 @@ impl PowerCache {
     }
 }
 
-fn read_energy_counter(counter: &EnergyCounter) -> Result<EnergyReading, ()> {
+fn read_energy_counter(counter: &mut EnergyCounter) -> Result<EnergyReading, ()> {
     let energy_uj = fs::read_to_string(&counter.energy_path)
         .ok()
         .and_then(|value| value.trim().parse::<u64>().ok())
         .ok_or(())?;
-    let range_uj = fs::read_to_string(&counter.range_path)
-        .ok()
-        .and_then(|value| value.trim().parse::<u64>().ok())
-        .filter(|value| *value > 0)
-        .ok_or(())?;
+    let range_uj = match counter.range_uj {
+        Some(value) => value,
+        None => {
+            let value = fs::read_to_string(&counter.range_path)
+                .ok()
+                .and_then(|value| value.trim().parse::<u64>().ok())
+                .filter(|value| *value > 0)
+                .ok_or(())?;
+            counter.range_uj = Some(value);
+            value
+        }
+    };
     Ok(EnergyReading {
         name: counter.name.clone(),
         path: counter.energy_path.to_string_lossy().to_string(),
@@ -533,6 +541,7 @@ fn make_energy_counter(name: String, directory: &Path) -> EnergyCounter {
         name,
         energy_path: directory.join("energy_uj"),
         range_path: directory.join("max_energy_range_uj"),
+        range_uj: None,
     }
 }
 
@@ -1325,18 +1334,78 @@ fn set_read_deadline(stream: &UnixStream, deadline: Instant) -> io::Result<()> {
     stream.set_read_timeout(Some(remaining))
 }
 
+struct DeadlineReader<'a> {
+    stream: &'a mut UnixStream,
+    buffered: [u8; 8192],
+    start: usize,
+    end: usize,
+}
+
+impl<'a> DeadlineReader<'a> {
+    fn new(stream: &'a mut UnixStream) -> Self {
+        Self {
+            stream,
+            buffered: [0u8; 8192],
+            start: 0,
+            end: 0,
+        }
+    }
+
+    fn fill(&mut self, deadline: Instant) -> io::Result<&[u8]> {
+        if self.start == self.end {
+            loop {
+                set_read_deadline(self.stream, deadline)?;
+                match self.stream.read(&mut self.buffered) {
+                    Ok(0) => return Ok(&[]),
+                    Ok(count) => {
+                        self.start = 0;
+                        self.end = count;
+                        break;
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(error) => return Err(error),
+                }
+            }
+        } else if deadline.saturating_duration_since(Instant::now()).is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "deadline elapsed"));
+        }
+        Ok(&self.buffered[self.start..self.end])
+    }
+
+    fn read(&mut self, deadline: Instant, output: &mut [u8]) -> io::Result<usize> {
+        if output.is_empty() {
+            return Ok(0);
+        }
+        let buffered = self.fill(deadline)?;
+        let count = output.len().min(buffered.len());
+        output[..count].copy_from_slice(&buffered[..count]);
+        self.start += count;
+        Ok(count)
+    }
+}
+
 fn read_line_limited(
-    stream: &mut UnixStream,
+    reader: &mut DeadlineReader<'_>,
     deadline: Instant,
     max: usize,
 ) -> io::Result<Vec<u8>> {
     let mut line = Vec::new();
     loop {
-        set_read_deadline(stream, deadline)?;
-        let mut byte = [0u8; 1];
-        stream.read_exact(&mut byte)?;
-        line.push(byte[0]);
-        if line.ends_with(b"\r\n") {
+        let buffered = reader.fill(deadline)?;
+        if buffered.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "short line"));
+        }
+        // The legacy reader permits the terminating LF at max + 1.
+        let available = &buffered[..buffered.len().min(max + 1 - line.len())];
+        let end = if line.ends_with(b"\r") && available.starts_with(b"\n") {
+            Some(1)
+        } else {
+            available.windows(2).position(|pair| pair == b"\r\n").map(|i| i + 2)
+        };
+        let used = end.unwrap_or(available.len());
+        line.extend_from_slice(&available[..used]);
+        reader.start += used;
+        if end.is_some() {
             return Ok(line);
         }
         if line.len() > max {
@@ -1346,13 +1415,12 @@ fn read_line_limited(
 }
 
 fn read_exact_deadline(
-    stream: &mut UnixStream,
+    reader: &mut DeadlineReader<'_>,
     deadline: Instant,
     mut bytes: &mut [u8],
 ) -> io::Result<()> {
     while !bytes.is_empty() {
-        set_read_deadline(stream, deadline)?;
-        let count = stream.read(bytes)?;
+        let count = reader.read(deadline, bytes)?;
         if count == 0 {
             return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "short body"));
         }
@@ -1362,12 +1430,12 @@ fn read_exact_deadline(
 }
 
 fn read_chunked_body(
-    stream: &mut UnixStream,
+    reader: &mut DeadlineReader<'_>,
     deadline: Instant,
 ) -> io::Result<Vec<u8>> {
     let mut body = Vec::new();
     loop {
-        let line = read_line_limited(stream, deadline, 128)?;
+        let line = read_line_limited(reader, deadline, 128)?;
         let text = std::str::from_utf8(&line[..line.len().saturating_sub(2)])
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "chunk size encoding"))?;
         let size_text = text.split(';').next().unwrap_or_default().trim();
@@ -1376,7 +1444,7 @@ fn read_chunked_body(
         if size == 0 {
             let mut trailer_bytes = 0usize;
             loop {
-                let trailer = read_line_limited(stream, deadline, LOCAL_HTTP_HEADER_MAX)?;
+                let trailer = read_line_limited(reader, deadline, LOCAL_HTTP_HEADER_MAX)?;
                 trailer_bytes = trailer_bytes.saturating_add(trailer.len());
                 if trailer_bytes > LOCAL_HTTP_HEADER_MAX {
                     return Err(io::Error::new(io::ErrorKind::InvalidData, "trailers too large"));
@@ -1391,9 +1459,9 @@ fn read_chunked_body(
         }
         let start = body.len();
         body.resize(start + size, 0);
-        read_exact_deadline(stream, deadline, &mut body[start..])?;
+        read_exact_deadline(reader, deadline, &mut body[start..])?;
         let mut end = [0u8; 2];
-        read_exact_deadline(stream, deadline, &mut end)?;
+        read_exact_deadline(reader, deadline, &mut end)?;
         if end != *b"\r\n" {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "chunk ending invalid"));
         }
@@ -1404,7 +1472,8 @@ fn read_http_response(
     stream: &mut UnixStream,
     deadline: Instant,
 ) -> io::Result<(u16, Vec<u8>)> {
-    let status_line = read_line_limited(stream, deadline, 4096)?;
+    let mut reader = DeadlineReader::new(stream);
+    let status_line = read_line_limited(&mut reader, deadline, 4096)?;
     let status_text = std::str::from_utf8(&status_line)
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "status encoding"))?;
     let mut status_parts = status_text.split_whitespace();
@@ -1419,7 +1488,7 @@ fn read_http_response(
     let mut headers = BTreeMap::new();
     let mut header_bytes = status_line.len();
     loop {
-        let line = read_line_limited(stream, deadline, LOCAL_HTTP_HEADER_MAX)?;
+        let line = read_line_limited(&mut reader, deadline, LOCAL_HTTP_HEADER_MAX)?;
         header_bytes = header_bytes.saturating_add(line.len());
         if header_bytes > LOCAL_HTTP_HEADER_MAX {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "headers too large"));
@@ -1449,20 +1518,19 @@ fn read_http_response(
         return Err(io::Error::new(io::ErrorKind::InvalidData, "ambiguous framing"));
     }
     let body = if chunked {
-        read_chunked_body(stream, deadline)?
+        read_chunked_body(&mut reader, deadline)?
     } else if let Some(length) = content_length {
         if length > LOCAL_HTTP_BODY_MAX {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "body too large"));
         }
         let mut body = vec![0u8; length];
-        read_exact_deadline(stream, deadline, &mut body)?;
+        read_exact_deadline(&mut reader, deadline, &mut body)?;
         body
     } else {
         let mut body = Vec::new();
         let mut buffer = [0u8; 4096];
         loop {
-            set_read_deadline(stream, deadline)?;
-            match stream.read(&mut buffer) {
+            match reader.read(deadline, &mut buffer) {
                 Ok(0) => break,
                 Ok(count) => {
                     if body.len().saturating_add(count) > LOCAL_HTTP_BODY_MAX {
@@ -1824,17 +1892,18 @@ fn http_socket_status(mut stream: TcpStream, host: &str, path: &str, deadline: I
         }
         pending = &pending[written..];
     }
-    let mut line = Vec::new();
-    while line.len() < 1024 {
+    let mut line = [0; 1024];
+    let mut filled = 0usize;
+    while filled < line.len() {
         stream.set_read_timeout(Some(knock_remaining(deadline)?)).ok()?;
-        let mut byte = [0u8; 1];
-        match stream.read(&mut byte) {
-            Ok(1) => line.push(byte[0]),
+        let start = filled.saturating_sub(1);
+        match stream.read(&mut line[filled..]) {
+            Ok(count) if count > 0 => filled += count,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             _ => return None,
         }
-        if line.ends_with(b"\r\n") {
-            let text = std::str::from_utf8(&line[..line.len() - 2]).ok()?;
+        if let Some(end) = line[start..filled].windows(2).position(|pair| pair == b"\r\n") {
+            let text = std::str::from_utf8(&line[..start + end]).ok()?;
             let mut parts = text.splitn(3, ' ');
             let version = parts.next()?;
             let code = parts.next()?;

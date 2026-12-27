@@ -186,19 +186,27 @@ impl<'de> Deserialize<'de> for ChildPortals {
 // are skipped by the semantic reader rather than kept in a response buffer.
 pub(super) async fn child_portals(ip: Ipv4Addr, port: u16) -> Result<Vec<ChildPortal>, Failure> {
     let path = "/api/v1/portals";
-    timeout(Duration::from_secs(3), async move {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    tokio::time::timeout_at(deadline, async move {
         let mut stream = TcpStream::connect((ip, port)).await
             .map_err(|_| unavailable("link-up-child-portals-unavailable"))?;
         let request = format!("GET {path} HTTP/1.0\r\nHost: {ip}\r\nAccept: application/json\r\nConnection: close\r\n\r\n");
         stream.write_all(request.as_bytes()).await
             .map_err(|_| unavailable("link-up-child-portals-unavailable"))?;
         let mut head = Vec::new();
-        loop {
+        let mut incoming = [0u8; 8192];
+        let remainder = loop {
             if head.len() >= 8192 { return Err(unavailable("link-up-child-portals-unavailable")); }
-            let byte = stream.read_u8().await.map_err(|_| unavailable("link-up-child-portals-unavailable"))?;
-            head.push(byte);
-            if head.ends_with(b"\r\n\r\n") { break; }
-        }
+            let count = stream.read(&mut incoming).await
+                .map_err(|_| unavailable("link-up-child-portals-unavailable"))?;
+            if count == 0 { return Err(unavailable("link-up-child-portals-unavailable")); }
+            head.extend_from_slice(&incoming[..count]);
+            if let Some(end) = head.windows(4).position(|value| value == b"\r\n\r\n").map(|offset| offset + 4) {
+                if end > 8192 { return Err(unavailable("link-up-child-portals-unavailable")); }
+                break head.split_off(end);
+            }
+            if head.len() >= 8192 { return Err(unavailable("link-up-child-portals-unavailable")); }
+        };
         let headers = std::str::from_utf8(&head).map_err(|_| unavailable("link-up-child-portals-unavailable"))?;
         if headers.lines().next().and_then(|line| line.split_whitespace().nth(1)) != Some("200") {
             return Err(unavailable("link-up-child-portals-unavailable"));
@@ -207,7 +215,12 @@ pub(super) async fn child_portals(ip: Ipv4Addr, port: u16) -> Result<Vec<ChildPo
         let parser = tokio::task::spawn_blocking(move || serde_json::from_reader::<_, ChildPortals>(super::RosterStream {
             receiver, current: axum::body::Bytes::new(),
         }));
-        let mut total = 0usize;
+        let mut total = remainder.len();
+        if total > MAX_BODY { return Err(unavailable("link-up-child-portals-unavailable")); }
+        if !remainder.is_empty() {
+            sender.send(axum::body::Bytes::from(remainder)).await
+                .map_err(|_| unavailable("link-up-child-portals-unavailable"))?;
+        }
         let mut bytes = [0u8; 8192];
         loop {
             let count = stream.read(&mut bytes).await.map_err(|_| unavailable("link-up-child-portals-unavailable"))?;

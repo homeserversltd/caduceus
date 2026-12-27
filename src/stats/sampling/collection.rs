@@ -497,10 +497,14 @@ fn collect_loop(
     let mut mount_cache = MountCache::default();
     let mut self_cache = SelfMetricsCache::default();
     let mut indicators = indicators::Collector::start();
+    let mut model_scan: Option<thread::JoinHandle<Vec<Value>>> = None;
     let mut skipped_ticks = 0u64;
     let mut collector_healthy = true;
     loop {
         if stopping.load(Ordering::Acquire) {
+            if let Some(scan) = model_scan.take() {
+                let _ = scan.join();
+            }
             let stop_cut = Some(now() / 60);
             // Flush minute folds even when an indicator worker failed to stop cleanly.
             let indicators_stopped = indicators.stop();
@@ -567,25 +571,32 @@ fn collect_loop(
         let elapsed = process_cache
             .sampled_at
             .map(|at| instant.saturating_duration_since(at));
-        let pulse = match state.read() {
-            Ok(guard) => {
-                guard
-                    .model_lane_pulse_requested
-                    .swap(false, Ordering::AcqRel)
-                    || old_elapsed(guard.last_model_lane_pulse_unix.load(Ordering::Acquire))
-            }
-            Err(_) => false,
-        };
-        // GPU collection is scoped by the hardware Rev in snapshot_with_state.
-        if pulse {
-            let lanes = scan_model_lanes();
-            if let Ok(guard) = state.read() {
-                guard
-                    .last_model_lane_pulse_unix
-                    .store(now() as u64, Ordering::Release);
-            }
+        if model_scan.as_ref().is_some_and(|scan| scan.is_finished()) {
+            let result = model_scan.take().unwrap().join();
             if let Ok(mut guard) = state.write() {
-                guard.model_lanes = lanes;
+                if let Ok(lanes) = result {
+                    guard.model_lanes = lanes;
+                }
+                guard.last_model_lane_pulse_unix.store(now().max(0) as u64, Ordering::Release);
+            }
+        }
+        // Keep the last complete scan visible while a single worker probes.
+        // Requests arriving during that scan coalesce into one pending pulse.
+        if model_scan.is_none() && state.read().is_ok_and(|guard| {
+            guard.model_lane_pulse_requested.swap(false, Ordering::AcqRel)
+                || old_elapsed(guard.last_model_lane_pulse_unix.load(Ordering::Acquire))
+        }) {
+            let stopping = Arc::clone(&stopping);
+            match thread::Builder::new().name("caduceus-model-lanes".into())
+                .spawn(move || scan_model_lanes(&stopping))
+            {
+                Ok(scan) => model_scan = Some(scan),
+                Err(error) => {
+                    eprintln!("stats model scan outcome=failed signal={error}");
+                    if let Ok(guard) = state.read() {
+                        guard.last_model_lane_pulse_unix.store(now().max(0) as u64, Ordering::Release);
+                    }
+                }
             }
         }
 
@@ -733,7 +744,9 @@ pub fn start() {
         model_lane_pulse_requested: AtomicBool::new(false),
         error: None,
     }));
-    let _ = STATE.set(Arc::clone(&state));
+    if STATE.set(Arc::clone(&state)).is_err() {
+        return;
+    }
     let collector = COLLECTOR.get_or_init(|| Mutex::new(None));
     match open_db() {
         Ok(database) => {

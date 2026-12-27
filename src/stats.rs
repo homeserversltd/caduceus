@@ -44,6 +44,8 @@ mod power;
 mod updates;
 mod ruyi;
 mod sampling;
+#[cfg(leaf_storage_disk_census)]
+pub(crate) use sampling::statvfs_mount_allowed;
 mod hardware;
 pub(crate) mod indicators;
 

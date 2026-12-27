@@ -13,7 +13,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-static RAW_HISTORY: Mutex<BTreeMap<i64, RawSample>> = Mutex::new(BTreeMap::new());
+struct RawHistory {
+    by_time: BTreeMap<i64, RawSample>,
+    by_collection: BTreeSet<(Instant, i64)>,
+}
+
+static RAW_HISTORY: Mutex<RawHistory> = Mutex::new(RawHistory {
+    by_time: BTreeMap::new(),
+    by_collection: BTreeSet::new(),
+});
 
 fn number(s: &str) -> Option<f64> {
     s.parse().ok()
@@ -72,19 +80,27 @@ fn record_raw(ts: i64, data: &str, collected_at: Instant, power: PowerWatts) -> 
     let at = Instant::now();
     let cutoff = now().saturating_sub(RAW_RETENTION_SECONDS);
     let mut history = RAW_HISTORY.lock().unwrap_or_else(|p| p.into_inner());
-    history.retain(|&ts, sample| ts >= cutoff && sample.is_recent(at));
+    // Wall time and monotonic collection time can diverge on a clock step.
+    // Evict from either ordered front without walking the live hour.
+    while history.by_time.first_key_value().is_some_and(|(&ts, _)| ts < cutoff) {
+        let (ts, sample) = history.by_time.pop_first().unwrap();
+        history.by_collection.remove(&(sample.collected_at, ts));
+    }
+    while history.by_collection.first().is_some_and(|&(collected_at, _)| {
+        at.saturating_duration_since(collected_at).as_secs() >= RAW_RETENTION_SECONDS as u64
+    }) {
+        let (_, ts) = history.by_collection.pop_first().unwrap();
+        history.by_time.remove(&ts);
+    }
     if ts >= cutoff && sample.is_recent(at) {
         // The newest reading wins when two ticks share a wall-clock second.
-        history.insert(ts, sample);
-        if history.len() > RAW_HISTORY_DEFAULT_LIMIT {
-            // Use collection order even if the wall clock stepped backwards.
-            if let Some(oldest) = history
-                .iter()
-                .min_by_key(|(_, sample)| sample.collected_at)
-                .map(|(&ts, _)| ts)
-            {
-                history.remove(&oldest);
-            }
+        if let Some(old) = history.by_time.insert(ts, sample) {
+            history.by_collection.remove(&(old.collected_at, ts));
+        }
+        history.by_collection.insert((collected_at, ts));
+        if history.by_time.len() > RAW_HISTORY_DEFAULT_LIMIT {
+            let (_, ts) = history.by_collection.pop_first().unwrap();
+            history.by_time.remove(&ts);
         }
     }
     Ok(())
@@ -103,7 +119,7 @@ fn power_averages(
         let mut calibrated = 0.0;
         let mut count = 0_u64;
         // Equal timestamps are replaced by the current sample, including null.
-        let samples = history.range(ts.saturating_sub(window)..ts)
+        let samples = history.by_time.range(ts.saturating_sub(window)..ts)
             .filter_map(|(_, sample)| sample.is_recent(at).then_some(sample.power))
             .chain(std::iter::once(current));
         for sample in samples {
@@ -173,6 +189,7 @@ fn raw_rows_in_memory() -> usize {
     RAW_HISTORY
         .lock()
         .unwrap_or_else(|p| p.into_inner())
+        .by_time
         .range(cutoff..)
         .filter(|(_, sample)| sample.is_recent(at))
         .count()
@@ -914,60 +931,62 @@ fn unescape_mountinfo(s: &str) -> String {
     }
     o
 }
-fn mount_owner_from(mountinfo: &str, path: &str) -> Option<(String, String)> {
-    let mut best = None;
-    for line in mountinfo.lines() {
-        let Some((l, r)) = line.split_once(" - ") else {
-            continue;
-        };
-        let f: Vec<_> = l.split_whitespace().collect();
-        let Some(mf) = f.get(4) else { continue };
-        let m = unescape_mountinfo(mf);
-        if (path == m || path.starts_with(&(m.trim_end_matches('/').to_owned() + "/")))
-            && best
-                .as_ref()
-                .map_or(true, |b: &(String, String, usize)| m.len() > b.2)
-        {
-            let Some(sf) = r.split_whitespace().nth(1) else {
-                continue;
-            };
-            let mount_len = m.len();
-            best = Some((unescape_mountinfo(sf), m, mount_len));
-        }
-    }
-    best.map(|(s, m, _)| (s, m))
+pub(crate) fn statvfs_mount_allowed(fs_type: &str) -> bool {
+    !fs_type.starts_with("fuse.") && !matches!(fs_type,
+        "proc" | "sysfs" | "cgroup" | "cgroup2" | "devpts" | "nsfs" | "debugfs"
+        | "tracefs" | "securityfs" | "pstore" | "bpf" | "autofs" | "mqueue"
+        | "hugetlbfs" | "configfs" | "fusectl" | "efivarfs" | "devtmpfs" | "ramfs"
+        | "tmpfs" | "rootfs" | "rpc_pipefs" | "fuse" | "fuseblk" | "nfs" | "nfs4"
+        | "cifs" | "smb3" | "smbfs" | "sshfs" | "9p" | "davfs" | "davfs2" | "glusterfs" | "ceph")
 }
+
+const STATS_MOUNT_PATHS: [&str; 4] = ["/", "/home", "/vault", "/mnt/nas"];
+
 #[derive(Default)]
 struct MountCache {
     refreshed_at: Option<Instant>,
-    contents: String,
+    owners: [Option<(String, String, bool)>; STATS_MOUNT_PATHS.len()],
 }
 
 impl MountCache {
-    fn refresh_if_due(&mut self) -> &str {
+    fn refresh_if_due(&mut self) {
         if self
             .refreshed_at
             .map_or(true, |at| at.elapsed() >= Duration::from_secs(60))
         {
-            self.contents = read_text("/proc/self/mountinfo").unwrap_or_default();
+            self.owners = Default::default();
+            let mountinfo = read_text("/proc/self/mountinfo").unwrap_or_default();
+            for (mount, fstype, source) in mountinfo.lines().filter_map(|line| {
+                let (left, right) = line.split_once(" - ")?;
+                let mut right = right.split_whitespace();
+                Some((unescape_mountinfo(left.split_whitespace().nth(4)?), right.next()?, right.next()?))
+            }) {
+                for (path, owner) in STATS_MOUNT_PATHS.iter().zip(&mut self.owners) {
+                    let covers = *path == mount || mount == "/"
+                        || path.strip_prefix(mount.as_str()).is_some_and(|tail| tail.starts_with('/'));
+                    // A later mount stacked at the same path hides the older one.
+                    if covers && owner.as_ref().is_none_or(|(_, current, _)| mount.len() >= current.len()) {
+                        *owner = Some((unescape_mountinfo(source), mount.clone(), statvfs_mount_allowed(fstype)));
+                    }
+                }
+            }
             self.refreshed_at = Some(Instant::now());
         }
-        &self.contents
     }
 }
 
-fn disk_usage(mountinfo: &str) -> Value {
+fn disk_usage(cache: &MountCache) -> Value {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
-    for path in ["/", "/home", "/vault", "/mnt/nas"] {
+    for (path, owner) in STATS_MOUNT_PATHS.iter().zip(&cache.owners) {
+        let Some((fsname, mount, true)) = owner.as_ref() else { continue };
+        if seen.contains(mount) {
+            continue;
+        }
         let Some((total, used, available)) = statvfs_bytes(path) else {
             continue;
         };
-        let (fsname, mount) =
-            mount_owner_from(mountinfo, path).unwrap_or_else(|| ("unknown".into(), path.into()));
-        if !seen.insert(mount.clone()) {
-            continue;
-        }
+        seen.insert(mount);
         let d = used.saturating_add(available);
         let pct = if d == 0 {
             0
@@ -1118,21 +1137,31 @@ fn loopback_listener_ports() -> BTreeSet<u16> {
 }
 
 fn http_json(port: u16, path: &str) -> Option<Value> {
+    const MAX_RESPONSE: usize = 256 * 1024;
     let mut stream = TcpStream::connect_timeout(
         &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
         MODEL_LANE_TIMEOUT,
     )
     .ok()?;
-    stream.set_read_timeout(Some(MODEL_LANE_TIMEOUT)).ok()?;
     stream.set_write_timeout(Some(MODEL_LANE_TIMEOUT)).ok()?;
-    use std::io::{Read, Write};
     write!(
         stream,
         "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
     )
     .ok()?;
     let mut bytes = Vec::new();
-    stream.read_to_end(&mut bytes).ok()?;
+    let mut chunk = [0; 8192];
+    let deadline = Instant::now() + MODEL_LANE_TIMEOUT;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() { return None; }
+        stream.set_read_timeout(Some(remaining)).ok()?;
+        let limit = chunk.len().min(MAX_RESPONSE + 1 - bytes.len());
+        let n = stream.read(&mut chunk[..limit]).ok()?;
+        if n == 0 { break; }
+        if bytes.len() + n > MAX_RESPONSE { return None; }
+        bytes.extend_from_slice(&chunk[..n]);
+    }
     let split = bytes.windows(4).position(|w| w == b"\r\n\r\n")?;
     let headers = std::str::from_utf8(&bytes[..split]).ok()?;
     if !headers.lines().next()?.contains(" 200 ") {
@@ -1191,9 +1220,10 @@ fn model_lane(port: u16) -> Option<Value> {
     )
 }
 
-fn scan_model_lanes() -> Vec<Value> {
+fn scan_model_lanes(stopping: &std::sync::atomic::AtomicBool) -> Vec<Value> {
     loopback_listener_ports()
         .into_iter()
+        .take_while(|_| !stopping.load(std::sync::atomic::Ordering::Acquire))
         .filter_map(model_lane)
         .collect()
 }
@@ -1304,6 +1334,7 @@ fn self_sample(
     previous_ticks: Option<u64>,
     elapsed: Option<Duration>,
     cache: &mut SelfMetricsCache,
+    uptime: Option<f64>,
 ) -> (Value, Option<u64>, u64, i64, i64) {
     cache.refresh_if_due();
     let status = read_text("/proc/self/status").unwrap_or_default();
@@ -1318,7 +1349,7 @@ fn self_sample(
         }
         _ => 0.0,
     };
-    let uptime_seconds = proc_uptime_seconds()
+    let uptime_seconds = uptime
         .map(|uptime| (uptime - start_ticks as f64 / hz).max(0.0))
         .unwrap_or(0.0);
     let rss = proc_status_value(&status, "VmRSS")
@@ -1437,9 +1468,10 @@ fn snapshot_with_state(
     let cpu_counters = read_text("/proc/stat").and_then(|stat| parse_cpu_counters(&stat));
     let cpu_usage = cpu_usage_percent(previous_cpu, cpu_counters);
     let net = network(interface_cache);
-    let mountinfo = mount_cache.refresh_if_due();
-    let usage = disk_usage(mountinfo);
+    mount_cache.refresh_if_due();
+    let usage = disk_usage(mount_cache);
     let io = disk_io(&usage);
+    let uptime = proc_uptime_seconds();
     let (self_value, self_ticks, self_rss, maps_ts, fd_ts) = self_sample(
         doors,
         tick_millis,
@@ -1447,6 +1479,7 @@ fn snapshot_with_state(
         previous_self_ticks,
         elapsed,
         self_cache,
+        uptime,
     );
     let (temperature, gpu, gpu_fans_unavailable, gpu_cache_ts) =
         hardware::collect(hardware_cache, hardware);
@@ -1468,7 +1501,7 @@ fn snapshot_with_state(
         "ts":ts,
         "collectedAt":chrono::DateTime::<chrono::Utc>::from_timestamp(ts,0).map(|d|d.to_rfc3339()),
         "cpu":{"usagePercent":cpu_usage},
-        "uptime":{"seconds":proc_uptime_seconds()},
+        "uptime":{"seconds":uptime},
         "pressure":{"io":io_pressure()},
         "load":load(),
         "temperature":temperature,

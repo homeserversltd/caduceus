@@ -6,7 +6,7 @@ use super::super::{
 };
 use crate::error::CaduceusError;
 use crate::shared::config;
-use crate::stats::store::{open_db_read_only, stats_store_error};
+use crate::stats::store::{stats_store_error, with_db_read_only};
 use rusqlite::{params, Connection};
 use std::sync::atomic::Ordering;
 use crate::stats::updates::{canonical_update_check, update_check_state};
@@ -127,6 +127,7 @@ fn history_raw(since: i64, until: i64, limit: usize) -> Result<String, CaduceusE
     let rows = RAW_HISTORY
         .lock()
         .unwrap_or_else(|p| p.into_inner())
+        .by_time
         .range(since..=until)
         .rev()
         .filter(|(_, sample)| sample.is_recent(at))
@@ -159,7 +160,7 @@ fn history_array(
 ) -> Result<String, CaduceusError> {
     // The SQL selects newest-first so a limit keeps the most recent rows;
     // the array is emitted oldest-first without parsing any stored JSON.
-    let mut statement = c.prepare(sql).map_err(stats_store_error)?;
+    let mut statement = c.prepare_cached(sql).map_err(stats_store_error)?;
     let rows = statement
         .query_map(params![since, until, limit], |row| row.get::<_, String>(0))
         .map_err(stats_store_error)?;
@@ -214,24 +215,24 @@ pub fn history_with_query(query: HistoryQuery) -> Result<String, CaduceusError> 
         "[]".to_owned()
     };
     let minute = if matches!(tier, "minute" | "both") {
-        history_array(
-            &open_db_read_only()?,
+        with_db_read_only(|connection| history_array(
+            connection,
             "SELECT data FROM minute_samples WHERE bucket >= (?1 / 60) AND bucket <= (?2 / 60) ORDER BY bucket DESC,id DESC LIMIT ?3",
             since,
             until,
             minute_limit,
-        )?
+        ))?
     } else {
         "[]".to_owned()
     };
     let self_benchmark = if tier == "self" {
-        history_array(
-            &open_db_read_only()?,
+        with_db_read_only(|connection| history_array(
+            connection,
             "SELECT data FROM self_benchmark WHERE bucket >= (?1 / 60) AND bucket <= (?2 / 60) ORDER BY bucket DESC,id DESC LIMIT ?3",
             since,
             until,
             minute_limit,
-        )?
+        ))?
     } else {
         "[]".to_owned()
     };

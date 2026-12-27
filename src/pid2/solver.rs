@@ -1532,19 +1532,35 @@ fn stage_inner(
                         .flatten()
                 })
                 .any(|n| n.get("kind").and_then(Value::as_str) == Some("observe"));
-        let mut db = crate::stats::open_db()?
-            .lock()
-            .map_err(|_| "pid2-database-lock-poisoned")?;
-        let tx = db.transaction().map_err(|e| e.to_string())?;
-        if election {
-            tx.execute("INSERT OR IGNORE INTO pid2_elections(routine_id,line,value) SELECT routine_id,line,value FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Observed' AND value IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(|e|e.to_string())?;
-        }
-        let removed=tx.execute("DELETE FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Observed' AND NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(|e|e.to_string())?;
-        tx.commit().map_err(|e| e.to_string())?;
-        drop(db);
-        if removed != 0 {
-            REVISION.fetch_add(1, Ordering::Relaxed);
-            deed("line", &format!("{routine}/{name}"), "Reevaluate", None);
+        let reset_needed = {
+            let db = crate::stats::open_db()?
+                .lock()
+                .map_err(|_| "pid2-database-lock-poisoned")?;
+            db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pid2_lines
+                 WHERE routine_id=?1 AND line=?2 AND state='Observed'
+                   AND NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)
+                 LIMIT 1)",
+                params![routine, name],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(|e| e.to_string())?
+        };
+        if reset_needed {
+            let mut db = crate::stats::open_db()?
+                .lock()
+                .map_err(|_| "pid2-database-lock-poisoned")?;
+            let tx = db.transaction().map_err(|e| e.to_string())?;
+            if election {
+                tx.execute("INSERT OR IGNORE INTO pid2_elections(routine_id,line,value) SELECT routine_id,line,value FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Observed' AND value IS NOT NULL AND NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(|e|e.to_string())?;
+            }
+            let removed=tx.execute("DELETE FROM pid2_lines WHERE routine_id=?1 AND line=?2 AND state='Observed' AND NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(|e|e.to_string())?;
+            tx.commit().map_err(|e| e.to_string())?;
+            drop(db);
+            if removed != 0 {
+                REVISION.fetch_add(1, Ordering::Relaxed);
+                deed("line", &format!("{routine}/{name}"), "Reevaluate", None);
+            }
         }
     }
     let separate_election =

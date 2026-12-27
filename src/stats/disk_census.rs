@@ -504,10 +504,28 @@ fn persist(database: &Mutex<Connection>, value: &Value) -> Result<(), String> {
     tx.commit().map_err(|error| error.to_string())
 }
 
+fn persist_if_changed(
+    database: &Mutex<Connection>,
+    value: &Value,
+    last_persisted: &mut Option<Value>,
+) -> Result<(), String> {
+    let comparable = without_observed_at(value)?;
+    if last_persisted.as_ref() == Some(&comparable) {
+        return Ok(());
+    }
+
+    // The marker describes committed database state, never just collected state.
+    persist(database, value)?;
+    *last_persisted = Some(comparable);
+    Ok(())
+}
+
 fn collect_loop() {
     let mut watchers = Watchers::new();
     let mut database = None;
     let mut hydrated = false;
+    // Starts empty so the first pass reconciles the database, including cold start.
+    let mut last_persisted = None;
 
     loop {
         watchers.ensure();
@@ -541,14 +559,17 @@ fn collect_loop() {
             );
             complete_envelope(&value)
         });
-        let result = result.map(|value| {
-            if let Some(db) = database {
-                if let Err(error) = persist(db, &value) {
-                    eprintln!("{UNAVAILABLE}: persistence: {error}");
+        let result = match result {
+            Ok(value) => {
+                if let Some(db) = database {
+                    if let Err(error) = persist_if_changed(db, &value, &mut last_persisted) {
+                        eprintln!("{UNAVAILABLE}: persistence: {error}");
+                    }
                 }
+                Ok(value)
             }
-            value
-        });
+            Err(error) => Err(error),
+        };
         let mut state = STATE.lock().unwrap_or_else(|error| error.into_inner());
         match result {
             Ok(value) => {

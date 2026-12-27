@@ -3,9 +3,15 @@ use super::{now, UNAVAILABLE};
 use crate::error::CaduceusError;
 use crate::shared::config;
 use rusqlite::Connection;
-use std::{fs, path::PathBuf, sync::{Mutex, OnceLock}};
+use std::{fs, os::unix::fs::MetadataExt, path::PathBuf, sync::{Mutex, OnceLock}};
 
 static DATABASE: OnceLock<Result<Mutex<Connection>, CaduceusError>> = OnceLock::new();
+static READER: Mutex<Option<StatsReader>> = Mutex::new(None);
+
+struct StatsReader {
+    identity: (u64, u64),
+    connection: Connection,
+}
 pub(super) fn stats_unavailable(message: impl Into<String>) -> CaduceusError {
     CaduceusError::unavailable(UNAVAILABLE).with_wire_message(message)
 }
@@ -137,8 +143,36 @@ fn retire_raw_tier(c: &mut Connection) -> rusqlite::Result<()> {
     tx.commit()
 }
 
-pub(super) fn open_db_read_only() -> Result<Connection, CaduceusError> {
-    open_db()?;
-    Connection::open_with_flags(db_path(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(stats_store_error)
+pub(super) fn with_db_read_only<T>(
+    query: impl FnOnce(&Connection) -> Result<T, CaduceusError>,
+) -> Result<T, CaduceusError> {
+    let mut reader = READER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let path = db_path();
+    let identity = || fs::metadata(&path).map(|meta| (meta.dev(), meta.ino()));
+    let current = match identity() {
+        Ok(current) => current,
+        Err(error) => {
+            *reader = None;
+            return Err(stats_store_error(error));
+        }
+    };
+    if reader.as_ref().is_none_or(|entry| entry.identity != current) {
+        *reader = None;
+        let connection = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(stats_store_error)?;
+        if identity().map_err(stats_store_error)? != current {
+            return Err(stats_store_error(std::io::Error::other("stats database replaced while opening reader")));
+        }
+        *reader = Some(StatsReader { identity: current, connection });
+    }
+    let result = query(&reader.as_ref().unwrap().connection);
+    match identity() {
+        Ok(after) if after == current => result,
+        after => {
+            *reader = None;
+            Err(stats_store_error(after.err().unwrap_or_else(|| {
+                std::io::Error::other("stats database replaced during read")
+            })))
+        }
+    }
 }

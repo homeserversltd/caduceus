@@ -10,6 +10,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::{fs, io};
+use std::os::unix::fs::MetadataExt;
 use std::sync::{Condvar, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -776,6 +777,156 @@ fn open_existing(flags: OpenFlags) -> StoreResult<Option<(Connection, u64)>> {
     Ok(Some((connection, size)))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FileIdentity {
+    device: u64,
+    inode: u64,
+}
+
+struct CachedReader {
+    connection: Connection,
+    identity: FileIdentity,
+    schema_version: i64,
+    has_deeds: bool,
+}
+
+#[derive(Default)]
+struct ReaderCache {
+    reader: Option<CachedReader>,
+}
+
+static READ_ONLY_CACHE: LazyLock<Mutex<ReaderCache>> =
+    LazyLock::new(|| Mutex::new(ReaderCache::default()));
+
+fn file_identity(path: &std::path::Path) -> StoreResult<Option<(FileIdentity, u64)>> {
+    match fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() => Ok(Some((
+            FileIdentity {
+                device: metadata.dev(),
+                inode: metadata.ino(),
+            },
+            metadata.len(),
+        ))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        _ => Err("sqlite-path-unavailable"),
+    }
+}
+
+fn schema_version(connection: &Connection) -> StoreResult<i64> {
+    connection
+        .query_row("PRAGMA schema_version", [], |row| row.get(0))
+        .map_err(|_| "sqlite-schema-version-failed")
+}
+
+// Keep one shared, bounded read-only connection. Check the pathname's inode
+// before and after each use so replacement or unlink cannot serve stale rows.
+// Schema existence is refreshed only when the connection's schema version moves.
+fn with_cached_reader<T>(
+    mut query: impl FnMut(&mut Connection, bool, u64) -> StoreResult<T>,
+) -> StoreResult<Option<T>> {
+    let path = config::path(paths::HYALOS_DB);
+    let mut cache = READ_ONLY_CACHE
+        .lock()
+        .map_err(|_| "sqlite-read-cache-lock-failed")?;
+
+    for _ in 0..3 {
+        let Some((identity, _)) = file_identity(&path)? else {
+            cache.reader = None;
+            return Ok(None);
+        };
+        if cache
+            .reader
+            .as_ref()
+            .is_some_and(|reader| reader.identity != identity)
+        {
+            cache.reader = None;
+        }
+        if cache.reader.is_none() {
+            let connection = match Connection::open_with_flags(
+                &path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY,
+            ) {
+                Ok(connection) => connection,
+                Err(_) => match file_identity(&path)? {
+                    Some((after, _)) if after == identity => return Err("sqlite-open-failed"),
+                    None => {
+                        cache.reader = None;
+                        return Ok(None);
+                    }
+                    _ => continue,
+                },
+            };
+            connection
+                .busy_timeout(STORE_WAIT)
+                .map_err(|_| "sqlite-busy-timeout-failed")?;
+            connection
+                .execute_batch("PRAGMA temp_store=MEMORY;")
+                .map_err(|_| "sqlite-read-open-failed")?;
+            if file_identity(&path)?.map(|(current, _)| current) != Some(identity) {
+                continue;
+            }
+            let version = schema_version(&connection)?;
+            let has_deeds = has_deeds(&connection)?;
+            if file_identity(&path)?.map(|(current, _)| current) != Some(identity) {
+                continue;
+            }
+            cache.reader = Some(CachedReader {
+                connection,
+                identity,
+                schema_version: version,
+                has_deeds,
+            });
+        }
+
+        let Some((current_identity, current_size)) = file_identity(&path)? else {
+            cache.reader = None;
+            return Ok(None);
+        };
+        if cache
+            .reader
+            .as_ref()
+            .is_none_or(|reader| reader.identity != current_identity)
+        {
+            cache.reader = None;
+            continue;
+        }
+        let operation = {
+            let reader = cache.reader.as_mut().expect("reader cache populated");
+            let version = schema_version(&reader.connection)?;
+            if version != reader.schema_version {
+                reader.has_deeds = has_deeds(&reader.connection)?;
+                reader.schema_version = version;
+            }
+            let has_deeds = reader.has_deeds;
+            query(&mut reader.connection, has_deeds, current_size)
+        };
+
+        let schema_changed = {
+            let reader = cache.reader.as_mut().expect("reader cache populated");
+            let version = schema_version(&reader.connection)?;
+            if version != reader.schema_version {
+                reader.has_deeds = has_deeds(&reader.connection)?;
+                reader.schema_version = version;
+                true
+            } else {
+                false
+            }
+        };
+        if schema_changed {
+            continue;
+        }
+        match file_identity(&path)? {
+            Some((after, _)) if after == current_identity => return operation.map(Some),
+            None => {
+                cache.reader = None;
+                return Ok(None);
+            }
+            _ => cache.reader = None,
+        }
+    }
+    Err("sqlite-path-changed")
+}
+
 fn existing_writer() -> StoreResult<Option<Connection>> {
     let Some((connection, _)) = open_existing(OpenFlags::SQLITE_OPEN_READ_WRITE)? else {
         return Ok(None);
@@ -892,7 +1043,7 @@ pub(super) struct Deletion {
     pub interruption: Option<&'static str>,
 }
 
-fn delete_batched(reader: &Connection, predicate: &str, parameters: &[&dyn ToSql]) -> Deletion {
+fn delete_batched(reader: &Connection, predicate: &str, parameters: &[&dyn ToSql], by_age: bool) -> Deletion {
     let mut deleted = 0;
     let result = (|| {
         // Even opening a write connection on a quiet pass can checkpoint its WAL.
@@ -910,34 +1061,50 @@ fn delete_batched(reader: &Connection, predicate: &str, parameters: &[&dyn ToSql
             .query_row("SELECT MAX(id) FROM deeds", [], |row| row.get(0))
             .map_err(|_| "sqlite-prune-read-failed")?;
         let Some(end) = end else { return Ok(()); };
-        // Advance a rowid cursor; no scan or read snapshot spans a write lock.
+        // Retention walks the age index in its natural order (rowid breaks
+        // timestamp ties); clear keeps its rowid order. Drop each batch's
+        // read snapshot before competing for the write lock.
+        let page = if by_age {
+            format!("SELECT id, {AGE_KEY} FROM deeds WHERE {predicate} AND id <= ?
+                     AND {AGE_KEY} >= ? AND ({AGE_KEY} > ? OR id > ?)
+                     ORDER BY {AGE_KEY}, id LIMIT ?")
+        } else {
+            format!("SELECT id, NULL FROM deeds WHERE {predicate} AND id <= ? AND id >= ?
+                     ORDER BY id LIMIT ?")
+        };
         let mut select = reader
-            .prepare(&format!(
-                "SELECT id FROM deeds NOT INDEXED WHERE {predicate} AND id >= ? AND id <= ?
-                 ORDER BY id LIMIT ?"
-            ))
+            .prepare(&page)
             .map_err(|_| "sqlite-prune-read-failed")?;
         let mut first = i64::MIN;
+        let mut age = -f64::MAX;
         let mut writer = None;
         loop {
-            let window: [&dyn ToSql; 3] = [&first, &end, &PRUNE_BATCH];
-            let ids = select
+            let age_window: [&dyn ToSql; 5] = [&end, &age, &age, &first, &PRUNE_BATCH];
+            let id_window: [&dyn ToSql; 3] = [&end, &first, &PRUNE_BATCH];
+            let window: &[&dyn ToSql] = if by_age { &age_window } else { &id_window };
+            let batch = select
                 .query_map(
-                    params_from_iter(parameters.iter().copied().chain(window)),
-                    |row| row.get::<_, i64>(0),
+                    params_from_iter(parameters.iter().chain(window).copied()),
+                    |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<f64>>(1)?)),
                 )
                 .and_then(Iterator::collect::<Result<Vec<_>, _>>)
                 .map_err(|_| "sqlite-prune-read-failed")?;
-            let Some(&last) = ids.last() else { return Ok(()); };
+            let Some(&(last, last_age)) = batch.last() else { return Ok(()); };
             if writer.is_none() {
                 writer = existing_writer()?;
             }
             let Some(writer) = writer.as_mut() else { return Ok(()); };
+            let ids: Vec<_> = batch.iter().map(|&(id, _)| id).collect();
             deleted += delete_batch(writer, predicate, parameters, &ids)?;
-            if ids.len() < PRUNE_BATCH || last == end {
+            if ids.len() < PRUNE_BATCH || (!by_age && last == end) {
                 return Ok(());
             }
-            first = last + 1;
+            if by_age {
+                first = last;
+                age = last_age.ok_or("sqlite-prune-read-failed")?;
+            } else {
+                first = last + 1;
+            }
             // Give waiting native CLI writers a turn as well as daemon writers.
             std::thread::sleep(PRUNE_GAP);
         }
@@ -962,7 +1129,7 @@ pub(crate) fn prune_expired() -> StoreResult<usize> {
     let Deletion {
         deleted,
         interruption,
-    } = delete_batched(&reader, &prunable, &[&cutoff]);
+    } = delete_batched(&reader, &prunable, &[&cutoff], true);
     if let Some(error) = interruption {
         if deleted == 0 {
             return Err(error);
@@ -974,21 +1141,25 @@ pub(crate) fn prune_expired() -> StoreResult<usize> {
     Ok(deleted)
 }
 
-// A rehearsal never commits, copies rows, or invalidates the writer's cache.
-// Check rollback even after a failed delete, before returning either result.
+// A rehearsal counts through a read-only connection. It cannot advance the
+// writer's cache or disturb the clear receipt's unchanged-state guarantee.
 pub(super) fn rehearse_clear(filter: Option<(&str, &str)>) -> StoreResult<usize> {
-    let Some(mut writer) = existing_writer()? else {
-        return Ok(0);
-    };
-    let tx = writer
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|_| "sqlite-prune-begin-failed")?;
-    let deleted = match filter {
-        Some((kind, verb)) => tx.execute("DELETE FROM deeds WHERE kind = ? AND verb = ?", params![kind, verb]),
-        None => tx.execute("DELETE FROM deeds", []),
-    }.map_err(|_| "sqlite-prune-delete-failed");
-    tx.rollback().map_err(|_| "caduceus-hyalos-rehearsal-rollback-failed")?;
-    deleted
+    let count = with_cached_reader(|connection, has_deeds, _| {
+        if !has_deeds {
+            return Ok(0);
+        }
+        let count: i64 = match filter {
+            Some((kind, verb)) => connection.query_row(
+                "SELECT COUNT(*) FROM deeds WHERE kind = ?1 AND verb = ?2",
+                params![kind, verb],
+                |row| row.get(0),
+            ),
+            None => connection.query_row("SELECT COUNT(*) FROM deeds", [], |row| row.get(0)),
+        }
+        .map_err(|_| "sqlite-prune-read-failed")?;
+        usize::try_from(count).map_err(|_| "sqlite-prune-read-failed")
+    })?;
+    Ok(count.unwrap_or(0))
 }
 
 pub(super) fn clear(filter: Option<(&str, &str)>) -> StoreResult<Deletion> {
@@ -999,8 +1170,8 @@ pub(super) fn clear(filter: Option<(&str, &str)>) -> StoreResult<Deletion> {
         return Ok(Deletion::default());
     }
     Ok(match filter {
-        Some((kind, verb)) => delete_batched(&reader, "kind = ? AND verb = ?", &[&kind, &verb]),
-        None => delete_batched(&reader, "1", &[]),
+        Some((kind, verb)) => delete_batched(&reader, "kind = ? AND verb = ?", &[&kind, &verb], false),
+        None => delete_batched(&reader, "1", &[], false),
     })
 }
 
@@ -1096,15 +1267,16 @@ impl Selection {
     }
 }
 
-fn read<T: Default>(query: impl FnOnce(&Connection) -> StoreResult<T>) -> StoreResult<(T, u64)> {
-    let Some((mut connection, file_size)) = open_existing(OpenFlags::SQLITE_OPEN_READ_ONLY)? else {
-        return Ok((T::default(), 0));
-    };
-    connection.execute_batch("PRAGMA temp_store=MEMORY;").map_err(|_| "sqlite-read-open-failed")?;
-    // The filtered total and the page describe the same WAL snapshot.
-    let tx = connection.transaction().map_err(|_| "sqlite-read-begin-failed")?;
-    let result = if has_deeds(&tx)? { query(&tx)? } else { T::default() };
-    Ok((result, file_size))
+fn read<T: Default>(mut query: impl FnMut(&Connection) -> StoreResult<T>) -> StoreResult<(T, u64)> {
+    let result = with_cached_reader(|connection, has_deeds, file_size| {
+        // The filtered total and page describe the same WAL snapshot.
+        let tx = connection
+            .transaction()
+            .map_err(|_| "sqlite-read-begin-failed")?;
+        let result = if has_deeds { query(&tx)? } else { T::default() };
+        Ok((result, file_size))
+    })?;
+    Ok(result.unwrap_or_else(|| (T::default(), 0)))
 }
 
 pub(crate) fn read_page(offset: usize, limit: usize, filters: LogFilters) -> StoreResult<DeedPage> {
