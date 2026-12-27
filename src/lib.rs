@@ -3,6 +3,8 @@ pub mod gate;
 pub mod maintenance;
 pub mod protocol;
 pub mod routes;
+#[cfg(leaf_ruyi)]
+mod ruyi;
 pub mod shared;
 pub mod stats;
 #[cfg(leaf_pid2)]
