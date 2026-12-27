@@ -1,1 +1,1 @@
-{"namespace":"network/dhcp/statistics","admittance":"open","flags":{},"serve":[],"commands":["network dhcp statistics"],"needs":["kea"]}
+{"namespace":"network/dhcp/statistics","admittance":"open","flags":{},"http_method":"GET","serve":[],"commands":["network dhcp statistics"],"needs":["kea"]}
