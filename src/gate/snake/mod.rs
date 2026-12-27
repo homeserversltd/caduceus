@@ -254,7 +254,15 @@ fn staff_socket_exchange(
     const REPLY_BOUND: usize = 6 * (MAX_CHORD_OUTPUT_BYTES + MAX_OUTPUT_BYTES) + 4096;
     const SCHEMA: &str = "caduceus.staff.crossing.v1";
 
-    let mut stream = match connect_crossing_socket(Path::new(paths::AGATHODAIMON_CROSSING_SOCKET), deadline) {
+    // Choose the transport before writing any request bytes. Both connects
+    // share the crossing deadline, and a timeout never selects another seat.
+    let connected = match connect_crossing_socket(Path::new(paths::AGATHODAIMON_CROSSING_SOCKET), deadline) {
+        Err(error) if error.kind() != io::ErrorKind::TimedOut => {
+            connect_crossing_socket(Path::new(paths::AGATHODAIMON_CROSSING_SOCKET_LEGACY), deadline)
+        }
+        result => result,
+    };
+    let mut stream = match connected {
         Ok(stream) => stream,
         Err(error) if error.kind() == io::ErrorKind::TimedOut => return Err(CaduceusError::unavailable(timeout_error)),
         Err(_) => return Ok(None),
