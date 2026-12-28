@@ -1,6 +1,6 @@
 {
   "schema": "appliance.local_ai.v1",
-  "schema_version": "1.1.0",
+  "schema_version": "1.2.0",
   "role": "HomeSI local_ai declaration in /etc/appliance/config.json. Caduceus alone writes model, mmproj, ctx and EngineFlags through its sole-writer lever; staff and Harmonia read this seat.",
   "authority": {
     "owner": "caduceus",
@@ -16,6 +16,291 @@
     "shelf",
     "slots"
   ],
+  "parameters": {
+    "ctx": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16777216,
+      "label": "Context window (tokens)",
+      "description": "How much conversation, document, or input text the SI model can hold in working memory at once. Larger windows use more graphics memory.",
+      "primitive_meaning": "When omitted, the slot uses its configured default context size.",
+      "change_cost": "restart",
+      "ui_hint": "slider",
+      "recommendation_eligible": true
+    },
+    "flash_attn": {
+      "type": ["string", "null"],
+      "enum": ["on", "off", "auto", null],
+      "label": "Flash attention",
+      "description": "Enables the faster, lower-memory attention kernel inside the SI engine. Required on or auto whenever Value cache precision is quantized.",
+      "primitive_meaning": "When null or absent, the engine omits -fa and chooses its own default.",
+      "change_cost": "restart",
+      "ui_hint": "select",
+      "recommendation_eligible": true
+    },
+    "cache_type_k": {
+      "type": ["string", "null"],
+      "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null],
+      "label": "KV cache — Key",
+      "description": "Numeric precision used to store Key memory entries for the active context window. Lower precision saves graphics memory with some quality tradeoff.",
+      "primitive_meaning": "When null or absent, the engine omits -ctk and defaults to f16 precision.",
+      "change_cost": "restart",
+      "ui_hint": "select",
+      "recommendation_eligible": true
+    },
+    "cache_type_v": {
+      "type": ["string", "null"],
+      "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null],
+      "label": "KV cache — Value",
+      "description": "Numeric precision used to store Value memory entries for the active context window. Quantized Value types require flash attention on or auto.",
+      "primitive_meaning": "When null or absent, the engine omits -ctv and defaults to f16 precision.",
+      "change_cost": "restart",
+      "ui_hint": "select",
+      "recommendation_eligible": true
+    },
+    "batch": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "label": "Batch size",
+      "description": "Maximum number of input tokens the SI engine groups together when reading prompts. Higher values can improve throughput while using more scratch memory.",
+      "primitive_meaning": "When null or absent, the engine omits -b and uses its own built-in default.",
+      "change_cost": "restart",
+      "ui_hint": "number",
+      "recommendation_eligible": true
+    },
+    "ubatch": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "label": "Micro-batch size",
+      "description": "Maximum number of tokens processed in a single physical compute pass inside the SI engine. Lower values reduce temporary compute memory.",
+      "primitive_meaning": "When null or absent, the engine omits -ub and uses its own built-in default.",
+      "change_cost": "restart",
+      "ui_hint": "number",
+      "recommendation_eligible": true
+    },
+    "parallel": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "label": "Parallel requests",
+      "description": "How many simultaneous requests the SI slot prepares to decode in parallel. Raising this divides the context pool across concurrent callers.",
+      "primitive_meaning": "When null or absent, the engine omits -np and uses its own built-in default.",
+      "change_cost": "restart",
+      "ui_hint": "number",
+      "recommendation_eligible": true
+    },
+    "alias": {
+      "type": ["string", "null"],
+      "maxLength": 128,
+      "label": "Model alias",
+      "description": "Optional short identifier advertised by this SI slot to callers. Letters, digits, hyphens, underscores, and dots only; cannot start with a hyphen.",
+      "primitive_meaning": "When null or absent, the engine omits --alias and advertises the model file name.",
+      "change_cost": "restart",
+      "ui_hint": "text",
+      "recommendation_eligible": false
+    },
+    "pooling": {
+      "type": ["string", "null"],
+      "enum": ["none", "mean", "cls", "last", "rank", null],
+      "label": "Pooling",
+      "description": "How the SI model condenses token representations into one vector or relevance score.",
+      "primitive_meaning": "When null or absent, the engine omits --pooling and uses the model file's declared pooling type.",
+      "change_cost": "restart",
+      "ui_hint": "select",
+      "recommendation_eligible": true
+    },
+    "reasoning": {
+      "type": ["string", "null"],
+      "enum": ["on", "off", "auto", null],
+      "label": "Reasoning",
+      "description": "Controls whether a thinking-capable SI model emits step-by-step internal reasoning before answering.",
+      "primitive_meaning": "When null or absent, the engine omits --reasoning and uses the model's default behavior.",
+      "change_cost": "restart",
+      "ui_hint": "select",
+      "recommendation_eligible": true
+    },
+    "reasoning_budget": {
+      "type": ["integer", "null"],
+      "minimum": -1,
+      "label": "Reasoning budget",
+      "description": "Maximum tokens allowed for internal reasoning per reply. Use -1 for unlimited or 0 to disable thinking tokens.",
+      "primitive_meaning": "When null or absent, the engine omits --reasoning-budget and uses its built-in default.",
+      "change_cost": "restart",
+      "ui_hint": "number",
+      "recommendation_eligible": true
+    },
+    "cache_ram": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "label": "RAM cache limit (MiB)",
+      "description": "Upper limit in MiB for keeping reusable prompt prefixes in system memory for faster repeat SI requests. Zero disables the RAM cache.",
+      "primitive_meaning": "When null or absent, the engine omits --cache-ram and uses its built-in default.",
+      "change_cost": "restart",
+      "ui_hint": "number",
+      "recommendation_eligible": true
+    },
+    "ui": {
+      "type": ["boolean", "null"],
+      "label": "Server web interface",
+      "description": "Shows or hides the engine's built-in diagnostic web page on this SI slot's port.",
+      "primitive_meaning": "When null or absent, the engine omits --webui/--no-webui and keeps its built-in default.",
+      "change_cost": "restart",
+      "ui_hint": "toggle",
+      "recommendation_eligible": false
+    },
+    "host": {
+      "type": ["string", "null"],
+      "maxLength": 45,
+      "format": "ipv4",
+      "label": "Bind address (IPv4)",
+      "description": "IPv4 interface address this SI slot listens on. Loopback keeps traffic local to the box; a non-loopback address exposes the slot port on the network.",
+      "primitive_meaning": "When null or absent, the slot binds to loopback unless the slot declares LAN access.",
+      "change_cost": "restart",
+      "ui_hint": "text",
+      "recommendation_eligible": false
+    }
+  },
+  "model_types": {
+    "text-to-text": {
+      "slot": "brain",
+      "required_slot": true,
+      "requires_mmproj": false,
+      "parameters": [
+        "ctx",
+        "flash_attn",
+        "cache_type_k",
+        "cache_type_v",
+        "batch",
+        "ubatch",
+        "parallel",
+        "alias",
+        "reasoning",
+        "reasoning_budget",
+        "cache_ram",
+        "ui",
+        "host"
+      ],
+      "parameter_overrides": {}
+    },
+    "embedding": {
+      "slot": "embed",
+      "required_slot": true,
+      "requires_mmproj": false,
+      "parameters": [
+        "ctx",
+        "flash_attn",
+        "cache_type_k",
+        "cache_type_v",
+        "batch",
+        "ubatch",
+        "parallel",
+        "alias",
+        "pooling",
+        "cache_ram",
+        "ui",
+        "host"
+      ],
+      "parameter_overrides": {
+        "pooling": {
+          "stales_vectors": true,
+          "description": "How the embedding SI model condenses token outputs into one search vector. Changing this invalidates previously stored vectors."
+        },
+        "batch": {
+          "primitive_meaning": "When null or absent, the launcher sets -b to the slot's ctx value for full-document embedding passes."
+        },
+        "ubatch": {
+          "primitive_meaning": "When null or absent, the launcher sets -ub to the slot's ctx value for full-document embedding passes."
+        }
+      }
+    },
+    "speech-to-text": {
+      "slot": "ear",
+      "required_slot": true,
+      "requires_mmproj": true,
+      "parameters": [
+        "ctx",
+        "flash_attn",
+        "cache_type_k",
+        "cache_type_v",
+        "batch",
+        "ubatch",
+        "parallel",
+        "alias",
+        "cache_ram",
+        "ui",
+        "host"
+      ],
+      "parameter_overrides": {}
+    },
+    "reranking": {
+      "slot": "rerank",
+      "required_slot": false,
+      "requires_mmproj": false,
+      "parameters": [
+        "ctx",
+        "flash_attn",
+        "cache_type_k",
+        "cache_type_v",
+        "batch",
+        "ubatch",
+        "parallel",
+        "alias",
+        "pooling",
+        "cache_ram",
+        "ui",
+        "host"
+      ],
+      "parameter_overrides": {
+        "pooling": {
+          "stales_vectors": false,
+          "description": "How the reranking SI model reduces a query-document pair into a relevance score. Changing this does not stale stored embedding vectors."
+        },
+        "batch": {
+          "primitive_meaning": "When null or absent, the launcher sets -b to the slot's ctx value for full-pair reranking passes."
+        },
+        "ubatch": {
+          "primitive_meaning": "When null or absent, the launcher sets -ub to the slot's ctx value for full-pair reranking passes."
+        }
+      }
+    },
+    "vision": {
+      "slot": "eye",
+      "required_slot": false,
+      "requires_mmproj": true,
+      "parameters": [
+        "ctx",
+        "flash_attn",
+        "cache_type_k",
+        "cache_type_v",
+        "batch",
+        "ubatch",
+        "parallel",
+        "alias",
+        "cache_ram",
+        "ui",
+        "host"
+      ],
+      "parameter_overrides": {}
+    },
+    "text-to-speech": {
+      "slot": "mouth",
+      "required_slot": false,
+      "requires_mmproj": false,
+      "parameters": [
+        "ctx",
+        "flash_attn",
+        "cache_type_k",
+        "cache_type_v",
+        "batch",
+        "ubatch",
+        "parallel",
+        "alias",
+        "cache_ram",
+        "ui",
+        "host"
+      ],
+      "parameter_overrides": {}
+    }
+  },
   "fields": {
     "schema": {
       "type": "string",
@@ -63,19 +348,19 @@
             },
             "ctx": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 16777216
             },
             "lan": {
               "type": "boolean"
             },
             "flash_attn": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-            "cache_type_k": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
-            "cache_type_v": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "cache_type_k": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
+            "cache_type_v": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
             "batch": {"type": ["integer", "null"], "minimum": 1},
             "ubatch": {"type": ["integer", "null"], "minimum": 1},
             "parallel": {"type": ["integer", "null"], "minimum": 1},
             "alias": {"type": ["string", "null"], "maxLength": 128},
-            "pooling": {"type": ["string", "null"], "enum": ["none", "mean", "cls", "last", "rank", null]},
             "reasoning": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
             "reasoning_budget": {"type": ["integer", "null"], "minimum": -1},
             "cache_ram": {"type": ["integer", "null"], "minimum": 0},
@@ -113,21 +398,20 @@
             },
             "ctx": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 16777216
             },
             "lan": {
               "type": "boolean"
             },
             "flash_attn": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-            "cache_type_k": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
-            "cache_type_v": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "cache_type_k": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
+            "cache_type_v": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
             "batch": {"type": ["integer", "null"], "minimum": 1},
             "ubatch": {"type": ["integer", "null"], "minimum": 1},
             "parallel": {"type": ["integer", "null"], "minimum": 1},
             "alias": {"type": ["string", "null"], "maxLength": 128},
             "pooling": {"type": ["string", "null"], "enum": ["none", "mean", "cls", "last", "rank", null]},
-            "reasoning": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-            "reasoning_budget": {"type": ["integer", "null"], "minimum": -1},
             "cache_ram": {"type": ["integer", "null"], "minimum": 0},
             "ui": {"type": ["boolean", "null"]},
             "host": {"type": ["string", "null"], "maxLength": 45, "format": "ipv4"}
@@ -163,7 +447,8 @@
             },
             "ctx": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 16777216
             },
             "lan": {
               "type": "boolean"
@@ -177,15 +462,12 @@
               "description": "Paired projector file on shelf, or null when empty."
             },
             "flash_attn": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-            "cache_type_k": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
-            "cache_type_v": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "cache_type_k": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
+            "cache_type_v": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
             "batch": {"type": ["integer", "null"], "minimum": 1},
             "ubatch": {"type": ["integer", "null"], "minimum": 1},
             "parallel": {"type": ["integer", "null"], "minimum": 1},
             "alias": {"type": ["string", "null"], "maxLength": 128},
-            "pooling": {"type": ["string", "null"], "enum": ["none", "mean", "cls", "last", "rank", null]},
-            "reasoning": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-            "reasoning_budget": {"type": ["integer", "null"], "minimum": -1},
             "cache_ram": {"type": ["integer", "null"], "minimum": 0},
             "ui": {"type": ["boolean", "null"]},
             "host": {"type": ["string", "null"], "maxLength": 45, "format": "ipv4"}
@@ -221,21 +503,20 @@
             },
             "ctx": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 16777216
             },
             "lan": {
               "type": "boolean"
             },
             "flash_attn": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-            "cache_type_k": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
-            "cache_type_v": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "cache_type_k": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
+            "cache_type_v": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
             "batch": {"type": ["integer", "null"], "minimum": 1},
             "ubatch": {"type": ["integer", "null"], "minimum": 1},
             "parallel": {"type": ["integer", "null"], "minimum": 1},
             "alias": {"type": ["string", "null"], "maxLength": 128},
             "pooling": {"type": ["string", "null"], "enum": ["none", "mean", "cls", "last", "rank", null]},
-            "reasoning": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-            "reasoning_budget": {"type": ["integer", "null"], "minimum": -1},
             "cache_ram": {"type": ["integer", "null"], "minimum": 0},
             "ui": {"type": ["boolean", "null"]},
             "host": {"type": ["string", "null"], "maxLength": 45, "format": "ipv4"}
@@ -271,7 +552,8 @@
             },
             "ctx": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 16777216
             },
             "lan": {
               "type": "boolean"
@@ -285,15 +567,12 @@
               "description": "Paired projector file on shelf, or null when empty."
             },
             "flash_attn": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-            "cache_type_k": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
-            "cache_type_v": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "cache_type_k": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
+            "cache_type_v": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
             "batch": {"type": ["integer", "null"], "minimum": 1},
             "ubatch": {"type": ["integer", "null"], "minimum": 1},
             "parallel": {"type": ["integer", "null"], "minimum": 1},
             "alias": {"type": ["string", "null"], "maxLength": 128},
-            "pooling": {"type": ["string", "null"], "enum": ["none", "mean", "cls", "last", "rank", null]},
-            "reasoning": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-            "reasoning_budget": {"type": ["integer", "null"], "minimum": -1},
             "cache_ram": {"type": ["integer", "null"], "minimum": 0},
             "ui": {"type": ["boolean", "null"]},
             "host": {"type": ["string", "null"], "maxLength": 45, "format": "ipv4"}
@@ -329,21 +608,19 @@
             },
             "ctx": {
               "type": "integer",
-              "minimum": 1
+              "minimum": 1,
+              "maximum": 16777216
             },
             "lan": {
               "type": "boolean"
             },
             "flash_attn": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-            "cache_type_k": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
-            "cache_type_v": {"type": ["string", "null"], "enum": ["f16", "q8_0", "q4_0", null]},
+            "cache_type_k": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
+            "cache_type_v": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
             "batch": {"type": ["integer", "null"], "minimum": 1},
             "ubatch": {"type": ["integer", "null"], "minimum": 1},
             "parallel": {"type": ["integer", "null"], "minimum": 1},
             "alias": {"type": ["string", "null"], "maxLength": 128},
-            "pooling": {"type": ["string", "null"], "enum": ["none", "mean", "cls", "last", "rank", null]},
-            "reasoning": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-            "reasoning_budget": {"type": ["integer", "null"], "minimum": -1},
             "cache_ram": {"type": ["integer", "null"], "minimum": 0},
             "ui": {"type": ["boolean", "null"]},
             "host": {"type": ["string", "null"], "maxLength": 45, "format": "ipv4"}

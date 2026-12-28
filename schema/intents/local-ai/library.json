@@ -24,13 +24,15 @@
         "type": "object",
         "fields": {
           "file": {"type": "string", "meaning": "Shelf basename."},
-          "role": {"type": ["string", "null"], "meaning": "Inferred role, or null when not identified.", "enum": ["text-to-text", "embedding", "speech-to-text", "reranking", null]},
+          "role": {"type": ["string", "null"], "meaning": "Inferred role, or null when not identified.", "enum": ["text-to-text", "embedding", "speech-to-text", "reranking", "vision", "text-to-speech", null]},
           "bytes": {"type": ["integer", "null"], "meaning": "Model file size, or null when a failed save could not be sized."},
           "mmproj": {"type": ["string", "null"], "meaning": "Paired projector name, or null; absent on a failed save."},
           "mmproj_bytes": {"type": "integer", "meaning": "Paired projector bytes, zero without a projector."},
           "file_bytes": {"type": "integer", "meaning": "Model plus paired projector bytes."},
           "ctx": {"type": "integer", "meaning": "Context size used for the estimate."},
           "kv_bytes_per_ctx": {"type": "integer", "meaning": "Unscaled f16 K+V bytes per context token, the baseline for sizing a different context or cache type."},
+          "kv_k_bytes_per_ctx": {"type": "integer", "meaning": "Unscaled f16 K cache bytes per context token for asymmetric K/V sizing."},
+          "kv_v_bytes_per_ctx": {"type": "integer", "meaning": "Unscaled f16 V cache bytes per context token for asymmetric K/V sizing."},
           "kv_bytes": {"type": "integer", "meaning": "Estimated KV bytes for the context size."},
           "blocks": {"type": ["integer", "null"], "meaning": "Estimated whole GiB blocks rounded up, or null on a failed save."},
           "fits": {"type": "boolean", "meaning": "Whether this save fits on the current GPU card in its role slot (blocks <= free_blocks + current_slot_blocks, with the role slot declared on the card), or false when no GPU is available or blocks is null."},
@@ -76,6 +78,8 @@
               "local-ai-slot-role-invalid",
               "local-ai-speech-projector-ambiguous-or-missing",
               "local-ai-speech-projector-invalid",
+              "local-ai-vision-projector-ambiguous-or-missing",
+              "local-ai-vision-projector-invalid",
               "none"
             ]
           }

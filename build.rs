@@ -888,10 +888,83 @@ fn emit_hardware_tables(out_dir: &Path, requested: &str) {
     .expect("power calibration table output must be writable");
 }
 
+fn validate_local_ai_schema(path: &Path) {
+    const ROLES: &[&str] = &[
+        "text-to-text",
+        "embedding",
+        "speech-to-text",
+        "reranking",
+        "vision",
+        "text-to-speech",
+    ];
+    let text = fs::read_to_string(path)
+        .unwrap_or_else(|error| panic!("local-ai-schema-unreadable:{}:{error}", path.display()));
+    let schema: serde_json::Value = serde_json::from_str(&text)
+        .unwrap_or_else(|error| panic!("local-ai-schema-invalid:{}:{error}", path.display()));
+    let parameters = schema
+        .get("parameters")
+        .and_then(serde_json::Value::as_object)
+        .unwrap_or_else(|| panic!("local-ai-schema-parameters-missing:{}", path.display()));
+    let model_types = schema
+        .get("model_types")
+        .and_then(serde_json::Value::as_object)
+        .unwrap_or_else(|| panic!("local-ai-schema-model-types-missing:{}", path.display()));
+    let slots = schema
+        .pointer("/fields/slots/fields")
+        .and_then(serde_json::Value::as_object)
+        .unwrap_or_else(|| panic!("local-ai-schema-slots-missing:{}", path.display()));
+    for role in ROLES {
+        let entry = model_types
+            .get(*role)
+            .and_then(serde_json::Value::as_object)
+            .unwrap_or_else(|| panic!("local-ai-schema-role-missing:{role}"));
+        let slot_name = entry
+            .get("slot")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_else(|| panic!("local-ai-schema-role-slot-missing:{role}"));
+        let slot_entry = slots
+            .get(slot_name)
+            .unwrap_or_else(|| panic!("local-ai-schema-slot-missing:{slot_name} for role {role}"));
+        assert_eq!(
+            slot_entry.pointer("/fields/role/const").and_then(serde_json::Value::as_str),
+            Some(*role),
+            "local-ai-schema-role-const-mismatch:{slot_name}"
+        );
+        let role_params = entry
+            .get("parameters")
+            .and_then(serde_json::Value::as_array)
+            .unwrap_or_else(|| panic!("local-ai-schema-role-parameters-missing:{role}"));
+        for param_id in role_params {
+            let id = param_id
+                .as_str()
+                .unwrap_or_else(|| panic!("local-ai-schema-role-parameter-nonstring:{role}"));
+            assert!(
+                parameters.contains_key(id),
+                "local-ai-schema-role-parameter-unknown:{role}:{id}"
+            );
+        }
+    }
+    for (slot_name, slot_entry) in slots {
+        let role = slot_entry
+            .pointer("/fields/role/const")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_else(|| panic!("local-ai-schema-slot-role-const-missing:{slot_name}"));
+        let model_type = model_types
+            .get(role)
+            .unwrap_or_else(|| panic!("local-ai-schema-slot-role-unknown:{slot_name}:{role}"));
+        assert_eq!(
+            model_type.get("slot").and_then(serde_json::Value::as_str),
+            Some(slot_name.as_str()),
+            "local-ai-schema-slot-mismatch:{slot_name}:{role}"
+        );
+    }
+}
+
 fn emit_public_schemas(out_dir: &Path) {
     // Public seats have one source each. Preserve their exact bytes in the binary.
     println!("cargo:rerun-if-changed=schema");
     check_intent_signal_keys(Path::new("schema/intents"));
+    validate_local_ai_schema(Path::new("schema/appliance.local_ai.v1.json"));
     // Expose the contracted public seats, including release and update-set.
     let seats = [
         "caduceus.agathodaimon.crossings.v1",
@@ -928,6 +1001,7 @@ fn emit_public_schemas(out_dir: &Path) {
         "appliance.xenia.v1",
         "appliance.xenia.install.v1",
         "appliance.local_ai.v1",
+        "appliance.local_ai.model_sidecar.v1",
         "coronatio.face-surface.v1",
         "harmonia.engine.source_resolution.v1",
         "xenia.health.v1",

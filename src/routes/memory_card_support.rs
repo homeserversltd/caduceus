@@ -17,22 +17,14 @@ static SWAP: Mutex<()> = Mutex::new(());
 const LOCAL_AI_SCHEMA: &str = "appliance.local_ai.v1";
 const MAX_REQUEST_CTX: u64 = 16_777_216;
 const GIB: u128 = 1 << 30;
-const SLOT_SETTINGS: &[&str] = &[
-    "ctx",
-    "flash_attn",
-    "cache_type_k",
-    "cache_type_v",
-    "batch",
-    "ubatch",
-    "parallel",
-    "alias",
-    "pooling",
-    "reasoning",
-    "reasoning_budget",
-    "cache_ram",
-    "ui",
-    "host",
-];
+const PROTECTED_SLOT_KEYS: &[&str] = &["role", "port", "lan", "mmproj"];
+
+enum ParamAdmission<'a> {
+    Applicable(&'a Value),
+    KnownInapplicable,
+    Protected,
+    Unknown,
+}
 
 fn failure(status: StatusCode, words: &str) -> Failure {
     (status, json!({"ok":false,"error":words}))
@@ -51,57 +43,88 @@ fn valid_file(value: &Value) -> bool {
             && file != ".."
     })
 }
-fn role(slot: &str) -> Option<&'static str> {
-    match slot {
-        "brain" => Some("text-to-text"),
-        "embed" => Some("embedding"),
-        "ear" => Some("speech-to-text"),
-        "rerank" => Some("reranking"),
-        "eye" => Some("vision"),
-        "mouth" => Some("text-to-speech"),
-        _ => None,
+fn slot_role<'a>(seat: &'a Value, slot: &str) -> Option<&'a str> {
+    seat["fields"]["slots"]["fields"][slot]["fields"]["role"]["const"].as_str()
+}
+
+fn classify_slot_key<'a>(seat: &'a Value, role: &str, key: &str) -> ParamAdmission<'a> {
+    if PROTECTED_SLOT_KEYS.contains(&key) {
+        return ParamAdmission::Protected;
+    }
+    let Some(param_def) = seat
+        .get("parameters")
+        .and_then(Value::as_object)
+        .and_then(|params| params.get(key))
+    else {
+        return ParamAdmission::Unknown;
+    };
+    let applicable = seat["model_types"][role]["parameters"]
+        .as_array()
+        .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(key)));
+    if applicable {
+        ParamAdmission::Applicable(param_def)
+    } else {
+        ParamAdmission::KnownInapplicable
     }
 }
 
 fn invalid_setting(words: impl Into<String>) -> Failure {
-    (StatusCode::UNPROCESSABLE_ENTITY, Value::String(words.into()))
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        json!({"ok": false, "error": words.into()}),
+    )
+}
+
+fn as_i128(value: &Value) -> Option<i128> {
+    value
+        .as_i64()
+        .map(i128::from)
+        .or_else(|| value.as_u64().map(i128::from))
 }
 
 fn valid_engine_flag(key: &str, value: &Value, field: &Value) -> bool {
-    let has_type = |kind: &str| {
-        field["type"]
-            .as_array()
-            .is_some_and(|types| types.iter().any(|ty| ty.as_str() == Some(kind)))
+    let has_type = |kind: &str| match &field["type"] {
+        Value::String(ty) => ty == kind,
+        Value::Array(types) => types.iter().any(|ty| ty.as_str() == Some(kind)),
+        _ => false,
     };
     let valid_type = match value {
         Value::Null => has_type("null"),
         Value::Bool(_) => has_type("boolean"),
         Value::Number(number) => {
-            has_type("integer")
-                && field["minimum"].as_i64().is_some_and(|min| {
-                    // Positive integers beyond i64 still satisfy the seated minima.
-                    number.as_i64().map_or_else(
-                        || number.as_str().bytes().all(|byte| byte.is_ascii_digit()),
-                        |integer| integer >= min,
-                    )
-                })
+            let Some(integer) = number
+                .as_i64()
+                .map(i128::from)
+                .or_else(|| number.as_u64().map(i128::from))
+            else {
+                return false;
+            };
+            let min_ok = field
+                .get("minimum")
+                .and_then(as_i128)
+                .is_none_or(|min| integer >= min);
+            let max_ok = field
+                .get("maximum")
+                .and_then(as_i128)
+                .is_none_or(|max| integer <= max);
+            has_type("integer") && min_ok && max_ok
         }
         Value::String(text) => {
             has_type("string")
                 && field["maxLength"]
                     .as_u64()
                     .is_none_or(|max| text.chars().count() as u64 <= max)
-                && match key {
-                    "alias" => {
-                        !text.is_empty()
-                            && !text.starts_with('-')
-                            && !matches!(text.as_str(), "." | "..")
-                            && text
-                                .chars()
-                                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
-                    }
-                    "host" => text.parse::<Ipv4Addr>().is_ok(),
-                    _ => true,
+                && (field["format"].as_str() != Some("ipv4")
+                    || text.parse::<Ipv4Addr>().is_ok())
+                && if key == "alias" {
+                    !text.is_empty()
+                        && !text.starts_with('-')
+                        && !matches!(text.as_str(), "." | "..")
+                        && text
+                            .chars()
+                            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
+                } else {
+                    true
                 }
         }
         _ => false,
@@ -115,73 +138,94 @@ fn valid_engine_flag(key: &str, value: &Value, field: &Value) -> bool {
 }
 
 fn slot_settings<'a>(
-    slot: &str,
+    seat: &'a Value,
+    role: &str,
     body: &'a Map<String, Value>,
-) -> Result<Vec<(&'a str, &'a Value)>, Failure> {
-    let seat = crate::routes::leaf_schema::declaration(LOCAL_AI_SCHEMA)
-        .ok_or_else(|| unavailable("local-ai-declaration-schema-desync"))?;
-    let fields = &seat["fields"]["slots"]["fields"][slot]["fields"];
+) -> Result<(Vec<(&'a str, &'a Value)>, usize), Failure> {
     let mut settings = Vec::new();
+    let mut skipped = 0usize;
     for (key, value) in body {
         let key = key.as_str();
-        // Admission has already consumed its PIN carrier. An empty flags room
-        // is not a slot setting; nested settings are not a second input form.
-        if key == "model"
-            || (key == "flags"
-                && (value.is_null() || value.as_object().is_some_and(Map::is_empty)))
-        {
+        // Admission has already consumed its PIN carrier. Any residual flags
+        // room is skipped unconditionally and never persisted or forwarded.
+        if key == "model" || key == "flags" {
             continue;
         }
-        if !SLOT_SETTINGS.contains(&key) {
-            return Err(invalid_setting("Unsupported slot setting"));
-        }
-        let role_allows = match key {
-            "pooling" => matches!(slot, "embed" | "rerank"),
-            "reasoning" | "reasoning_budget" => slot == "brain",
-            _ => true,
-        };
-        if !role_allows {
-            return Err(invalid_setting(format!(
-                "{key} is not available for this slot role"
-            )));
-        }
-        if key == "ctx" {
-            if !value
-                .as_u64()
-                .is_some_and(|ctx| (1..=MAX_REQUEST_CTX).contains(&ctx))
-            {
+        let param_def = match classify_slot_key(seat, role, key) {
+            ParamAdmission::Applicable(def) => def,
+            ParamAdmission::KnownInapplicable => {
                 return Err(invalid_setting(format!(
-                    "ctx must be an integer from 1 to {MAX_REQUEST_CTX}"
+                    "{key} is not available for this slot role"
                 )));
             }
-        } else if !valid_engine_flag(key, value, &fields[key]) {
+            ParamAdmission::Protected => {
+                return Err(invalid_setting(format!(
+                    "{key} is managed by slot configuration authority and cannot be changed through this door"
+                )));
+            }
+            ParamAdmission::Unknown => {
+                skipped += 1;
+                continue;
+            }
+        };
+        if !valid_engine_flag(key, value, param_def) {
+            if key == "ctx" {
+                let max = param_def
+                    .get("maximum")
+                    .and_then(as_i128)
+                    .unwrap_or_else(|| i128::from(MAX_REQUEST_CTX));
+                return Err(invalid_setting(format!(
+                    "ctx must be an integer from 1 to {max}"
+                )));
+            }
             return Err(invalid_setting(format!("Invalid value for {key}")));
+        }
+        if key == "ctx"
+            && param_def.get("maximum").is_none()
+            && !value
+                .as_u64()
+                .is_some_and(|ctx| (1..=MAX_REQUEST_CTX).contains(&ctx))
+        {
+            return Err(invalid_setting(format!(
+                "ctx must be an integer from 1 to {MAX_REQUEST_CTX}"
+            )));
         }
         settings.push((key, value));
     }
-    Ok(settings)
+    Ok((settings, skipped))
 }
 
 fn cache_sixteenths(value: Option<&Value>) -> Result<u128, Failure> {
     match value {
         None | Some(Value::Null) => Ok(32),
         Some(value) => match value.as_str() {
-            Some("f16") => Ok(32),
+            Some("f32") => Ok(64),
+            Some("f16") | Some("bf16") => Ok(32),
             Some("q8_0") => Ok(17),
-            Some("q4_0") => Ok(9),
+            Some("q5_1") => Ok(12),
+            Some("q5_0") => Ok(11),
+            Some("q4_1") => Ok(10),
+            Some("q4_0") | Some("iq4_nl") => Ok(9),
             _ => Err(unavailable("local-ai-slot-cache-type-invalid")),
         },
     }
 }
 
+fn is_quantized_cache(value: Option<&Value>) -> bool {
+    matches!(
+        value.and_then(Value::as_str),
+        Some("q8_0" | "q4_0" | "q4_1" | "iq4_nl" | "q5_0" | "q5_1")
+    )
+}
+
 fn candidate_blocks(
     save: &Value,
     current: &Value,
-    body: &Map<String, Value>,
+    settings: &[(&str, &Value)],
 ) -> Result<u128, Failure> {
-    if !["ctx", "cache_type_k", "cache_type_v"]
+    if !settings
         .iter()
-        .any(|&key| body.contains_key(key))
+        .any(|(key, _)| matches!(*key, "ctx" | "cache_type_k" | "cache_type_v"))
     {
         return save["blocks"]
             .as_u64()
@@ -189,7 +233,13 @@ fn candidate_blocks(
             .map(u128::from)
             .ok_or_else(|| unavailable("local-ai-library-blocks-missing"));
     }
-    let effective = |key| body.get(key).or_else(|| current.get(key));
+    let effective = |key: &str| {
+        settings
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| *v)
+            .or_else(|| current.get(key))
+    };
     let ctx = effective("ctx")
         .and_then(Value::as_u64)
         .filter(|ctx| *ctx > 0)
@@ -198,16 +248,44 @@ fn candidate_blocks(
         .as_u64()
         .filter(|bytes| *bytes > 0)
         .ok_or_else(|| unavailable("local-ai-library-file-bytes-missing"))?;
-    let base_kv = save["kv_bytes_per_ctx"]
-        .as_u64()
-        .ok_or_else(|| unavailable("local-ai-library-kv-bytes-missing"))?;
     let k = cache_sixteenths(effective("cache_type_k"))?;
     let v = cache_sixteenths(effective("cache_type_v"))?;
-    // Scale the f16 K+V baseline (64 sixteenths per pair). Split off
-    // the remainder so multiplying by k + v cannot overflow.
-    let f16_bytes = u128::from(ctx) * u128::from(base_kv);
-    let kv_bytes = (f16_bytes / 64) * (k + v) + ((f16_bytes % 64) * (k + v)).div_ceil(64);
-    Ok((u128::from(file_bytes) + kv_bytes).div_ceil(GIB))
+    let kv_bytes = match (
+        save["kv_k_bytes_per_ctx"].as_u64(),
+        save["kv_v_bytes_per_ctx"].as_u64(),
+    ) {
+        (Some(kv_k), Some(kv_v)) => {
+            let per_ctx = u128::from(kv_k)
+                .checked_mul(k)
+                .and_then(|kk| {
+                    u128::from(kv_v)
+                        .checked_mul(v)
+                        .and_then(|vv| kk.checked_add(vv))
+                })
+                .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?;
+            u128::from(ctx)
+                .checked_mul(per_ctx)
+                .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?
+                .div_ceil(32)
+        }
+        _ => {
+            let base_kv = save["kv_bytes_per_ctx"]
+                .as_u64()
+                .ok_or_else(|| unavailable("local-ai-library-kv-bytes-missing"))?;
+            let kv_scale = k
+                .checked_add(v)
+                .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?;
+            u128::from(ctx)
+                .checked_mul(u128::from(base_kv))
+                .and_then(|f16_bytes| f16_bytes.checked_mul(kv_scale))
+                .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?
+                .div_ceil(64)
+        }
+    };
+    let total_bytes = u128::from(file_bytes)
+        .checked_add(kv_bytes)
+        .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?;
+    Ok(total_bytes.div_ceil(GIB))
 }
 
 // Shared executor bounds output and deadline. Parsed staff refusal bytes ride home;
@@ -287,15 +365,19 @@ fn restore(
     original
 }
 
-fn swap(slot: &str, body: &Value) -> Result<Value, Failure> {
-    let wanted_role = role(slot).ok_or_else(|| failure(StatusCode::NOT_FOUND, "Unknown slot"))?;
+fn swap(slot: &str, body: &Value, skipped: &mut usize) -> Result<Value, Failure> {
+    let seat = crate::routes::leaf_schema::declaration(LOCAL_AI_SCHEMA)
+        .ok_or_else(|| unavailable("local-ai-declaration-schema-desync"))?;
+    let wanted_role = slot_role(seat, slot)
+        .ok_or_else(|| failure(StatusCode::NOT_FOUND, "Unknown slot"))?;
     let choose_model = || failure(StatusCode::UNPROCESSABLE_ENTITY, "Choose a shelf file or null");
     let body = body.as_object().ok_or_else(choose_model)?;
     let model = body
         .get("model")
         .filter(|value| value.is_null() || valid_file(value))
         .ok_or_else(choose_model)?;
-    let settings = slot_settings(slot, body)?;
+    let (settings, skipped_count) = slot_settings(seat, wanted_role, body)?;
+    *skipped = skipped_count;
 
     // Refuse concurrent producers rather than keeping a queue of swaps. This lock
     // spans inventory/fit, the leaf writes, apply, rollback and final card read.
@@ -310,6 +392,20 @@ fn swap(slot: &str, body: &Value) -> Result<Value, Failure> {
     let current = &local_ai["slots"][slot];
     if current["role"].as_str() != Some(wanted_role) {
         return Err(unavailable("local-ai-slot-role-desync"));
+    }
+    let effective = |key: &str| {
+        settings
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| *v)
+            .or_else(|| current.get(key))
+    };
+    if effective("flash_attn").and_then(Value::as_str) == Some("off")
+        && is_quantized_cache(effective("cache_type_v"))
+    {
+        return Err(invalid_setting(
+            "Quantized V cache requires flash_attn on or auto",
+        ));
     }
     let mut mmproj = Value::Null;
     if !model.is_null() {
@@ -333,7 +429,7 @@ fn swap(slot: &str, body: &Value) -> Result<Value, Failure> {
                 "This save belongs in a different role slot",
             ));
         }
-        let blocks = candidate_blocks(save, current, body)?;
+        let blocks = candidate_blocks(save, current, &settings)?;
         if matches!(slot, "ear" | "eye") {
             mmproj = save.get("mmproj").cloned().unwrap_or(Value::Null);
             if !valid_file(&mmproj) {
@@ -412,12 +508,13 @@ pub async fn slot_http(slot: &'static str, mut body: Value) -> Response {
     crate::gate::strip_administrative_flags(&mut body);
     match crate::gate::blocking_task(&namespace, move || {
         let started = Instant::now();
-        let result = swap(slot, &body);
+        let mut skipped = 0usize;
+        let result = swap(slot, &body, &mut skipped);
         // One bounded Canonical Log Line: filename is an identifier, never model
         // content or the request/response body. Invalid input is not echoed.
         let model = body.get("model").filter(|value| valid_file(value));
         eprintln!(
-            "who=caduceus verb=slot target={} model={} outcome={} duration_ms={} signal={}",
+            "who=caduceus verb=slot target={} model={} outcome={} duration_ms={} signal={} skipped={}",
             slot,
             model.unwrap_or(&Value::Null),
             if result.is_ok() { "success" } else { "refused" },
@@ -426,16 +523,14 @@ pub async fn slot_http(slot: &'static str, mut body: Value) -> Response {
                 .as_ref()
                 .err()
                 .map(|error| error.0.as_u16())
-                .unwrap_or(0)
+                .unwrap_or(0),
+            skipped
         );
         result
     })
     .await
     {
         Ok(Ok(value)) => Json(value).into_response(),
-        Ok(Err((StatusCode::UNPROCESSABLE_ENTITY, Value::String(words)))) => {
-            (StatusCode::UNPROCESSABLE_ENTITY, words).into_response()
-        }
         Ok(Err((status, value))) => (status, Json(value)).into_response(),
         Err(error) => error.into_response(),
     }

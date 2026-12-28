@@ -8,12 +8,12 @@
         "meaning": "Non-null argv alternative to the named form. First word selects apply or run; second names the configured role slot. A non-null vector takes precedence over action, op and slot.",
         "minItems": 2,
         "maxItems": 2,
-        "prefixItems": [{"type": "string", "enum": ["apply", "run"]}, {"type": "string", "enum": ["brain", "embed", "ear", "rerank"]}]
+        "prefixItems": [{"type": "string", "enum": ["apply", "run"]}, {"type": "string", "enum": ["brain", "embed", "ear", "rerank", "eye", "mouth"]}]
       },
       "slot": {
         "type": "string",
-        "meaning": "Required in the named form (when args is absent or null). Rerank requires a configured rerank slot.",
-        "enum": ["brain", "embed", "ear", "rerank"]
+        "meaning": "Required in the named form (when args is absent or null). Optional slots rerank, eye, and mouth require a matching configured slot.",
+        "enum": ["brain", "embed", "ear", "rerank", "eye", "mouth"]
       },
       "action": {"type": "string", "meaning": "Primary operation in the named form. If absent, use op, then the final segment of transition.", "enum": ["apply", "run"]},
       "op": {"type": "string", "meaning": "Fallback operation in the named form when action is absent.", "enum": ["apply", "run"]}
@@ -23,7 +23,7 @@
   "exousia": true,
   "mutation_allowed": null,
   "returns": {
-    "slot": {"type": "string", "meaning": "Selected role slot.", "enum": ["brain", "embed", "ear", "rerank"]},
+    "slot": {"type": "string", "meaning": "Selected role slot.", "enum": ["brain", "embed", "ear", "rerank", "eye", "mouth"]},
     "unit": {"type": "string", "meaning": "Systemd unit acted on by apply."},
     "operation": {"type": "string", "meaning": "Apply stops an empty slot or restarts a populated slot.", "enum": ["stop", "restart"]},
     "argv": {"type": "array", "meaning": "Argument vector dispatched by apply.", "items": {"type": "string"}},
@@ -78,6 +78,8 @@
             "local-ai-slots-invalid",
             "local-ai-speech-projector-ambiguous-or-missing",
             "local-ai-speech-projector-invalid",
+            "local-ai-vision-projector-ambiguous-or-missing",
+            "local-ai-vision-projector-invalid",
             "local-ai-vulkan-enumeration-failed",
             "local-ai-vulkan-unavailable",
             "missing envelope kernel keys: intent_id",
