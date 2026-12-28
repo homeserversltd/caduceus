@@ -21,13 +21,5 @@
   "body": "optional",
   "receipt": "caduceus.staff.receipt.v1",
   "administrative": true,
-  "mutation_allowed": true,
-  "face_controls": [
-    {
-      "face": "Noesis",
-      "id": "sunshine-pair",
-      "method": "POST",
-      "path": "/sunshine/pair"
-    }
-  ]
+  "mutation_allowed": true
 }

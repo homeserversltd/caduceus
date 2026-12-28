@@ -733,27 +733,6 @@
     },
     {
       "face": "Noesis",
-      "id": "sunshine-pair",
-      "leaf": "screen/sunshine-pair",
-      "method": "POST",
-      "path": "/sunshine/pair"
-    },
-    {
-      "face": "Noesis",
-      "id": "sunshine-status",
-      "leaf": "screen/sunshine-status",
-      "method": "POST",
-      "path": "/sunshine/status"
-    },
-    {
-      "face": "Noesis",
-      "id": "sunshine-unpair",
-      "leaf": "screen/sunshine-unpair",
-      "method": "POST",
-      "path": "/sunshine/unpair"
-    },
-    {
-      "face": "Noesis",
       "id": "update-headline",
       "leaf": "appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run",
       "method": "GET",

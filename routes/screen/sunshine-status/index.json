@@ -21,13 +21,5 @@
   "body": "optional",
   "receipt": "caduceus.staff.receipt.v1",
   "administrative": true,
-  "mutation_allowed": false,
-  "face_controls": [
-    {
-      "face": "Noesis",
-      "id": "sunshine-status",
-      "method": "POST",
-      "path": "/sunshine/status"
-    }
-  ]
+  "mutation_allowed": false
 }
