@@ -84,18 +84,22 @@ struct CompiledDoor {
     required_payload: Option<Vec<String>>,
 }
 
+fn is_arpeggio_declaration(declaration: &Value, serve: &[Value], finally: &[Value]) -> bool {
+    serve.len() != 1
+        || !finally.is_empty()
+        || declaration.get(ARPEGGIO_RESCUE).and_then(Value::as_array).is_some_and(|steps| !steps.is_empty())
+        || declaration.get(ARPEGGIO_OUROBOROS).is_some()
+        || serve.iter().chain(finally.iter()).any(|step| {
+            CHORD_STEP_FIELDS.iter().any(|field| step.get(*field).is_some())
+        })
+}
+
 fn execution_class(declaration: &Value) -> ExecutionClass {
     let serve = declaration.get(ARPEGGIO_SERVE).and_then(Value::as_array)
         .map(Vec::as_slice).unwrap_or(&[]);
     let finally = declaration.get(ARPEGGIO_FINALLY).and_then(Value::as_array)
         .map(Vec::as_slice).unwrap_or(&[]);
-    let is_arpeggio = serve.len() != 1
-        || !finally.is_empty()
-        || declaration.get(ARPEGGIO_OUROBOROS).is_some()
-        || serve.iter().chain(finally.iter()).any(|step| {
-            CHORD_STEP_FIELDS.iter().any(|field| step.get(*field).is_some())
-        });
-    if is_arpeggio {
+    if is_arpeggio_declaration(declaration, serve, finally) {
         return ExecutionClass::Arpeggio;
     }
 
@@ -359,11 +363,9 @@ async fn handle_request(
 
     let serve = declaration.get(ARPEGGIO_SERVE).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
     let finally = declaration.get(ARPEGGIO_FINALLY).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-    let plain_rust = serve.len() == 1 && serve[0].get("rust").and_then(Value::as_str).is_some()
-        && serve[0].get("snake").is_none() && serve[0].get("deadline_from_route").and_then(Value::as_bool) != Some(true)
-        && finally.is_empty() && declaration.get(ARPEGGIO_OUROBOROS).is_none()
-        && serve[0].get("settles_on").is_none()
-        && !["stage_id", "arguments", "required", "depends_on", "deadline_seconds"].iter().any(|field| serve[0].get(*field).is_some());
+    let plain_rust = !is_arpeggio_declaration(&declaration, serve, finally)
+        && serve[0].get("rust").and_then(Value::as_str).is_some()
+        && serve[0].get("snake").is_none() && serve[0].get("deadline_from_route").and_then(Value::as_bool) != Some(true);
     if plain_rust {
         for field in compiled.required_payload.as_ref().into_iter().flatten() {
             if payload.get(field).is_none_or(Value::is_null) {
@@ -683,13 +685,7 @@ async fn dispatch(
         return Err(DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "protocol-envelope-not-object"));
     }
 
-    let is_chord = serve.len() != 1 || !finally.is_empty()
-        || declaration.get(ARPEGGIO_OUROBOROS).is_some()
-        || serve.iter().any(|step| step.get("settles_on").is_some())
-        || serve.iter().chain(finally.iter()).any(|step| {
-            ["stage_id", "arguments", "required", "depends_on", "deadline_seconds"]
-                .iter().any(|field| step.get(*field).is_some())
-        });
+    let is_chord = is_arpeggio_declaration(declaration, serve, finally);
     let chord_receipt_schema = if is_chord {
         Some(receipt_schema.unwrap_or(CHORD_RECEIPT_SCHEMA))
     } else {

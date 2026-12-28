@@ -2,12 +2,14 @@
 use super::{execute_with_timeout_and_bound, over_bound_receipt, safe_band_path, MAX_CHORD_OUTPUT_BYTES};
 use crate::error::CaduceusError;
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 struct NativeChordState {
     stages: Vec<Value>,
-    completed: std::collections::HashMap<String, Value>,
-    seen: std::collections::HashSet<String>,
+    completed: HashSet<String>,
+    receipts: HashMap<String, Value>,
+    seen: HashSet<String>,
     failed_stage: Option<String>,
     first_missing_signal: Option<String>,
     skip_serve: bool,
@@ -58,28 +60,34 @@ fn native_chord_dotted_lookup(value: &Value, path: &str) -> Option<Value> {
 fn native_chord_resolve_reference(
     reference: &str,
     request_payload: &Value,
-    completed: &std::collections::HashMap<String, Value>,
+    receipts: &HashMap<String, Value>,
+    allow_unrun: bool,
 ) -> Option<Value> {
     if let Some(path) = reference.strip_prefix("request.payload.") {
         return native_chord_dotted_lookup(request_payload, path);
     }
     let rest = reference.strip_prefix("stages.")?;
     let (stage_id, path) = rest.split_once(".receipt.")?;
-    if stage_id.is_empty() {
+    if stage_id.is_empty() || path.is_empty() {
         return None;
     }
-    native_chord_dotted_lookup(completed.get(stage_id)?, path)
+    match receipts.get(stage_id) {
+        Some(receipt) => native_chord_dotted_lookup(receipt, path),
+        None if allow_unrun => Some(Value::Null),
+        None => None,
+    }
 }
 
 fn native_chord_resolve_arguments(
     value: &Value,
     request_payload: &Value,
-    completed: &std::collections::HashMap<String, Value>,
+    receipts: &HashMap<String, Value>,
+    allow_unrun: bool,
 ) -> Result<Value, CaduceusError> {
     if let Some(object) = value.as_object() {
         if object.len() == 1 {
             if let Some(reference) = object.get("$ref").and_then(Value::as_str) {
-                return native_chord_resolve_reference(reference, request_payload, completed)
+                return native_chord_resolve_reference(reference, request_payload, receipts, allow_unrun)
                     .ok_or_else(|| CaduceusError::unavailable("caduceus-chord-ref-unresolved"));
             }
         }
@@ -87,7 +95,7 @@ fn native_chord_resolve_arguments(
         for (key, entry) in object {
             resolved.insert(
                 key.clone(),
-                native_chord_resolve_arguments(entry, request_payload, completed)?,
+                native_chord_resolve_arguments(entry, request_payload, receipts, allow_unrun)?,
             );
         }
         return Ok(Value::Object(resolved));
@@ -95,7 +103,7 @@ fn native_chord_resolve_arguments(
     if let Some(array) = value.as_array() {
         return array
             .iter()
-            .map(|entry| native_chord_resolve_arguments(entry, request_payload, completed))
+            .map(|entry| native_chord_resolve_arguments(entry, request_payload, receipts, allow_unrun))
             .collect::<Result<Vec<_>, _>>()
             .map(Value::Array);
     }
@@ -190,7 +198,7 @@ async fn native_chord_run_steps(
                     state.stages.iter().any(|row| row.get("stage_id").and_then(Value::as_str) == Some(id)
                         && row.get("outcome").and_then(Value::as_str) == Some("stage-refused"))));
             let dependencies_met = raw_step.get("depends_on").and_then(Value::as_array)
-                .is_none_or(|ids| ids.iter().all(|id| id.as_str().is_some_and(|id| state.completed.contains_key(id))));
+                .is_none_or(|ids| ids.iter().all(|id| id.as_str().is_some_and(|id| state.completed.contains(id))));
             if state.settled_by.is_some() || !triggered || !dependencies_met {
                 state.stages.push(native_chord_stage_row(&step_id, &transition, "stage-skipped", declared_arguments,
                     json!({"ok":false,"firstMissingSignal":"caduceus-chord-rescue-not-triggered"})));
@@ -261,7 +269,7 @@ async fn native_chord_run_steps(
         if let Some(dependency) = step
             .depends_on
             .iter()
-            .find(|dependency| !state.completed.contains_key(*dependency))
+            .find(|dependency| !state.completed.contains(*dependency))
         {
             if is_finally {
                 state.finally_skipped = true;
@@ -306,10 +314,12 @@ async fn native_chord_run_steps(
             continue;
         }
 
+        let allow_unrun = is_rescue || is_finally;
         let resolved_arguments = match native_chord_resolve_arguments(
             &declared_arguments,
             request_payload,
-            &state.completed,
+            &state.receipts,
+            allow_unrun,
         ) {
             Ok(arguments) => arguments,
             Err(signal) => {
@@ -389,8 +399,13 @@ async fn native_chord_run_steps(
             }
             Some(seconds) => Duration::from_secs(seconds),
             None => Duration::from_secs(30),
-        }
-        .min(if is_finally { remaining.max(Duration::from_millis(1)) } else { remaining });
+        };
+        // Cleanup keeps its own bounded budget even when earlier work overruns.
+        let stage_timeout = if is_finally {
+            stage_timeout.min(Duration::from_secs(deadline_cap))
+        } else {
+            stage_timeout.min(remaining)
+        };
 
         let stage_envelope = match native_chord_request_envelope(
             base_envelope,
@@ -535,7 +550,6 @@ async fn native_chord_run_steps(
                         };
                     }
                     if crossing_ok && receipt_ok {
-                        state.completed.insert(step_id.clone(), receipt.clone());
                         ("stage-completed", receipt, None)
                     } else {
                         let signal = receipt
@@ -557,11 +571,16 @@ async fn native_chord_run_steps(
                 Some(true) => state.settled_by = Some(step_id.clone()),
                 Some(false) => {},
                 None => {
-                    state.completed.remove(&step_id);
                     outcome = "stage-refused";
                     failure_signal = Some("ouroboros-observe-shape-invalid".to_owned());
                 }
             }
+        }
+        if outcome == "stage-completed" {
+            state.completed.insert(step_id.clone());
+        }
+        if !receipt.is_null() {
+            state.receipts.insert(step_id.clone(), receipt.clone());
         }
         if !is_ring && !is_finally && !is_rescue && outcome == "stage-completed"
             && raw_step.get("settles_on").and_then(Value::as_str)
@@ -668,8 +687,9 @@ async fn execute_owned_chord(
     let total_started = Instant::now();
     let mut state = NativeChordState {
         stages: Vec::with_capacity(serve.len() + rescue.len() + finally.len()),
-        completed: std::collections::HashMap::new(),
-        seen: std::collections::HashSet::new(),
+        completed: HashSet::new(),
+        receipts: HashMap::new(),
+        seen: HashSet::new(),
         failed_stage: None,
         first_missing_signal: None,
         skip_serve: false,
@@ -704,7 +724,7 @@ async fn execute_owned_chord(
     )
     .await;
     #[cfg(leaf_storage_nas_role_swap)]
-    if namespace == "storage/nas/role/swap" && state.completed.contains_key("snake-swap") {
+    if namespace == "storage/nas/role/swap" && state.completed.contains("snake-swap") {
         // The drive roles changed even if releasing a hold fails later.
         crate::stats::nas_drives::request_refresh();
     }
