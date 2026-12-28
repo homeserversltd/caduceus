@@ -1,6 +1,7 @@
 //! Execute an arpeggio's stages, references, rescue, and finalizers.
 use super::{execute_with_timeout_and_bound, over_bound_receipt, safe_band_path, MAX_CHORD_OUTPUT_BYTES};
 use crate::error::CaduceusError;
+use crate::shared::secret_fields::{chord_reference_names_secret, chord_secret_field};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -15,7 +16,7 @@ struct NativeChordState {
     skip_serve: bool,
     settled_by: Option<String>,
     finally_skipped: bool,
-    // None means at least one mutator did not report whether it changed.
+    // Confirmed change wins over an unknown report from another mutator.
     changed: Option<bool>,
     next_ordinal: usize,
 }
@@ -38,9 +39,43 @@ fn native_chord_stage_row(
         "stage_id": stage_id,
         "transition": transition,
         "outcome": outcome,
-        "arguments": arguments,
-        "receipt": receipt
+        "arguments": redact_chord_fields(arguments),
+        "receipt": redact_chord_fields(receipt)
     })
+}
+
+fn redact_chord_fields(mut value: Value) -> Value {
+    fn redact(value: &mut Value) {
+        match value {
+            Value::Object(fields) => for (name, field) in fields {
+                if chord_secret_field(name) { *field = json!("[REDACTED]"); } else { redact(field); }
+            },
+            Value::Array(items) => items.iter_mut().for_each(redact),
+            _ => {},
+        }
+    }
+    redact(&mut value);
+    value
+}
+
+fn stage_id(step: &Value, ordinal: usize) -> String {
+    step.get("stage_id").and_then(Value::as_str).filter(|id| !id.is_empty())
+        .map(ToOwned::to_owned).unwrap_or_else(|| format!("step-{ordinal}"))
+}
+
+fn stage_supports_dry_run(step: &Value) -> bool {
+    // PID 2 coordination currently performs the act directly; it has no
+    // rehearsal mode. A declarative marker cannot make that implementation safe.
+    if step.get("native").is_some() { return false; }
+    let declares_dry_run = |value: &Value| ["dry-run", "dry_run"].iter().any(|field| {
+        value.get(*field).and_then(Value::as_bool) == Some(true)
+    });
+    declares_dry_run(step) || step.get("snake").or_else(|| step.get("rust"))
+        .and_then(Value::as_str).is_some_and(|target| {
+            crate::gate::declared_routes::selected_route_declarations().get(target)
+                .is_some_and(declares_dry_run)
+                || crate::routes::leaf_schema::intent_supports_dry_run(target)
+        })
 }
 
 fn native_chord_dotted_lookup(value: &Value, path: &str) -> Option<Value> {
@@ -62,20 +97,22 @@ fn native_chord_resolve_reference(
     request_payload: &Value,
     receipts: &HashMap<String, Value>,
     allow_unrun: bool,
-) -> Option<Value> {
-    if let Some(path) = reference.strip_prefix("request.payload.") {
-        return native_chord_dotted_lookup(request_payload, path);
+) -> Result<Value, CaduceusError> {
+    if chord_reference_names_secret(reference) {
+        return Err(CaduceusError::unavailable("chord-ref-secret"));
     }
-    let rest = reference.strip_prefix("stages.")?;
-    let (stage_id, path) = rest.split_once(".receipt.")?;
-    if stage_id.is_empty() || path.is_empty() {
-        return None;
-    }
-    match receipts.get(stage_id) {
-        Some(receipt) => native_chord_dotted_lookup(receipt, path),
-        None if allow_unrun => Some(Value::Null),
-        None => None,
-    }
+    let resolved = if let Some(path) = reference.strip_prefix("request.payload.") {
+        native_chord_dotted_lookup(request_payload, path)
+    } else {
+        reference.strip_prefix("stages.").and_then(|rest| rest.split_once(".receipt."))
+            .filter(|(id, path)| !id.is_empty() && !path.is_empty())
+            .and_then(|(id, path)| match receipts.get(id) {
+                Some(receipt) => native_chord_dotted_lookup(receipt, path),
+                None if allow_unrun => Some(Value::Null),
+                None => None,
+            })
+    };
+    resolved.ok_or_else(|| CaduceusError::unavailable("caduceus-chord-ref-unresolved"))
 }
 
 fn native_chord_resolve_arguments(
@@ -87,8 +124,7 @@ fn native_chord_resolve_arguments(
     if let Some(object) = value.as_object() {
         if object.len() == 1 {
             if let Some(reference) = object.get("$ref").and_then(Value::as_str) {
-                return native_chord_resolve_reference(reference, request_payload, receipts, allow_unrun)
-                    .ok_or_else(|| CaduceusError::unavailable("caduceus-chord-ref-unresolved"));
+                return native_chord_resolve_reference(reference, request_payload, receipts, allow_unrun);
             }
         }
         let mut resolved = serde_json::Map::new();
@@ -133,6 +169,10 @@ fn native_chord_request_envelope(
     for (key, value) in stage_arguments {
         payload.insert(key.clone(), value.clone());
     }
+    // A stage's argument overlay cannot turn a caller's rehearsal into an act.
+    if object.get("payload").and_then(|payload| payload.get("dry-run")).and_then(Value::as_bool) == Some(true) {
+        payload.insert("dry-run".into(), json!(true));
+    }
     object.insert("payload".into(), Value::Object(payload));
 
     let mut routine = match object.get("routine") {
@@ -146,8 +186,8 @@ fn native_chord_request_envelope(
         Some(_) => return Err(CaduceusError::unavailable("caduceus-chord-stage-not-object")),
     };
     stage.insert("stage_id".into(), json!(stage_id));
-    stage.insert("arguments".into(), arguments.clone());
-    routine.insert("request".into(), base_envelope.clone());
+    stage.insert("arguments".into(), redact_chord_fields(arguments.clone()));
+    routine.insert("request".into(), redact_chord_fields(base_envelope.clone()));
     routine.insert("routine_id".into(), json!(routine_id));
     routine.insert("stage".into(), Value::Object(stage));
     object.insert("routine".into(), Value::Object(routine));
@@ -169,12 +209,7 @@ async fn native_chord_run_steps(
     for raw_step in route_steps {
         let ordinal = state.next_ordinal;
         state.next_ordinal += 1;
-        let step_id = raw_step
-            .get("stage_id")
-            .and_then(Value::as_str)
-            .filter(|stage_id| !stage_id.is_empty())
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| format!("step-{ordinal}"));
+        let step_id = stage_id(raw_step, ordinal);
         let transition = raw_step
             .get("snake")
             .or_else(|| raw_step.get("rust"))
@@ -356,6 +391,7 @@ async fn native_chord_run_steps(
             }
         };
 
+        // This is the cutoff for the current phase, not the serve cutoff.
         let remaining = total_deadline.saturating_sub(total_started.elapsed());
         if remaining.is_zero() && !is_finally {
             let signal = "caduceus-chord-total-deadline-exceeded";
@@ -489,7 +525,7 @@ async fn native_chord_run_steps(
         let (mut outcome, receipt, mut failure_signal) = match result {
             Err(signal) => {
                 // A timed-out or broken mutating crossing cannot prove it changed nothing.
-                if !is_ring { state.changed = None; }
+                if !is_ring && state.changed != Some(true) { state.changed = None; }
                 match crossed_snake.as_deref().and_then(|path| over_bound_receipt(path, &signal)) {
                     Some(receipt) => {
                         let head = receipt.get("firstMissingSignal").and_then(Value::as_str)
@@ -530,7 +566,7 @@ async fn native_chord_run_steps(
                 }));
                 if !schema_ok && result.get("firstMissingSignal").and_then(Value::as_str)
                     != Some("caduceus-agathodaimon-output-too-large") {
-                    if !is_ring { state.changed = None; }
+                    if !is_ring && state.changed != Some(true) { state.changed = None; }
                     ("stage-refused", receipt, Some("caduceus-schema-desync".to_owned()))
                 } else {
                     if !is_ring {
@@ -645,38 +681,48 @@ async fn execute_owned_chord(
     if serve.is_empty() && finally.is_empty() {
         return Err(CaduceusError::unavailable("caduceus-chord-empty"));
     }
-    // HTTP and CLI processes must not share and prematurely release each
-    // other's boot-scoped NAS holds while either swap is still executing.
-    #[cfg(leaf_pid2)]
-    let _swap_lease=if namespace=="storage/nas/role/swap" { Some(crate::pid2::swap_lease().map_err(|message| CaduceusError::refusal(axum::http::StatusCode::CONFLICT, "caduceus-pid2-swap-lease-failed").with_wire_message(message))?) } else { None };
     let routine_id = namespace;
     // The generic door already supplies the namespace; read the same compiled
     // declaration so adding rescue does not alter its existing call boundary.
     let declaration = crate::gate::declared_routes::selected_route_declarations().get(namespace);
     let rescue = declaration.and_then(|d| d.get(crate::gate::door::ARPEGGIO_RESCUE))
         .and_then(Value::as_array).cloned().unwrap_or_default();
+    let stage_budget = |steps: &[Value]| steps.iter().fold(0u64, |sum, step| {
+        sum.saturating_add(step.get("deadline_seconds").and_then(Value::as_u64).unwrap_or(30).clamp(1, 600))
+    });
+    let finalizer_seconds = stage_budget(finally);
+    let rescue_seconds = stage_budget(&rescue);
     let ring = declaration.and_then(|d| d.get(crate::gate::door::ARPEGGIO_OUROBOROS));
     let ring_steps = if let Some(ring) = ring {
         let path = ring.get("observe").and_then(Value::as_str)
             .ok_or_else(|| CaduceusError::unavailable("ouroboros-observe-path-invalid"))?;
         let safe = safe_band_path(path)?;
         if safe != path { return Err(CaduceusError::unavailable("ouroboros-observe-path-invalid")); }
-        let arguments = ring.get("arguments").and_then(Value::as_object)
-            .ok_or_else(|| CaduceusError::unavailable("ouroboros-arguments-invalid"))?;
+        let observe_route = crate::gate::declared_routes::selected_route_declarations().get(path);
+        let mutation_allowed = match observe_route.and_then(|route| route.get("mutation_allowed")) {
+            Some(value) => value.as_bool(),
+            None => crate::routes::leaf_schema::intent_mutation_allowed(path),
+        };
+        if mutation_allowed != Some(false) {
+            return Err(CaduceusError::unavailable("ouroboros-observe-not-read-only"));
+        }
+        let arguments = match ring.get("arguments") {
+            None => serde_json::Map::new(),
+            Some(Value::Object(arguments)) => arguments.clone(),
+            Some(_) => return Err(CaduceusError::unavailable("ouroboros-arguments-invalid")),
+        };
         let deadline = |name: &str| ring.get(name).and_then(Value::as_u64)
             .filter(|seconds| *seconds > 0 && *seconds <= 600 && *seconds <= total_deadline.as_secs())
             .ok_or_else(|| CaduceusError::unavailable("ouroboros-deadline-invalid"));
         let observe_deadline = deadline("deadline_seconds")?;
         let reobserve_deadline = deadline("reobserve_deadline_seconds")?;
-        let finalizer_seconds = finally.iter().fold(0u64, |sum, step| {
-            sum.saturating_add(step.get("deadline_seconds").and_then(Value::as_u64).unwrap_or(30).clamp(1, 600))
-        });
-        if observe_deadline.saturating_add(reobserve_deadline).saturating_add(finalizer_seconds) > total_deadline.as_secs() {
+        if observe_deadline.saturating_add(reobserve_deadline).saturating_add(finalizer_seconds)
+            .saturating_add(rescue_seconds) > total_deadline.as_secs() {
             return Err(CaduceusError::unavailable("ouroboros-deadline-budget-invalid"));
         }
         let mut observe_args = arguments.clone();
         observe_args.insert("settle".into(), json!(false));
-        let mut reobserve_args = arguments.clone();
+        let mut reobserve_args = arguments;
         reobserve_args.insert("settle".into(), json!(true));
         Some((json!({"stage_id":"observe", "snake":path, "arguments":observe_args, "deadline_seconds":observe_deadline}),
               json!({"stage_id":"reobserve", "snake":path, "arguments":reobserve_args, "deadline_seconds":reobserve_deadline}),
@@ -684,6 +730,24 @@ async fn execute_owned_chord(
     } else { None };
     let empty_payload = Value::Object(serde_json::Map::new());
     let request_payload = base_envelope.get("payload").unwrap_or(&empty_payload);
+    if request_payload.get("dry-run").and_then(Value::as_bool) == Some(true) {
+        let stages = ring_steps.iter().map(|(observe, _, _)| observe)
+            .chain(serve).chain(&rescue)
+            .chain(ring_steps.iter().map(|(_, reobserve, _)| reobserve))
+            .chain(finally);
+        if let Some((ordinal, step)) = stages.enumerate().find(|(_, step)| !stage_supports_dry_run(step)) {
+            let missing = stage_id(step, ordinal);
+            return Ok(json!({
+                "schema": receipt_schema, "namespace": namespace, "routine_id": routine_id,
+                "ok": false, "stages": [], "changed": false, "failedStage": missing,
+                "firstMissingSignal": "chord-dry-run-undeclared-stage", "firstMissingField": missing
+            }));
+        }
+    }
+    // Take the swap lease only after preflight: even a refused rehearsal must
+    // not touch the PID 2 coordination file.
+    #[cfg(leaf_pid2)]
+    let _swap_lease=if namespace=="storage/nas/role/swap" { Some(crate::pid2::swap_lease().map_err(|message| CaduceusError::refusal(axum::http::StatusCode::CONFLICT, "caduceus-pid2-swap-lease-failed").with_wire_message(message))?) } else { None };
     let total_started = Instant::now();
     let mut state = NativeChordState {
         stages: Vec::with_capacity(serve.len() + rescue.len() + finally.len()),
@@ -699,13 +763,12 @@ async fn execute_owned_chord(
         next_ordinal: 0,
     };
 
-    // Reserve each finalizer's declared bound, capped at the whole budget.
-    let finalizer_seconds = finally.iter().fold(0u64, |sum, step| {
-        sum.saturating_add(step.get("deadline_seconds").and_then(Value::as_u64).unwrap_or(30).clamp(1, 600))
-    });
+    // Leave distinct cutoffs so a timed-out serve cannot consume rescue time.
     let finalizer_reserve = Duration::from_secs(finalizer_seconds).min(total_deadline);
     let ring_reserve = ring_steps.as_ref().map(|(_, _, seconds)| Duration::from_secs(*seconds)).unwrap_or_default();
-    let reserve = finalizer_reserve.saturating_add(ring_reserve).min(total_deadline);
+    let rescue_reserve = Duration::from_secs(rescue_seconds);
+    let tail_reserve = finalizer_reserve.saturating_add(ring_reserve);
+    let reserve = tail_reserve.saturating_add(rescue_reserve);
     if let Some((observe, _, _)) = &ring_steps {
         native_chord_run_steps(routine_id, std::slice::from_ref(observe), base_envelope, request_payload,
             total_started, total_deadline.saturating_sub(reserve), false, false, true, &mut state).await;
@@ -730,7 +793,7 @@ async fn execute_owned_chord(
     }
     native_chord_run_steps(
         routine_id, &rescue, base_envelope, request_payload, total_started,
-        total_deadline.saturating_sub(reserve), false, true, false, &mut state,
+        total_deadline.saturating_sub(tail_reserve), false, true, false, &mut state,
     ).await;
     if let Some((_, reobserve, _)) = &ring_steps {
         native_chord_run_steps(routine_id, std::slice::from_ref(reobserve), base_envelope, request_payload,

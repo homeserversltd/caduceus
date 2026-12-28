@@ -398,6 +398,7 @@ async fn handle_request(
     let task_request_id = request_id.clone();
     let task_method = method.clone();
     let context = crate::shared::load_trace::current();
+    let dry_run = payload.get("dry-run").and_then(Value::as_bool) == Some(true);
     let task = tokio::spawn(scope_caller(caller, crate::shared::load_trace::scope_context(context, async move {
         let result = dispatch(&task_declaration, &task_namespace, &task_request_id, payload, receipt_schema.as_deref(), &mut deed).await;
         #[cfg(leaf_pid2)]
@@ -413,7 +414,9 @@ async fn handle_request(
                     .filter(|signal| ok || *signal != "none")
                     .unwrap_or(if ok { "none" } else { "caduceus-generic-actuator-refused" });
                 // An explicit stop refusal keeps its own deed; record a contradictory crossing here.
-                if (reply.is_arpeggio && (!ok || reply.changed == Some(true)))
+                if reply.is_arpeggio && dry_run && reply.changed == Some(false) {
+                    deed.suppress_abort_record();
+                } else if (reply.is_arpeggio && (!ok || reply.changed == Some(true)))
                     || (reply.crossing_refused && receipt_ok != Some(false))
                 {
                     deed.record(
@@ -706,10 +709,11 @@ async fn dispatch(
             namespace, serve, finally, &envelope, chord_receipt_schema.ok_or_else(||
                 DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync"))?, deadline,
         ).await;
-        if matches!(namespace, "update/module-mode" | "update/schedule") && payload.as_object().is_some_and(|v| !v.is_empty()) {
+        let dry_run = payload.get("dry-run").and_then(Value::as_bool) == Some(true);
+        if !dry_run && matches!(namespace, "update/module-mode" | "update/schedule") && payload.as_object().is_some_and(|v| !v.is_empty()) {
             crate::shared::harmonia_posture::refresh_now();
         }
-        if namespace == "hermes/kanban/manager" && payload.get("position").is_some_and(|v| !v.is_null()) {
+        if !dry_run && namespace == "hermes/kanban/manager" && payload.get("position").is_some_and(|v| !v.is_null()) {
             crate::shared::hermes_assistant::refresh_now();
         }
         let receipt = result.map_err(|error| DoorFailure::dispatch(error).after_attempt())?;

@@ -27,3 +27,4 @@ mod face_badge_native;
 #[cfg(leaf_face_meter)]
 pub mod face_meter_native;
 pub mod primitives;
+pub(crate) mod secret_fields;

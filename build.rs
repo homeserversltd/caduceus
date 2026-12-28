@@ -8,6 +8,9 @@ use std::{
 
 #[path = "src/error.rs"]
 pub mod error;
+#[allow(dead_code)] // The build only uses the chord reference predicate.
+#[path = "src/shared/secret_fields.rs"]
+mod secret_fields;
 mod carapace {
     include!("src/carapace/mod.rs");
 }
@@ -1077,6 +1080,8 @@ fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> Ht
             serde_json::Value::Object(object) => {
                 if object.len() == 1 {
                     if let Some(reference) = object.get("$ref").and_then(serde_json::Value::as_str) {
+                        assert!(!secret_fields::chord_reference_names_secret(reference),
+                            "{namespace}: chord-ref-secret");
                         if let Some(rest) = reference.strip_prefix("stages.") {
                             let stage = rest.split_once(".receipt.").map(|(id, _)| id)
                                 .unwrap_or_else(|| panic!("{namespace}: invalid stage reference {reference}"));
@@ -1091,6 +1096,14 @@ fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> Ht
             _ => {}
         }
     }
+    let routes_by_namespace: BTreeMap<_, _> = leaf_entries.iter()
+        .filter_map(|entry| Some((entry.get("namespace")?.as_str()?, entry)))
+        .collect();
+    let stage_budget = |steps: Option<&Vec<Json>>| {
+        steps.into_iter().flatten().fold(0u64, |sum, step| {
+            sum.saturating_add(step.get("deadline_seconds").and_then(Json::as_u64).unwrap_or(30).clamp(1, 600))
+        })
+    };
     for entry in leaf_entries {
         let namespace = entry["namespace"].as_str().unwrap_or("unknown");
         let serve = entry.get("serve").and_then(serde_json::Value::as_array);
@@ -1100,6 +1113,8 @@ fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> Ht
         let rescue = entry.get("rescue").and_then(serde_json::Value::as_array);
         let finally = entry.get("finally").and_then(serde_json::Value::as_array);
         let ring = entry.get("ouroboros");
+        let route_deadline = entry.get("deadline_seconds").and_then(Json::as_u64).unwrap_or(30);
+        let mut ring_budget = 0u64;
         if let Some(ring) = ring {
             assert!(chord_seat["optional"].as_array().is_some_and(|fields| fields.iter().any(|v| v.as_str() == Some("ouroboros")))
                 && chord_seat["fields"].get("ouroboros").is_some(), "{namespace}: ouroboros absent from chord seat");
@@ -1107,18 +1122,29 @@ fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> Ht
             let path = ring.get("observe").and_then(serde_json::Value::as_str).unwrap_or("");
             assert!(!path.is_empty() && path.split('/').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')),
                 "{namespace}: invalid ouroboros observe path");
-            assert!(ring.get("arguments").is_some_and(serde_json::Value::is_object), "{namespace}: invalid ouroboros arguments");
-            let route_deadline = entry.get("deadline_seconds").and_then(serde_json::Value::as_u64).unwrap_or(30);
+            let read_only = match routes_by_namespace.get(path).and_then(|route| route.get("mutation_allowed")) {
+                Some(value) => value.as_bool() == Some(false),
+                None => {
+                    let seat_path = format!("schema/intents/{path}.json");
+                    println!("cargo:rerun-if-changed={seat_path}");
+                    fs::read_to_string(seat_path).ok()
+                        .and_then(|bytes| serde_json::from_str::<Json>(&bytes).ok())
+                        .is_some_and(|seat| seat["schema"].as_str() == Some("caduceus.staff.v1")
+                            && seat["intent"].as_str() == Some(path)
+                            && seat["mutation_allowed"].as_bool() == Some(false))
+                }
+            };
+            assert!(read_only, "{namespace}: ouroboros-observe-not-read-only: {path}");
+            assert!(ring.get("arguments").is_none_or(Json::is_object), "{namespace}: ouroboros-arguments-invalid");
             for name in ["deadline_seconds", "reobserve_deadline_seconds"] {
                 assert!(ring.get(name).and_then(serde_json::Value::as_u64).is_some_and(|n| n > 0 && n <= 600 && n <= route_deadline), "{namespace}: invalid ouroboros {name}");
             }
-            let finalizer_budget = finally.into_iter().flatten().fold(0u64, |sum, step| {
-                sum.saturating_add(step.get("deadline_seconds").and_then(serde_json::Value::as_u64).unwrap_or(30).clamp(1, 600))
-            });
-            let ring_budget = ring["deadline_seconds"].as_u64().unwrap()
+            ring_budget = ring["deadline_seconds"].as_u64().unwrap()
                 .saturating_add(ring["reobserve_deadline_seconds"].as_u64().unwrap());
-            assert!(ring_budget.saturating_add(finalizer_budget) <= route_deadline,
-                "{namespace}: ouroboros and finalizer deadlines exceed route budget");
+        }
+        if ring.is_some() || rescue.is_some_and(|steps| !steps.is_empty()) {
+            assert!(ring_budget.saturating_add(stage_budget(finally)).saturating_add(stage_budget(rescue)) <= route_deadline,
+                "{namespace}: ouroboros, rescue and finalizer deadlines exceed route budget");
         }
         let is_generic = http_registration(namespace) == HttpRegistration::Universal;
         let is_chord = serve.is_some_and(|steps| steps.len() != 1)
@@ -1142,6 +1168,8 @@ fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> Ht
             if list == "finally" && ring.is_some() { seen.insert("reobserve".to_owned()); }
             if let Some(steps) = entry.get(list).and_then(serde_json::Value::as_array) {
                 for step in steps {
+                    assert!(list != "serve" || is_chord || step.get("native").is_none(),
+                        "{namespace}: native stage requires an arpeggio");
                     if let Some(path) = step.get("settles_on") {
                         settles_count += 1;
                         assert!(list == "serve" && settles_count == 1, "{namespace}: settles_on must occur at most once on serve");

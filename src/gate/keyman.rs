@@ -1,4 +1,5 @@
 use crate::error::CaduceusError;
+use crate::shared::secret_fields::keyman_secret_field as secret_name;
 use serde_json::{json, Map, Value};
 use std::{collections::{HashMap, HashSet}, process::Command, time::{Duration, Instant}};
 
@@ -7,10 +8,6 @@ const INPUT_LIMIT: usize = 64 * 1024;
 const REDACTED: &str = "[REDACTED]";
 const RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
 
-fn secret_name(name: &str) -> bool {
-    let n: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect();
-    n.contains("password") || n.ends_with("pin") || matches!(n.as_str(), "key" | "keymaterial" | "privatekey" | "secretkey" | "seed" | "seedphrase" | "token" | "credential" | "passphrase" | "keybytes" | "keydata" | "keyfilematerial")
-}
 fn collect_strings(value: &Value, secrets: &mut HashSet<String>) {
     match value {
         Value::String(s) if !s.is_empty() => { secrets.insert(s.clone()); },

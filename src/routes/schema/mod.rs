@@ -31,6 +31,8 @@ struct Seat {
 struct IntentSeat {
     bytes: String,
     exousia: Option<bool>,
+    mutation_allowed: Option<bool>,
+    dry_run: bool,
     required_payload: Option<Vec<String>>,
     payload_fields: Vec<String>,
 }
@@ -170,11 +172,15 @@ fn registry() -> Result<&'static Registry, CaduceusError> {
         let (intents, invalid_intents) = load_intent_seats(&folder);
         let intents: BTreeMap<_, _> = intents.into_iter().map(|(id, (bytes, declaration))| {
             let exousia = declaration.get("exousia").and_then(Value::as_bool);
+            let mutation_allowed = declaration.get("mutation_allowed").and_then(Value::as_bool);
+            let dry_run = ["dry-run", "dry_run"].iter().any(|field| {
+                declaration.get(*field).and_then(Value::as_bool) == Some(true)
+            });
             let required_payload = declaration.pointer("/payload/required").and_then(Value::as_array)
                 .and_then(|fields| fields.iter().map(|field| field.as_str().map(str::to_owned)).collect());
             let payload_fields = declaration.pointer("/payload/fields").and_then(Value::as_object)
                 .map(|fields| fields.keys().cloned().collect()).unwrap_or_default();
-            (id, IntentSeat { bytes, exousia, required_payload, payload_fields })
+            (id, IntentSeat { bytes, exousia, mutation_allowed, dry_run, required_payload, payload_fields })
         }).collect();
         let census = json!({
             "folder": folder.to_string_lossy(),
@@ -202,6 +208,15 @@ pub(crate) fn initialize() -> Result<&'static Value, CaduceusError> {
 /// A valid intent seat and its exousia, from the serve's registry.
 pub(crate) fn intent_exousia(intent: &str) -> Option<bool> {
     registry().ok()?.intents.get(&format!("intents/{intent}"))?.exousia
+}
+
+pub(crate) fn intent_mutation_allowed(intent: &str) -> Option<bool> {
+    registry().ok()?.intents.get(&format!("intents/{intent}"))?.mutation_allowed
+}
+
+pub(crate) fn intent_supports_dry_run(intent: &str) -> bool {
+    registry().ok().and_then(|registry| registry.intents.get(&format!("intents/{intent}")))
+        .is_some_and(|seat| seat.dry_run)
 }
 
 /// Required payload fields from a readable, valid intent seat, if declared.
