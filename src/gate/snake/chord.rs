@@ -581,6 +581,7 @@ async fn native_chord_run_steps(
                     ("stage-refused", receipt, Some("caduceus-schema-desync".to_owned()))
                 } else {
                     stop_replied = schema_ok && super::stop_exited(&result)
+                        && !super::staff_invocation_failed(&receipt)
                         && receipt.get("doorSignal").is_none()
                         && (crossing_ok && receipt_ok || receipt.get("ok").and_then(Value::as_bool) == Some(false))
                         && crossed_snake.as_deref().is_some_and(|path| crate::routes::leaf_schema::bound(&receipt, path));

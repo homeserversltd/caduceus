@@ -880,6 +880,14 @@ fn stop_exited(crossing: &Value) -> bool {
         || crossing.pointer("/refusal/exitCode").and_then(Value::as_i64).is_some_and(|code| code > 0)
 }
 
+// The staff launcher stamps these invocation failures with the selected stop
+// identity too. A normally exiting launcher is not evidence of a stop reply.
+pub(super) fn staff_invocation_failed(receipt: &Value) -> bool {
+    matches!(receipt.get("firstMissingSignal").and_then(Value::as_str),
+        Some("agathodaimon-stop-raised" | "agathodaimon-stop-has-no-act"
+            | "agathodaimon-envelope-invocation-failed"))
+}
+
 pub(super) fn attach_door_signal(receipt: &mut Value, signal: &str) {
     let Some(object) = receipt.as_object_mut() else { return; };
     let signal = object.entry("doorSignal")

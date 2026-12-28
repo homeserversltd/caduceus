@@ -776,7 +776,8 @@ async fn dispatch(
         // exiting nonzero. A dead child or an unbound/ill-shaped answer is not
         // evidence of a completed stop and cannot select a business status.
         let verdict = receipt.get("ok").and_then(Value::as_bool);
-        let business_refusal = verdict == Some(false) && receipt.get("doorSignal").is_none()
+        let invocation_failed = crate::gate::snake::staff_invocation_failed(&receipt);
+        let business_refusal = verdict == Some(false) && !invocation_failed && receipt.get("doorSignal").is_none()
             && crossed_stop.as_deref().is_some_and(|stop| {
                 if is_arpeggio {
                     crossing.pointer("/stepReceipts/0/ok").and_then(Value::as_bool) == Some(true)
@@ -786,7 +787,7 @@ async fn dispatch(
                 }
             });
         let crossing_refused = crossed_stop.is_some()
-            && ((!crossing_ok && !business_refusal) || verdict.is_none() || receipt.get("doorSignal").is_some());
+            && ((!crossing_ok && !business_refusal) || invocation_failed || verdict.is_none() || receipt.get("doorSignal").is_some());
         // An opaque Python arpeggio has no out-of-band stage provenance. Only
         // a clean whole crossing with completed, bound stop rows can account
         // for all its stages without relying on a possibly ambiguous refusal.
