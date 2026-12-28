@@ -11,6 +11,14 @@
         "type": "string",
         "meaning": "Write-only Matrix access token; omit to use the token in Keyman."
       },
+      "bot_username": {
+        "type": "string",
+        "meaning": "Optional Matrix bot username (localpart or full Matrix ID) used with bot_password to mint a dedicated device access token."
+      },
+      "bot_password": {
+        "type": "string",
+        "meaning": "Write-only Matrix bot account password used once with bot_username to mint a dedicated device access token; never logged, stored, echoed, or returned."
+      },
       "user_id": {
         "type": "string",
         "meaning": "The Matrix user ID for Hermes."
@@ -85,6 +93,7 @@
         "hermes-matrix-input-invalid",
         "hermes-matrix-homeserver-invalid",
         "hermes-matrix-token-missing",
+        "hermes-matrix-login-failed",
         "hermes-matrix-whoami-failed",
         "hermes-matrix-vault-write-failed",
         "hermes-matrix-runtime-install-failed",
