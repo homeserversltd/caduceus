@@ -225,10 +225,6 @@ fn loaded() -> Result<&'static Loaded, String> {
     }
 }
 
-pub fn initialize() -> Result<(), String> {
-    loaded().map(|_| ())
-}
-
 pub fn declaration() -> Result<Value, String> {
     Ok(loaded()?.value.clone())
 }

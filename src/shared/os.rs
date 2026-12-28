@@ -9,17 +9,6 @@ use std::os::unix::{ffi::OsStrExt, net::UnixStream};
 use std::path::Path;
 use std::time::Instant;
 
-pub(crate) fn open_readonly_at_nofollow(
-    parent: BorrowedFd<'_>,
-    name: &CStr,
-    directory: bool,
-) -> io::Result<OwnedFd> {
-    let flags = libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW
-        | if directory { libc::O_DIRECTORY } else { libc::O_NONBLOCK };
-    // SAFETY: The directory fd and NUL-terminated name are live; these flags need no mode.
-    owned_fd(unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), flags) })
-}
-
 pub(crate) fn duplicate_fd(fd: BorrowedFd<'_>) -> io::Result<OwnedFd> {
     // SAFETY: The borrowed descriptor remains open throughout the call.
     owned_fd(unsafe { libc::dup(fd.as_raw_fd()) })

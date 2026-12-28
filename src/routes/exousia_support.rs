@@ -18,7 +18,7 @@ pub(crate) async fn pin_mode_route(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Result<Json<Value>, (StatusCode, Json<ApiErrorBody>)> {
-    access_attendance_admits(&headers, &body, "/api/v1/access/pin/mode")?;
+    access_attendance_admits(&headers, &body, "POST", "/api/v1/access/pin/mode")?;
     let mut body = body;
     crate::gate::strip_administrative_flags(&mut body);
     blocking_task("access pin mode", move || change_pin::set_pin_mode_json(&body))

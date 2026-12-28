@@ -1,11 +1,10 @@
 //! Exousia attendance, administrative route policy, and ingress admission.
-use crate::shared::paths;
 use super::connection::{is_local_connection, request_connection, ConnectionInfo};
-use super::declared_routes::{declared_http_route, intent_seat_administrative, record_admission_refusal, route_matches};
+use super::declared_routes::{declared_http_route, intent_seat_administrative, record_admission_refusal};
 use super::redaction::{lay_redaction_literal, redact_administrative_pin, scan_raw_carrier, ADMINISTRATIVE_PIN_REDACTED};
 use super::{api_error_signal, ApiErrorBody, VAULT_ATTENDANCE_COMMAND};
 use crate::error::CaduceusError;
-use crate::shared::{attendance, os};
+use crate::shared::attendance;
 use axum::{
     body::{to_bytes, Body},
     http::{HeaderMap, Request, StatusCode},
@@ -14,15 +13,7 @@ use axum::{
     Json,
 };
 use serde_json::Value;
-use std::{
-    ffi::CString,
-    fs::{File, OpenOptions},
-    io::{self, Read},
-    os::{fd::{AsFd, OwnedFd}, unix::{ffi::OsStrExt, fs::OpenOptionsExt}},
-    path::{Component, Path},
-    sync::OnceLock,
-    time::Instant,
-};
+use std::time::Instant;
 
 fn attendance_header<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>, CaduceusError> {
     let values = headers.get_all(name);
@@ -53,164 +44,10 @@ pub(crate) fn document_attendance_admits(headers: &HeaderMap) -> Result<(), Cadu
     }
 }
 
-const ADMINISTRATIVE_PROFILE_MAX_BYTES: usize = 16 * 1024;
-const ADMINISTRATIVE_ROUTES_MAX_BYTES: usize = 64 * 1024;
-
-fn open_nofollow_shelf_file(path: &Path) -> io::Result<File> {
-    if !path.is_absolute() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "administrative shelf path must be absolute",
-        ));
-    }
-    let mut components = Vec::new();
-    for component in path.components() {
-        match component {
-            Component::RootDir => {}
-            Component::Normal(name) => components.push(name),
-            _ => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "administrative shelf path contains a non-normal component",
-                ));
-            }
-        }
-    }
-    if components.is_empty() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "administrative shelf path has no file component",
-        ));
-    }
-
-    let root = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open("/")?;
-    let mut parent: OwnedFd = root.into();
-    for (index, component) in components.iter().enumerate() {
-        let name = CString::new(component.as_bytes()).map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "NUL in administrative shelf path",
-            )
-        })?;
-        let last = index + 1 == components.len();
-        let opened = os::open_readonly_at_nofollow(parent.as_fd(), &name, !last)?;
-        if last {
-            return Ok(File::from(opened));
-        }
-        parent = opened;
-    }
-    Err(io::Error::new(
-        io::ErrorKind::InvalidInput,
-        "administrative shelf path has no file component",
-    ))
-}
-
-fn bounded_json_nofollow(path: &Path, limit: usize) -> Result<Option<Value>, CaduceusError> {
-    let file = match open_nofollow_shelf_file(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err(CaduceusError::forbidden("caduceus-administrative-config-unavailable")),
-    };
-    if !file
-        .metadata()
-        .map_err(|_| CaduceusError::forbidden("caduceus-administrative-config-unavailable"))?
-        .is_file()
-    {
-        return Err(CaduceusError::forbidden("caduceus-administrative-config-invalid"));
-    }
-    let mut bytes = Vec::new();
-    file.take(limit.saturating_add(1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|_| CaduceusError::forbidden("caduceus-administrative-config-unavailable"))?;
-    if bytes.len() > limit {
-        return Err(CaduceusError::forbidden("caduceus-administrative-config-invalid"));
-    }
-    serde_json::from_slice(&bytes)
-        .map(Some)
-        .map_err(|_| CaduceusError::forbidden("caduceus-administrative-config-invalid"))
-}
-
-fn administrative_profile() -> Result<String, CaduceusError> {
-    let path = crate::shared::config::path(paths::APPLIANCE_PROFILE);
-    let Some(value) = bounded_json_nofollow(&path, ADMINISTRATIVE_PROFILE_MAX_BYTES)? else {
-        return Ok("specula".to_string());
-    };
-    let Some(profile) = value.get("profile") else {
-        return Ok("specula".to_string());
-    };
-    let profile = profile
-        .as_str()
-        .filter(|value| {
-            !value.is_empty()
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-        })
-        .ok_or_else(|| CaduceusError::forbidden("caduceus-administrative-profile-invalid"))?;
-    Ok(profile.to_string())
-}
-
-pub(super) fn configured_administrative_routes() -> Result<Option<Vec<String>>, CaduceusError> {
-    static ROUTES: OnceLock<Option<Vec<String>>> = OnceLock::new();
-    if let Some(routes) = ROUTES.get() {
-        return Ok(routes.clone());
-    }
-    let routes = load_configured_administrative_routes()?;
-    let _ = ROUTES.set(routes.clone());
-    Ok(ROUTES.get().cloned().unwrap_or(routes))
-}
-
-fn load_configured_administrative_routes() -> Result<Option<Vec<String>>, CaduceusError> {
-    let profile = administrative_profile()?;
-    let path = crate::shared::config::path(&paths::agathodaimon_crossings(&profile));
-    let Some(value) = bounded_json_nofollow(&path, ADMINISTRATIVE_ROUTES_MAX_BYTES)? else {
-        return Ok(None);
-    };
-    let Some(routes) = value.pointer("/administrative/routes") else {
-        return Ok(None);
-    };
-    let routes = routes
-        .as_array()
-        .ok_or_else(|| CaduceusError::forbidden("caduceus-administrative-routes-invalid"))?;
-    routes
-        .iter()
-        .map(|route| {
-            if let Some(route) = route.as_str() {
-                Ok(route.to_string())
-            } else {
-                let method = route
-                    .get("method")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| CaduceusError::forbidden("caduceus-administrative-routes-invalid"))?;
-                let path = route
-                    .get("path")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| CaduceusError::forbidden("caduceus-administrative-routes-invalid"))?;
-                Ok(format!("{method} {path}"))
-            }
-        })
-        .collect::<Result<Vec<_>, CaduceusError>>()
-        .map(Some)
-}
-
-pub(super) fn administrative_routes_match(method: Option<&str>, path: &str) -> Result<bool, CaduceusError> {
-    if let Some(answer) = method.and_then(|method| intent_seat_administrative(method, path)) {
-        return Ok(answer);
-    }
-    // The compiled leaf owns its classification. An older staff mirror cannot
-    // turn a newly declared administrative deed into an unattended request.
-    if let Some(answer) = method.and_then(|method| declared_http_route(method, path))
-        .and_then(|declaration| declaration["administrative"].as_bool())
-    {
-        return Ok(answer);
-    }
-
-    Ok(configured_administrative_routes()?.is_some_and(|routes| {
-        routes.iter().any(|entry| route_matches(entry, method, path))
-    }))
+pub(super) fn administrative_routes_match(method: &str, path: &str) -> bool {
+    intent_seat_administrative(method, path)
+        .or_else(|| declared_http_route(method, path)?.get("administrative")?.as_bool())
+        .unwrap_or(false)
 }
 
 fn administrative_pin_required() -> Result<bool, CaduceusError> {
@@ -246,12 +83,13 @@ const ADMINISTRATIVE_REQUEST_BODY_MAX_BYTES: usize = 2 * 1024 * 1024;
 pub(crate) fn administrative_admits(
     headers: &HeaderMap,
     body: &Value,
+    method: &str,
     route: &str,
 ) -> Result<(), CaduceusError> {
     if headers.contains_key(INTERNAL_ADMIN_GATE_HEADER) {
         return Ok(());
     }
-    if !administrative_routes_match(None, route)? {
+    if !administrative_routes_match(method, route) {
         return Ok(());
     }
     administrative_credentials_admit(headers, inline_administrative_pin(body), false, None)
@@ -261,12 +99,7 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
     request.headers_mut().remove(INTERNAL_ADMIN_GATE_HEADER);
     let method = request.method().as_str().to_owned();
     let path = request.uri().path().to_owned();
-    let administrative = match administrative_routes_match(Some(&method), &path) {
-        Ok(administrative) => administrative,
-        Err(signal) => {
-            return api_error_signal("administrative route gate", signal.wire_message()).into_response();
-        }
-    };
+    let administrative = administrative_routes_match(&method, &path);
     let declaration = administrative
         .then(|| declared_http_route(&method, &path))
         .flatten();
@@ -428,8 +261,9 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
 pub(crate) fn vault_attendance_admits(
     headers: &HeaderMap,
     body: &Value,
+    method: &str,
     route: &str,
 ) -> Result<(), (StatusCode, Json<ApiErrorBody>)> {
-    super::administrative_admits(headers, body, route)
+    super::administrative_admits(headers, body, method, route)
         .map_err(|signal| api_error_signal(VAULT_ATTENDANCE_COMMAND, signal.wire_message()))
 }

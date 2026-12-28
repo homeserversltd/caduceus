@@ -31,7 +31,7 @@ mod redaction;
 mod staff_socket;
 
 use connection::TcpLocalIp;
-use exousia::{administrative_route_gate, configured_administrative_routes};
+use exousia::administrative_route_gate;
 #[cfg(leaf_pid2)]
 use exousia::administrative_routes_match;
 use staff_socket::serve_unix;
@@ -202,9 +202,10 @@ pub(crate) const VAULT_ATTENDANCE_COMMAND: &str = "staff intent";
 pub(crate) fn access_attendance_admits(
     headers: &HeaderMap,
     body: &Value,
+    method: &str,
     route: &str,
 ) -> Result<(), (StatusCode, Json<ApiErrorBody>)> {
-    vault_attendance_admits(headers, body, route)
+    vault_attendance_admits(headers, body, method, route)
 }
 
 pub(crate) async fn blocking_task<T, F>(
@@ -471,10 +472,6 @@ pub async fn run_async() -> i32 {
         Ok(_) => true,
         Err(error) => { eprintln!("pid2-reset-gate-failed: {error}"); false }
     };
-    if let Err(error) = crate::crossings::initialize() {
-        eprintln!("{error}");
-        return 1;
-    }
     let mut ctrl_c = match signal(SignalKind::interrupt()) {
         Ok(signal) => signal,
         Err(error) => {
@@ -498,7 +495,6 @@ pub async fn run_async() -> i32 {
         Err(error) => { eprintln!("caduceus-router-init-failed: {error}"); return 1; }
     };
     declared_routes::initialize();
-    let _ = configured_administrative_routes();
     let addr = match crate::shared::config::declared_bind() {
         Ok(value) => value,
         Err(error) => {

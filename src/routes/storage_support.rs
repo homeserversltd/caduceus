@@ -18,6 +18,7 @@ pub(crate) async fn storage_categories_route(
     administrative_admits(
         &headers,
         &Value::Null,
+        "GET",
         "/api/v1/storage/categories",
     )
     .map_err(|signal| api_error_signal(COMMAND, signal.wire_message()))?;
@@ -42,6 +43,7 @@ pub(crate) async fn storage_categories_scan_route(
     administrative_admits(
         &headers,
         &Value::Null,
+        "POST",
         "/api/v1/storage/categories/scan",
     )
     .map_err(|signal| api_error_signal(COMMAND, signal.wire_message()))?;
