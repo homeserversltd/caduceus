@@ -7,6 +7,7 @@ const LIMIT: usize = 1024 * 1024;
 const INPUT_LIMIT: usize = 64 * 1024;
 const REDACTED: &str = "[REDACTED]";
 const RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
+const KEYMAN_RECEIPT_SCHEMA: &str = "keyman.receipt.v1";
 
 fn collect_strings(value: &Value, secrets: &mut HashSet<String>) {
     match value {
@@ -61,8 +62,8 @@ fn failure(verb: &str, signal: &str, planned: bool, attempt: Value, changed: Val
     let mut value = json!({"schema":RECEIPT_SCHEMA, "ok":false, "firstMissingSignal":signal,
         "mutationPerformed":changed, "backend":"keyman-rust-crown", "operation":verb,
         "planned":planned, "changed":changed, "details":null, "observed":null,
-        "could-change":[verb], "attempt":attempt,
-        "final":if dispatched { json!({"ok":false,"state":"unknown","signal":signal}) } else { json!({"ok":false,"signal":signal}) }});
+        "could_change_to":[verb], "attempt":attempt,
+        "final_receipt":if dispatched { json!({"ok":false,"state":"unknown","signal":signal}) } else { json!({"ok":false,"signal":signal}) }});
     if dispatched { value["attempted-operation"] = json!(verb); }
     value
 }
@@ -82,7 +83,13 @@ fn plan(verb: &str, payload: &Value) -> Result<(Vec<String>, Option<Value>, bool
     let planned = match payload.get("planned") { None | Some(Value::Null) => false, Some(Value::Bool(b)) => *b, _ => return Err(invalid_field()) };
     let strategy = || -> Result<&str, CaduceusError> { let s = valid_string(payload, "strategy")?; if matches!(s, "safe_rotation" | "replace_primary" | "flexible_addition") { Ok(s) } else { Err(invalid_field()) } };
     match verb {
-        "key-status" => Ok((vec![], None, planned)),
+        "key-status" => match payload.get("device") {
+            None | Some(Value::Null) => Ok((vec![], None, planned)),
+            Some(Value::String(device)) if device.starts_with("/dev/") && device_valid(device) => {
+                Ok((vec!["--device".into(), device.clone()], None, planned))
+            }
+            _ => Err(invalid_field()),
+        },
         "create-key" => {
             let target = valid_string(payload, "target")?;
             if !matches!(target, "vault" | "external" | "both") { return Err(invalid_field()); }
@@ -119,7 +126,8 @@ fn plan(verb: &str, payload: &Value) -> Result<(Vec<String>, Option<Value>, bool
             ))
         },
         "update-key" => {
-            let device = valid_string(payload, "device")?; if !device_valid(device) { return Err(invalid_field()); }
+            let device = valid_string(payload, "device")?;
+            if !device.starts_with("/dev/") || !device_valid(device) { return Err(invalid_field()); }
             let strategy = strategy()?; let password = valid_string(payload, "current_password")?;
             Ok((vec!["--device".into(),device.into(),"--strategy".into(),strategy.into()], Some(json!({"current_password":password,"planned":planned})), planned))
         },
@@ -127,51 +135,56 @@ fn plan(verb: &str, payload: &Value) -> Result<(Vec<String>, Option<Value>, bool
         _ => Err(invalid_field())
     }
 }
-fn finish(verb: &str, mut result: Value, payload: &Value, backend: Option<&Value>) -> Value {
-    result["stop"] = json!({"noun":"keyman", "verb":verb});
-    result["could_change_to"] = json!({"operation":verb, "planned":result["planned"]});
-    result["final_receipt"] = json!({"ok":result["ok"], "firstMissingSignal":result["firstMissingSignal"]});
-    let mut secret_set = HashSet::new(); collect_secrets(payload, &mut secret_set);
+fn finish(verb: &str, mut result: Value, envelope: &Value, backend: Option<&Value>) -> Result<Value, CaduceusError> {
+    result["could-change"] = result["could_change_to"].clone();
+    result["final"] = result["final_receipt"].clone();
+    result["first_missing_signal"] = result["firstMissingSignal"].clone();
+    let mut secret_set = HashSet::new();
+    collect_secrets(envelope, &mut secret_set);
     if let Some(backend) = backend { collect_secrets(backend, &mut secret_set); }
     let mut secrets: Vec<_> = secret_set.into_iter().collect();
     secrets.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
-    let mut envelope = crate::gate::snake::crossing_envelope(&format!("keyman/{verb}"), payload);
-    envelope["version"] = json!(env!("CARGO_PKG_VERSION"));
-    envelope["timestamp"] = json!(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+
     let stamp = json!({"verb":verb,"outcome":if result["ok"] == true {"ok"} else {"failed"},"timestamp":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros,true)});
-    let safe_without_stamps = scrub(&envelope, &secrets);
-    let mut raw = serde_json::to_string(&safe_without_stamps).unwrap_or_default();
-    if raw.ends_with('}') {
-        raw.pop();
-        raw.push_str(",\"stamps\":");
-        raw.push_str(&format!("[{{\"verb\":{},\"outcome\":{},\"timestamp\":{}}}]", stamp["verb"], stamp["outcome"], stamp["timestamp"]));
-        raw.push('}');
-    }
-    let mut safe_envelope = safe_without_stamps;
-    safe_envelope["stamps"] = json!([stamp.clone()]);
+    let mut stamped = envelope.clone();
+    let object = stamped.as_object_mut()
+        .ok_or_else(|| CaduceusError::bad_request("protocol-envelope-not-object"))?;
+    let stamps = object.entry("stamps").or_insert_with(|| json!([]));
+    if stamps.is_null() { *stamps = json!([]); }
+    stamps.as_array_mut()
+        .ok_or_else(|| CaduceusError::bad_request("keyman-envelope-stamps-invalid"))?
+        .push(stamp.clone());
+
+    let safe_envelope = scrub(&stamped, &secrets);
+    let raw = serde_json::to_string(&safe_envelope)
+        .map_err(|_| CaduceusError::internal("keyman-envelope-serialization-failed"))?;
+    let mut result = scrub(&result, &secrets);
+    let stamp = scrub(&stamp, &secrets);
     result["intent_id"] = safe_envelope["intent_id"].clone();
     result["raw_envelope"] = json!(raw);
     result["envelope"] = safe_envelope;
-    result["stamps"] = json!([stamp.clone()]); result["staff"] = stamp;
-    scrub(&result, &secrets)
+    result["stamps"] = json!([stamp.clone()]);
+    result["staff"] = stamp;
+    Ok(result)
 }
 fn valid_signal(s: &str) -> bool { !s.is_empty() && s.len() <= 128 && s.as_bytes()[0].is_ascii_lowercase_or_digit() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.:-".contains(&b)) }
 trait LowerOrDigit { fn is_ascii_lowercase_or_digit(&self) -> bool; }
 impl LowerOrDigit for u8 { fn is_ascii_lowercase_or_digit(&self) -> bool { self.is_ascii_lowercase() || self.is_ascii_digit() } }
 
-pub fn execute(verb: &str, payload: &Value, timeout: Duration) -> Result<Value, CaduceusError> {
+pub fn execute(verb: &str, envelope: &Value, timeout: Duration) -> Result<Value, CaduceusError> {
     let started = Instant::now();
+    let payload = &envelope["payload"];
     let planned = payload.get("planned").and_then(Value::as_bool) == Some(true);
-    let result = execute_inner(verb, payload, timeout);
+    let result = execute_inner(verb, envelope, timeout);
     if !planned && matches!(verb, "create-key" | "update-key" | "admin-password") {
         let mut secrets = HashSet::new();
-        collect_secrets(payload, &mut secrets);
+        collect_secrets(envelope, &mut secrets);
         let non_secret_target = match verb {
             "create-key" => payload.get("target").and_then(Value::as_str)
                 .filter(|s| matches!(*s, "vault" | "external" | "both"))
                 .unwrap_or("vault"),
             "update-key" => payload.get("device").and_then(Value::as_str)
-                .filter(|s| device_valid(s) && !secrets.iter().any(|secret| s.contains(secret)))
+                .filter(|s| s.starts_with("/dev/") && device_valid(s) && !secrets.iter().any(|secret| s.contains(secret)))
                 .unwrap_or("device"),
             _ => "admin-password",
         };
@@ -194,13 +207,14 @@ pub fn execute(verb: &str, payload: &Value, timeout: Duration) -> Result<Value, 
     result
 }
 
-fn execute_inner(verb: &str, payload: &Value, timeout: Duration) -> Result<Value, CaduceusError> {
-    let (args, document, planned) = match plan(verb, payload) {
+fn execute_inner(verb: &str, envelope: &Value, timeout: Duration) -> Result<Value, CaduceusError> {
+    let answer = |result| finish(verb, result, envelope, None);
+    let (args, document, planned) = match plan(verb, &envelope["payload"]) {
         Ok(p) => p,
-        Err(error) => return Ok(finish(verb, failure(verb,error.signal(),false,Value::Null,json!(false),false), payload,None)),
+        Err(error) => return answer(failure(verb,error.signal(),false,Value::Null,json!(false),false)),
     };
     let input = document.map(|v| serde_json::to_vec(&v).unwrap_or_default()).unwrap_or_default();
-    if input.len() > INPUT_LIMIT { return Ok(finish(verb, failure(verb,"keyman-request-too-large",planned,Value::Null,json!(false),false),payload,None)); }
+    if input.len() > INPUT_LIMIT { return answer(failure(verb,"keyman-request-too-large",planned,Value::Null,json!(false),false)); }
     let override_bin = std::env::var_os("CADUCEUS_KEYMAN_BIN");
     let timeout = if override_bin.is_some() {
         std::env::var("CADUCEUS_KEYMAN_FAKE_TIMEOUT_MS").ok().and_then(|s| s.parse::<u64>().ok()).filter(|v| *v > 0 && *v <= timeout.as_millis() as u64).map(Duration::from_millis).unwrap_or(timeout)
@@ -208,49 +222,78 @@ fn execute_inner(verb: &str, payload: &Value, timeout: Duration) -> Result<Value
     let mut command = if let Some(path) = override_bin { Command::new(path) } else { let mut c = Command::new("/usr/bin/sudo"); c.arg("-n").arg("/vault/keyman/keyman"); c };
     use crate::shared::command::{run_sync, RunError, Stream};
     command.arg(verb).args(&args);
-    let command_failed = || finish(verb, failure(verb, "keyman-crown-command-failed", planned,
-        json!({"returnCode":null}), Value::Null, true), payload, None);
+    let command_failed = || answer(failure(verb, "keyman-crown-command-failed", planned,
+        json!({"returnCode":null}), Value::Null, true));
     let output = match run_sync(&mut command, Some(&input), Instant::now() + timeout, Stream::Sensitive(LIMIT), Stream::Discard) {
         Ok(output) => output,
-        Err(RunError::Spawn(_)) => return Ok(finish(verb, failure(verb, "keyman-crown-timeout-or-unavailable", planned,
-            json!({"command":"not-started"}), json!(false), false), payload, None)),
-        Err(RunError::Timeout) => return Ok(finish(verb, failure(verb, "keyman-crown-timeout-or-unavailable", planned,
-            json!({"returnCode":null,"command":"timed-out"}), Value::Null, true), payload, None)),
-        Err(RunError::Wait(_)) => return Ok(command_failed()),
+        Err(RunError::Spawn(_)) => return answer(failure(verb, "keyman-crown-timeout-or-unavailable", planned,
+            json!({"command":"not-started"}), json!(false), false)),
+        Err(RunError::Timeout) => return answer(failure(verb, "keyman-crown-timeout-or-unavailable", planned,
+            json!({"returnCode":null,"command":"timed-out"}), Value::Null, true)),
+        Err(RunError::Wait(_)) => return command_failed(),
     };
     let code = output.status.code().map(Value::from).unwrap_or(Value::Null);
-    let stdout = match output.stdout { Ok(stdout) => stdout, Err(_) => return Ok(command_failed()) };
-    if stdout.truncated() { return Ok(finish(verb,failure(verb,"keyman-crown-output-too-large",planned,json!({"returnCode":code}),Value::Null,true),payload,None)); }
-    let backend: Value = match serde_json::from_slice::<Value>(stdout.as_bytes()) { Ok(v) if v.is_object() => v, _ => return Ok(finish(verb,failure(verb,"keyman-crown-receipt-invalid",planned,json!({"returnCode":code}),Value::Null,true),payload,None)) };
-    let changed = backend.get("changed").and_then(Value::as_bool);
-    let signal = backend.get("firstMissingSignal");
-    if backend.get("ok").and_then(Value::as_bool).is_none() || changed.is_none() || backend.get("operation").and_then(Value::as_str) != Some(verb) || backend.get("planned").and_then(Value::as_bool) != Some(planned) || !(signal.is_some_and(Value::is_string) || (backend["ok"] == true && signal == Some(&Value::Null))) {
-        return Ok(finish(verb,failure(verb,"keyman-crown-receipt-invalid",planned,json!({"returnCode":code}),changed.map(Value::Bool).unwrap_or(Value::Null),true),payload,Some(&backend)));
+    let stdout = match output.stdout { Ok(stdout) => stdout, Err(_) => return command_failed() };
+    if stdout.truncated() {
+        return answer(failure(verb, "keyman-crown-output-too-large", planned, json!({"returnCode":code}), Value::Null, true));
     }
-    let changed = match changed {
-        Some(changed) => changed,
-        None => {
-            return Ok(finish(
-                verb,
-                failure(
-                    verb,
-                    "keyman-crown-receipt-invalid",
-                    planned,
-                    json!({"returnCode":code}),
-                    Value::Null,
-                    true,
-                ),
-                payload,
-                Some(&backend),
-            ));
-        }
+    let backend = match serde_json::from_slice::<Value>(stdout.as_bytes()) {
+        Ok(value) if value.is_object() => value,
+        _ => return answer(failure(verb, "keyman-crown-receipt-invalid", planned, json!({"returnCode":code}), Value::Null, true)),
     };
-    let mut signal = signal.and_then(Value::as_str).filter(|s| valid_signal(s)).unwrap_or(if backend["ok"] == true && backend["firstMissingSignal"].is_null() {"none"} else {"keyman-crown-command-failed"}).to_string();
-    let mut ok = code == json!(0) && backend["ok"] == true && signal == "none";
-    if backend["ok"] == false && signal == "none" { signal = "keyman-crown-command-refused".into(); }
-    if code != json!(0) && signal == "none" { signal = "keyman-crown-command-failed".into(); }
-    if planned && changed { ok = false; signal = "keyman-planned-mutation-reported".into(); }
-    if ok { signal = "none".into(); }
-    let receipt = json!({"schema":RECEIPT_SCHEMA,"ok":ok,"firstMissingSignal":signal,"mutationPerformed":changed,"backend":"keyman-rust-crown","operation":verb,"planned":planned,"changed":changed,"details":backend.get("details"),"observed":backend.get("observed"),"could-change":backend.get("could-change").cloned().unwrap_or(json!([verb])),"attempt":backend.get("attempt").cloned().unwrap_or(json!({"returnCode":code})),"final":backend.get("final").cloned().unwrap_or(json!({"ok":ok,"changed":changed})),"attempted-operation":verb});
-    Ok(finish(verb,receipt,payload,Some(&backend)))
+    let receipt = project_backend(verb, planned, &code, &backend);
+    finish(verb, receipt, envelope, Some(&backend))
+}
+
+fn project_backend(verb: &str, planned: bool, code: &Value, backend: &Value) -> Value {
+    // Fall back on absence, not falsiness: a canonical false or null is data.
+    let field = |canonical, legacy| backend.get(canonical).or_else(|| backend.get(legacy));
+    let claimed_ok = backend.get("ok").and_then(Value::as_bool);
+    let canonical_final = backend.get("final_receipt");
+    let final_ok = canonical_final.and_then(|part| part.get("ok"));
+    let changed = canonical_final.and_then(|part| part.get("changed"))
+        .or_else(|| backend.get("changed")).and_then(Value::as_bool);
+    let signal = backend.get("first_missing_signal")
+        .or_else(|| canonical_final.and_then(|part| part.get("first_missing_signal")))
+        .or_else(|| backend.get("firstMissingSignal"));
+    let invalid = || failure(verb, "keyman-crown-receipt-invalid", planned,
+        json!({"returnCode":code}), changed.map(Value::Bool).unwrap_or(Value::Null), true);
+    let (Some(claimed_ok), Some(changed), Some(signal)) = (claimed_ok, changed, signal) else {
+        return invalid();
+    };
+    if backend.get("schema").is_some_and(|schema| schema.as_str() != Some(KEYMAN_RECEIPT_SCHEMA))
+        || field("command", "operation").and_then(Value::as_str) != Some(verb)
+        || final_ok.is_some_and(|ok| ok.as_bool() != Some(claimed_ok))
+        || backend.get("planned").is_some_and(|value| value.as_bool() != Some(planned))
+        || !(signal.is_string() || claimed_ok && signal.is_null())
+    {
+        return invalid();
+    }
+
+    let signal = signal.as_str().filter(|s| valid_signal(s)).unwrap_or_else(|| {
+        if signal.is_null() { "none" } else { "keyman-crown-command-failed" }
+    });
+    let signal = if planned && changed {
+        "keyman-planned-mutation-reported"
+    } else if signal != "none" {
+        signal
+    } else if *code != json!(0) {
+        "keyman-crown-command-failed"
+    } else if !claimed_ok {
+        "keyman-crown-command-refused"
+    } else {
+        "none"
+    };
+    let ok = signal == "none";
+    let could_change_to = field("could_change_to", "could-change").cloned().unwrap_or_else(|| json!([verb]));
+    let final_receipt = field("final_receipt", "final").cloned()
+        .unwrap_or_else(|| json!({"ok":ok,"changed":changed,"firstMissingSignal":signal}));
+    json!({
+        "schema": RECEIPT_SCHEMA, "ok": ok, "firstMissingSignal": signal,
+        "mutationPerformed": changed, "backend": "keyman-rust-crown", "operation": verb,
+        "planned": planned, "changed": changed, "details": field("payload", "details"),
+        "observed": backend.get("observed"), "could_change_to": could_change_to,
+        "attempt": backend.get("attempt").cloned().unwrap_or_else(|| json!({"returnCode":code})),
+        "final_receipt": final_receipt, "attempted-operation": verb,
+    })
 }

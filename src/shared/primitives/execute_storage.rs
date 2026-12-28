@@ -1,7 +1,7 @@
 use crate::error::CaduceusError;
 use super::registry::NativeCommand;
 use super::receipt_adapters::{native_api_error, native_error};
-#[cfg(any(leaf_keyman_key_status, leaf_network_devices))]
+#[cfg(leaf_network_devices)]
 use super::receipt_adapters::{stamp_own_stop};
 #[cfg(any(leaf_keyman_secret, leaf_storage_backup_pair))]
 use super::receipt_adapters::{value_with_status_outcome};
@@ -11,7 +11,7 @@ async fn execute_keyman(
     namespace: &str,
     command: &'static str,
     verb: &'static str,
-    payload: serde_json::Value,
+    envelope: &serde_json::Value,
 ) -> Result<serde_json::Value, CaduceusError> {
     let deadline = crate::routes::selected_declaration(namespace)
         .and_then(|source| serde_json::from_str::<serde_json::Value>(source).ok())
@@ -19,17 +19,21 @@ async fn execute_keyman(
         .filter(|seconds| *seconds > 0)
         .map(std::time::Duration::from_secs)
         .ok_or_else(|| CaduceusError::unavailable("caduceus-generic-deadline-invalid"))?;
-    match crate::gate::blocking_task(command, move || crate::gate::keyman::execute(verb, &payload, deadline)).await {
+    let envelope = envelope.clone();
+    let mut receipt = match crate::gate::blocking_task(command, move || crate::gate::keyman::execute(verb, &envelope, deadline)).await {
         Ok(Ok(mut receipt)) => {
             if receipt.get("ok").and_then(serde_json::Value::as_bool) != Some(true)
                 || receipt.get("converged").and_then(serde_json::Value::as_bool) == Some(false) {
                 receipt["outcome"] = serde_json::json!("failed");
             }
-            Ok(receipt)
+            receipt
         }
-        Ok(Err(error)) => Ok(native_error(error.wire_message(), "failed")),
-        Err(error) => Ok(native_api_error(error)),
-    }
+        Ok(Err(error)) => native_error(error.wire_message(), "failed"),
+        Err(error) => native_api_error(error),
+    };
+    let (noun, leaf) = namespace.rsplit_once('/').unwrap_or((namespace, ""));
+    receipt["stop"] = serde_json::json!({"noun": noun, "verb": leaf});
+    Ok(receipt)
 }
 
 
@@ -74,7 +78,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
             Ok(value)
         }
         #[cfg(leaf_keyman_key_status)]
-        NativeCommand::KeymanStatus => execute_keyman(_name, "keyman key-status", "key-status", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await.map(|value| stamp_own_stop(value, "storage/keyman-vault", "status-the-keyman-vault-key-state")),
+        NativeCommand::KeymanStatus => execute_keyman(_name, "keyman key-status", "key-status", envelope).await,
         #[cfg(leaf_storage_backup_ledger)]
         NativeCommand::BackupLedger => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
@@ -133,11 +137,11 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
             Ok(value)
         }
         #[cfg(leaf_keyman_create_key)]
-        NativeCommand::KeymanCreate => execute_keyman(_name, "keyman create-key", "create-key", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
+        NativeCommand::KeymanCreate => execute_keyman(_name, "keyman create-key", "create-key", envelope).await,
         #[cfg(leaf_keyman_update_key)]
-        NativeCommand::KeymanUpdate => execute_keyman(_name, "keyman update-key", "update-key", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
+        NativeCommand::KeymanUpdate => execute_keyman(_name, "keyman update-key", "update-key", envelope).await,
         #[cfg(leaf_keyman_admin_password)]
-        NativeCommand::KeymanAdminPassword => execute_keyman(_name, "keyman admin-password", "admin-password", envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null)).await,
+        NativeCommand::KeymanAdminPassword => execute_keyman(_name, "keyman admin-password", "admin-password", envelope).await,
         #[cfg(leaf_keyman_secret)]
         NativeCommand::KeymanSecretSet => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);

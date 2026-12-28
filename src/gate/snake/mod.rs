@@ -61,14 +61,7 @@ fn cli_argv(path: &Path, args: &[String]) -> Vec<std::ffi::OsString> {
     command_argv(path, args, privileged)
 }
 
-pub(crate) fn prepare_envelope(outer_envelope: &Value) -> Result<(Value, String), CaduceusError> {
-    let mut forwarded = outer_envelope.clone();
-    if let Some(context) = crate::shared::load_trace::current() {
-        crate::shared::load_trace::attach_to_envelope(&mut forwarded, &context, None);
-    }
-    let fields = forwarded
-        .as_object_mut()
-        .ok_or_else(|| CaduceusError::bad_request("protocol-envelope-not-object"))?;
+fn complete_kernel(fields: &mut serde_json::Map<String, Value>) {
     let version = fields.entry("version").or_insert(Value::Null);
     if version.is_null() {
         *version = json!(env!("CARGO_PKG_VERSION"));
@@ -77,6 +70,17 @@ pub(crate) fn prepare_envelope(outer_envelope: &Value) -> Result<(Value, String)
     if timestamp.is_null() {
         *timestamp = json!(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
     }
+}
+
+pub(crate) fn prepare_envelope(outer_envelope: &Value) -> Result<(Value, String), CaduceusError> {
+    let mut forwarded = outer_envelope.clone();
+    if let Some(context) = crate::shared::load_trace::current() {
+        crate::shared::load_trace::attach_to_envelope(&mut forwarded, &context, None);
+    }
+    let fields = forwarded
+        .as_object_mut()
+        .ok_or_else(|| CaduceusError::bad_request("protocol-envelope-not-object"))?;
+    complete_kernel(fields);
     let outer = crate::protocol::Envelope::parse(forwarded).map_err(|message| CaduceusError::bad_request("caduceus-envelope-invalid").with_wire_message(message))?;
     let forwarded = outer.into_raw();
     // The absent-seat primitive is an intake rule; we still send a full kernel.
@@ -639,23 +643,24 @@ pub(crate) fn crossing_envelope(path: &str, input: &Value) -> Value {
 
 /// Produce the shared public route envelope for a caller-owned transition.
 pub fn route_envelope(path: &str, input: &Value) -> Value {
-    let Some(flags) = input
-        .as_object()
-        .and_then(|object| object.get("flags"))
-        .cloned()
-    else {
-        return crossing_envelope(path, input);
+    let mut envelope = if let Some(flags) = input.get("flags").cloned() {
+        let mut payload = input.clone();
+        if let Some(object) = payload.as_object_mut() {
+            object.remove("flags");
+        }
+        let mut envelope = crossing_envelope(path, &payload);
+        if let Some(object) = envelope.as_object_mut() {
+            object.insert("flags".into(), flags);
+        }
+        if let Some(context) = crate::shared::load_trace::current() {
+            crate::shared::load_trace::attach_to_envelope(&mut envelope, &context, None);
+        }
+        envelope
+    } else {
+        crossing_envelope(path, input)
     };
-    let mut payload = input.clone();
-    if let Some(object) = payload.as_object_mut() {
-        object.remove("flags");
-    }
-    let mut envelope = crossing_envelope(path, &payload);
     if let Some(object) = envelope.as_object_mut() {
-        object.insert("flags".into(), flags);
-    }
-    if let Some(context) = crate::shared::load_trace::current() {
-        crate::shared::load_trace::attach_to_envelope(&mut envelope, &context, None);
+        complete_kernel(object);
     }
     envelope
 }
