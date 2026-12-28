@@ -1,0 +1,30 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "screen/sunshine-unpair",
+  "payload": {
+    "fields": {
+      "uuid": {"type": "string", "meaning": "UUID of the client to remove, taken from paired_clients."},
+      "password": {"type": "string", "meaning": "Write-only Sunshine password override; never log, echo, or return it."}
+    },
+    "required": ["uuid"]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the unpair request succeeded."},
+    "unpaired": {"type": "boolean", "meaning": "Whether the Moonlight client was unpaired."},
+    "uuid": {"type": "string", "meaning": "UUID of the targeted client."},
+    "firstMissingSignal": {
+      "type": "string",
+      "enum": [
+        "none",
+        "sunshine-uuid-required",
+        "sunshine-service-inactive",
+        "sunshine-unreachable",
+        "sunshine-auth-required",
+        "sunshine-unpair-rejected",
+        "sunshine-request-failed"
+      ]
+    }
+  }
+}

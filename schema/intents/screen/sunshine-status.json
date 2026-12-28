@@ -1,0 +1,29 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "screen/sunshine-status",
+  "payload": {
+    "fields": {
+      "password": {"type": "string", "meaning": "Write-only Sunshine password override; never log, echo, or return it."}
+    },
+    "required": []
+  },
+  "exousia": true,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {"type": "boolean", "meaning": "Whether the status request succeeded."},
+    "running": {"type": "boolean", "meaning": "Whether the Sunshine service is active."},
+    "auth_required": {"type": "boolean", "meaning": "Whether Sunshine rejected the credential and requires the owner's current password."},
+    "pending_pairings": {"type": "array", "items": {"type": "object"}, "meaning": "Pending Moonlight pairing requests, each with a pairing ID."},
+    "paired_clients": {"type": "array", "items": {"type": "object"}, "meaning": "Paired Moonlight clients, each with a name and UUID."},
+    "firstMissingSignal": {
+      "type": "string",
+      "enum": [
+        "none",
+        "sunshine-service-inactive",
+        "sunshine-unreachable",
+        "sunshine-auth-required",
+        "sunshine-request-failed"
+      ]
+    }
+  }
+}
