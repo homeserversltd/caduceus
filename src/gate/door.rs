@@ -57,7 +57,7 @@ struct DoorReply {
     body: Value,
     receipt: Value,
     changed: Option<bool>,
-    is_arpeggio: bool,
+    record_gate_deed: bool,
     crossing_refused: bool,
 }
 
@@ -279,51 +279,10 @@ async fn handle_request(
         return finish_failure(namespace, method, &command, "method", failure);
     }
 
-    if command.is_empty() {
-        let failure = DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-generic-command-missing");
-        return finish_failure(namespace, method, &command, "command", failure);
-    }
-    if let Err(error) = crate::gate::admittance::check_declared_admittance(&declaration) {
-        let failure = DoorFailure::from_error(error);
-        return finish_failure(namespace, method, &command, "admittance", failure);
-    }
-    if declaration.get("local_only").and_then(Value::as_bool) == Some(true)
-        && !crate::gate::extensions_are_local(&parts.extensions)
-    {
-        let failure = DoorFailure::new(StatusCode::FORBIDDEN, "caduceus-local-only");
-        return finish_failure(namespace, method, &command, "local-only", failure);
-    }
-    match crate::shared::policy::allows_command(&command) {
-        Ok(true) => {}
-        Ok(false) => {
-            let failure = DoorFailure::new(StatusCode::FORBIDDEN, "caduceus-public-action-not-allowed");
-            return finish_failure(namespace, method, &command, "policy", failure);
-        }
-        Err(_) => {
-            let failure = DoorFailure::new(StatusCode::FORBIDDEN, "caduceus-carapace-desync");
-            return finish_failure(namespace, method, &command, "policy", failure);
-        }
-    }
-    if declaration.get("require_document_attendance").and_then(Value::as_bool) == Some(true) {
-        if let Err(signal) = crate::gate::document_attendance_admits(&parts.headers) {
-            return finish_failure(
-                namespace,
-                method,
-                &command,
-                "attendance",
-                DoorFailure::from_error(signal),
-            );
-        }
-    }
-
-    let receipt_schema = match receipt_schema(&declaration) {
-        Some(schema) if crate::routes::leaf_schema::declaration(schema).is_some()
-            || crate::routes::leaf_schema::shared_seat_absent(schema) => Some(schema.to_owned()),
-        Some(_) => {
-            let failure = DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync");
-            return finish_failure(namespace, method, &command, "receipt-schema", failure);
-        }
-        None => None,
+    let receipt_schema = match admit(&declaration, &command, &parts.headers,
+        crate::gate::extensions_are_local(&parts.extensions)) {
+        Ok(schema) => schema,
+        Err((step, failure)) => return finish_failure(namespace, method, &command, step, failure),
     };
     let mut caller_headers = HeaderMap::new();
     for name in [
@@ -390,73 +349,151 @@ async fn handle_request(
         )).await;
     }
 
-    // This independent task owns the complete invocation and deed. Dropping the
-    // HTTP future after this spawn cannot cancel a running serve/finally chord.
+    let reply = execute_gate(declaration, caller, method.clone(), command, payload, receipt_schema, deed).await;
+    match reply.refusal {
+        Some(signal) => witness_refusal_response(reply.status, &signal, reply.body),
+        None => json_door_response(reply.status, reply.body),
+    }
+}
+
+// Common declaration/policy admission; HTTP credentials are admitted by the
+// ingress middleware, and the Ruyi caller presents its own verified attendance.
+fn admit(
+    declaration: &Value,
+    command: &str,
+    headers: &HeaderMap,
+    is_local: bool,
+) -> Result<Option<String>, (&'static str, DoorFailure)> {
+    if command.is_empty() {
+        return Err(("command", DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-generic-command-missing")));
+    }
+    crate::gate::admittance::check_declared_admittance(declaration)
+        .map_err(|error| ("admittance", DoorFailure::from_error(error)))?;
+    if declaration.get("local_only").and_then(Value::as_bool) == Some(true) && !is_local {
+        return Err(("local-only", DoorFailure::new(StatusCode::FORBIDDEN, "caduceus-local-only")));
+    }
+    match crate::shared::policy::allows_command(command) {
+        Ok(true) => {}
+        Ok(false) => return Err(("policy", DoorFailure::new(StatusCode::FORBIDDEN, "caduceus-public-action-not-allowed"))),
+        Err(_) => return Err(("policy", DoorFailure::new(StatusCode::FORBIDDEN, "caduceus-carapace-desync"))),
+    }
+    if declaration.get("require_document_attendance").and_then(Value::as_bool) == Some(true) {
+        crate::gate::document_attendance_admits(headers)
+            .map_err(|error| ("attendance", DoorFailure::from_error(error)))?;
+    }
+    match receipt_schema(declaration) {
+        Some(schema) if crate::routes::leaf_schema::declaration(schema).is_some()
+            || crate::routes::leaf_schema::shared_seat_absent(schema) => Ok(Some(schema.to_owned())),
+        Some(_) => Err(("receipt-schema", DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync"))),
+        None => Ok(None),
+    }
+}
+
+#[cfg(leaf_ruyi)]
+pub(crate) fn execute_local_drive_eject(
+    _attendance: crate::routes::leaf_ruyi::road::LocalDriveAttendance,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = (StatusCode, Value)> + Send>> {
+    // Erase the future type: native registration can reach Ruyi from the generic gate.
+    Box::pin(async {
+        const NAMESPACE: &str = "storage/backup/drive/eject";
+        let method = Method::POST;
+        let Some(declaration) = crate::gate::declared_routes::selected_route_declarations().get(NAMESPACE) else {
+            let receipt = routing_refusal_body("caduceus-http-route-not-found", &method, "/api/v1/storage/backup/drive/eject");
+            return (StatusCode::NOT_FOUND, receipt);
+        };
+        let command = first_command(declaration).unwrap_or_default();
+        // The attendance token is scoped to this one declared snake act.
+        if declaration.get("http_method").and_then(Value::as_str) != Some("POST")
+            || declaration.get(ARPEGGIO_SERVE) != Some(&json!([{"snake": NAMESPACE}]))
+            || declaration.get("exousia").and_then(Value::as_bool) != Some(true)
+            || receipt_schema(declaration) != Some("caduceus.staff.receipt.v1")
+        {
+            return (StatusCode::SERVICE_UNAVAILABLE, error_body(
+                NAMESPACE, &method, &command, "caduceus-schema-desync", Some("declaration")));
+        }
+        let caller = CallerContext::default();
+        let receipt_schema = match admit(declaration, &command, &caller.headers, true) {
+            Ok(schema) => schema,
+            Err((step, failure)) => return (failure.error.status_code(), error_body(
+                NAMESPACE, &method, &command, failure.error.wire_message(), Some(step))),
+        };
+        let declaration = Arc::new(declaration.clone());
+        let deed = DeedGuard {
+            declaration: Arc::clone(&declaration), request_id: request_id(&caller.headers),
+            started: Instant::now(), attempted: false, recorded: false,
+        };
+        // Ruyi already verified its target PIN. The gate never receives that PIN
+        // or synthesizes a Unix peer, attendance header, or credential carrier.
+        let reply = execute_gate(declaration, caller, method, command, json!({}), receipt_schema, deed).await;
+        (reply.status, reply.body)
+    })
+}
+
+struct GateAnswer {
+    status: StatusCode,
+    body: Value,
+    refusal: Option<String>,
+}
+
+async fn execute_gate(
+    declaration: Arc<Value>,
+    caller: CallerContext,
+    method: Method,
+    command: String,
+    payload: Value,
+    receipt_schema: Option<String>,
+    mut deed: DeedGuard,
+) -> GateAnswer {
+    // The independent task owns the complete invocation and deed even if
+    // either calling transport stops waiting for it.
     let task_declaration = Arc::clone(&declaration);
     let task_command = command.clone();
+    let namespace = declaration.get("namespace").and_then(Value::as_str).unwrap_or("generic");
     let task_namespace = namespace.to_owned();
-    let task_request_id = request_id.clone();
+    let task_request_id = deed.request_id.clone();
     let task_method = method.clone();
     let context = crate::shared::load_trace::current();
-    let dry_run = payload.get("dry-run").and_then(Value::as_bool) == Some(true);
     let task = tokio::spawn(scope_caller(caller, crate::shared::load_trace::scope_context(context, async move {
         let result = dispatch(&task_declaration, &task_namespace, &task_request_id, payload, receipt_schema.as_deref(), &mut deed).await;
         #[cfg(leaf_pid2)]
         let changed = result.as_ref().is_ok_and(|reply| reply.status.is_success() && reply.changed == Some(true) && reply.receipt.get("ok").and_then(Value::as_bool)==Some(true) && reply.receipt.get("converged").and_then(Value::as_bool)!=Some(false));
-        let response = match result {
+        let answer = match result {
             Ok(reply) => {
-                let receipt_ok = reply.receipt.get("ok").and_then(Value::as_bool);
-                let ok = !reply.crossing_refused && receipt_ok == Some(true);
+                let ok = !reply.crossing_refused && reply.receipt.get("ok").and_then(Value::as_bool) == Some(true);
                 let door_signal = if reply.crossing_refused {
                     reply.receipt.get("doorSignal").and_then(Value::as_str)
                 } else { None };
                 let signal = door_signal.or_else(|| receipt_signal(&reply.receipt))
                     .filter(|signal| ok || *signal != "none")
                     .unwrap_or(if ok { "none" } else { "caduceus-generic-actuator-refused" });
-                // An explicit stop refusal keeps its own deed; record a contradictory crossing here.
-                if reply.is_arpeggio && dry_run && reply.changed == Some(false) {
+                if reply.record_gate_deed {
+                    deed.record(if ok { "success" } else { "refused" }, signal, Some(&reply.receipt));
+                } else {
                     deed.suppress_abort_record();
-                } else if (reply.is_arpeggio && (!ok || reply.changed == Some(true)))
-                    || (reply.crossing_refused && receipt_ok != Some(false))
-                {
-                    deed.record(
-                        if ok { "success" } else { "refused" },
-                        signal,
-                        Some(&reply.receipt),
-                    );
-                } else { deed.suppress_abort_record(); }
-                json_door_response(reply.status, reply.body)
+                }
+                GateAnswer { status: reply.status, body: reply.body, refusal: None }
             }
             Err(failure) => {
+                let signal = failure.error.wire_message();
                 if failure.no_change { deed.suppress_abort_record(); }
-                else { deed.record("refused", failure.error.wire_message(), failure.witness.as_ref()); }
-                if let Some(witness) = failure.witness {
-                    witness_refusal_response(failure.error.status_code(), failure.error.wire_message(), witness)
-                } else {
-                    error_response(
-                        failure.error.status_code(), &task_namespace, &task_method, &task_command,
-                        failure.error.wire_message(), None,
-                    )
+                else { deed.record("refused", signal, failure.witness.as_ref()); }
+                let status = failure.error.status_code();
+                match failure.witness {
+                    Some(body) => GateAnswer { status, body, refusal: Some(signal.to_owned()) },
+                    None => GateAnswer { status, body: error_body(&task_namespace, &task_method, &task_command, signal, None), refusal: None },
                 }
             }
         };
         // Only a successful, evidenced change wakes the solver.
         #[cfg(leaf_pid2)]
         if changed { crate::pid2::events::notify(); }
-        response
+        answer
     })));
-    match task.await {
-        Ok(response) => response,
-        Err(_) => {
-            // The spawned task is detached from the client and normally writes
-            // before it returns. A join failure is surfaced without retaining a
-            // receipt or creating a second deed that could duplicate its write.
-            error_response(
-                StatusCode::SERVICE_UNAVAILABLE, namespace, method, &command,
-                "caduceus-generic-task-join-failed", None,
-            )
-        }
-    }
+    task.await.unwrap_or_else(|_| GateAnswer {
+        status: StatusCode::SERVICE_UNAVAILABLE,
+        body: error_body(namespace, &method, &command, "caduceus-generic-task-join-failed", None),
+        refusal: None,
+    })
 }
 
 fn json_door_response(status: StatusCode, body: Value) -> Response {
@@ -704,23 +741,23 @@ async fn dispatch(
         }
     }
     deed.attempted = true;
-    let (mut receipt, crossed_stop, crossing_refused) = if is_chord {
+    let dry_run = payload.get("dry-run").and_then(Value::as_bool) == Some(true);
+    let (mut receipt, crossed_stop, crossing_refused, stop_owned_only, orchestration_failure, uncovered_mutator) = if is_chord {
         let result = crate::gate::snake::execute_native_chord(
             namespace, serve, finally, &envelope, chord_receipt_schema.ok_or_else(||
                 DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync"))?, deadline,
         ).await;
-        let dry_run = payload.get("dry-run").and_then(Value::as_bool) == Some(true);
         if !dry_run && matches!(namespace, "update/module-mode" | "update/schedule") && payload.as_object().is_some_and(|v| !v.is_empty()) {
             crate::shared::harmonia_posture::refresh_now();
         }
         if !dry_run && namespace == "hermes/kanban/manager" && payload.get("position").is_some_and(|v| !v.is_null()) {
             crate::shared::hermes_assistant::refresh_now();
         }
-        let receipt = result.map_err(|error| DoorFailure::dispatch(error).after_attempt())?;
-        (receipt, None, false)
+        let chord = result.map_err(|error| DoorFailure::dispatch(error).after_attempt())?;
+        (chord.receipt, None, false, chord.stop_owned_only, chord.orchestration_failure, chord.uncovered_mutator)
     } else {
         let bounded_timeout = deadline.min(MAX_CROSSING_DEADLINE);
-        let result = crate::gate::snake::execute_ordered_serve_with_timeout(
+        let result = crate::gate::snake::execute_ordered_serve_observed(
             serve, &envelope, Some(bounded_timeout),
         ).await;
         if matches!(namespace, "update/module-mode" | "update/schedule") && payload.as_object().is_some_and(|v| !v.is_empty()) {
@@ -729,20 +766,46 @@ async fn dispatch(
         if namespace == "hermes/model/set-hermes-local-brain" {
             crate::shared::hermes_assistant::refresh_now();
         }
-        let crossing = result.map_err(|error| DoorFailure::dispatch(error).after_attempt())?;
+        let (crossing, stop_exited) = result.map_err(|error| DoorFailure::dispatch(error).after_attempt())?;
         let crossing_ok = crossing.get("ok").and_then(Value::as_bool) == Some(true);
         let crossed_stop = crossing.get("crossedStop").and_then(Value::as_str).map(ToOwned::to_owned);
         let receipt = crossing.get("receiptPayload").cloned().ok_or_else(|| {
             DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-generic-receipt-missing").after_attempt()
         })?;
-        // Ordered serve folds receipt refusal into `ok` even if the child exited cleanly.
-        let business_refusal = receipt.get("ok").and_then(Value::as_bool) == Some(false)
-            && crossing.pointer("/stepReceipts/0/ok").and_then(Value::as_bool) == Some(true);
-        let crossing_refused = !crossing_ok && crossed_stop.is_some() && !business_refusal;
-        (receipt, crossed_stop, crossing_refused)
+        // sbin reports a business refusal both in its bound receipt and by
+        // exiting nonzero. A dead child or an unbound/ill-shaped answer is not
+        // evidence of a completed stop and cannot select a business status.
+        let verdict = receipt.get("ok").and_then(Value::as_bool);
+        let business_refusal = verdict == Some(false) && receipt.get("doorSignal").is_none()
+            && crossed_stop.as_deref().is_some_and(|stop| {
+                if is_arpeggio {
+                    crossing.pointer("/stepReceipts/0/ok").and_then(Value::as_bool) == Some(true)
+                        && crate::routes::leaf_schema::aggregate_bound(&receipt, stop)
+                } else {
+                    stop_exited && crate::routes::leaf_schema::bound(&receipt, stop)
+                }
+            });
+        let crossing_refused = crossed_stop.is_some()
+            && ((!crossing_ok && !business_refusal) || verdict.is_none() || receipt.get("doorSignal").is_some());
+        // An opaque Python arpeggio has no out-of-band stage provenance. Only
+        // a clean whole crossing with completed, bound stop rows can account
+        // for all its stages without relying on a possibly ambiguous refusal.
+        let all_stop_owned = is_arpeggio && crossing_ok && receipt.get("stages").and_then(Value::as_array)
+            .is_some_and(|stages| !stages.is_empty() && stages.iter().all(|stage| {
+                stage["outcome"] == "stage-completed" && stage["receipt"]["ok"] == true
+                    && stage["receipt"].get("doorSignal").is_none()
+                    && stage["transition"].as_str().is_some_and(|stop| crate::routes::leaf_schema::bound(&stage["receipt"], stop))
+            }));
+        let orchestration_failure = is_arpeggio && receipt.get("stages").and_then(Value::as_array)
+            .is_some_and(|stages| stages.iter().any(|stage| stage["outcome"] != "stage-completed"));
+        (receipt, crossed_stop, crossing_refused, all_stop_owned, orchestration_failure, false)
     };
 
     let crossed_stop = crossed_stop.as_deref();
+    if crossed_stop.is_some() && !receipt.is_object() {
+        // Malformed child stdout is not a receipt or a safe HTTP witness.
+        return Err(DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync").after_attempt());
+    }
     let bound_stop = crossed_stop.or((!is_chord).then_some(namespace));
     if validation_schema.is_some_and(|schema| {
         if schema == CHORD_RECEIPT_SCHEMA {
@@ -751,6 +814,7 @@ async fn dispatch(
             !bound_stop.is_some_and(|stop| crate::routes::leaf_schema::bound(&receipt, stop))
         }
     }) {
+        crate::gate::snake::attach_door_signal(&mut receipt, "caduceus-schema-desync");
         return Err(DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync").with_witness(receipt, None).after_attempt());
     }
     let changed = declared_receipt_change(validation_schema, bound_stop, is_arpeggio.then_some(namespace), &receipt);
@@ -765,14 +829,10 @@ async fn dispatch(
         }
     }
     if crossing_refused {
-        if receipt.get("ok").and_then(Value::as_bool) != Some(false) {
-            if let Some(object) = receipt.as_object_mut() {
-                object.entry("doorSignal").or_insert_with(|| json!("caduceus-agathodaimon-refused"));
-            }
-        }
+        crate::gate::snake::attach_door_signal(&mut receipt, "caduceus-agathodaimon-refused");
         return Ok(DoorReply {
             status: StatusCode::SERVICE_UNAVAILABLE,
-            body: receipt.clone(), receipt, changed, is_arpeggio, crossing_refused,
+            body: receipt.clone(), receipt, changed, record_gate_deed: true, crossing_refused,
         });
     }
     if namespace.starts_with("network/tailscaled/")
@@ -789,7 +849,10 @@ async fn dispatch(
         })?;
     let status = status_from_declaration(declaration, &receipt)
         .unwrap_or_else(|| crate::gate::mutation_status(&receipt));
-    Ok(DoorReply { status, body, receipt, changed, is_arpeggio, crossing_refused })
+    let dry_run_no_effect = dry_run && changed == Some(false);
+    let record_gate_deed = is_arpeggio && (orchestration_failure || (!stop_owned_only && !dry_run_no_effect
+        && (uncovered_mutator || receipt.get("ok").and_then(Value::as_bool) != Some(true) || changed == Some(true))));
+    Ok(DoorReply { status, body, receipt, changed, record_gate_deed, crossing_refused })
 }
 
 // Only a boolean declared by the expected public seat can establish a no-op.
@@ -921,6 +984,10 @@ fn error_response(
     signal: &str,
     stopped_at: Option<&str>,
 ) -> Response {
+    json_door_response(status, error_body(namespace, method, command, signal, stopped_at))
+}
+
+fn error_body(namespace: &str, method: &Method, command: &str, signal: &str, stopped_at: Option<&str>) -> Value {
     let (noun, verb) = namespace.rsplit_once('/').unwrap_or((namespace, ""));
     let attempt = match stopped_at {
         Some(step) => json!({"attempted": false, "step": step}),
@@ -934,7 +1001,7 @@ fn error_response(
     );
     receipt["stop"] = json!({"noun": noun, "verb": verb});
     receipt["command"] = json!(command);
-    json_door_response(status, receipt)
+    receipt
 }
 
 fn missing_field_response(namespace: &str, method: &Method, command: &str, field: &str) -> Response {
@@ -959,14 +1026,17 @@ fn finish_failure(
 }
 
 fn routing_refusal(status: StatusCode, signal: &str, method: Method, uri: Uri) -> Response {
+    json_door_response(status, routing_refusal_body(signal, &method, uri.path()))
+}
+
+fn routing_refusal_body(signal: &str, method: &Method, path: &str) -> Value {
     // No stop was selected. Observe the path, not its query or request body.
-    let receipt = refusal_receipt(
+    refusal_receipt(
         signal,
-        json!({"path": uri.path(), "method": method.as_str()}),
+        json!({"path": path, "method": method.as_str()}),
         json!({"doors": crate::routes::SELECTED_DISCOVERY}),
         json!({"attempted": false}),
-    );
-    json_door_response(status, receipt)
+    )
 }
 
 pub(crate) async fn route_not_found(method: Method, uri: Uri) -> Response {

@@ -39,6 +39,16 @@ pub async fn execute_ordered_serve_with_timeout(
     base_envelope: &Value,
     timeout: Option<Duration>,
 ) -> Result<Value, CaduceusError> {
+    execute_ordered_serve_observed(route_set, base_envelope, timeout)
+        .await.map(|(receipt, _)| receipt)
+}
+
+// Keep the crossed child's completion evidence off the ordered-serve wire.
+pub(crate) async fn execute_ordered_serve_observed(
+    route_set: &[Value],
+    base_envelope: &Value,
+    timeout: Option<Duration>,
+) -> Result<(Value, bool), CaduceusError> {
     if timeout.is_some_and(|timeout| timeout.is_zero() || timeout > MAX_CROSSING_TIMEOUT) {
         return Err(CaduceusError::bad_request("caduceus-snake-timeout-out-of-range"));
     }
@@ -50,6 +60,7 @@ pub async fn execute_ordered_serve_with_timeout(
     let mut step_receipts = Vec::with_capacity(steps.len());
     let mut receipt_payload = None;
     let mut crossed_stop = None;
+    let mut stop_exited = false;
     let mut all_ok = true;
     let benchmark = crate::protocol::benchmark_enabled(base_envelope);
     let mut benchmark_timings = if benchmark { Some(Vec::new()) } else { None };
@@ -69,6 +80,7 @@ pub async fn execute_ordered_serve_with_timeout(
             })
             .await
             .map_err(|_| CaduceusError::unavailable("caduceus-blocking-task-join-failed"))??;
+            stop_exited = super::stop_exited(&result);
             let stamp = result
                 .get("envelope")
                 .and_then(|envelope| envelope.get("caduceusReceipt"))
@@ -81,6 +93,7 @@ pub async fn execute_ordered_serve_with_timeout(
             let stop = Some(band.clone());
             (band, stamp, payload, stop)
         } else if let Some(primitive) = step.rust {
+            stop_exited = false;
             let payload = match timeout {
                 Some(timeout) => {
                     let context = crate::shared::load_trace::current();
@@ -146,5 +159,5 @@ pub async fn execute_ordered_serve_with_timeout(
         }
         aggregate["benchmarkStamp"] = stamp;
     }
-    Ok(aggregate)
+    Ok((aggregate, stop_exited))
 }

@@ -8,6 +8,9 @@ use std::time::{Duration, Instant};
 
 struct NativeChordState {
     stages: Vec<Value>,
+    stop_owned_stages: usize,
+    stop_owned_refusals: usize,
+    uncovered_mutator: bool,
     completed: HashSet<String>,
     receipts: HashMap<String, Value>,
     seen: HashSet<String>,
@@ -19,6 +22,13 @@ struct NativeChordState {
     // Confirmed change wins over an unknown report from another mutator.
     changed: Option<bool>,
     next_ordinal: usize,
+}
+
+pub(crate) struct ChordExecution {
+    pub(crate) receipt: Value,
+    pub(crate) stop_owned_only: bool,
+    pub(crate) orchestration_failure: bool,
+    pub(crate) uncovered_mutator: bool,
 }
 
 fn native_chord_mark_failed(state: &mut NativeChordState, stage_id: &str, signal: &str) {
@@ -522,6 +532,7 @@ async fn native_chord_run_steps(
             }
         } else { Err(CaduceusError::unavailable("gate-route-step-must-name-one-band")) };
 
+        let mut stop_replied = false;
         let (mut outcome, receipt, mut failure_signal) = match result {
             Err(signal) => {
                 // A timed-out or broken mutating crossing cannot prove it changed nothing.
@@ -569,6 +580,10 @@ async fn native_chord_run_steps(
                     if !is_ring && state.changed != Some(true) { state.changed = None; }
                     ("stage-refused", receipt, Some("caduceus-schema-desync".to_owned()))
                 } else {
+                    stop_replied = schema_ok && super::stop_exited(&result)
+                        && receipt.get("doorSignal").is_none()
+                        && (crossing_ok && receipt_ok || receipt.get("ok").and_then(Value::as_bool) == Some(false))
+                        && crossed_snake.as_deref().is_some_and(|path| crate::routes::leaf_schema::bound(&receipt, path));
                     if !is_ring {
                         let stage_changed = if crossed_snake.is_none() {
                             // Native and Rust stages produce their own in-process receipts,
@@ -579,6 +594,12 @@ async fn native_chord_run_steps(
                         } else {
                             crate::gate::door::declared_receipt_change(expected_schema.as_deref(), stage_stop, stage_stop, &receipt)
                         };
+                        if crossed_snake.is_none() && stage_changed != Some(false)
+                            && stage_declaration.and_then(|d| d.get("mutation_allowed")).and_then(Value::as_bool)
+                                .or_else(|| crate::routes::leaf_schema::intent_mutation_allowed(&transition)) != Some(false)
+                        {
+                            state.uncovered_mutator = true;
+                        }
                         state.changed = match (state.changed, stage_changed) {
                             (Some(true), _) | (_, Some(true)) => Some(true),
                             (Some(false), Some(false)) => Some(false),
@@ -609,7 +630,14 @@ async fn native_chord_run_steps(
                 None => {
                     outcome = "stage-refused";
                     failure_signal = Some("ouroboros-observe-shape-invalid".to_owned());
+                    stop_replied = false;
                 }
+            }
+        }
+        if stop_replied && !(is_finally && outcome == "stage-refused") {
+            state.stop_owned_stages += 1;
+            if outcome == "stage-refused" {
+                state.stop_owned_refusals += 1;
             }
         }
         if outcome == "stage-completed" {
@@ -641,14 +669,14 @@ async fn native_chord_run_steps(
 
 /// Execute the declaration's serve chord and unconditional finally chord.
 /// `routine_id` is the declaration namespace, independent of request values.
-pub async fn execute_native_chord(
+pub(crate) async fn execute_native_chord(
     namespace: &str,
     serve: &[Value],
     finally: &[Value],
     base_envelope: &Value,
     receipt_schema: &str,
     total_deadline: Duration,
-) -> Result<Value, CaduceusError> {
+) -> Result<ChordExecution, CaduceusError> {
     // Own the complete chord, including its lease and finalizers, separately
     // from the requesting future so a disconnected caller cannot abandon it.
     let namespace=namespace.to_owned();
@@ -668,7 +696,7 @@ async fn execute_owned_chord(
     base_envelope: &Value,
     receipt_schema: &str,
     total_deadline: Duration,
-) -> Result<Value, CaduceusError> {
+) -> Result<ChordExecution, CaduceusError> {
     if namespace.is_empty() {
         return Err(CaduceusError::unavailable("caduceus-chord-namespace-missing"));
     }
@@ -737,11 +765,16 @@ async fn execute_owned_chord(
             .chain(finally);
         if let Some((ordinal, step)) = stages.enumerate().find(|(_, step)| !stage_supports_dry_run(step)) {
             let missing = stage_id(step, ordinal);
-            return Ok(json!({
-                "schema": receipt_schema, "namespace": namespace, "routine_id": routine_id,
-                "ok": false, "stages": [], "changed": false, "failedStage": missing,
-                "firstMissingSignal": "chord-dry-run-undeclared-stage", "firstMissingField": missing
-            }));
+            return Ok(ChordExecution {
+                receipt: json!({
+                    "schema": receipt_schema, "namespace": namespace, "routine_id": routine_id,
+                    "ok": false, "stages": [], "changed": false, "failedStage": missing,
+                    "firstMissingSignal": "chord-dry-run-undeclared-stage", "firstMissingField": missing
+                }),
+                stop_owned_only: false,
+                orchestration_failure: false,
+                uncovered_mutator: false,
+            });
         }
     }
     // Take the swap lease only after preflight: even a refused rehearsal must
@@ -751,6 +784,9 @@ async fn execute_owned_chord(
     let total_started = Instant::now();
     let mut state = NativeChordState {
         stages: Vec::with_capacity(serve.len() + rescue.len() + finally.len()),
+        stop_owned_stages: 0,
+        stop_owned_refusals: 0,
+        uncovered_mutator: false,
         completed: HashSet::new(),
         receipts: HashMap::new(),
         seen: HashSet::new(),
@@ -814,6 +850,10 @@ async fn execute_owned_chord(
     .await;
 
     let ok = state.failed_stage.is_none() && !state.finally_skipped;
+    let stop_owned_only = !state.stages.is_empty() && state.stop_owned_stages == state.stages.len();
+    let orchestration_failure = state.finally_skipped
+        || state.stages.iter().any(|stage| stage["outcome"] == "stage-skipped")
+        || state.stages.iter().filter(|stage| stage["outcome"] == "stage-refused").count() != state.stop_owned_refusals;
     let mut aggregate = json!({
         "schema": receipt_schema,
         "namespace": namespace,
@@ -825,5 +865,5 @@ async fn execute_owned_chord(
     });
     if let Some(changed) = state.changed { aggregate["changed"] = json!(changed); }
     if let Some(stage) = state.settled_by { aggregate["settledBy"] = json!(stage); }
-    Ok(aggregate)
+    Ok(ChordExecution { receipt: aggregate, stop_owned_only, orchestration_failure, uncovered_mutator: state.uncovered_mutator })
 }

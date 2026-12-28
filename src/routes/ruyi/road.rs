@@ -2,10 +2,9 @@ use crate::routes::leaf_schema::{self, row_schema};
 use crate::ruyi::{
     current_identity, error, fetch_peer, fetch_peer_stats, gateway, gateway_kea_candidates,
     local_stats_on_worker, normalized_mac, peer_probe_port, post_peer, response_json_200,
-    valid_hostname, valid_peer_beam, RuyiRow, MAX_PEER_RESPONSE_BYTES, PEER_BEAM_PATH,
+    valid_hostname, valid_peer_beam, RuyiRow, PEER_BEAM_PATH,
     RUYI_PEER_TIMEOUT,
 };
-use crate::shared::paths;
 use axum::{
     body::Bytes,
     extract::{ConnectInfo, Query},
@@ -15,11 +14,10 @@ use axum::{
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
-    io::{Error, ErrorKind},
+    io::ErrorKind,
     net::Ipv4Addr,
 };
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
     task::JoinSet,
     time::{timeout, timeout_at, Duration, Instant},
 };
@@ -67,37 +65,29 @@ fn receipt_safe(value: &Value, pin: &str) -> bool {
     }
 }
 
-// The PIN is used solely for this local serve. Do not retain the request bytes.
-async fn local_drive_act(pin: &str) -> Result<(StatusCode, Value), Failure> {
-    use tokio::net::UnixStream;
-    let path = "/api/v1/storage/backup/drive/eject";
-    let body = DriveRequest(json!({"flags":{"exousia":{"pin":pin}}}));
-    let bytes = DriveBytes(serde_json::to_vec(&body.0).map_err(|_| error(StatusCode::BAD_REQUEST, "road-act-body-invalid"))?);
-    let socket = std::env::var("CADUCEUS_STAFF_SOCKET").unwrap_or_else(|_| paths::STAFF_SOCKET.to_owned());
-    let response = timeout(Duration::from_secs(60), async {
-        let mut stream = UnixStream::connect(socket).await?;
-        let headers = format!("POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", bytes.0.len());
-        stream.write_all(headers.as_bytes()).await?;
-        stream.write_all(&bytes.0).await?;
-        let mut response = Vec::new();
-        let mut buf = [0u8; 4096];
-        loop {
-            let n = stream.read(&mut buf).await?;
-            if n == 0 { break; }
-            if response.len() + n > MAX_PEER_RESPONSE_BYTES { return Err(Error::new(ErrorKind::InvalidData, "response-too-large")); }
-            response.extend_from_slice(&buf[..n]);
-        }
-        Ok::<_, std::io::Error>(response)
-    }).await;
-    let response = response.map_err(|_| error(StatusCode::GATEWAY_TIMEOUT, "timeout"))?
-        .map_err(|_| error(StatusCode::BAD_GATEWAY, "road-act-failed"))?;
-    let split = response.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| error(StatusCode::BAD_GATEWAY, "road-act-failed"))?;
-    let status = std::str::from_utf8(&response[..split]).ok().and_then(|s| s.lines().next())
-        .and_then(|s| s.split_whitespace().nth(1)).and_then(|s| s.parse::<u16>().ok())
-        .and_then(|n| StatusCode::from_u16(n).ok()).ok_or_else(|| error(StatusCode::BAD_GATEWAY, "road-act-failed"))?;
-    let value: Value = serde_json::from_slice(&response[split + 4..]).map_err(|_| error(StatusCode::BAD_GATEWAY, "road-act-failed"))?;
+// Constructed only after the local target's explicit PIN verification.
+pub(crate) struct LocalDriveAttendance(());
+
+async fn local_drive_act(attendance: LocalDriveAttendance, pin: &str) -> Result<(StatusCode, Value), Failure> {
+    let (status, value) = timeout(Duration::from_secs(60), crate::gate::door::execute_local_drive_eject(attendance))
+        .await.map_err(|_| error(StatusCode::GATEWAY_TIMEOUT, "timeout"))?;
     if !receipt_safe(&value, pin) { return Err(error(StatusCode::BAD_GATEWAY, "road-act-failed")); }
     Ok((status, value))
+}
+
+struct LocalPin(String);
+
+impl LocalPin {
+    fn verify(&self, peer: Option<&str>) -> Result<(), crate::error::CaduceusError> {
+        crate::shared::attendance::verify_administrative_pin(&self.0, peer)
+    }
+}
+
+impl Drop for LocalPin {
+    fn drop(&mut self) {
+        unsafe { for b in self.0.as_bytes_mut() { std::ptr::write_volatile(b, 0); } }
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 // Only this map selects a peer door; query parameters never supply a path.
@@ -302,10 +292,10 @@ pub(crate) async fn post_value_from_peer(
     if identity.mac.as_deref() == Some(target.as_str()) {
         let pin_path = if drive_act(&thing) { "/flags/inlet" } else { "/flags/exousia" };
         let pin = request.pointer(pin_path).and_then(|flags| flags.get("pin")).and_then(Value::as_str).unwrap_or("");
-        let candidate = pin.to_owned();
+        let candidate = LocalPin(pin.to_owned());
         let peer = peer.map(crate::gate::ConnectionInfo::pin_peer_key);
         crate::gate::blocking_task("ruyi", move || {
-            crate::shared::attendance::verify_administrative_pin(&candidate, peer.as_deref())
+            candidate.verify(peer.as_deref())
         }).await?.map_err(|signal| {
             if signal.status_code() == StatusCode::TOO_MANY_REQUESTS {
                 crate::gate::api_error_from("ruyi", signal)
@@ -326,7 +316,7 @@ pub(crate) async fn post_value_from_peer(
         if thing == "update-now" { return update_self(self_mac).await; }
         let hostname = crate::gate::blocking_task("ruyi", crate::shared::seat_identity::local_hostname).await?;
         let (status, value) = match thing.as_str() {
-            "backup-drive-eject" => local_drive_act(pin).await?,
+            "backup-drive-eject" => local_drive_act(LocalDriveAttendance(()), pin).await?,
             "pin-check" => (StatusCode::OK, json!({"ok":true,"verified":true})),
             #[cfg(leaf_pid2)]
             "backup-enroll" => {

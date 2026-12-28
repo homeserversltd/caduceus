@@ -292,17 +292,23 @@ pub fn invoke_body_to_json(route_key: &str, code: i32, body: &str) -> Value {
             .and_then(Value::as_str)
             .or_else(|| fields.get(key).and_then(Value::as_str))
     };
-    let ok = json_fields
-        .as_ref()
-        .and_then(|value| value.get("ok"))
-        .and_then(Value::as_bool)
-        .or_else(|| {
-            fields
-                .get("ok")
-                .and_then(Value::as_str)
-                .map(|value| value == "true")
-        })
-        .unwrap_or(code == 0);
+    let explicit_false = |value: &Value| {
+        value.as_bool() == Some(false) || value.as_str().is_some_and(|v| v.trim() == "false")
+    };
+    let semantic_ok = !json_fields.as_ref().is_some_and(|value| {
+        value.get("ok").is_some_and(explicit_false)
+            || value.pointer("/final_receipt/ok").is_some_and(explicit_false)
+    }) && !fields.get("ok").is_some_and(explicit_false)
+        && !fields.get("final_receipt.ok").is_some_and(explicit_false)
+        && !fields.get("final_receipt").and_then(Value::as_str)
+            .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+            .is_some_and(|value| value.get("ok").is_some_and(explicit_false));
+    let ok = (code == 0) && semantic_ok;
+    let first_signal = typed_string("firstMissingSignal").into_iter()
+        .chain(typed_string("first_missing_signal"))
+        .chain(json_fields.as_ref().and_then(|value| value.pointer("/final_receipt/firstMissingSignal")).and_then(Value::as_str))
+        .find(|signal| !signal.trim().is_empty() && (ok || signal.trim() != "none"))
+        .unwrap_or(if ok { "none" } else { "caduceus-harmonia-command-failed" });
     let intent_id = json_fields
         .as_ref()
         .and_then(|value| value.get("intent_id"))
@@ -314,7 +320,7 @@ pub fn invoke_body_to_json(route_key: &str, code: i32, body: &str) -> Value {
         "exitCode": code,
         "body": body,
         "intent_id": intent_id,
-        "firstMissingSignal": typed_string("firstMissingSignal").or_else(|| typed_string("first_missing_signal")).unwrap_or(if ok { "none" } else { "caduceus-harmonia-command-failed" })
+        "firstMissingSignal": first_signal
     });
     if let Some(ref parsed) = json_fields {
         if parsed.get("schema").and_then(Value::as_str) == Some("harmonia.receipt.v1") {

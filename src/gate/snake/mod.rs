@@ -5,8 +5,9 @@ mod ordered_serve;
 
 use crate::shared::paths;
 pub use band_index::{index_entries, list, safe_band_path, status};
-pub use chord::execute_native_chord;
+pub(crate) use chord::execute_native_chord;
 pub use ordered_serve::execute_ordered_serve_with_timeout;
+pub(crate) use ordered_serve::execute_ordered_serve_observed;
 
 use band_index::{active_profile, profile_allows};
 use crate::error::CaduceusError;
@@ -872,6 +873,29 @@ fn over_bound_receipt(path: &str, error: &CaduceusError) -> Option<Value> {
     }))
 }
 
+// A normal nonzero exit may carry a business refusal. A signal termination
+// (including one after printing stdout) did not complete the crossing.
+fn stop_exited(crossing: &Value) -> bool {
+    crossing.get("ok").and_then(Value::as_bool) == Some(true)
+        || crossing.pointer("/refusal/exitCode").and_then(Value::as_i64).is_some_and(|code| code > 0)
+}
+
+pub(super) fn attach_door_signal(receipt: &mut Value, signal: &str) {
+    let Some(object) = receipt.as_object_mut() else { return; };
+    let signal = object.entry("doorSignal")
+        .or_insert_with(|| json!(signal)).as_str().unwrap_or(signal).to_owned();
+    fn mark_failed(object: &mut serde_json::Map<String, Value>, signal: &str) {
+        object.insert("ok".into(), json!(false));
+        if object.get("firstMissingSignal").and_then(Value::as_str).is_none_or(|s| s.is_empty() || s == "none") {
+            object.insert("firstMissingSignal".into(), json!(signal));
+        }
+    }
+    mark_failed(object, &signal);
+    if let Some(final_receipt) = object.get_mut("final_receipt").and_then(Value::as_object_mut) {
+        mark_failed(final_receipt, &signal);
+    }
+}
+
 /// Pass the stop's receipt whole, including refusals, under ReceiptPassage.
 pub fn crossing_path_receipt(path: &str, input: &Value) -> Result<Value, CaduceusError> {
     let env = crossing_envelope(path, input);
@@ -896,22 +920,14 @@ pub fn crossing_path_receipt(path: &str, input: &Value) -> Result<Value, Caduceu
     if v.get("ok").and_then(Value::as_bool) == Some(false)
         && receipt.get("ok").and_then(Value::as_bool) != Some(false)
     {
-        if let Some(object) = receipt.as_object_mut() {
-            object.entry("doorSignal").or_insert_with(|| {
-                Value::String(v.get("firstMissingSignal").and_then(Value::as_str)
-                    .filter(|signal| !signal.is_empty() && *signal != "none")
-                    .unwrap_or("caduceus-agathodaimon-refused").to_string())
-            });
-        }
+        attach_door_signal(&mut receipt, v.get("firstMissingSignal").and_then(Value::as_str)
+            .filter(|signal| !signal.is_empty() && *signal != "none")
+            .unwrap_or("caduceus-agathodaimon-refused"));
     }
     if !crate::routes::leaf_schema::bound(&receipt, path)
         && !crate::routes::leaf_schema::aggregate_bound(&receipt, path)
     {
-        if let Some(object) = receipt.as_object_mut() {
-            object.entry("doorSignal").or_insert_with(|| {
-                Value::String("caduceus-schema-desync".to_string())
-            });
-        }
+        attach_door_signal(&mut receipt, "caduceus-schema-desync");
     }
     Ok(receipt)
 }

@@ -159,6 +159,15 @@ fn receipt(
     secret: &Secret,
 ) -> Result<Value, &'static str> {
     let object = value.as_object().ok_or("thyrsus-staff-receipt-invalid")?;
+    // An arbitrary JSON object or the CLI's pre-stop refusal is not proof
+    // that the stop reached the finalization that owns the write deed.
+    if verb.writes() && !(crate::routes::leaf_schema::bound(&value, &format!("thyrsus/{}", verb.name()))
+        && object.get("ok").and_then(Value::as_bool).is_some_and(|ok| {
+            value.pointer("/final/ok").and_then(Value::as_bool) == Some(ok)
+        }))
+    {
+        return Err("thyrsus-staff-receipt-invalid");
+    }
     let mut result = Map::new();
     result.insert("schema".into(), json!(verb.schema()));
     // Typed receipt projections skip unknown fields, especially child diagnostics
@@ -304,22 +313,25 @@ fn reflect(verb: Verb, value: &Value, started: Instant) {
 
 pub(crate) async fn handle(verb: Verb, body: Result<Json<Value>, JsonRejection>) -> Response {
     let started = Instant::now();
-    let value = match body {
+    let invocation = match body {
         Ok(Json(body)) => match request(verb, body) {
             Ok((payload, secret)) => {
                 match tokio::spawn(invoke(verb, payload, secret)).await {
-                    Ok(Ok(value)) => value,
-                    Ok(Err(signal)) => refusal(verb, signal),
-                    Err(_) => refusal(verb, "thyrsus-staff-task-failed"),
+                    Ok(result) => result,
+                    Err(_) => Err("thyrsus-staff-task-failed"),
                 }
             }
-            Err(signal) => refusal(verb, signal),
+            Err(signal) => Err(signal),
         },
-        Err(_) => refusal(verb, "thyrsus-request-invalid"),
+        Err(_) => Err("thyrsus-request-invalid"),
     };
-    if verb.writes() {
-        reflect(verb, &value, started);
-    }
+    let value = invocation.unwrap_or_else(|signal| {
+        let value = refusal(verb, signal);
+        if verb.writes() {
+            reflect(verb, &value, started);
+        }
+        value
+    });
     let status = if value.get("ok").and_then(Value::as_bool) == Some(false) {
         if value["firstMissingSignal"]
             .as_str()
