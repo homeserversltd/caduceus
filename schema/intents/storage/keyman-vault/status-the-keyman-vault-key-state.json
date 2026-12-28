@@ -3,6 +3,14 @@
   "intent": "storage/keyman-vault/status-the-keyman-vault-key-state",
   "payload": {
     "fields": {
+      "device": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^/dev/[A-Za-z0-9][A-Za-z0-9_.:@+-]{0,254}(?:/[A-Za-z0-9][A-Za-z0-9_.:@+-]{0,254})*(?![\\s\\S])",
+        "meaning": "Optional absolute device path under /dev/. Absent or null requests status without a device filter."
+      },
       "planned": {
         "type": [
           "boolean",
