@@ -629,7 +629,11 @@ pub async fn run_async() -> i32 {
 
 pub fn run() -> i32 {
     match tokio::runtime::Runtime::new() {
-        Ok(rt) => rt.block_on(run_async()),
+        Ok(rt) => {
+            let code = rt.block_on(run_async());
+            rt.shutdown_timeout(std::time::Duration::from_secs(1));
+            code
+        }
         Err(error) => {
             eprintln!("caduceus-serve-runtime-failed: {error}");
             1
