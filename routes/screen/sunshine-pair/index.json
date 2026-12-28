@@ -1,0 +1,33 @@
+{
+  "namespace": "screen/sunshine-pair",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "screen/sunshine-pair"
+    }
+  ],
+  "commands": [
+    "screen sunshine-pair"
+  ],
+  "needs": [
+    "sway"
+  ],
+  "profiles": [
+    "homesi"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/screen/sunshine-pair",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "administrative": true,
+  "mutation_allowed": true,
+  "face_controls": [
+    {
+      "face": "Noesis",
+      "id": "sunshine-pair",
+      "method": "POST",
+      "path": "/sunshine/pair"
+    }
+  ]
+}

@@ -259,6 +259,9 @@
     "ruyi",
     "schema",
     "screen/follow",
+    "screen/sunshine-pair",
+    "screen/sunshine-status",
+    "screen/sunshine-unpair",
     "settings/appearance",
     "settings/appearance/read",
     "settings/appearance/set",
@@ -495,6 +498,9 @@
     "restart",
     "schema list",
     "schema read",
+    "screen sunshine-pair",
+    "screen sunshine-status",
+    "screen sunshine-unpair",
     "settings appearance read",
     "settings appearance set",
     "settings datetime household-time ensure-ntp",
@@ -724,6 +730,27 @@
       "leaf": "local-ai/nap",
       "method": "GET",
       "path": "/memory/nap"
+    },
+    {
+      "face": "Noesis",
+      "id": "sunshine-pair",
+      "leaf": "screen/sunshine-pair",
+      "method": "POST",
+      "path": "/sunshine/pair"
+    },
+    {
+      "face": "Noesis",
+      "id": "sunshine-status",
+      "leaf": "screen/sunshine-status",
+      "method": "POST",
+      "path": "/sunshine/status"
+    },
+    {
+      "face": "Noesis",
+      "id": "sunshine-unpair",
+      "leaf": "screen/sunshine-unpair",
+      "method": "POST",
+      "path": "/sunshine/unpair"
     },
     {
       "face": "Noesis",

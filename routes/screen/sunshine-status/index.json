@@ -1,0 +1,33 @@
+{
+  "namespace": "screen/sunshine-status",
+  "admittance": "open",
+  "flags": {},
+  "serve": [
+    {
+      "snake": "screen/sunshine-status"
+    }
+  ],
+  "commands": [
+    "screen sunshine-status"
+  ],
+  "needs": [
+    "sway"
+  ],
+  "profiles": [
+    "homesi"
+  ],
+  "http_method": "POST",
+  "http_path": "/api/v1/screen/sunshine-status",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "administrative": true,
+  "mutation_allowed": false,
+  "face_controls": [
+    {
+      "face": "Noesis",
+      "id": "sunshine-status",
+      "method": "POST",
+      "path": "/sunshine/status"
+    }
+  ]
+}
