@@ -80,7 +80,3 @@ pub fn command(args: &[String]) -> i32 {
         }
     }
 }
-/// Canonical registration seam for this leaf.
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

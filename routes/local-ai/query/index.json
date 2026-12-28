@@ -1,1 +1,1 @@
-{"namespace":"local-ai/query","admittance":"open","flags":{},"serve":[],"commands":[],"needs":[]}
+{"namespace":"local-ai/query","admittance":"open","flags":{},"serve":[],"commands":[],"needs":[], "http_door": false}

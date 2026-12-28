@@ -1,5 +1,5 @@
 use crate::pid2::Pid2Error;
-use axum::{http::StatusCode, Json, Router};
+use axum::{http::StatusCode, Json};
 use serde_json::{json, Value};
 
 type Response = Result<Json<Value>, (StatusCode, Json<Value>)>;
@@ -132,8 +132,4 @@ pub(crate) async fn schedule_command_payload(verb: String, payload: Value, reque
         }
     }).await;
     respond(result,Some(request),&transition,noun,stop_verb,route,if stop_verb == "unplaced-verb" {Some(false)} else {None})
-}
-
-pub fn register(router: Router) -> Router {
-    router
 }

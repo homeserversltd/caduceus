@@ -13,5 +13,6 @@
   "commands": [],
   "needs": [
     "sway"
-  ]
+  ],
+  "http_door": false
 }

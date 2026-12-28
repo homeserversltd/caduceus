@@ -94,10 +94,3 @@ fn status(state: &str, interface: bool, ok: bool, first_missing_signal: &str) ->
         "firstMissingSignal": first_missing_signal,
     })
 }
-
-
-use axum::Router;
-
-pub fn register(router: Router) -> Router {
-    router
-}

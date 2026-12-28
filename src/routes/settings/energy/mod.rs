@@ -5,8 +5,3 @@ pub fn read_json() -> Result<serde_json::Value, String> {
 pub fn mutate_json(body: serde_json::Value) -> Result<serde_json::Value, String> {
     crate::shared::settings::mutate_json(PANE, body).map_err(String::from)
 }
-
-/// Canonical registration seam for this leaf.
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

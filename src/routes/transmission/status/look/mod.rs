@@ -1,6 +1,6 @@
 use crate::routes::profile_routes;
 use crate::shared::policy;
-use axum::{http::StatusCode, Router};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 
 const COMMAND: &str = "transmission status";
@@ -48,8 +48,4 @@ pub(crate) async fn look() -> (StatusCode, Value) {
         "attempt": {"outcome": if queued { "queued" } else { "coalesced" }},
         "final_receipt": {"ok": true}
     }))
-}
-
-pub fn register(router: Router) -> Router {
-    router
 }

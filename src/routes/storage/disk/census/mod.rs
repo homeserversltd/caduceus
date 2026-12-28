@@ -773,8 +773,3 @@ pub fn mutation_target_admitted(target: &str) -> Result<(), String> {
         Err("caduceus-disk-target-census-excluded".to_string())
     }
 }
-
-/// Canonical registration seam for this leaf.
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

@@ -1,1 +1,1 @@
-{"namespace":"network/device/wifi/scan","admittance":"open","flags":{},"serve":[],"commands":["network device wifi scan"],"needs":["nmcli"]}
+{"namespace":"network/device/wifi/scan","admittance":"open","flags":{},"serve":[],"commands":["network device wifi scan"],"needs":["nmcli"], "http_door": false}

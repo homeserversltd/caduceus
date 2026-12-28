@@ -24,7 +24,3 @@ pub fn command(metadata: Value) -> i32 {
         }
     }
 }
-
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

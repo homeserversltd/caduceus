@@ -92,8 +92,3 @@ pub fn command(args: &[String]) -> i32 {
         }
     }
 }
-
-
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

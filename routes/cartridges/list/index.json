@@ -1,1 +1,1 @@
-{"namespace":"cartridges/list","admittance":"open","flags":{},"serve":[],"commands":[],"needs":[]}
+{"namespace":"cartridges/list","admittance":"open","flags":{},"serve":[],"commands":[],"needs":[], "http_path": "/api/v1/cartridges"}

@@ -165,8 +165,3 @@ fn option_value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
 fn option_json(args: &[String], name: &str) -> Option<Value> {
     option_value(args, name).and_then(|value| serde_json::from_str(value).ok())
 }
-
-/// Canonical registration seam for this leaf.
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

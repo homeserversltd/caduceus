@@ -1,4 +1,4 @@
-use axum::{extract::Json, Router};
+use axum::extract::Json;
 use serde_json::Value;
 mod support;
 const DECLARATION: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/routes/network/device/wifi/scan/index.json"));
@@ -11,7 +11,4 @@ pub(crate) async fn route(
         DECLARATION,
     )
     .await
-}
-pub fn register(router: Router) -> Router {
-    router
 }

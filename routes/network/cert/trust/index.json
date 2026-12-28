@@ -1,1 +1,1 @@
-{"namespace":"network/cert/trust","admittance":"open","flags":{},"serve":[],"commands":[],"needs":["all"]}
+{"namespace":"network/cert/trust","admittance":"open","flags":{},"serve":[],"commands":[],"needs":["all"], "http_door": false}

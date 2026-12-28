@@ -94,7 +94,3 @@ pub(crate) fn modules_json() -> Result<Value, String> {
         "firstMissingSignal": "none"
     }))
 }
-
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

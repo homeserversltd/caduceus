@@ -1,1 +1,1 @@
-{"namespace":"log/write","admittance":"open","flags":{},"serve":[],"commands":["hyalos append"],"needs":["all"]}
+{"namespace":"log/write","admittance":"open","flags":{},"serve":[],"commands":["hyalos append"],"needs":["all"], "http_door": false}

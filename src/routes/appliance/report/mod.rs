@@ -29,7 +29,3 @@ pub fn show() -> i32 {
         }
     }
 }
-
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

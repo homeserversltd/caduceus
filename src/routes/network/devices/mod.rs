@@ -1,4 +1,3 @@
-use axum::Router;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use crate::routes::native_kea_read::{self, LeaseRow, ReservationRow};
@@ -120,8 +119,4 @@ pub(crate) async fn answer_json() -> Value {
             "could_change_to":{"deferred":["child","enforcement","notes","owner","label","aliases","first_seen","last_seen","ruyi","backup_pair"]},
             "attempt":null,"final_receipt":{"ok":true,"firstMissingSignal":"neighbour-unavailable"}}),
     }
-}
-
-pub fn register(router: Router) -> Router {
-    router
 }

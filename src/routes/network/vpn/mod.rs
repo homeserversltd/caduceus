@@ -52,11 +52,3 @@ fn process_running(needle: &str) -> bool {
                 .unwrap_or(false)
         })
 }
-
-
-use axum::Router;
-
-/// Canonical registration seam for this leaf.
-pub fn register(router: Router) -> Router {
-    router
-}

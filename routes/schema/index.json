@@ -1,1 +1,17 @@
-{"namespace":"schema","admittance":"open","flags":{"posture":"public-safe"},"serve":[],"commands":[],"needs":["all"]}
+{
+  "namespace": "schema",
+  "admittance": "open",
+  "flags": {
+    "posture": "public-safe"
+  },
+  "serve": [],
+  "commands": [],
+  "needs": [
+    "all"
+  ],
+  "operations": [
+    {"http_method": "GET", "http_path": "/api/v1/schema", "needs": ["all"], "commands": []},
+    {"http_method": "GET", "http_path": "/api/v1/schema/:id", "needs": ["all"], "commands": []},
+    {"http_method": "GET", "http_path": "/api/v1/schema/intents/*intent", "needs": ["all"], "commands": []}
+  ]
+}

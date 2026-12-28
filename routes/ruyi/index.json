@@ -1,1 +1,19 @@
-{"namespace":"ruyi","admittance":"open","flags":{"posture":"public-safe"},"serve":[],"commands":[],"needs":["all"]}
+{
+  "namespace": "ruyi",
+  "admittance": "open",
+  "flags": {
+    "posture": "public-safe"
+  },
+  "serve": [],
+  "commands": [],
+  "needs": [
+    "all"
+  ],
+  "operations": [
+    {"http_method": "GET", "http_path": "/api/v1/ruyi", "needs": ["all"], "commands": []},
+    {"http_method": "GET", "http_path": "/api/v1/ruyi/road", "needs": ["all"], "commands": []},
+    {"http_method": "POST", "http_path": "/api/v1/ruyi/road", "needs": ["all"], "commands": []},
+    {"http_method": "PUT", "http_path": "/api/v1/ruyi/:mac", "needs": ["all"], "commands": []},
+    {"http_method": "DELETE", "http_path": "/api/v1/ruyi/:mac", "needs": ["all"], "commands": []}
+  ]
+}

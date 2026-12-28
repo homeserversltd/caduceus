@@ -140,8 +140,3 @@ pub fn blocklist_source_json(verb: &str, payload: Value) -> Result<Value, String
     };
     invoke_blocklist(&band, payload)
 }
-
-/// Canonical registration seam for this leaf.
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

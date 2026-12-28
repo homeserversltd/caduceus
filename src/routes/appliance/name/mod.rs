@@ -120,8 +120,3 @@ pub fn alias_json(action: &str, label: &str, hostname: &str) -> Result<Value, St
     };
     invoke(band, json!({"label": label, "hostname": hostname}))
 }
-
-/// Canonical registration seam for this leaf.
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

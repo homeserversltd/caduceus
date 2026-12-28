@@ -2,7 +2,6 @@ use crate::shared::paths;
 use axum::{
     extract::Json,
     http::StatusCode,
-    Router,
 };
 use serde_json::{json, Map, Value};
 use std::io::Write;
@@ -399,8 +398,4 @@ fn update_settings(
     record_deed(true, "none", None, started);
     let output = checked_response(&document, seat, Some(true))?;
     Ok((StatusCode::OK, Json(output)))
-}
-
-pub fn register(router: Router) -> Router {
-    router
 }

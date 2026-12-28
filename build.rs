@@ -704,7 +704,7 @@ fn main() {
     let active = resolved_profiles.get(&requested)
         .unwrap_or_else(|| panic!("resolved profile missing: {requested}"));
     emit_profile_rosters(&mut generated, &feature_ids, active);
-    emit_selected_leaves(&out_dir, &leaf_entries, active, registration);
+    emit_selected_leaves(&out_dir, &leaf_entries, &requested, active, registration);
     emit_rust_primitives(&out_dir, &leaf_entries);
     validate_snake_shelf();
     fs::write(out_dir.join("profile_routes.rs"), generated)
@@ -1046,10 +1046,10 @@ fn http_door_opt_outs(leaf_entries: &[Json]) -> BTreeSet<&str> {
 }
 
 fn http_registration(namespace: &str, disabled: &BTreeSet<&str>) -> HttpRegistration {
-    if Path::new(&rust_leaf_path(namespace)).is_file() {
-        HttpRegistration::Handwritten
-    } else if disabled.contains(namespace) {
+    if disabled.contains(namespace) {
         HttpRegistration::Disabled
+    } else if Path::new(&rust_leaf_path(namespace)).is_file() {
+        HttpRegistration::Handwritten
     } else {
         HttpRegistration::Universal
     }
@@ -1540,6 +1540,7 @@ fn emit_profile_rosters(generated: &mut String, feature_ids: &BTreeSet<String>, 
 fn emit_selected_leaves(
     out_dir: &Path,
     leaf_entries: &[Json],
+    profile: &str,
     active: &ResolvedProfile,
     http_registration: impl Fn(&str) -> HttpRegistration,
 ) {
@@ -1554,16 +1555,38 @@ fn emit_selected_leaves(
             x == y || dynamic(x) || dynamic(y)
         })
     }
-    let selected_paths: Vec<(String, String, bool)> = selected.iter().filter_map(|name| {
-        let entry = leaf_entries.iter().find(|v| v.get("namespace").and_then(serde_json::Value::as_str) == Some(name.as_str()))?;
+    let mut discovery = BTreeSet::new();
+    let mut selected_paths = Vec::new();
+    for name in selected {
         let registration = http_registration(name);
         if registration == HttpRegistration::Disabled {
-            return None;
+            continue;
         }
-        let path = entry.get("http_path").and_then(serde_json::Value::as_str).map(ToOwned::to_owned)
+        let entry = leaf_entries.iter()
+            .find(|entry| entry["namespace"].as_str() == Some(name.as_str()))
+            .expect("resolved leaf has a declaration");
+        let path = entry["http_path"].as_str().filter(|path| !path.is_empty()).map(str::to_owned)
             .unwrap_or_else(|| format!("/api/v1/{name}"));
-        Some((name.clone(), path, registration == HttpRegistration::Universal))
-    }).collect();
+        if let Some(operations) = entry["operations"].as_array().filter(|rows| !rows.is_empty()) {
+            for operation in operations {
+                // A leaf can be selected for CLI use even where its operation is not mounted.
+                if operation["profiles"].as_array().is_some_and(|profiles| {
+                    !profiles.iter().any(|value| value.as_str() == Some(profile))
+                }) {
+                    continue;
+                }
+                if let Some(path) = ["http_path", "path"].iter()
+                    .filter_map(|key| operation[*key].as_str())
+                    .find(|path| !path.is_empty())
+                {
+                    discovery.insert(path.to_owned());
+                }
+            }
+        } else {
+            discovery.insert(path.clone());
+        }
+        selected_paths.push((name, path, registration == HttpRegistration::Universal));
+    }
     for (i, (left, lp, lg)) in selected_paths.iter().enumerate() {
         for (right, rp, rg) in selected_paths.iter().skip(i + 1) {
             assert!(!(*lg || *rg) || !route_overlap(lp, rp),
@@ -1592,7 +1615,8 @@ fn emit_selected_leaves(
                 ident.to_uppercase()
             ));
         }
-        if registration != HttpRegistration::Handwritten {
+        // CLI and shared helpers still need native modules on HTTP opt-out leaves.
+        if !Path::new(&path).is_file() {
             continue;
         }
         modules.push_str(&format!("#[allow(non_snake_case)] pub mod {ident} {{ include!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/{path}\")); }}\n"));
@@ -1644,10 +1668,9 @@ fn emit_selected_leaves(
     modules.push_str("    let mut best = None; let mut best_len = 0usize; let mut ambiguous = false;\n    for namespace in SELECTED_LEAF_MODULES {\n        let components = namespace.split('/').collect::<Vec<_>>();\n        if components.len() > args.len() { continue; }\n        let transition = selected_transition(namespace);\n        let separator = if transition.is_some() { \".\" } else { \"/\" };\n        let candidate = args[..components.len()].join(separator);\n        let wanted = transition.unwrap_or(namespace);\n        if candidate == wanted {\n            if components.len() > best_len { best = Some(*namespace); best_len = components.len(); ambiguous = false; } else if components.len() == best_len { ambiguous = true; }\n        }\n    }\n    if ambiguous { None } else { best }\n}\n");
     modules.push_str(&format!(
         "pub const SELECTED_DISCOVERY: &[&str] = &[{}];\n",
-        selected
+        discovery
             .iter()
-            .filter(|n| !matches!(http_registration(n), HttpRegistration::Disabled))
-            .map(|n| rust_string(&format!("/api/v1/{n}")).to_string())
+            .map(|path| rust_string(path))
             .collect::<Vec<_>>()
             .join(",")
     ));

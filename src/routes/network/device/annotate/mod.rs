@@ -127,10 +127,3 @@ pub fn write_json(mac: &str, note: &str) -> Result<Value, String> {
     receipt["cleared"] = Value::Bool(note.is_empty());
     Ok(receipt)
 }
-
-use axum::Router;
-
-/// Canonical registration seam for this leaf.
-pub fn register(router: Router) -> Router {
-    router
-}

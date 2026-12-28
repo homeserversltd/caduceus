@@ -187,7 +187,3 @@ pub(super) async fn pulse_http(
         })
     }).await
 }
-
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

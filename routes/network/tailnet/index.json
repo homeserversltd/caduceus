@@ -1,1 +1,1 @@
-{"namespace":"network/tailnet","admittance":"open","flags":{},"serve":[],"commands":[],"needs":["all"]}
+{"namespace":"network/tailnet","admittance":"open","flags":{},"serve":[],"commands":[],"needs":["all"], "http_door": false}

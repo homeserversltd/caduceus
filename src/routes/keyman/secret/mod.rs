@@ -269,7 +269,3 @@ pub(crate) async fn put_value(body: Value) -> (StatusCode, Value) {
         ),
     }
 }
-
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

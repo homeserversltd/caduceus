@@ -116,8 +116,3 @@ pub fn runtime_update(rest: &[String]) -> i32 {
         1
     }
 }
-
-/// Canonical registration seam for this leaf.
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

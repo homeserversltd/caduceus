@@ -60,8 +60,3 @@ pub fn toggle(module_id: &str, state: &str) -> i32 {
         }
     }
 }
-
-/// Canonical registration seam for this leaf.
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

@@ -2,7 +2,6 @@ use crate::error::CaduceusError;
 use axum::{
     extract::Json,
     http::StatusCode,
-    Router,
 };
 use serde_json::{json, Map, Value};
 use std::time::Duration;
@@ -162,8 +161,4 @@ pub(crate) async fn replace_named(
     })?;
 
     Ok((crate::gate::mutation_status(&receipt), receipt))
-}
-
-pub fn register(router: Router) -> Router {
-    router
 }

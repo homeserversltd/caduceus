@@ -20,5 +20,6 @@
   "commands": [],
   "needs": [
     "all"
-  ]
+  ],
+  "http_door": false
 }

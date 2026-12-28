@@ -1,1 +1,1 @@
-{"namespace":"network/device/annotate","admittance":"open","flags":{},"serve":[],"commands":["network notes","network notes write"],"needs":["all"]}
+{"namespace":"network/device/annotate","admittance":"open","flags":{},"serve":[],"commands":["network notes","network notes write"],"needs":["all"], "http_door": false}

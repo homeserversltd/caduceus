@@ -48,8 +48,3 @@ pub fn run_json() -> Result<Value, String> {
         "firstMissingSignal": "none"
     }))
 }
-
-/// Canonical registration seam for this leaf.
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

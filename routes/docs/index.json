@@ -1,1 +1,17 @@
-{"namespace":"docs","admittance":"open","flags":{"posture":"public-safe"},"serve":[],"commands":[],"needs":["all"]}
+{
+  "namespace": "docs",
+  "admittance": "open",
+  "flags": {
+    "posture": "public-safe"
+  },
+  "serve": [],
+  "commands": [],
+  "needs": [
+    "all"
+  ],
+  "operations": [
+    {"http_method": "GET", "http_path": "/api/v1/docs/seal", "needs": ["all"], "commands": []},
+    {"http_method": "GET", "http_path": "/api/v1/docs/search", "needs": ["all"], "commands": []},
+    {"http_method": "GET", "http_path": "/api/v1/docs/*page", "needs": ["all"], "commands": []}
+  ]
+}

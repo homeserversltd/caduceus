@@ -652,7 +652,3 @@ pub fn auto_decrypt_json(enabled: bool, passphrase: Option<&str>) -> Value {
     }
     receipt
 }
-
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

@@ -167,7 +167,3 @@ pub(crate) fn observation() -> Result<serde_json::Value, &'static str> {
     }
     Ok(value)
 }
-
-pub fn register(router: axum::Router) -> axum::Router {
-    router
-}

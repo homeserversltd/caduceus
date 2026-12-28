@@ -13,5 +13,6 @@
   "commands": [],
   "needs": [
     "desktop"
-  ]
+  ],
+  "http_door": false
 }

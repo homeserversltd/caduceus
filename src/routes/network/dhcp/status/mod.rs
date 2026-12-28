@@ -4,7 +4,7 @@ pub const NAMESPACE: &str = "network/dhcp/status";
 use crate::gate::{api_error, api_error_signal, ApiErrorBody};
 use crate::routes::network_read;
 use crate::shared::policy;
-use axum::{extract::Json, http::StatusCode, Router};
+use axum::{extract::Json, http::StatusCode};
 use serde_json::Value;
 
 pub(crate) async fn network_read_route(
@@ -57,9 +57,4 @@ pub(crate) async fn network_read_route(
         Ok(false) => Err(api_error(command)),
         Err(_) => Err(api_error_signal(command, "caduceus-carapace-desync")),
     }
-}
-
-/// Canonical registration seam for this leaf.
-pub fn register(router: Router) -> Router {
-    router
 }

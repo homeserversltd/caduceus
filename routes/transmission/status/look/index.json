@@ -1,1 +1,1 @@
-{"namespace":"transmission/status/look","admittance":"open","flags":{},"administrative":false,"mutation_allowed":false,"commands":["transmission status"],"needs":["transmission"],"profiles":["homeserver"]}
+{"namespace":"transmission/status/look","admittance":"open","flags":{},"administrative":false,"mutation_allowed":false,"commands":["transmission status"],"needs":["transmission"],"profiles":["homeserver"], "http_door": false}

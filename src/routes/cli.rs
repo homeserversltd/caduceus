@@ -193,8 +193,12 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
             crate::routes::profile_routes::show_tree(profile)
         }
         [domain] if domain == "help" => print_help(),
-        [domain, verb] if domain == "identity" && verb == "show" => report_identity::show(),
-        [domain, verb] if domain == "profile" && verb == "show" => report_profile::show(),
+        [domain, verb] if domain == "identity" && verb == "show" => {
+            dispatch_read("identity show", report_identity::show)
+        }
+        [domain, verb] if domain == "profile" && verb == "show" => {
+            dispatch_read("profile show", report_profile::show)
+        }
         [domain, object, verb, rest @ ..]
             if domain == "profile" && object == "sources" && verb == "reseed" =>
         {
@@ -208,7 +212,7 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
                 Err(code) => code,
             }
         }
-        [domain] if domain == "health" => leaf_appliance_report::show(),
+        [domain] if domain == "health" => dispatch_read("health", leaf_appliance_report::show),
         [domain, verb, rest @ ..] if domain == "logs" && verb == "read" => {
             match policy::allows_command("logs read") {
                 Ok(true) => read_logs::show(
@@ -313,9 +317,11 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
                 crate::routes::set_time::command(&["set-timezone".into(), timezone.clone()])
             })
         }
-        [domain, verb] if domain == "staff" && verb == "status" => gate_receipts::status(),
+        [domain, verb] if domain == "staff" && verb == "status" => {
+            dispatch_read("staff status", gate_receipts::status)
+        }
         [domain, verb] if domain == "staff" && verb == "actuators" => {
-            match crate::crossings::raw() {
+            dispatch_read("staff actuators", || match crate::crossings::raw() {
                 Ok(raw) => {
                     print!("{raw}");
                     0
@@ -324,10 +330,14 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
                     eprintln!("{err}");
                     1
                 }
-            }
+            })
         }
-        [domain, verb] if domain == "staff" && verb == "crossings" => gate_receipts::crossings(),
-        [domain, verb] if domain == "update" && verb == "status" => update::status(),
+        [domain, verb] if domain == "staff" && verb == "crossings" => {
+            dispatch_read("staff crossings", gate_receipts::crossings)
+        }
+        [domain, verb] if domain == "update" && verb == "status" => {
+            dispatch_read("update status", update::status)
+        }
         [domain, verb, rest @ ..] if domain == "update" && verb == "now" => {
             match require_policy("update now", rest) {
                 Ok(filtered) => update::now(&filtered),
@@ -347,7 +357,9 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
                 Err(code) => code,
             }
         }
-        [domain, verb] if domain == "sync" && verb == "status" => sync::status(),
+        [domain, verb] if domain == "sync" && verb == "status" => {
+            dispatch_read("sync status", sync::status)
+        }
         [domain, verb, rest @ ..] if domain == "sync" && verb == "now" => {
             match require_policy("sync now", rest) {
                 Ok(filtered) => sync::now(&filtered),
@@ -358,7 +370,7 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
         [domain, object, verb]
             if domain == "local-ai" && object == "runtime" && verb == "status" =>
         {
-            leaf_local_ai_query::runtime_status()
+            dispatch_read("local-ai runtime status", leaf_local_ai_query::runtime_status)
         }
         #[cfg(leaf_local_ai_query)]
         [domain, object, verb, rest @ ..]
@@ -653,7 +665,9 @@ fn dispatch_field_cert(args: &[String]) -> Option<i32> {
 
 fn dispatch_field_network(args: &[String]) -> Option<i32> {
     let code = match args {
-        [domain, verb] if domain == "network" && verb == "status" => network_read::status(),
+        [domain, verb] if domain == "network" && verb == "status" => {
+            dispatch_read("network status", network_read::status)
+        }
         [domain, object, rest @ ..]
             if domain == "network" && object == "dhcp" && !rest.is_empty() =>
         {
@@ -722,7 +736,9 @@ fn dispatch_field_network(args: &[String]) -> Option<i32> {
 ))]
 fn dispatch_field_projector(args: &[String]) -> Option<i32> {
     let code = match args {
-        [domain, verb] if domain == "pjlink" && verb == "devices" => pjlink::devices(),
+        [domain, verb] if domain == "pjlink" && verb == "devices" => {
+            dispatch_read("pjlink devices", pjlink::devices)
+        }
         [domain, object, verb] if domain == "pjlink" && object == "catalog" && verb == "import" => {
             match require_policy("pjlink catalog import", &[]) {
                 Ok(_) => pjlink::import_known_catalog(),
@@ -730,7 +746,7 @@ fn dispatch_field_projector(args: &[String]) -> Option<i32> {
             }
         }
         [domain, verb] if domain == "pjlink" && verb == "known-products" => {
-            pjlink::known_products()
+            dispatch_read("pjlink known-products", pjlink::known_products)
         }
         [domain, verb, device_id, rest @ ..] if domain == "pjlink" && verb == "scan" => {
             match require_policy("pjlink scan", rest) {
@@ -741,7 +757,7 @@ fn dispatch_field_projector(args: &[String]) -> Option<i32> {
         [domain, object, verb, device_id]
             if domain == "pjlink" && object == "power" && verb == "status" =>
         {
-            pjlink::power_status(device_id)
+            dispatch_read("pjlink power status", || pjlink::power_status(device_id))
         }
         [domain, object, verb, device_id, rest @ ..]
             if domain == "pjlink" && object == "known" && verb == "add" =>
@@ -925,8 +941,12 @@ fn public_action_not_allowed() -> i32 {
 }
 
 fn read_command(read: &network_read::ReadCommand) -> i32 {
-    match policy::allows_command(read.command) {
-        Ok(true) => network_read::command(read),
+    dispatch_read(read.command, || network_read::command(read))
+}
+
+fn dispatch_read(command: &str, read: impl FnOnce() -> i32) -> i32 {
+    match policy::allows_command(command) {
+        Ok(true) => read(),
         Ok(false) => public_action_not_allowed(),
         Err(error) => {
             eprintln!("{error}");

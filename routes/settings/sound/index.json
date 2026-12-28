@@ -16,5 +16,6 @@
   "commands": [],
   "needs": [
     "pactl"
-  ]
+  ],
+  "http_door": false
 }
