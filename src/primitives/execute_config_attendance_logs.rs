@@ -263,7 +263,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             }
         }
         #[cfg(leaf_face_badge)]
-        NativeCommand::FaceBadge => Ok(crate::shared::face_badge_native::read_badge(name).await),
+        NativeCommand::FaceBadge => Ok(crate::shared::read_face_badge(name).await),
         #[cfg(leaf_face_meter)]
         NativeCommand::FaceMeter => Ok(crate::shared::face_meter_native::read_meter(envelope).await),
         NativeCommand::DoorsList => Ok(crate::gate::doors_readback()),

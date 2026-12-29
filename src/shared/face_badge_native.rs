@@ -138,7 +138,7 @@ impl Inputs {
     }
 }
 
-pub(super) async fn read_badge(name: &str) -> Value {
+pub(crate) async fn read_badge(name: &str) -> Value {
     let result = crate::gate::blocking_task(name, observe)
         .await
         .unwrap_or(Err(OBSERVATION_FAILED));
