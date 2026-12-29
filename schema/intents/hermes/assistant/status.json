@@ -32,6 +32,10 @@
       "type": ["object", "null"],
       "meaning": "Cached Hermes kanban manager facts: ok, position, dispatch_in_gateway, routine_enabled, and signal; null when unavailable."
     },
+    "checkin": {
+      "type": ["object", "null"],
+      "meaning": "Cached Hermes check-in facts: ok, enabled, frequency, time, days, day_of_month, cron_expr, next_run_at, matrix_ready, and signal; null when unavailable."
+    },
     "firstMissingSignal": {
       "type": "string",
       "meaning": "The status outcome signal; none on success.",

@@ -1,0 +1,16 @@
+{
+  "namespace": "hermes/checkin/schedule",
+  "admittance": "open",
+  "flags": {},
+  "http_method": "POST",
+  "http_path": "/api/v1/hermes/checkin/schedule",
+  "body": "optional",
+  "administrative": true,
+  "mutation_allowed": true,
+  "profiles": ["homesi"],
+  "needs": ["hermes"],
+  "serve": [{"snake": "hermes/checkin/schedule"}],
+  "commands": ["hermes checkin schedule"],
+  "receipt": "caduceus.staff.receipt.v1",
+  "post_refresh": [{"target": "hermes_assistant", "when": "field_present", "field": "enabled"}]
+}
