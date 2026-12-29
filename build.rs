@@ -619,7 +619,7 @@ fn read_build_table(path: &str) -> String {
 fn selected_native_cli_prefixes(active_cfgs: &BTreeSet<String>) -> BTreeSet<String> {
     // These are the guarded legacy dispatch prefixes in src/cli.rs, not
     // commands or HTTP doors. The resolved profile still selects commands.
-    let path = "schema/cli-native-prefixes.json";
+    let path = "carapace/cli-native-prefixes.json";
     let groups: Vec<serde_json::Map<String, serde_json::Value>> =
         serde_json::from_str(&read_build_table(path))
             .unwrap_or_else(|error| panic!("{path}: {error}"));
@@ -1908,7 +1908,7 @@ fn emit_selected_leaves(
 
 fn emit_rust_primitives(out_dir: &Path, leaf_entries: &[Json]) {
     // One registry supplies both build-time validation and runtime membership.
-    let path = "schema/rust-primitives.json";
+    let path = "carapace/rust-primitives.json";
     let registry: Vec<String> = serde_json::from_str(&read_build_table(path))
         .unwrap_or_else(|error| panic!("{path}: {error}"));
     let names: BTreeSet<&str> = registry.iter().map(String::as_str).collect();
