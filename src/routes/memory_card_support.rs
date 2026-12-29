@@ -18,6 +18,22 @@ const LOCAL_AI_SCHEMA: &str = "appliance.local_ai.v1";
 const MAX_REQUEST_CTX: u64 = 16_777_216;
 const GIB: u128 = 1 << 30;
 const PROTECTED_SLOT_KEYS: &[&str] = &["role", "port", "lan", "mmproj"];
+const ROPE_YARN_KNOBS: &[&str] = &[
+    "rope_scale",
+    "rope_freq_scale",
+    "yarn_orig_ctx",
+    "yarn_ext_factor",
+    "yarn_attn_factor",
+    "yarn_beta_fast",
+    "yarn_beta_slow",
+];
+const YARN_KNOBS: &[&str] = &[
+    "yarn_orig_ctx",
+    "yarn_ext_factor",
+    "yarn_attn_factor",
+    "yarn_beta_fast",
+    "yarn_beta_slow",
+];
 
 enum ParamAdmission<'a> {
     Applicable(&'a Value),
@@ -92,22 +108,65 @@ fn valid_engine_flag(key: &str, value: &Value, field: &Value) -> bool {
         Value::Null => has_type("null"),
         Value::Bool(_) => has_type("boolean"),
         Value::Number(number) => {
-            let Some(integer) = number
-                .as_i64()
-                .map(i128::from)
-                .or_else(|| number.as_u64().map(i128::from))
-            else {
-                return false;
-            };
-            let min_ok = field
-                .get("minimum")
-                .and_then(as_i128)
-                .is_none_or(|min| integer >= min);
-            let max_ok = field
-                .get("maximum")
-                .and_then(as_i128)
-                .is_none_or(|max| integer <= max);
-            has_type("integer") && min_ok && max_ok
+            if has_type("integer") {
+                let Some(integer) = number
+                    .as_i64()
+                    .map(i128::from)
+                    .or_else(|| number.as_u64().map(i128::from))
+                else {
+                    return false;
+                };
+                let min_ok = field
+                    .get("minimum")
+                    .and_then(as_i128)
+                    .is_none_or(|min| integer >= min);
+                let max_ok = field
+                    .get("maximum")
+                    .and_then(as_i128)
+                    .is_none_or(|max| integer <= max);
+                let excl_min_ok = field
+                    .get("exclusiveMinimum")
+                    .and_then(as_i128)
+                    .is_none_or(|min| integer > min);
+                let excl_max_ok = field
+                    .get("exclusiveMaximum")
+                    .and_then(as_i128)
+                    .is_none_or(|max| integer < max);
+                min_ok && max_ok && excl_min_ok && excl_max_ok
+            } else if has_type("number") {
+                let Some(float) = number
+                    .as_f64()
+                    .filter(|v| v.is_finite() && (*v as f32).is_finite())
+                else {
+                    return false;
+                };
+                let min_ok = field
+                    .get("minimum")
+                    .and_then(Value::as_f64)
+                    .is_none_or(|min| float >= min);
+                let max_ok = field
+                    .get("maximum")
+                    .and_then(Value::as_f64)
+                    .is_none_or(|max| float <= max);
+                let excl_min_ok = field
+                    .get("exclusiveMinimum")
+                    .and_then(Value::as_f64)
+                    .is_none_or(|min| float > min);
+                let excl_max_ok = field
+                    .get("exclusiveMaximum")
+                    .and_then(Value::as_f64)
+                    .is_none_or(|max| float < max);
+                let yarn_domain_ok = match key {
+                    "yarn_ext_factor" => float == -1.0 || (0.0..=1.0).contains(&float),
+                    "yarn_attn_factor" | "yarn_beta_fast" | "yarn_beta_slow" => {
+                        float == -1.0 || float > 0.0
+                    }
+                    _ => true,
+                };
+                min_ok && max_ok && excl_min_ok && excl_max_ok && yarn_domain_ok
+            } else {
+                false
+            }
         }
         Value::String(text) => {
             has_type("string")
@@ -223,9 +282,11 @@ fn candidate_blocks(
     current: &Value,
     settings: &[(&str, &Value)],
 ) -> Result<u128, Failure> {
-    if !settings
-        .iter()
-        .any(|(key, _)| matches!(*key, "ctx" | "cache_type_k" | "cache_type_v"))
+    let kv_offload_disabled = current.get("kv_offload") == Some(&Value::Bool(false));
+    if !kv_offload_disabled
+        && !settings
+            .iter()
+            .any(|(key, _)| matches!(*key, "ctx" | "cache_type_k" | "cache_type_v" | "kv_offload"))
     {
         return save["blocks"]
             .as_u64()
@@ -240,46 +301,50 @@ fn candidate_blocks(
             .map(|(_, v)| *v)
             .or_else(|| current.get(key))
     };
-    let ctx = effective("ctx")
-        .and_then(Value::as_u64)
-        .filter(|ctx| *ctx > 0)
-        .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?;
     let file_bytes = save["file_bytes"]
         .as_u64()
         .filter(|bytes| *bytes > 0)
         .ok_or_else(|| unavailable("local-ai-library-file-bytes-missing"))?;
-    let k = cache_sixteenths(effective("cache_type_k"))?;
-    let v = cache_sixteenths(effective("cache_type_v"))?;
-    let kv_bytes = match (
-        save["kv_k_bytes_per_ctx"].as_u64(),
-        save["kv_v_bytes_per_ctx"].as_u64(),
-    ) {
-        (Some(kv_k), Some(kv_v)) => {
-            let per_ctx = u128::from(kv_k)
-                .checked_mul(k)
-                .and_then(|kk| {
-                    u128::from(kv_v)
-                        .checked_mul(v)
-                        .and_then(|vv| kk.checked_add(vv))
-                })
-                .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?;
-            u128::from(ctx)
-                .checked_mul(per_ctx)
-                .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?
-                .div_ceil(32)
-        }
-        _ => {
-            let base_kv = save["kv_bytes_per_ctx"]
-                .as_u64()
-                .ok_or_else(|| unavailable("local-ai-library-kv-bytes-missing"))?;
-            let kv_scale = k
-                .checked_add(v)
-                .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?;
-            u128::from(ctx)
-                .checked_mul(u128::from(base_kv))
-                .and_then(|f16_bytes| f16_bytes.checked_mul(kv_scale))
-                .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?
-                .div_ceil(64)
+    let kv_bytes = if effective("kv_offload").and_then(Value::as_bool) == Some(false) {
+        0u128
+    } else {
+        let ctx = effective("ctx")
+            .and_then(Value::as_u64)
+            .filter(|ctx| *ctx > 0)
+            .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?;
+        let k = cache_sixteenths(effective("cache_type_k"))?;
+        let v = cache_sixteenths(effective("cache_type_v"))?;
+        match (
+            save["kv_k_bytes_per_ctx"].as_u64(),
+            save["kv_v_bytes_per_ctx"].as_u64(),
+        ) {
+            (Some(kv_k), Some(kv_v)) => {
+                let per_ctx = u128::from(kv_k)
+                    .checked_mul(k)
+                    .and_then(|kk| {
+                        u128::from(kv_v)
+                            .checked_mul(v)
+                            .and_then(|vv| kk.checked_add(vv))
+                    })
+                    .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?;
+                u128::from(ctx)
+                    .checked_mul(per_ctx)
+                    .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?
+                    .div_ceil(32)
+            }
+            _ => {
+                let base_kv = save["kv_bytes_per_ctx"]
+                    .as_u64()
+                    .ok_or_else(|| unavailable("local-ai-library-kv-bytes-missing"))?;
+                let kv_scale = k
+                    .checked_add(v)
+                    .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?;
+                u128::from(ctx)
+                    .checked_mul(u128::from(base_kv))
+                    .and_then(|f16_bytes| f16_bytes.checked_mul(kv_scale))
+                    .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?
+                    .div_ceil(64)
+            }
         }
     };
     let total_bytes = u128::from(file_bytes)
@@ -405,6 +470,35 @@ fn swap(slot: &str, body: &Value, skipped: &mut usize) -> Result<Value, Failure>
     {
         return Err(invalid_setting(
             "Quantized V cache requires flash_attn on or auto",
+        ));
+    }
+    if effective("cpu_moe").and_then(Value::as_bool) == Some(true)
+        && effective("n_cpu_moe")
+            .and_then(Value::as_u64)
+            .is_some_and(|n| n > 0)
+    {
+        return Err(invalid_setting(
+            "cpu_moe and n_cpu_moe cannot both be active",
+        ));
+    }
+    let is_set = |key: &str| effective(key).is_some_and(|value| !value.is_null());
+    if is_set("rope_scale") && is_set("rope_freq_scale") {
+        return Err(invalid_setting(
+            "rope_scale and rope_freq_scale cannot both be set",
+        ));
+    }
+    if effective("rope_scaling").and_then(Value::as_str) == Some("none")
+        && ROPE_YARN_KNOBS.iter().any(|key| is_set(key))
+    {
+        return Err(invalid_setting(
+            "rope_scaling none cannot be combined with RoPE or YaRN parameters",
+        ));
+    }
+    if effective("rope_scaling").and_then(Value::as_str) == Some("linear")
+        && YARN_KNOBS.iter().any(|key| is_set(key))
+    {
+        return Err(invalid_setting(
+            "rope_scaling linear cannot be combined with YaRN parameters",
         ));
     }
     let mut mmproj = Value::Null;

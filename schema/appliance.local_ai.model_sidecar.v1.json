@@ -1,6 +1,6 @@
 {
   "schema": "appliance.local_ai.model_sidecar.v1",
-  "schema_version": "1.1.0",
+  "schema_version": "1.2.0",
   "role": "Optional local <stem>.json beside a shelf <stem>.gguf. The GGUF stands alone; an invalid sidecar or one larger than 64 KiB never hides the save.",
   "authority": {
     "owner": "caduceus",
@@ -10,27 +10,281 @@
     "law": "additive-only",
     "unknown_fields_preserved": true
   },
-  "required": ["schema"],
+  "required": [
+    "schema"
+  ],
   "fields": {
-    "schema": {"type": "string", "const": "appliance.local_ai.model_sidecar.v1"},
-    "summary": {"type": "string", "maxLength": 512, "description": "Short plain-English description of the save."},
-    "notes": {"type": "string", "maxLength": 2048, "description": "Usage notes, such as prompt or prefix requirements."},
+    "schema": {
+      "type": "string",
+      "const": "appliance.local_ai.model_sidecar.v1"
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 512,
+      "description": "Short plain-English description of the save."
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 2048,
+      "description": "Usage notes, such as prompt or prefix requirements."
+    },
     "recommended": {
       "type": "object",
       "description": "UI defaults only. Only the declared fields may prefill settings; never a URL, path, token or engine argument list.",
       "unknown_fields_preserved": true,
       "fields": {
-        "ctx": {"type": ["integer", "null"], "minimum": 1, "maximum": 16777216},
-        "flash_attn": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-        "cache_type_k": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
-        "cache_type_v": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
-        "batch": {"type": ["integer", "null"], "minimum": 1},
-        "ubatch": {"type": ["integer", "null"], "minimum": 1},
-        "parallel": {"type": ["integer", "null"], "minimum": 1},
-        "pooling": {"type": ["string", "null"], "enum": ["none", "mean", "cls", "last", "rank", null]},
-        "reasoning": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-        "reasoning_budget": {"type": ["integer", "null"], "minimum": -1},
-        "cache_ram": {"type": ["integer", "null"], "minimum": 0}
+        "ctx": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 16777216
+        },
+        "flash_attn": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "on",
+            "off",
+            "auto",
+            null
+          ]
+        },
+        "cache_type_k": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "f32",
+            "f16",
+            "bf16",
+            "q8_0",
+            "q5_1",
+            "q5_0",
+            "q4_1",
+            "q4_0",
+            "iq4_nl",
+            null
+          ]
+        },
+        "cache_type_v": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "f32",
+            "f16",
+            "bf16",
+            "q8_0",
+            "q5_1",
+            "q5_0",
+            "q4_1",
+            "q4_0",
+            "iq4_nl",
+            null
+          ]
+        },
+        "batch": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "ubatch": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "parallel": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "pooling": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "none",
+            "mean",
+            "cls",
+            "last",
+            "rank",
+            null
+          ]
+        },
+        "reasoning": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "on",
+            "off",
+            "auto",
+            null
+          ]
+        },
+        "reasoning_budget": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": -1
+        },
+        "cache_ram": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "swa_full": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "temp": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0
+        },
+        "top_p": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "top_k": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "min_p": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "repeat_penalty": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0.0
+        },
+        "repeat_last_n": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": -1
+        },
+        "presence_penalty": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": -2.0,
+          "maximum": 2.0
+        },
+        "frequency_penalty": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": -2.0,
+          "maximum": 2.0
+        },
+        "rope_scaling": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "none",
+            "linear",
+            "yarn",
+            null
+          ]
+        },
+        "rope_scale": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0.0
+        },
+        "rope_freq_base": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0.0
+        },
+        "rope_freq_scale": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0.0
+        },
+        "yarn_orig_ctx": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "yarn_ext_factor": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": -1.0,
+          "maximum": 1.0
+        },
+        "yarn_attn_factor": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": -1.0
+        },
+        "yarn_beta_fast": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": -1.0
+        },
+        "yarn_beta_slow": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": -1.0
+        }
       }
     },
     "source": {
@@ -38,9 +292,15 @@
       "description": "Provenance notes, not fetch instructions.",
       "unknown_fields_preserved": true,
       "fields": {
-        "repo": {"type": "string"},
-        "revision": {"type": "string"},
-        "licence": {"type": "string"}
+        "repo": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "licence": {
+          "type": "string"
+        }
       }
     }
   },

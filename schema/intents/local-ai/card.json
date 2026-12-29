@@ -7,7 +7,9 @@
         "type": "array",
         "meaning": "Optional empty argument vector consumed by the front door. The read stop refuses any forwarded argument.",
         "maxItems": 0,
-        "items": {"type": "string"}
+        "items": {
+          "type": "string"
+        }
       }
     },
     "required": []
@@ -19,49 +21,934 @@
       "type": "object",
       "meaning": "Memory capacity observation for the selected GPU.",
       "fields": {
-        "bytes": {"type": "integer", "meaning": "VRAM bytes or integrated GPU GTT bytes."},
-        "source": {"type": "string", "meaning": "Observation coordinate for the GPU capacity."},
-        "name": {"type": "string", "meaning": "Name reported by the selected GPU observer."}
+        "bytes": {
+          "type": "integer",
+          "meaning": "VRAM bytes or integrated GPU GTT bytes."
+        },
+        "source": {
+          "type": "string",
+          "meaning": "Observation coordinate for the GPU capacity."
+        },
+        "name": {
+          "type": "string",
+          "meaning": "Name reported by the selected GPU observer."
+        }
       }
     },
-    "total_blocks": {"type": "integer", "meaning": "Total whole GiB blocks of selected GPU memory."},
+    "total_blocks": {
+      "type": "integer",
+      "meaning": "Total whole GiB blocks of selected GPU memory."
+    },
     "slots": {
       "type": "object",
       "meaning": "Configured slot projections by name; optional slots rerank, eye, and mouth appear only if declared.",
       "additionalProperties": {
         "type": "object",
         "fields": {
-          "role": {"type": "string", "meaning": "Model role.", "enum": ["text-to-text", "embedding", "speech-to-text", "reranking", "vision", "text-to-speech"]},
-          "model": {"type": ["string", "null"], "meaning": "Configured GGUF name or null for an empty slot."},
-          "blocks": {"type": "integer", "meaning": "Model footprint in blocks, or zero when empty."},
-          "held_gib": {"type": ["number", "null"], "meaning": "Estimated memory held by the slot's model plus KV cache in GiB ((file_bytes + kv_bytes) / 1073741824), or null when the slot is empty."},
-          "ctx": {"type": "integer", "meaning": "Effective context size for the slot."},
-          "kv_bytes_per_ctx": {"type": "integer", "meaning": "Estimated KV bytes per context token, or zero when empty."},
-          "kv_k_bytes_per_ctx": {"type": "integer", "meaning": "Estimated f16 K cache bytes per context token, or zero when empty."},
-          "kv_v_bytes_per_ctx": {"type": "integer", "meaning": "Estimated f16 V cache bytes per context token, or zero when empty."},
-          "embedding_length": {"type": ["integer", "null"], "meaning": "Native embedding vector dimension count, when known."},
-          "flash_attn": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-          "cache_type_k": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
-          "cache_type_v": {"type": ["string", "null"], "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null]},
-          "batch": {"type": ["integer", "null"], "minimum": 1},
-          "ubatch": {"type": ["integer", "null"], "minimum": 1},
-          "parallel": {"type": ["integer", "null"], "minimum": 1},
-          "alias": {"type": ["string", "null"], "maxLength": 128},
-          "pooling": {"type": ["string", "null"], "enum": ["none", "mean", "cls", "last", "rank", null]},
-          "reasoning": {"type": ["string", "null"], "enum": ["on", "off", "auto", null]},
-          "reasoning_budget": {"type": ["integer", "null"], "minimum": -1},
-          "cache_ram": {"type": ["integer", "null"], "minimum": 0},
-          "ui": {"type": ["boolean", "null"]},
-          "host": {"type": ["string", "null"], "maxLength": 45, "format": "ipv4"}
+          "role": {
+            "type": "string",
+            "meaning": "Model role.",
+            "enum": [
+              "text-to-text",
+              "embedding",
+              "speech-to-text",
+              "reranking",
+              "vision",
+              "text-to-speech"
+            ]
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "meaning": "Configured GGUF name or null for an empty slot."
+          },
+          "blocks": {
+            "type": "integer",
+            "meaning": "Model footprint in blocks, or zero when empty."
+          },
+          "held_gib": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "meaning": "Estimated memory held by the slot's model plus KV cache in GiB ((file_bytes + kv_bytes) / 1073741824), or null when the slot is empty."
+          },
+          "ctx": {
+            "type": "integer",
+            "meaning": "Effective context size for the slot."
+          },
+          "kv_bytes_per_ctx": {
+            "type": "integer",
+            "meaning": "Estimated KV bytes per context token, or zero when empty."
+          },
+          "kv_k_bytes_per_ctx": {
+            "type": "integer",
+            "meaning": "Estimated f16 K cache bytes per context token, or zero when empty."
+          },
+          "kv_v_bytes_per_ctx": {
+            "type": "integer",
+            "meaning": "Estimated f16 V cache bytes per context token, or zero when empty."
+          },
+          "embedding_length": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "meaning": "Native embedding vector dimension count, when known."
+          },
+          "flash_attn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "on",
+              "off",
+              "auto",
+              null
+            ]
+          },
+          "cache_type_k": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "f32",
+              "f16",
+              "bf16",
+              "q8_0",
+              "q5_1",
+              "q5_0",
+              "q4_1",
+              "q4_0",
+              "iq4_nl",
+              null
+            ]
+          },
+          "cache_type_v": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "f32",
+              "f16",
+              "bf16",
+              "q8_0",
+              "q5_1",
+              "q5_0",
+              "q4_1",
+              "q4_0",
+              "iq4_nl",
+              null
+            ]
+          },
+          "batch": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "ubatch": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "parallel": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "alias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          },
+          "pooling": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "none",
+              "mean",
+              "cls",
+              "last",
+              "rank",
+              null
+            ]
+          },
+          "reasoning": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "on",
+              "off",
+              "auto",
+              null
+            ]
+          },
+          "reasoning_budget": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -1
+          },
+          "cache_ram": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "ui": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 45,
+            "format": "ipv4"
+          },
+          "gpu_layers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "kv_offload": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "mmap": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "threads": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 256
+          },
+          "threads_batch": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 256
+          },
+          "cpu_moe": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "n_cpu_moe": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "swa_full": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "temp": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.0
+          },
+          "top_p": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.0,
+            "maximum": 1.0
+          },
+          "top_k": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "min_p": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.0,
+            "maximum": 1.0
+          },
+          "repeat_penalty": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0.0
+          },
+          "repeat_last_n": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -1
+          },
+          "presence_penalty": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -2.0,
+            "maximum": 2.0
+          },
+          "frequency_penalty": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -2.0,
+            "maximum": 2.0
+          },
+          "seed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -1,
+            "maximum": 4294967294
+          },
+          "n_predict": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": -1
+          },
+          "jinja": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "chat_template": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "bailing",
+              "bailing-think",
+              "bailing2",
+              "chatglm3",
+              "chatglm4",
+              "chatml",
+              "command-r",
+              "deepseek",
+              "deepseek-ocr",
+              "deepseek2",
+              "deepseek3",
+              "exaone-moe",
+              "exaone3",
+              "exaone4",
+              "falcon3",
+              "gemma",
+              "gigachat",
+              "glmedge",
+              "gpt-oss",
+              "granite",
+              "granite-4.0",
+              "granite-4.1",
+              "grok-2",
+              "hunyuan-dense",
+              "hunyuan-moe",
+              "hunyuan-vl",
+              "kimi-k2",
+              "llama2",
+              "llama2-sys",
+              "llama2-sys-bos",
+              "llama2-sys-strip",
+              "llama3",
+              "llama4",
+              "megrez",
+              "minicpm",
+              "mistral-v1",
+              "mistral-v3",
+              "mistral-v3-tekken",
+              "mistral-v7",
+              "mistral-v7-tekken",
+              "monarch",
+              "openchat",
+              "orion",
+              "pangu-embedded",
+              "phi3",
+              "phi4",
+              "rwkv-world",
+              "seed_oss",
+              "smolvlm",
+              "solar-open",
+              "vicuna",
+              "vicuna-orca",
+              "yandex",
+              "zephyr",
+              null
+            ]
+          },
+          "reasoning_format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "none",
+              "deepseek",
+              "deepseek-legacy",
+              null
+            ]
+          },
+          "rope_scaling": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "none",
+              "linear",
+              "yarn",
+              null
+            ]
+          },
+          "rope_scale": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0.0
+          },
+          "rope_freq_base": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0.0
+          },
+          "rope_freq_scale": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0.0
+          },
+          "yarn_orig_ctx": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "yarn_ext_factor": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -1.0,
+            "maximum": 1.0
+          },
+          "yarn_attn_factor": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -1.0
+          },
+          "yarn_beta_fast": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -1.0
+          },
+          "yarn_beta_slow": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": -1.0
+          },
+          "effective": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "meaning": "Optional live readback observed from systemd, /proc cmdline, and strict loopback /props without failing card reads.",
+            "fields": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "running",
+                  "loading",
+                  "stopped",
+                  "unreachable",
+                  "empty"
+                ]
+              },
+              "served": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "fields": {
+                  "model": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "alias": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "ctx_total": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "ctx_per_slot": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "parallel": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "ui": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "is_sleeping": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "build_info": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "launched": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "fields": {
+                  "model": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "alias": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "ctx": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "parallel": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "flash_attn": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "cache_type_k": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "cache_type_v": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "batch": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "ubatch": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "cache_ram": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "pooling": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "reasoning": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "reasoning_budget": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "host": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "port": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "no_ui": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "gpu_layers": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "cpu_moe": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "n_cpu_moe": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "kv_offload": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "swa_full": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "mmap": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "threads": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "threads_batch": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "temp": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "top_p": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "top_k": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "min_p": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "repeat_penalty": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "repeat_last_n": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "presence_penalty": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "frequency_penalty": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "seed": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "n_predict": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "jinja": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "chat_template": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "reasoning_format": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "rope_scaling": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "rope_scale": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "rope_freq_base": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "rope_freq_scale": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "yarn_orig_ctx": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "yarn_ext_factor": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "yarn_attn_factor": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "yarn_beta_fast": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "yarn_beta_slow": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "divergences": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "fields": {
+                    "field": {
+                      "type": "string"
+                    },
+                    "expected_source": {
+                      "type": "string",
+                      "enum": [
+                        "configured",
+                        "gguf"
+                      ]
+                    },
+                    "expected": {},
+                    "observed_source": {
+                      "type": "string",
+                      "enum": [
+                        "served",
+                        "launched"
+                      ]
+                    },
+                    "observed": {},
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "mismatch",
+                        "override"
+                      ]
+                    }
+                  }
+                }
+              },
+              "unavailable": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "service_query_timeout",
+                    "service_not_found",
+                    "main_pid_unavailable",
+                    "cmdline_unreadable",
+                    "process_changed",
+                    "non_loopback_bind",
+                    "endpoint_unverified",
+                    "props_timeout",
+                    "props_connection_refused",
+                    "props_invalid_response",
+                    "props_auth_required"
+                  ]
+                }
+              }
+            }
+          }
         }
       }
     },
-    "free_blocks": {"type": "integer", "meaning": "Total minus used, floored at zero."},
-    "overcommitted_blocks": {"type": "integer", "meaning": "Used minus total, floored at zero."},
-    "formula": {"type": "string", "meaning": "Block accounting formula."},
-    "kv_estimate": {"type": "string", "meaning": "KV storage estimate and model-dimension assumptions."},
-    "mutationPerformed": {"type": "boolean", "meaning": "This stop only reads. Where present, no mutation was performed.", "const": false},
-    "exceptionType": {"type": "string", "meaning": "Exception class if the front door catches an exception outside the stop's own handler."},
+    "free_blocks": {
+      "type": "integer",
+      "meaning": "Total minus used, floored at zero."
+    },
+    "overcommitted_blocks": {
+      "type": "integer",
+      "meaning": "Used minus total, floored at zero."
+    },
+    "formula": {
+      "type": "string",
+      "meaning": "Block accounting formula."
+    },
+    "kv_estimate": {
+      "type": "string",
+      "meaning": "KV storage estimate and model-dimension assumptions."
+    },
+    "mutationPerformed": {
+      "type": "boolean",
+      "meaning": "This stop only reads. Where present, no mutation was performed.",
+      "const": false
+    },
+    "exceptionType": {
+      "type": "string",
+      "meaning": "Exception class if the front door catches an exception outside the stop's own handler."
+    },
     "firstMissingSignal": {
       "type": "string",
       "meaning": "Observation failures carry the caught exception class; a foreign reread of the envelope seat names the encountered id. Success omits this field.",
@@ -122,8 +1009,12 @@
             "missing envelope kernel keys: version,timestamp"
           ]
         },
-        {"pattern": "^local-ai-observation-failed:[A-Za-z_][A-Za-z0-9_]*$(?![\\s\\S])"},
-        {"pattern": "^foreign seat caduceus\\.staff\\.v1: "}
+        {
+          "pattern": "^local-ai-observation-failed:[A-Za-z_][A-Za-z0-9_]*$(?![\\s\\S])"
+        },
+        {
+          "pattern": "^foreign seat caduceus\\.staff\\.v1: "
+        }
       ]
     }
   }
