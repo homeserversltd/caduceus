@@ -3,7 +3,7 @@
   "intent": "woodpecker/api-token",
   "payload": {
     "fields": {
-      "token": {"type": "string", "secret": true, "minLength": 1, "maxLength": 2048, "meaning": "Woodpecker API token on stdin only. The staff stores it in HomeServer Keyman and never returns it."}
+      "token": {"type": "string", "secret": true, "minLength": 1, "maxLength": 511, "meaning": "Woodpecker API token on stdin only. The staff stores it in HomeServer Keyman and never returns it."}
     },
     "required": ["token"]
   },
