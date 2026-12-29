@@ -1,13 +1,14 @@
 {
   "namespace": "settings/display/hdmi-hold/read",
-  "http_door": false,
   "admittance": "open",
   "flags": {},
   "serve": [{"snake": "settings/display/hdmi-hold/read"}],
   "commands": ["staff intent"],
   "needs": ["sway"],
   "profiles": ["hometv", "homesi"],
-  "body": "none",
+  "http_method": "POST",
+  "http_path": "/api/v1/settings/display/hdmi-hold/read",
+  "body": "optional",
   "receipt": "caduceus.staff.receipt.v1",
   "administrative": false,
   "mutation_allowed": false
