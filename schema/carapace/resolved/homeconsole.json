@@ -4,6 +4,7 @@
   "routes": [
     "access/gate",
     "access/pin/mode",
+    "access/sudo/mode",
     "appliance/agathodaimon-staff-library/list-every-staff-library-band-for-the-active-profile",
     "appliance/agathodaimon-staff-library/read-the-staff-library-status-and-one-band-by-its-band-path",
     "appliance/appliance-config/read-the-caduceus-seat-port-from-the-appliance-config-file",
@@ -234,7 +235,6 @@
     "storage/categories/scan",
     "storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage",
     "storage/disk/census",
-    "storage/upload/ingress",
     "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it",
     "storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off",
     "storage/vault/auto-decrypt",
@@ -393,7 +393,6 @@
     "storage backup drive verify-legitimacy",
     "storage backup-box-pairing admit-the-homeserver-ask-to-hold-a-backup-drive-on-this-box-checking-the-drive-first",
     "storage categories scan",
-    "storage upload ingress",
     "storage vault open unlock",
     "storage vault policy read",
     "storage vault policy write",

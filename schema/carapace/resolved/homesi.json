@@ -4,6 +4,7 @@
   "routes": [
     "access/gate",
     "access/pin/mode",
+    "access/sudo/mode",
     "appliance/agathodaimon-staff-library/list-every-staff-library-band-for-the-active-profile",
     "appliance/agathodaimon-staff-library/read-the-staff-library-status-and-one-band-by-its-band-path",
     "appliance/appliance-config/read-the-caduceus-seat-port-from-the-appliance-config-file",
@@ -354,7 +355,6 @@
     "storage/keyman-vault/list-the-user-managed-keys-in-the-secrets-register",
     "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note",
     "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
-    "storage/upload/ingress",
     "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it",
     "storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off",
     "storage/vault/auto-decrypt",
@@ -564,7 +564,6 @@
     "storage backup-box-pairing admit-the-homeserver-ask-to-hold-a-backup-drive-on-this-box-checking-the-drive-first",
     "storage disk health",
     "storage disk wipe",
-    "storage upload ingress",
     "storage vault open unlock",
     "storage vault policy read",
     "storage vault policy write",
