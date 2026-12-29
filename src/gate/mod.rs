@@ -16,11 +16,16 @@ use axum::{
 };
 use serde::Serialize;
 use serde_json::Value;
-use std::{env, path::PathBuf, time::Instant};
+use std::{
+    env,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 use tokio::{
     net::TcpListener,
     signal::unix::{signal, SignalKind},
     sync::watch,
+    time::timeout,
 };
 use tower::ServiceBuilder;
 
@@ -551,7 +556,7 @@ pub async fn run_async() -> i32 {
     #[cfg(leaf_pid2)]
     let pid2_task = pid2_gate_ok.then(|| tokio::spawn(crate::pid2::events::run()));
     let (tx, rx) = watch::channel(false);
-    let maintenance_task = crate::maintenance::start(rx.clone());
+    let mut maintenance_task = crate::maintenance::start(rx.clone());
     let tcp_app = app.clone();
     let tcp_shutdown = wait_for_shutdown(rx.clone());
     let tcp_task = tokio::spawn(async move {
@@ -600,25 +605,63 @@ pub async fn run_async() -> i32 {
         _ = ctrl_c.recv() => {
             let _ = tx.send(true);
             result = 0;
-            if !report("tcp", tcp_task.await) { result = 1; }
+            match timeout(Duration::from_secs(1), &mut tcp_task).await {
+                Ok(tcp_result) => {
+                    if !report("tcp", tcp_result) { result = 1; }
+                }
+                Err(_) => {
+                    tcp_task.abort();
+                    eprintln!("caduceus-tcp-shutdown-timeout");
+                }
+            }
             if !report("uds", uds_task.await) { result = 1; }
         }
         _ = terminate.recv() => {
             let _ = tx.send(true);
             result = 0;
-            if !report("tcp", tcp_task.await) { result = 1; }
+            match timeout(Duration::from_secs(1), &mut tcp_task).await {
+                Ok(tcp_result) => {
+                    if !report("tcp", tcp_result) { result = 1; }
+                }
+                Err(_) => {
+                    tcp_task.abort();
+                    eprintln!("caduceus-tcp-shutdown-timeout");
+                }
+            }
             if !report("uds", uds_task.await) { result = 1; }
         }
     }
     #[cfg(leaf_pid2)]
     if let Some(task) = pid2_task { task.abort(); }
-    if let Err(error) = maintenance_task.await {
-        eprintln!("caduceus-maintenance-stop-failed: {error}");
-        result = 1;
+    match timeout(Duration::from_millis(500), &mut maintenance_task).await {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            eprintln!("caduceus-maintenance-stop-failed: {error}");
+            result = 1;
+        }
+        Err(_) => {
+            maintenance_task.abort();
+            eprintln!("caduceus-maintenance-shutdown-timeout");
+        }
     }
-    if let Err(error) = crate::stats::stop() {
-        eprintln!("caduceus-stats-stop-failed: {error}");
-        result = 1;
+    match timeout(
+        Duration::from_millis(500),
+        tokio::task::spawn_blocking(crate::stats::stop),
+    )
+    .await
+    {
+        Ok(Ok(Ok(()))) => {}
+        Ok(Ok(Err(error))) => {
+            eprintln!("caduceus-stats-stop-failed: {error}");
+            result = 1;
+        }
+        Ok(Err(error)) => {
+            eprintln!("caduceus-stats-stop-failed: {error}");
+            result = 1;
+        }
+        Err(_) => {
+            eprintln!("caduceus-stats-shutdown-timeout");
+        }
     }
     if let Err(error) = cleanup_staff_socket(&socket_path, &identity) {
         eprintln!("caduceus-staff-socket-cleanup-failed: {error}");
