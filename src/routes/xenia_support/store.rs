@@ -3,12 +3,13 @@ use crate::gate::xenia_store;
 use super::{observation, seat, Refusal, Result, XENIA};
 use crate::shared::{config, os};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString};
 use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
 
 pub const CONFIG: &str = paths::APPLIANCE_CONFIG;
 pub const REGISTER: &str = paths::XENIA_REGISTER;
@@ -418,37 +419,66 @@ fn xenia_lock() -> Result<std::sync::MutexGuard<'static, ()>> {
     LOCK.lock().map_err(|_| observation("transaction", "xenia.lock", "xenia-lock-poisoned"))
 }
 
+#[derive(Clone, Copy)]
+enum GuestOpKind {
+    Admit,
+    Remove,
+    Observe,
+}
+
 #[derive(Default)]
 struct GuestOperations {
-    active: HashSet<String>,
+    active: HashMap<String, GuestOpKind>,
     staged: HashSet<String>,
 }
 
-fn guest_operations() -> &'static Mutex<GuestOperations> {
-    static OPERATIONS: OnceLock<Mutex<GuestOperations>> = OnceLock::new();
-    OPERATIONS.get_or_init(|| Mutex::new(GuestOperations::default()))
+fn guest_operations() -> &'static (Mutex<GuestOperations>, Condvar) {
+    static OPERATIONS: OnceLock<(Mutex<GuestOperations>, Condvar)> = OnceLock::new();
+    OPERATIONS.get_or_init(|| (Mutex::new(GuestOperations::default()), Condvar::new()))
+}
+
+fn guest_operations_poisoned() -> Refusal {
+    observation("transaction", "xenia.in-flight", "xenia-in-flight-lock-poisoned")
 }
 
 fn lock_guest_operations() -> Result<MutexGuard<'static, GuestOperations>> {
-    guest_operations().lock()
-        .map_err(|_| observation("transaction", "xenia.in-flight", "xenia-in-flight-lock-poisoned"))
+    guest_operations().0.lock().map_err(|_| guest_operations_poisoned())
 }
 
 struct GuestClaim {
     id: String,
 }
 
-fn claim_guest(id: &str) -> Result<GuestClaim> {
+fn claim_guest(id: &str, kind: GuestOpKind) -> Result<GuestClaim> {
+    let wake = &guest_operations().1;
     let mut operations = lock_guest_operations()?;
-    if !operations.active.insert(id.to_owned()) {
-        return Err(Refusal::new(
-            "transaction",
-            "id",
-            "guest-operation-in-flight",
-            "Wait for the current Xenia operation for this guest to finish, then repeat.",
-        ));
+    let mut deadline = None;
+    loop {
+        match operations.active.get(id) {
+            None => {
+                operations.active.insert(id.to_owned(), kind);
+                return Ok(GuestClaim { id: id.to_owned() });
+            }
+            Some(GuestOpKind::Observe) if matches!(kind, GuestOpKind::Remove | GuestOpKind::Observe) => {
+                // Unrelated or spurious wakes do not restart this guest's wait budget.
+                let deadline = deadline.get_or_insert_with(|| Instant::now() + Duration::from_secs(5));
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                let (next, _) = wake.wait_timeout(operations, remaining)
+                    .map_err(|_| guest_operations_poisoned())?;
+                operations = next;
+            }
+            Some(_) => break,
+        }
     }
-    Ok(GuestClaim { id: id.to_owned() })
+    Err(Refusal::new(
+        "transaction",
+        "id",
+        "guest-operation-in-flight",
+        "Wait for the current Xenia operation for this guest to finish, then repeat.",
+    ))
 }
 
 impl GuestClaim {
@@ -461,9 +491,12 @@ impl GuestClaim {
 
 impl Drop for GuestClaim {
     fn drop(&mut self) {
-        let mut operations = guest_operations().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (lock, wake) = guest_operations();
+        let mut operations = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         operations.staged.remove(&self.id);
         operations.active.remove(&self.id);
+        drop(operations);
+        wake.notify_all();
     }
 }
 
@@ -508,7 +541,7 @@ pub fn admit(before: &House, proposed: &Value, row: &Value) -> Result<Value> {
     let id = proposed["id"]
         .as_str()
         .ok_or_else(|| observation("transaction", "entry.id", "entry-id-absent"))?;
-    let claim = claim_guest(id)?;
+    let claim = claim_guest(id, GuestOpKind::Admit)?;
     let register_path = config::path(REGISTER);
     let (previous, register_was_present, entry, entry_changed, row_changed) = {
         let _xenia = xenia_lock()?;
@@ -698,7 +731,7 @@ pub fn admit(before: &House, proposed: &Value, row: &Value) -> Result<Value> {
 }
 
 pub fn observe(id: &str, field: &str, snapshot: &Value) -> Result<Value> {
-    let _claim = claim_guest(id)?;
+    let _claim = claim_guest(id, GuestOpKind::Observe)?;
     let _xenia = xenia_lock()?;
     let _lock =
         config::transaction_lock().map_err(|e| observation("transaction", "config.lock", e))?;
@@ -744,7 +777,7 @@ pub fn observe(id: &str, field: &str, snapshot: &Value) -> Result<Value> {
 
 pub fn remove(id: &str) -> Result<Value> {
     seat::field(XENIA, "id", &json!(id), "C", "id")?;
-    let _claim = claim_guest(id)?;
+    let _claim = claim_guest(id, GuestOpKind::Remove)?;
     let (entry, expected_row, uses_launcher) = {
         let _xenia = xenia_lock()?;
         let _lock =
