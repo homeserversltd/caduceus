@@ -45,7 +45,7 @@ pub use connection::ConnectionInfo;
 pub use staff_socket::{cleanup_staff_socket, prepare_staff_socket, serve_staff_connection, SocketIdentity};
 pub(crate) use connection::extensions_are_local;
 pub(crate) use declared_routes::roster_allows;
-pub(crate) use exousia::{administrative_admits, attendance_origin, document_attendance_admits, vault_attendance_admits};
+pub(crate) use exousia::{administrative_admits, attendance_origin, document_attendance_admits, vault_attendance_admits, VerifiedActor};
 pub(crate) use redaction::{strip_administrative_flags, ADMINISTRATIVE_PIN_REDACTED};
 
 pub mod keyman;

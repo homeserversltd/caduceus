@@ -335,7 +335,7 @@ fn generic_path_matches(pattern: &str, path: &str) -> bool {
     }
 }
 
-pub(super) fn record_admission_refusal(method: &str, path: &str, signal: &str, started: Instant) {
+pub(super) fn record_admission_refusal(method: &str, path: &str, signal: &str, started: Instant, actor: &str) {
     let Some(declaration) = declared_http_route(method, path) else { return; };
     if generic_http_declaration(&declaration) && declaration.get("ledger_deed").is_none() {
         // A generic request without a declared deed leaves none before any act.
@@ -351,7 +351,7 @@ pub(super) fn record_admission_refusal(method: &str, path: &str, signal: &str, s
         "ok": false,
         "message": "administrative deed refused",
         "attributes_redacted": {
-            "who": "owner", "verb": deed["verb"], "target": deed["target"],
+            "who": actor, "verb": deed["verb"], "target": deed["target"],
             "outcome": "refused", "signal": signal,
             "duration_ms": started.elapsed().as_millis().min(u64::MAX as u128) as u64,
         }

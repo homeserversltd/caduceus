@@ -78,8 +78,27 @@ fn inline_administrative_pin(body: &Value) -> Option<&str> {
     body.pointer("/flags/exousia/pin").and_then(Value::as_str)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct VerifiedActor(pub(crate) &'static str);
+
 const INTERNAL_ADMIN_GATE_HEADER: &str = "x-caduceus-internal-administrative-gate";
 const ADMINISTRATIVE_REQUEST_BODY_MAX_BYTES: usize = 2 * 1024 * 1024;
+const THYRSUS_ASSISTANT_DELEGATED_ROUTES: [&str; 2] = [
+    "/api/v1/thyrsus/new-tab",
+    "/api/v1/thyrsus/propose",
+];
+
+fn hermes_unix_uid() -> Option<u32> {
+    crate::shared::os::passwd_ids_by_name(c"hermes")
+        .ok()
+        .flatten()
+        .map(|(uid, _)| uid)
+}
+
+fn is_thyrsus_assistant_delegated(method: &str, path: &str) -> bool {
+    method == "POST" && THYRSUS_ASSISTANT_DELEGATED_ROUTES.contains(&path)
+}
+
 pub(crate) fn administrative_admits(
     headers: &HeaderMap,
     body: &Value,
@@ -97,6 +116,7 @@ pub(crate) fn administrative_admits(
 
 pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: middleware::Next) -> Response {
     request.headers_mut().remove(INTERNAL_ADMIN_GATE_HEADER);
+    request.extensions_mut().remove::<VerifiedActor>();
     let method = request.method().as_str().to_owned();
     let path = request.uri().path().to_owned();
     let administrative = administrative_routes_match(&method, &path);
@@ -159,7 +179,32 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
         return next.run(request).await;
     }
 
-    if matches!(request_connection(&request), Some(ConnectionInfo::Unix { uid: 0, .. })) {
+    let peer_info = request_connection(&request);
+    if matches!(peer_info, Some(ConnectionInfo::Unix { uid: 0, .. })) {
+        request.headers_mut().insert(
+            INTERNAL_ADMIN_GATE_HEADER,
+            axum::http::HeaderValue::from_static("1"),
+        );
+        return next.run(request).await;
+    }
+
+    let is_hermes_unix = match peer_info {
+        Some(ConnectionInfo::Unix { uid, .. }) if uid != 0 => {
+            match super::blocking_task("administrative route gate", move || {
+                hermes_unix_uid().is_some_and(|hermes_uid| uid == hermes_uid)
+            })
+            .await
+            {
+                Ok(matched) => matched,
+                Err(_) => false,
+            }
+        }
+        _ => false,
+    };
+    let actor = if is_hermes_unix { "hermes" } else { "owner" };
+    request.extensions_mut().insert(VerifiedActor(actor));
+
+    if is_hermes_unix && is_thyrsus_assistant_delegated(&method, &path) {
         request.headers_mut().insert(
             INTERNAL_ADMIN_GATE_HEADER,
             axum::http::HeaderValue::from_static("1"),
@@ -169,13 +214,13 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
 
     let started = Instant::now();
     let is_local = is_local_connection(&request);
-    let peer = request_connection(&request).map(ConnectionInfo::pin_peer_key);
+    let peer = peer_info.map(ConnectionInfo::pin_peer_key);
     let (mut parts, body) = request.into_parts();
     let bytes = match to_bytes(body, ADMINISTRATIVE_REQUEST_BODY_MAX_BYTES).await {
         Ok(bytes) => bytes,
         Err(_) => {
             record_admission_refusal(&method, &path,
-                "caduceus-administrative-request-too-large", started);
+                "caduceus-administrative-request-too-large", started, actor);
             return (
                 StatusCode::PAYLOAD_TOO_LARGE,
                 Json(ApiErrorBody {
@@ -199,7 +244,7 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
         Err(error) => return error.into_response(),
     };
     if let Err(signal) = admitted {
-        record_admission_refusal(&method, &path, signal.wire_message(), started);
+        record_admission_refusal(&method, &path, signal.wire_message(), started, actor);
         return if signal.status_code() == StatusCode::TOO_MANY_REQUESTS {
             super::api_error_from("administrative route gate", signal)
         } else {
@@ -225,7 +270,7 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
                 Ok(bytes) => bytes,
                 Err(_) => {
                     record_admission_refusal(&method, &path,
-                        "caduceus-administrative-request-invalid", started);
+                        "caduceus-administrative-request-invalid", started, actor);
                     return api_error_signal(
                         "administrative route gate",
                         "caduceus-administrative-request-invalid",
@@ -238,7 +283,7 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
         }
     } else if pin_carried {
         record_admission_refusal(&method, &path,
-            "caduceus-administrative-request-invalid", started);
+            "caduceus-administrative-request-invalid", started, actor);
         return api_error_signal(
             "administrative route gate",
             "caduceus-administrative-request-invalid",

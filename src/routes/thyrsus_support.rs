@@ -299,19 +299,23 @@ async fn invoke(verb: Verb, payload: Map<String, Value>, secret: Secret) -> Resu
     Ok(value)
 }
 
-fn reflect(verb: Verb, value: &Value, started: Instant) {
+fn reflect(verb: Verb, actor: &str, value: &Value, started: Instant) {
     let ok = value.get("ok").and_then(Value::as_bool) != Some(false);
     let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
         "organ": "thyrsus", "kind": "deed", "level": if ok { "info" } else { "error" },
         "ok": ok, "message": "Thyrsus staff crossing",
-        "attributes_redacted": {"who": "owner", "verb": verb.name(), "target": "thyrsus",
+        "attributes_redacted": {"who": actor, "verb": verb.name(), "target": "thyrsus",
             "outcome": if ok { "complete" } else { "refused" },
             "duration_ms": started.elapsed().as_millis().min(u64::MAX as u128) as u64,
             "signal": value.get("firstMissingSignal").and_then(Value::as_str).unwrap_or("none")}
     }));
 }
 
-pub(crate) async fn handle(verb: Verb, body: Result<Json<Value>, JsonRejection>) -> Response {
+pub(crate) async fn handle_with_actor(
+    verb: Verb,
+    actor: &'static str,
+    body: Result<Json<Value>, JsonRejection>,
+) -> Response {
     let started = Instant::now();
     let invocation = match body {
         Ok(Json(body)) => match request(verb, body) {
@@ -328,7 +332,7 @@ pub(crate) async fn handle(verb: Verb, body: Result<Json<Value>, JsonRejection>)
     let value = invocation.unwrap_or_else(|signal| {
         let value = refusal(verb, signal);
         if verb.writes() {
-            reflect(verb, &value, started);
+            reflect(verb, actor, &value, started);
         }
         value
     });
@@ -345,4 +349,8 @@ pub(crate) async fn handle(verb: Verb, body: Result<Json<Value>, JsonRejection>)
         StatusCode::OK
     };
     (status, Json(value)).into_response()
+}
+
+pub(crate) async fn handle(verb: Verb, body: Result<Json<Value>, JsonRejection>) -> Response {
+    handle_with_actor(verb, "owner", body).await
 }

@@ -126,6 +126,7 @@ fn execution_class(declaration: &Value) -> ExecutionClass {
 struct DeedGuard {
     declaration: Arc<Value>,
     request_id: String,
+    actor: &'static str,
     started: Instant,
     attempted: bool,
     recorded: bool,
@@ -144,6 +145,7 @@ impl DeedGuard {
         record_deed(
             &self.declaration,
             &self.request_id,
+            self.actor,
             self.started.elapsed(),
             outcome,
             signal,
@@ -273,8 +275,9 @@ async fn handle_request(
     let (parts, body) = request.into_parts();
     let method = &parts.method;
     let request_id = request_id(&parts.headers);
+    let actor = parts.extensions.get::<crate::gate::VerifiedActor>().map(|a| a.0).unwrap_or("owner");
     let mut deed = DeedGuard {
-        declaration: Arc::clone(&declaration), request_id: request_id.clone(), started,
+        declaration: Arc::clone(&declaration), request_id: request_id.clone(), actor, started,
         attempted: false, recorded: false,
     };
 
@@ -446,7 +449,7 @@ pub(crate) fn execute_local_drive_eject(
         let declaration = Arc::new(declaration.clone());
         let deed = DeedGuard {
             declaration: Arc::clone(&declaration), request_id: request_id(&caller.headers),
-            started: Instant::now(), attempted: false, recorded: false,
+            actor: "owner", started: Instant::now(), attempted: false, recorded: false,
         };
         // Ruyi already verified its target PIN. The gate never receives that PIN
         // or synthesizes a Unix peer, attendance header, or credential carrier.
@@ -1169,6 +1172,7 @@ fn deed_missing_field(witness: Option<&Value>) -> Option<&str> {
 pub(crate) fn record_deed(
     declaration: &Value,
     request_id: &str,
+    actor: &str,
     elapsed: Duration,
     outcome: &str,
     signal: &str,
@@ -1209,7 +1213,7 @@ pub(crate) fn record_deed(
         "message": "generic HTTP deed",
         "correlation_id": request_id,
         "attributes_redacted": {
-            "who": "owner",
+            "who": actor,
             "verb": "http",
             "target": namespace,
             "routine_id": namespace,
