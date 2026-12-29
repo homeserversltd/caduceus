@@ -58,10 +58,12 @@ use sampling::{
 
 pub(crate) use store::{db_path, existing_db, open_db, open_db_at};
 pub(crate) use power::{
-    gpu_power_calibration_override_read, gpu_power_calibration_override_reset,
-    gpu_power_calibration_override_set, power_calibration_override_read,
-    power_calibration_override_reset, power_calibration_override_set,
-    tab_visibility_lkg_clear, tab_visibility_lkg_read, tab_visibility_lkg_set,
+    compose_gpu_power_calibration, compose_power_calibration, declared_gpu_power_source,
+    gpu_power_calibration_override_reset, gpu_power_calibration_override_set,
+    gpu_power_calibration_snapshot, power_calibration_override_reset, power_calibration_override_set,
+    power_calibration_snapshot, processor_power_calibration_default, tab_visibility_lkg_clear,
+    tab_visibility_lkg_read, tab_visibility_lkg_set, GpuPowerCalibrationSnapshot,
+    PowerCalibrationSnapshot, POWER_CALIBRATION_MAX, POWER_CALIBRATION_MIN,
 };
 pub(crate) use updates::run_update_check;
 pub use ruyi::{ruyi_delete, ruyi_list, ruyi_put, ruyi_row, ruyi_snapshot, ruyi_upsert, RuyiSnapshot};

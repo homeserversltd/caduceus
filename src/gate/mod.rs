@@ -18,7 +18,10 @@ use serde::Serialize;
 use serde_json::Value;
 use std::{
     env,
+    future::Future,
     path::PathBuf,
+    pin::Pin,
+    sync::OnceLock,
     time::{Duration, Instant},
 };
 use tokio::{
@@ -284,6 +287,30 @@ async fn doors_route() -> Result<Response, (StatusCode, Json<ApiErrorBody>)> {
         Err(_) => Err(api_error_signal("doors read", "caduceus-carapace-desync")),
     }
 }
+
+type PrimitiveFuture<'a> = Pin<Box<dyn Future<Output = Result<Value, CaduceusError>> + Send + 'a>>;
+type PrimitiveExecute = for<'a> fn(&'a str, &'a Value) -> PrimitiveFuture<'a>;
+
+struct PrimitiveRuntime {
+    has_command: fn(&str) -> bool,
+    execute: PrimitiveExecute,
+}
+
+static PRIMITIVE_RUNTIME: OnceLock<PrimitiveRuntime> = OnceLock::new();
+const PRIMITIVE_UNAVAILABLE: &str = "caduceus-serve-rust-primitive-unavailable";
+
+/// Install the native dispatcher from the crate composition root before serving.
+pub(crate) fn install_primitives(has_command: fn(&str) -> bool, execute: PrimitiveExecute) {
+    PRIMITIVE_RUNTIME.get_or_init(|| PrimitiveRuntime { has_command, execute });
+}
+
+async fn execute_primitive(name: &str, envelope: &Value) -> Result<Value, CaduceusError> {
+    let runtime = PRIMITIVE_RUNTIME
+        .get()
+        .ok_or_else(|| CaduceusError::unavailable(PRIMITIVE_UNAVAILABLE))?;
+    (runtime.execute)(name, envelope).await
+}
+
 fn audit_native_commands() -> Result<(), CaduceusError> {
     for namespace in crate::routes::SELECTED_UNIVERSAL_DOORS {
         let source = crate::routes::selected_declaration(namespace)
@@ -298,8 +325,11 @@ fn audit_native_commands() -> Result<(), CaduceusError> {
             if let Some(steps) = declaration.get(group).and_then(serde_json::Value::as_array) {
                 for step in steps {
                     if let Some(name) = step.get("rust").and_then(serde_json::Value::as_str) {
-                        if !crate::shared::primitives::has_command(name) {
-                            return Err(CaduceusError::unavailable("caduceus-serve-rust-primitive-unavailable").with_wire_message(format!("{namespace}: native command unavailable: {name}")));
+                        if !PRIMITIVE_RUNTIME
+                            .get()
+                            .is_some_and(|runtime| (runtime.has_command)(name))
+                        {
+                            return Err(CaduceusError::unavailable(PRIMITIVE_UNAVAILABLE).with_wire_message(format!("{namespace}: native command unavailable: {name}")));
                         }
                     }
                 }

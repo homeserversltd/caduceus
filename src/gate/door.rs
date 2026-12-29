@@ -618,7 +618,7 @@ async fn execute_inline_pure_memory(
     };
 
     deed.attempted = true;
-    let receipt = match crate::shared::primitives::execute(primitive, &envelope).await {
+    let receipt = match crate::gate::execute_primitive(primitive, &envelope).await {
         Ok(receipt) => receipt,
         Err(error) => {
             let failure = DoorFailure::dispatch(error);

@@ -136,8 +136,8 @@ fn power_averages(
 }
 
 fn project_power(value: &mut Value, hardware: Option<&Value>, ts: i64, at: Instant) -> PowerWatts {
-    let (calibration, _) = crate::shared::primitives::power_calibration_snapshot();
-    let gpu_calibration = crate::shared::primitives::gpu_power_calibration_snapshot(hardware);
+    let (calibration, _) = crate::stats::power_calibration_snapshot();
+    let gpu_calibration = crate::stats::gpu_power_calibration_snapshot(hardware);
     let cpu_power_watts = value.pointer("/power/watts").and_then(Value::as_f64)
         .filter(|watts| watts.is_finite() && *watts >= 0.0);
     let mut gpu_devices = Vec::new();

@@ -2,6 +2,131 @@ use super::now;
 use super::store::{existing_db, open_db, stats_store_error, stats_unavailable};
 use crate::error::CaduceusError;
 use rusqlite::{params, OptionalExtension};
+use serde_json::Value;
+
+pub(crate) const POWER_CALIBRATION_MIN: f64 = 0.1;
+pub(crate) const POWER_CALIBRATION_MAX: f64 = 10.0;
+
+mod power_calibration_table {
+    include!(concat!(env!("OUT_DIR"), "/power_calibration_table.rs"));
+}
+
+pub(crate) fn processor_power_calibration_default() -> (&'static str, f64, bool) {
+    use std::sync::OnceLock;
+
+    use power_calibration_table::{CPU_POWER_DEFAULT, CPU_POWER_FACTORS};
+    static PROCESSOR: OnceLock<String> = OnceLock::new();
+    let processor = PROCESSOR.get_or_init(|| {
+        std::fs::read_to_string("/proc/cpuinfo")
+            .ok()
+            .and_then(|data| {
+                data.lines().find_map(|line| {
+                    let (key, value) = line.split_once(':')?;
+                    (key.trim() == "model name").then(|| value.trim().to_owned())
+                })
+            })
+            .unwrap_or_default()
+    });
+    let factor = calibration_factor(CPU_POWER_FACTORS, processor);
+    (processor, factor.unwrap_or(CPU_POWER_DEFAULT), factor.is_some())
+}
+
+fn calibration_factor(entries: &[(&str, f64)], name: &str) -> Option<f64> {
+    entries.iter().find_map(|&(key, factor)| (key == name).then_some(factor))
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct PowerCalibrationSnapshot {
+    pub(crate) factor: f64,
+    pub(crate) default: f64,
+    pub(crate) processor: &'static str,
+    pub(crate) known: bool,
+    pub(crate) overridden: bool,
+    minimum: f64,
+    maximum: f64,
+}
+
+pub(crate) fn compose_power_calibration(override_factor: Option<f64>) -> PowerCalibrationSnapshot {
+    let (processor, default, known) = super::processor_power_calibration_default();
+    let override_factor = override_factor.filter(|factor| {
+        factor.is_finite() && (POWER_CALIBRATION_MIN..=POWER_CALIBRATION_MAX).contains(factor)
+    });
+    PowerCalibrationSnapshot {
+        factor: override_factor.unwrap_or(default),
+        default,
+        processor,
+        known,
+        overridden: override_factor.is_some(),
+        minimum: POWER_CALIBRATION_MIN,
+        maximum: POWER_CALIBRATION_MAX,
+    }
+}
+
+pub(crate) fn declared_gpu_power_source(spec: &Value) -> Option<&str> {
+    // Explicit machine Revs return before the maker fallback's appliance gate.
+    // Keep those Revs' other metrics, but enforce the same policy for power.
+    if !power_calibration_table::GPU_POWER_ENABLED {
+        return None;
+    }
+    spec.get("power_source")?.as_str()
+}
+
+fn gpu_power_calibration_default(hardware: Option<&Value>) -> (&str, f64, bool, bool) {
+    use power_calibration_table::{GPU_POWER_DEFAULT, GPU_POWER_FACTORS};
+    let rev = hardware.and_then(|hardware| hardware["rev"].as_str()).unwrap_or_default();
+    let active = hardware
+        .and_then(|hardware| hardware["gpus"].as_array())
+        .is_some_and(|gpus| gpus.iter().any(|gpu| declared_gpu_power_source(gpu).is_some()));
+    let factor = calibration_factor(GPU_POWER_FACTORS, rev).or_else(|| {
+        let (_, cards) = rev.split_once('.')?;
+        calibration_factor(GPU_POWER_FACTORS, cards)
+    });
+    (rev, factor.unwrap_or(GPU_POWER_DEFAULT), factor.is_some(), active)
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct GpuPowerCalibrationSnapshot<'a> {
+    pub(crate) factor: f64,
+    pub(crate) default: f64,
+    pub(crate) rev: &'a str,
+    pub(crate) known: bool,
+    pub(crate) overridden: bool,
+    minimum: f64,
+    maximum: f64,
+    active: bool,
+}
+
+pub(crate) fn compose_gpu_power_calibration(
+    hardware: Option<&Value>,
+    override_factor: Option<f64>,
+) -> GpuPowerCalibrationSnapshot<'_> {
+    let (rev, default, known, active) = gpu_power_calibration_default(hardware);
+    let override_factor = override_factor.filter(|factor| {
+        factor.is_finite() && (POWER_CALIBRATION_MIN..=POWER_CALIBRATION_MAX).contains(factor)
+    });
+    GpuPowerCalibrationSnapshot {
+        factor: override_factor.unwrap_or(default),
+        default,
+        rev,
+        known,
+        overridden: override_factor.is_some(),
+        minimum: POWER_CALIBRATION_MIN,
+        maximum: POWER_CALIBRATION_MAX,
+        active,
+    }
+}
+
+pub(crate) fn gpu_power_calibration_snapshot(hardware: Option<&Value>) -> GpuPowerCalibrationSnapshot<'_> {
+    let factor = gpu_power_calibration_override_read().ok().flatten();
+    compose_gpu_power_calibration(hardware, factor)
+}
+
+pub(crate) fn power_calibration_snapshot() -> (PowerCalibrationSnapshot, bool) {
+    match power_calibration_override_read() {
+        Ok(factor) => (compose_power_calibration(factor), true),
+        Err(_) => (compose_power_calibration(None), false),
+    }
+}
 
 pub(crate) fn tab_visibility_lkg_read(tab_id: &str) -> Result<Option<Vec<String>>, CaduceusError> {
     // A query must not initialize the store or run its startup migrations.

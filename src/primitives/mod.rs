@@ -22,27 +22,28 @@ mod execute_stats_pid2;
 
 use self::registry::Domain;
 
-pub(crate) use self::power_calibration::{
-    declared_gpu_power_source,
-    gpu_power_calibration_snapshot,
-    power_calibration_snapshot,
-    processor_power_calibration_default,
-    GpuPowerCalibrationSnapshot,
-    PowerCalibrationSnapshot,
-};
-
 // Names are concrete leaf operations, never generic router façades.
 include!(concat!(env!("OUT_DIR"), "/rust_primitives.rs"));
 
-pub fn contains(name: &str) -> bool {
-    RUST_PRIMITIVES.contains(&name)
+pub(crate) fn install() {
+    crate::gate::install_primitives(has_command, |name, envelope| {
+        Box::pin(execute(name, envelope))
+    });
 }
 
-pub(crate) fn has_command(name: &str) -> bool {
-    registry::command(name).is_some()
+fn has_command(name: &str) -> bool {
+    let registered = registry::command(name).is_some();
+    debug_assert!(
+        !registered || RUST_PRIMITIVES.contains(&name),
+        "native command {name} is missing from the declared primitive inventory"
+    );
+    registered
 }
 
-pub async fn execute(name: &str, envelope: &serde_json::Value) -> Result<serde_json::Value, CaduceusError> {
+async fn execute(
+    name: &str,
+    envelope: &serde_json::Value,
+) -> Result<serde_json::Value, CaduceusError> {
     let Some(command) = registry::command(name) else {
         return Err(CaduceusError::unavailable("caduceus-serve-rust-primitive-unavailable"));
     };

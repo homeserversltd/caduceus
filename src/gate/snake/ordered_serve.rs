@@ -98,7 +98,7 @@ pub(crate) async fn execute_ordered_serve_observed(
                 Some(timeout) => {
                     let context = crate::shared::load_trace::current();
                     let caller = crate::gate::door::current_caller().unwrap_or_default();
-                    let execute = crate::shared::primitives::execute(&primitive, base_envelope);
+                    let execute = crate::gate::execute_primitive(&primitive, base_envelope);
                     let scoped = crate::gate::door::scope_caller(
                         caller,
                         crate::shared::load_trace::scope_context(context, execute),
@@ -107,7 +107,7 @@ pub(crate) async fn execute_ordered_serve_observed(
                         .await
                         .map_err(|_| CaduceusError::unavailable("caduceus-rust-primitive-timeout"))??
                 }
-                None => crate::shared::primitives::execute(&primitive, base_envelope).await?,
+                None => crate::gate::execute_primitive(&primitive, base_envelope).await?,
             };
             let stamp = rust_step_stamp(base_envelope, &primitive, &payload)?;
             (primitive, stamp, payload, None)

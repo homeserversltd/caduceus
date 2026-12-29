@@ -524,7 +524,7 @@ async fn native_chord_run_steps(
             }).await.map_err(|error| CaduceusError::unavailable("caduceus-blocking-task-join-failed").caused_by(error))
                 .and_then(|result| result.map_err(|message| CaduceusError::unavailable("caduceus-pid2-chord-stage-failed").with_wire_message(message)))
         } else if let Some(primitive) = step.rust.as_deref() {
-            match tokio::time::timeout(stage_timeout, crate::shared::primitives::execute(primitive, &stage_envelope)).await {
+            match tokio::time::timeout(stage_timeout, crate::gate::execute_primitive(primitive, &stage_envelope)).await {
                 Ok(Ok(receipt)) => Ok(json!({"ok":receipt.get("ok").and_then(Value::as_bool)==Some(true), "receiptPayload":receipt})),
                 Ok(Err(signal)) => Err(signal),
                 Err(_) => Err(CaduceusError::unavailable("caduceus-rust-primitive-timeout")),

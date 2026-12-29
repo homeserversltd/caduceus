@@ -135,7 +135,7 @@ pub(super) fn collect(cache: &mut HardwareCache, hardware: Option<&Value>) -> (V
         let (Some(id), Some(vendor), Some(source)) = (spec.get("id").and_then(Value::as_str), spec.get("vendor").and_then(Value::as_str), spec.get("source").and_then(Value::as_str)) else { continue };
         let mut row = serde_json::Map::new();
         row.insert("id".into(), json!(id)); row.insert("vendor".into(), json!(vendor));
-        let power_source = crate::shared::primitives::declared_gpu_power_source(spec);
+        let power_source = crate::stats::declared_gpu_power_source(spec);
         if let Some(source) = power_source {
             row.insert("powerSource".into(), json!(source));
         }
