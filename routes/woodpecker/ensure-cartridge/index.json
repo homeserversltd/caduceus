@@ -1,0 +1,16 @@
+{
+  "namespace": "woodpecker/ensure-cartridge",
+  "admittance": "open",
+  "flags": {},
+  "http_method": "POST",
+  "administrative": true,
+  "mutation_allowed": true,
+  "profiles": ["homeserver"],
+  "needs": ["woodpecker"],
+  "commands": ["woodpecker ensure-cartridge"],
+  "serve": [
+    {"snake": "woodpecker/ensure-cartridge", "verb": ["woodpecker", "ensure-cartridge"], "stdin": "envelope"}
+  ],
+  "receipt": "caduceus.staff.receipt.v1",
+  "ledger_deed": {"organ": "woodpecker", "verb": "ensure-cartridge", "target": "woodpecker"}
+}

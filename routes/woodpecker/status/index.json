@@ -1,0 +1,18 @@
+{
+  "namespace": "woodpecker/status",
+  "admittance": "open",
+  "flags": {},
+  "http_method": "GET",
+  "administrative": false,
+  "mutation_allowed": false,
+  "profiles": ["homeserver", "homesi"],
+  "needs": ["woodpecker"],
+  "body": "none",
+  "raw_query_fields": {"id": "string"},
+  "raw_query_invalid_signal": "woodpecker-arguments-invalid",
+  "commands": ["woodpecker status"],
+  "serve": [
+    {"snake": "woodpecker/status", "verb": ["woodpecker", "status"], "stdin": "envelope"}
+  ],
+  "receipt": "caduceus.staff.receipt.v1"
+}

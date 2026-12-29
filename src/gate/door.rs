@@ -313,10 +313,20 @@ async fn handle_request(
             Some(Arc::new(Mutex::new(Some(body)))),
         )
     } else {
-        let incoming = match read_payload(parts.headers, body, &declaration).await {
+        let mut incoming = match read_payload(parts.headers, body, &declaration).await {
             Ok(incoming) => incoming,
             Err(failure) => return finish_failure(namespace, method, &command, "payload", failure),
         };
+        // Bodyless reads may declare query fields as their envelope payload.
+        if expected_method == "GET"
+            && declaration.get("body").and_then(Value::as_str) == Some("none")
+            && declaration.get("raw_query_fields").is_some()
+        {
+            incoming.payload = match raw_query_payload(parts.uri.query().unwrap_or_default(), &declaration) {
+                Ok(payload) => payload,
+                Err(failure) => return finish_failure(namespace, method, &command, "payload", failure),
+            };
+        }
         (incoming, None)
     };
     let IncomingRequestBody {

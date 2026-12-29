@@ -509,6 +509,9 @@
     "update/service/toggle",
     "update/sources-reseed",
     "update/status",
+    "woodpecker/api-token",
+    "woodpecker/ensure-cartridge",
+    "woodpecker/status",
     "xenia/:id/observe",
     "xenia/:id/run",
     "xenia/admit",
@@ -793,6 +796,9 @@
     "vault auto-unlock",
     "vault unlock",
     "vpn status",
+    "woodpecker api-token",
+    "woodpecker ensure-cartridge",
+    "woodpecker status",
     "xenia mutate",
     "xenia status",
     "xenos test-tab"
@@ -817,6 +823,7 @@
     "transmission",
     "unbound",
     "vpn",
+    "woodpecker",
     "xfs"
   ],
   "face_controls": [

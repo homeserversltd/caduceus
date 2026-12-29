@@ -72,6 +72,7 @@
     "linker",
     "transmission",
     "tailscale",
+    "woodpecker",
     "portals",
     "backups",
     "pid2-unit"

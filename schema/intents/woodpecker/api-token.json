@@ -1,0 +1,32 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "woodpecker/api-token",
+  "payload": {
+    "fields": {
+      "token": {"type": "string", "secret": true, "minLength": 1, "maxLength": 2048, "meaning": "Woodpecker API token on stdin only. The staff stores it in HomeServer Keyman and never returns it."}
+    },
+    "required": ["token"]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "mutationPerformed": {"type": "boolean", "meaning": "Whether the stored credential was replaced, even if recording the deed later failed."},
+    "final": {"type": "object", "meaning": "Contains ok, signal and mutationPerformed, without credential data."},
+    "timestamp": {"type": "string", "meaning": "UTC ISO timestamp added by the receipt emitter."},
+    "host": {"type": "string", "meaning": "Local hostname added by the receipt emitter."},
+    "firstMissingSignal": {
+      "type": "string",
+      "meaning": "Profile, intake, vault operation or deed outcome.",
+      "enum": [
+        "none",
+        "woodpecker-profile-unsupported",
+        "woodpecker-request-too-large",
+        "woodpecker-request-invalid",
+        "woodpecker-token-invalid",
+        "woodpecker-vault-locked",
+        "woodpecker-operation-failed",
+        "woodpecker-ledger-unavailable"
+      ]
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "woodpecker/status",
+  "payload": {
+    "fields": {
+      "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$", "minLength": 2, "maxLength": 40, "meaning": "Cartridge slug; selects only the corresponding household cartridge repository. Supply it as the id query parameter over HTTP."}
+    },
+    "required": ["id"]
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "cartridge_id": {"type": ["string", "null"], "meaning": "Cartridge slug when known."},
+    "repository": {"type": ["string", "null"], "meaning": "Household Forgejo repository in owner/name form."},
+    "source": {"type": ["string", "null"], "enum": ["woodpecker", "forgejo", null], "meaning": "Status provider when known. HomeSI reads only Forgejo."},
+    "activation": {"type": "string", "enum": ["active", "inactive", "unknown"], "meaning": "Woodpecker activation state. Forgejo fallback cannot determine activation and reports unknown."},
+    "head_sha": {"type": ["string", "null"], "meaning": "Commit SHA associated with the reported status, when known."},
+    "latest_pipeline": {"type": ["object", "null"], "meaning": "Most recent Woodpecker pipeline summary, or null when unavailable."},
+    "recent_pipelines": {"type": "array", "items": {"type": "object"}, "maxItems": 5, "meaning": "Up to five recent Woodpecker pipeline summaries; empty on Forgejo fallback."},
+    "commit_status": {"type": ["object", "null"], "meaning": "Forgejo commit status summary when available."},
+    "degraded": {"type": "boolean", "meaning": "Whether the result lacks full Woodpecker status, including when it uses the Forgejo fallback."},
+    "reason": {"type": ["string", "null"], "meaning": "Reason for degraded or unavailable status, when known."},
+    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "The status read performs no mutation."},
+    "final": {"type": "object", "meaning": "Contains ok, signal and mutationPerformed."},
+    "timestamp": {"type": "string", "meaning": "UTC ISO timestamp added by the receipt emitter."},
+    "host": {"type": "string", "meaning": "Local hostname added by the receipt emitter."},
+    "firstMissingSignal": {"type": "string", "meaning": "Named input or observation outcome; none on success."}
+  }
+}

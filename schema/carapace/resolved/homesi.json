@@ -395,7 +395,8 @@
     "update/sources-reseed",
     "update/status",
     "woodpecker/agent",
-    "woodpecker/agent-token"
+    "woodpecker/agent-token",
+    "woodpecker/status"
   ],
   "commands": [
     "access pin mode",
@@ -599,7 +600,8 @@
     "update status",
     "vault auto-unlock",
     "vault unlock",
-    "vpn status"
+    "vpn status",
+    "woodpecker status"
   ],
   "sclerites": [
     "all",

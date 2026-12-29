@@ -148,6 +148,14 @@
       "type": "integer",
       "meaning": "Git exit status when a push fails and the status is known."
     },
+    "ci_activated": {
+      "type": ["boolean", "null"],
+      "meaning": "Whether HomeServer confirmed automatic Woodpecker setup; null or absent when not evaluated."
+    },
+    "ci_reason": {
+      "type": ["string", "null"],
+      "meaning": "Reason automatic Woodpecker setup did not complete, when known."
+    },
     "firstMissingSignal": {
       "type": "string",
       "meaning": "Native input, configuration or operation signal. The stop can also name an unknown required field of a different loaded envelope seat.",
@@ -169,6 +177,7 @@
         "thyrsus-forge-refused",
         "new-tab-repo-exists",
         "new-tab-clone-failed",
+        "new-tab-seed-unavailable",
         "new-tab-seed-invalid",
         "thyrsus-git-failed"
       ],
