@@ -28,7 +28,7 @@ fn profile_admits() -> Result<(), ApiError> {
 }
 
 fn seat() -> Result<&'static Value, ApiError> {
-    crate::routes::leaf_schema::declaration(SCHEMA).ok_or_else(|| {
+    crate::protocol::schema::declaration(SCHEMA).ok_or_else(|| {
         crate::gate::service_unavailable(COMMAND, "caduceus-schema-desync")
     })
 }
@@ -242,7 +242,7 @@ fn invalid_request(started: Instant, field: &str) -> ApiError {
 
 fn checked_response(document: &Value, seat: &Value, changed: Option<bool>) -> Result<Value, ApiError> {
     let output = response(document, seat, changed)?;
-    if !crate::routes::leaf_schema::accepts(SCHEMA, &output) {
+    if !crate::protocol::schema::accepts(SCHEMA, &output) {
         return Err(crate::gate::service_unavailable(
             COMMAND,
             "caduceus-schema-desync",

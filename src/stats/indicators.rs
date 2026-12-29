@@ -626,7 +626,7 @@ impl VpnObservation {
 
 #[cfg(leaf_transmission_status)]
 fn read_vpn() -> VpnObservation {
-    if crate::routes::profile_routes::ACTIVE_PROFILE != "homeserver" {
+    if crate::protocol::profile_routes::ACTIVE_PROFILE != "homeserver" {
         return VpnObservation::unavailable("caduceus-stats-vpn-profile-not-homeserver");
     }
 
@@ -1679,10 +1679,7 @@ enum PortalDraft {
     },
 }
 
-#[cfg(not(leaf_portals))]
-mod portals_registry;
-#[cfg(leaf_portals)]
-use crate::routes::leaf_portals as portals_registry;
+use crate::shared::portals_registry;
 
 fn collect_services() -> ServicesObservation {
     let shown = match crate::shared::config::show_json() {

@@ -85,7 +85,7 @@ async fn attach_route(
                 crate::stats::disk_census::request_refresh();
                 crate::stats::nas_drives::request_refresh();
             }
-            if !crate::routes::leaf_schema::bound(&receipt, "storage/nas/attach") {
+            if !crate::protocol::schema::bound(&receipt, "storage/nas/attach") {
                 return desync(receipt);
             }
             let status = crate::gate::mutation_status(&receipt);

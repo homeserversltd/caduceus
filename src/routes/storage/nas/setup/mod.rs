@@ -153,7 +153,7 @@ async fn setup_route(
                 crate::stats::disk_census::request_refresh();
                 crate::stats::nas_drives::request_refresh();
             }
-            if crate::routes::leaf_schema::accepts("caduceus.chord.receipt.v1", &receipt)
+            if crate::protocol::schema::accepts("caduceus.chord.receipt.v1", &receipt)
                 && receipt.get("routine_id").and_then(Value::as_str) == Some("storage/nas/setup")
             {
                 let face = project_chord(&receipt, &projection_request);
@@ -181,7 +181,7 @@ async fn setup_route(
                 if let Some(object) = receipt.as_object_mut() {
                     object.entry("face").or_insert(face);
                 }
-            } else if !crate::routes::leaf_schema::bound(&receipt, "storage/nas/setup") {
+            } else if !crate::protocol::schema::bound(&receipt, "storage/nas/setup") {
                 return desync(receipt);
             }
             let status = crate::gate::mutation_status(&receipt);

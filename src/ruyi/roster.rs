@@ -17,7 +17,7 @@ use super::peers::{
 use super::perspectives::{load_snapshot, validated_perspective};
 use super::trust::derive;
 use super::{error, Failure};
-use crate::routes::leaf_schema::row_schema;
+use crate::protocol::schema::row_schema;
 
 const TEXT_MAX: usize = 64;
 
@@ -278,7 +278,7 @@ pub(super) fn valid_row(row: &RuyiRow, path_mac: &str) -> bool {
         && row.caduceus_port.map_or(true, |port| port != 0)
         && valid_hostname(&row.profile)
         && row.gui_face.as_deref().map_or(true, |face| {
-            crate::routes::profile_routes::RUYI_GUI_FACES.contains(&face)
+            crate::protocol::profile_routes::RUYI_GUI_FACES.contains(&face)
         })
         && valid_hex(&row.caduceus_sha, 40)
         && valid_hex(&row.env_sha, 64)
@@ -319,7 +319,7 @@ pub(crate) fn current_identity() -> crate::shared::seat_identity::SeatIdentity {
 }
 
 pub(crate) async fn put_row(path_mac: String, mut value: Value) -> Result<RuyiRow, Failure> {
-    if !crate::routes::leaf_schema::accepts_form(row_schema(), "row", &value) {
+    if !crate::protocol::schema::accepts_form(row_schema(), "row", &value) {
         return Err(error(StatusCode::BAD_REQUEST, "caduceus-ruyi-row-invalid"));
     }
     if value.get("mac").and_then(Value::as_str) != Some(path_mac.as_str()) {

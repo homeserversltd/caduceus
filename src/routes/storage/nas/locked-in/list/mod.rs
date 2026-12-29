@@ -78,7 +78,7 @@ pub(crate) fn adopt(role: &str) -> Result<(), String> {
     let crossed = crate::gate::snake::crossing_path_with_timeout(STOP, &json!({"device": device, "role": role}), Duration::from_secs(60))?;
     if crossed["ok"] != true { return Err("nas-lock-in-prefire-failed".into()); }
     let receipt = crossed.get("receiptPayload").ok_or("nas-lock-in-prefire-failed")?;
-    if receipt["ok"] != true || !crate::routes::leaf_schema::bound(receipt, STOP) { return Err("nas-lock-in-prefire-failed".into()); }
+    if receipt["ok"] != true || !crate::protocol::schema::bound(receipt, STOP) { return Err("nas-lock-in-prefire-failed".into()); }
     let Some(uuid) = receipt.get("partUuid").and_then(Value::as_str).filter(|v| !v.is_empty()) else { return Ok(()); };
     let size = receipt.get("sizeBytes").and_then(Value::as_i64).filter(|n| *n > 0).ok_or("nas-lock-in-prefire-failed")?;
     let drive = LockedInDrive { part_uuid: uuid.to_owned(), role: role.to_owned(), holder: "this".into(), size_bytes: size, locked_in_at: chrono::Utc::now().to_rfc3339() };

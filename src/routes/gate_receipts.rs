@@ -193,7 +193,7 @@ fn resolve_manifest_entry(noun: &str, verb: &str) -> Value {
 }
 
 pub fn crossings_json() -> Result<Value, CaduceusError> {
-    let manifest = crate::routes::leaf_schema::declaration("caduceus.agathodaimon.crossings.v1")
+    let manifest = crate::protocol::schema::declaration("caduceus.agathodaimon.crossings.v1")
         .and_then(|value| value.get("entries"))
         .and_then(Value::as_array)
         .cloned()
@@ -415,7 +415,7 @@ fn staff_actuator_receipt(actuator_id: &str, band: &str, metadata: Value) -> Res
         .filter(Value::is_object)
         .ok_or_else(|| gate_error("caduceus-staff-invalid-receipt".to_string()))?;
     if bind_forgejo {
-        if !crate::routes::leaf_schema::bound(&receipt, &crossed_stop) {
+        if !crate::protocol::schema::bound(&receipt, &crossed_stop) {
             if receipt.get("doorSignal").is_none() {
                 receipt["doorSignal"] = json!("caduceus-schema-desync");
             }
@@ -423,7 +423,7 @@ fn staff_actuator_receipt(actuator_id: &str, band: &str, metadata: Value) -> Res
         }
     }
     if actuator_id == "disk-doors"
-        && !crate::routes::leaf_schema::bound(&receipt, &crossed_stop)
+        && !crate::protocol::schema::bound(&receipt, &crossed_stop)
     {
         if receipt.get("doorSignal").is_none() {
             receipt["doorSignal"] = json!("caduceus-staff-invalid-receipt");
@@ -435,7 +435,7 @@ fn staff_actuator_receipt(actuator_id: &str, band: &str, metadata: Value) -> Res
             "storage/backup/backblaze/bucket-items/add" | "storage/backup/backblaze/bucket-items/remove" => {},
             _ => return Err(gate_error("operation-invalid")),
         };
-        if !crate::routes::leaf_schema::bound(&receipt, &crossed_stop) {
+        if !crate::protocol::schema::bound(&receipt, &crossed_stop) {
             if receipt.get("doorSignal").is_none() {
                 receipt["doorSignal"] = json!("caduceus-schema-desync");
             }
@@ -509,7 +509,7 @@ fn staff_band_receipt(band: &str, metadata: Value) -> Value {
     let Some(mut receipt) = caduceus.get("stepReceipt").cloned() else {
         return native_staff_band_receipt(band, "caduceus-snake-staff-receipt-missing");
     };
-    let signal = if !crate::routes::leaf_schema::bound(&receipt, band) {
+    let signal = if !crate::protocol::schema::bound(&receipt, band) {
         Some("caduceus-schema-desync")
     } else if walked.get("ok").and_then(Value::as_bool) != Some(true)
         && receipt.get("ok").and_then(Value::as_bool) != Some(false)

@@ -267,7 +267,7 @@ async fn health_route() -> Json<LivenessBody> {
     })
 }
 pub(crate) fn doors_readback() -> serde_json::Value {
-    serde_json::json!({"schema":"caduceus.doors.readback.v1","ok":true,"profile":crate::routes::profile_routes::ACTIVE_PROFILE,"routes":crate::routes::SELECTED_DISCOVERY})
+    serde_json::json!({"schema":"caduceus.doors.readback.v1","ok":true,"profile":crate::protocol::profile_routes::ACTIVE_PROFILE,"routes":crate::routes::SELECTED_DISCOVERY})
 }
 
 async fn doors_route() -> Result<Response, (StatusCode, Json<ApiErrorBody>)> {
@@ -290,7 +290,11 @@ fn audit_native_commands() -> Result<(), CaduceusError> {
             .ok_or_else(|| CaduceusError::unavailable("caduceus-schema-desync").with_wire_message(format!("{namespace}: declaration missing")))?;
         let declaration: serde_json::Value = serde_json::from_str(source)
             .map_err(|error| CaduceusError::unavailable("caduceus-schema-desync").with_wire_message(format!("{namespace}: declaration invalid: {error}")))?;
-        for group in ["serve", "rescue", "finally"] {
+        for group in door::ARPEGGIO_PARTS {
+            // The ring is an object, not a flat group of steps.
+            if group == door::ARPEGGIO_OUROBOROS {
+                continue;
+            }
             if let Some(steps) = declaration.get(group).and_then(serde_json::Value::as_array) {
                 for step in steps {
                     if let Some(name) = step.get("rust").and_then(serde_json::Value::as_str) {
@@ -447,7 +451,7 @@ fn rebuild_shares_at_start() -> Value {
         Err(error) => (refusal(error.wire_message()), false),
     };
 
-    let bound = crate::routes::leaf_schema::bound(&receipt, STOP);
+    let bound = crate::protocol::schema::bound(&receipt, STOP);
     if let Some(object) = receipt.as_object_mut() {
         if !bound {
             object
@@ -468,7 +472,7 @@ pub async fn run_async() -> i32 {
         eprintln!("caduceus-native-audit-failed: {error}");
         return 1;
     }
-    match crate::routes::leaf_schema::initialize() {
+    match crate::protocol::schema::initialize() {
         Ok(census) => eprintln!("caduceus-seats: {census}"),
         Err(error) => { eprintln!("{error}"); return 1; }
     }

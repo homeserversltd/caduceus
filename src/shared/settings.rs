@@ -536,7 +536,7 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
     };
     let stop_ok = receipt.get("ok").and_then(Value::as_bool) == Some(true);
     let binding_failed = receipt.get("schema").and_then(Value::as_str) == Some("caduceus.staff.receipt.v1")
-        && !crate::routes::leaf_schema::bound(&receipt, &path);
+        && !crate::protocol::schema::bound(&receipt, &path);
     let receipt_path_valid = receipt.get("receiptPath").and_then(Value::as_str)
         .and_then(|path| paths::receipt_relative(path).map(|relative| (path, relative)))
         .is_some_and(|(path, relative)| path.ends_with("/run.json")

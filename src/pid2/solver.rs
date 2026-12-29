@@ -48,7 +48,7 @@ fn write_line_changed(
         .lock()
         .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
     let wake_schedule = if state == "Done" {
-        super::schedule_domain::awaits_done(&db, routine, name)
+        super::schedule::awaits_done(&db, routine, name)
     } else {
         Ok(false)
     };
@@ -90,7 +90,7 @@ pub(super) fn deed(verb: &str, target: &str, outcome: &str, signal: Option<&str>
 
 fn unit_entry(unit: &str) -> Result<&'static Value, Pid2Error> {
     let seat =
-        crate::routes::leaf_schema::declaration(super::SCHEMA).ok_or_else(|| Pid2Error::runtime("pid2-schema-seat-missing"))?;
+        crate::protocol::schema::declaration(super::SCHEMA).ok_or_else(|| Pid2Error::runtime("pid2-schema-seat-missing"))?;
     if let Some(entry) = seat
         .get("unit_enum")
         .and_then(Value::as_array)
@@ -2129,7 +2129,7 @@ pub fn owner_answer(routine: &str, name: &str, answer: &str) -> Result<Value, Pi
 }
 
 /// The swap must not advance merely because Stop intent was queued.
-pub fn quiesce_held(routine: &str, deadline: std::time::Instant) -> Result<(), Pid2Error> {
+fn quiesce_held_typed(routine: &str, deadline: std::time::Instant) -> Result<(), Pid2Error> {
     let _walk = super::walk_lock()?;
     let _guard = super::ACTION_LOCK
         .lock()
@@ -2737,4 +2737,9 @@ pub(super) fn reconcile(
         }
     }
     Ok(())
+}
+
+// Preserve the legacy String-error API at the module boundary.
+pub fn quiesce_held(routine: &str, deadline: std::time::Instant) -> Result<(), String> {
+    quiesce_held_typed(routine, deadline).map_err(String::from)
 }

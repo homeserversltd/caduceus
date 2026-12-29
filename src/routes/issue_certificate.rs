@@ -341,7 +341,7 @@ fn bundle_metadata(platform: &str) -> Result<(String, &'static str), CaduceusErr
 pub fn bundle_download_json(platform: &str) -> Result<BundleDownload, CaduceusError> {
     let (expected_filename, expected_mime) = bundle_metadata(platform)?;
     let value = invoke_stop_json("bundle-read", json!({"platform":platform}), 60).map_err(stop_signal)?;
-    let bound = crate::routes::leaf_schema::bound(&value, "network/cert/house-ca/bundle-read");
+    let bound = crate::protocol::schema::bound(&value, "network/cert/house-ca/bundle-read");
     let receipt: BundleReadReceipt = serde_json::from_value(value)
         .map_err(|_| cert_error("caduceus-cert-bundle-read-invalid-receipt".to_string()))?;
     if !bound
@@ -672,7 +672,7 @@ pub(crate) fn portal_admit_cli_receipt(
         object.len() == 2 && object.contains_key("ok") && object.contains_key("firstMissingSignal")) {
         return result;
     }
-    let bound = crate::routes::leaf_schema::bound(receipt, "network/cert/house-ca/portal-admit");
+    let bound = crate::protocol::schema::bound(receipt, "network/cert/house-ca/portal-admit");
     if bound {
         result
     } else {

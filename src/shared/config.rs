@@ -56,10 +56,10 @@ pub fn read_public_file(relative: &str) -> Result<String, CaduceusError> {
 fn compiled_carapace() -> Result<&'static Value, CaduceusError> {
     static CARAPACE: std::sync::OnceLock<Result<Value, CaduceusError>> = std::sync::OnceLock::new();
     CARAPACE.get_or_init(|| {
-        let value: Value = serde_json::from_str(crate::routes::profile_routes::CARAPACE_JSON)
+        let value: Value = serde_json::from_str(crate::protocol::profile_routes::CARAPACE_JSON)
             .map_err(|error| CaduceusError::internal("caduceus-carapace-desync").caused_by(error))?;
         if value["schema"].as_str() != Some("caduceus.carapace.v1")
-            || value["profile"].as_str() != Some(crate::routes::profile_routes::ACTIVE_PROFILE)
+            || value["profile"].as_str() != Some(crate::protocol::profile_routes::ACTIVE_PROFILE)
         {
             return Err(CaduceusError::internal("caduceus-carapace-desync"));
         }
@@ -73,7 +73,7 @@ pub(crate) fn carapace() -> &'static Value {
 }
 
 pub(crate) fn compiled_fire_seal() -> Value {
-    crate::routes::profile_routes::WUKONG_FIRE_SEAL_JSON
+    crate::protocol::profile_routes::WUKONG_FIRE_SEAL_JSON
         // Invalid or absent evidence never grants a verified release identity.
         .and_then(|json| serde_json::from_str(json).ok())
         .unwrap_or(Value::Null)
@@ -748,7 +748,7 @@ fn mutate_with_rollback(
     };
     #[cfg(leaf_portals)]
     if !restoring {
-        crate::routes::leaf_portals::guard_native_portals(&before, &document)?;
+        super::portals_registry::guard_native_portals(&before, &document)?;
     }
     if document == before {
         return Ok(json!({

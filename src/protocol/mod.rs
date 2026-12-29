@@ -1,12 +1,21 @@
 use serde_json::{json, Map, Value};
 use std::time::Duration;
 
+pub mod profile_routes { include!(concat!(env!("OUT_DIR"), "/profile_routes.rs")); }
+pub(crate) mod schema;
+
+pub(crate) const ARPEGGIO_SERVE: &str = "serve";
+pub(crate) const ARPEGGIO_RESCUE: &str = "rescue";
+pub(crate) const ARPEGGIO_OUROBOROS: &str = "ouroboros";
+pub(crate) const ARPEGGIO_FINALLY: &str = "finally";
+pub(crate) const ARPEGGIO_PARTS: [&str; 4] = [ARPEGGIO_SERVE, ARPEGGIO_RESCUE, ARPEGGIO_OUROBOROS, ARPEGGIO_FINALLY];
+
 include!(concat!(env!("OUT_DIR"), "/protocol_seat.rs"));
 
 pub const SCHEMA_ID: &str = "caduceus.staff.v1";
 
 pub fn seat() -> Result<Value, String> {
-    crate::routes::leaf_schema::declaration(SCHEMA_ID)
+    schema::declaration(SCHEMA_ID)
         .cloned()
         .ok_or_else(|| "protocol-seat-absent".to_owned())
 }
@@ -29,7 +38,7 @@ pub fn benchmark_enabled(envelope: &Value) -> bool {
 }
 
 pub fn benchmark_receive_locus() -> Result<String, String> {
-    let seat = crate::routes::leaf_schema::declaration(SCHEMA_ID)
+    let seat = schema::declaration(SCHEMA_ID)
         .ok_or_else(|| format!("protocol-seat-absent:{SCHEMA_ID}"))?;
     seat.pointer("/flags/families")
         .and_then(Value::as_object)
@@ -123,7 +132,7 @@ impl Envelope {
         let object = raw
             .as_object()
             .ok_or_else(|| "protocol-envelope-not-object".to_string())?;
-        let declaration = crate::routes::leaf_schema::declaration(SCHEMA_ID);
+        let declaration = schema::declaration(SCHEMA_ID);
         let schema = required_string(object, "schema")?;
         if schema != SCHEMA_ID {
             return Err("protocol-schema-mismatch".into());

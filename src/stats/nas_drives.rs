@@ -150,7 +150,7 @@ fn collect() -> Result<Vec<NasDriveStat>, String> {
     if answer.get("ok").and_then(Value::as_bool) != Some(true)
         || receipt.get("ok").and_then(Value::as_bool) != Some(true)
         || receipt.get("stale").and_then(Value::as_bool) == Some(true)
-        || !crate::routes::leaf_schema::bound(receipt, "storage/nas/drives") {
+        || !crate::protocol::schema::bound(receipt, "storage/nas/drives") {
         return Err(UNAVAILABLE.into());
     }
     let mut drives: Vec<NasDriveStat> = serde_json::from_value(receipt.get("drives").cloned().ok_or(UNAVAILABLE)?).map_err(|e| e.to_string())?;

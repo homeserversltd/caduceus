@@ -43,7 +43,7 @@ async fn route(Json(payload): Json<Value>) -> Result<(StatusCode, Json<Value>), 
       .map_err(|signal| native_refusal(StatusCode::SERVICE_UNAVAILABLE, signal.wire_message(), Value::Null, true))?;
     let mut receipt = walked.get("receiptPayload").cloned().filter(Value::is_object)
         .ok_or_else(|| native_refusal(StatusCode::SERVICE_UNAVAILABLE, "caduceus-staff-invalid-receipt", Value::Null, true))?;
-    if !crate::routes::leaf_schema::bound(&receipt, NAMESPACE) {
+    if !crate::protocol::schema::bound(&receipt, NAMESPACE) {
         if let Some(object) = receipt.as_object_mut() {
             object.entry("doorSignal").or_insert_with(|| json!("caduceus-schema-desync"));
             object.entry("crossedStop").or_insert_with(|| json!(NAMESPACE));

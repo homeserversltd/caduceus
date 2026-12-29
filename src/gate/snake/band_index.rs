@@ -188,7 +188,7 @@ pub(super) fn profile_allows(v: &Value, p: &str) -> bool {
         .unwrap_or(true)
 }
 pub(super) fn active_profile() -> &'static str {
-    crate::routes::profile_routes::ACTIVE_PROFILE
+    crate::protocol::profile_routes::ACTIVE_PROFILE
 }
 pub fn list() -> Result<Value, CaduceusError> {
     let p = active_profile();

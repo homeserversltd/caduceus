@@ -73,7 +73,7 @@ pub(crate) async fn command_payload(verb: String, payload: Value, request: Value
             "disable" => crate::pid2::disable_typed(target),
             "hold" => crate::pid2::hold_typed(target),
             "release" => crate::pid2::release_typed(target),
-            "answer" => crate::pid2::solver_domain::owner_answer(payload.get("routine_id").and_then(Value::as_str).unwrap_or(""), payload.get("line").and_then(Value::as_str).unwrap_or(""), payload.get("value").and_then(Value::as_str).unwrap_or("")),
+            "answer" => crate::pid2::solver::owner_answer(payload.get("routine_id").and_then(Value::as_str).unwrap_or(""), payload.get("line").and_then(Value::as_str).unwrap_or(""), payload.get("value").and_then(Value::as_str).unwrap_or("")),
             "start" | "stop" | "restart" => crate::pid2::request_unit(&verb, target),
             _ => Err(Pid2Error::hold("pid2-action-unknown")),
         }
@@ -103,14 +103,14 @@ pub(crate) fn unit_control_with_timeout(payload: &Value, timeout: std::time::Dur
 }
 
 pub(crate) async fn schedule_list_read(noun: &str, verb: &str, route: &str) -> Response {
-    respond(work(crate::pid2::schedule_domain::list).await,None,"schedule-list",noun,verb,route,None)
+    respond(work(crate::pid2::schedule::list).await,None,"schedule-list",noun,verb,route,None)
 }
 pub(crate) async fn schedule_status_read(id: String, noun: &str, verb: &str, route: &str) -> Response {
-    respond(work(move || crate::pid2::schedule_domain::status(&id)).await,None,"schedule-status",noun,verb,route,None)
+    respond(work(move || crate::pid2::schedule::status_typed(&id)).await,None,"schedule-status",noun,verb,route,None)
 }
 pub(crate) async fn schedule_actuator_payload(metadata: Value, noun: &str, verb: &str, route: &str) -> Response {
     let pre_act = !matches!(metadata.get("action").and_then(Value::as_str), Some("sync-now"|"sync-job-status"|"sync-schedule"|"sync-schedule-update"));
-    work(move || crate::pid2::schedule_domain::face(&metadata)).await.map(Json).map_err(|signal|refusal(String::from(signal),noun,verb,route,if pre_act {Some(false)} else {None}))
+    work(move || crate::pid2::schedule::face(&metadata)).await.map(Json).map_err(|signal|refusal(String::from(signal),noun,verb,route,if pre_act {Some(false)} else {None}))
 }
 pub(crate) async fn schedule_command_payload(verb: String, payload: Value, request: Value, noun: &str, stop_verb: &str, route: &str) -> Response {
     if verb == "register" {
@@ -118,16 +118,16 @@ pub(crate) async fn schedule_command_payload(verb: String, payload: Value, reque
             Ok(bytes) => bytes,
             Err(error) => return respond(Err(Pid2Error::hold(format!("pid2-invalid-json: {error}"))),Some(request),"schedule-register",noun,stop_verb,route,Some(false)),
         };
-        return respond(work(move || crate::pid2::schedule_domain::register(&bytes)).await,Some(request),"schedule-register",noun,stop_verb,route,None);
+        return respond(work(move || crate::pid2::schedule::register_typed(&bytes)).await,Some(request),"schedule-register",noun,stop_verb,route,None);
     }
     let transition=format!("schedule-{verb}");
     let result=work(move || {
         let id=payload.get("schedule_id").and_then(Value::as_str).unwrap_or("");
         match verb.as_str() {
-            "enable"=>crate::pid2::schedule_domain::set_enabled(id,true,false),
-            "disable"=>crate::pid2::schedule_domain::set_enabled(id,false,false),
-            "update"=>crate::pid2::schedule_domain::update(id,&payload),
-            "run"=>crate::pid2::schedule_domain::queue(id,"owner",None),
+            "enable"=>crate::pid2::schedule::set_enabled(id,true,false),
+            "disable"=>crate::pid2::schedule::set_enabled(id,false,false),
+            "update"=>crate::pid2::schedule::update(id,&payload),
+            "run"=>crate::pid2::schedule::queue_typed(id,"owner",None),
             _=>Err(Pid2Error::hold("pid2-schedule-action-unknown")),
         }
     }).await;

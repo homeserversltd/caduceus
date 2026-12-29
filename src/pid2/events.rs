@@ -94,7 +94,7 @@ impl Wake {
                 } else if pending.over_limit(&key) {
                     pending.full = true;
                     pending.keys.clear();
-                    super::solver_domain::deed("dirty-overflow", "pid2", "full-walk", None);
+                    super::solver::deed("dirty-overflow", "pid2", "full-walk", None);
                 } else {
                     pending.keys.insert(key);
                 }
@@ -116,7 +116,7 @@ impl Wake {
                 } else if pending.over_limit(&key) {
                     pending.full = true;
                     pending.keys.clear();
-                    super::solver_domain::deed("dirty-overflow", "pid2", "full-walk", None);
+                    super::solver::deed("dirty-overflow", "pid2", "full-walk", None);
                 } else {
                     pending.keys.insert(key);
                 }
@@ -142,7 +142,7 @@ impl Wake {
                 if pending.over_limit(&key) {
                     pending.full = true;
                     pending.keys.clear();
-                    super::solver_domain::deed("dirty-overflow", "pid2", "full-walk", None);
+                    super::solver::deed("dirty-overflow", "pid2", "full-walk", None);
                 } else {
                     pending.keys.insert(key);
                 }
@@ -268,7 +268,7 @@ fn unit_sets() -> &'static RwLock<UnitSets> {
 }
 fn enum_units() -> HashMap<String, HashSet<String>> {
     let mut sets = HashMap::<String, HashSet<String>>::new();
-    if let Some(units) = crate::routes::leaf_schema::declaration(super::SCHEMA)
+    if let Some(units) = crate::protocol::schema::declaration(super::SCHEMA)
         .and_then(|seat| seat.get("unit_enum"))
         .and_then(Value::as_array)
     {
@@ -1583,7 +1583,7 @@ fn persist_wake(key: &DirtyKey) -> Result<(), Pid2Error> {
     tx.commit().map_err(Pid2Error::from)?;
     drop(db);
     if overflow {
-        super::solver_domain::deed("dirty-overflow", "pid2", "full-walk", None);
+        super::solver::deed("dirty-overflow", "pid2", "full-walk", None);
     }
     Ok(())
 }
@@ -1738,7 +1738,7 @@ async fn watch_fd(
                                 let after = if action == "remove" {
                                     DeviceState::Absent
                                 } else {
-                                    super::solver_domain::event_device_facts(&subsystem, &device)
+                                    super::solver::event_device_facts(&subsystem, &device)
                                 };
                                 if action == "remove" {
                                     history.remove(&identity);
@@ -1816,7 +1816,7 @@ async fn watch_mounts(tx: Wake, mounts: Arc<RwLock<Option<HashSet<PathBuf>>>>) {
                 .await
                 .map_err(Pid2Error::from)?;
             let next = mount_snapshot(fd.get_ref())?;
-            let watched = super::solver_domain::watched_mounts()?;
+            let watched = super::solver::watched_mounts()?;
             let changed = {
                 let mut cache = mounts
                     .write()
@@ -1903,7 +1903,7 @@ fn route_deadlines(
     Ok(next.map(|second| Duration::from_secs(second.max(0) as u64).saturating_sub(current)))
 }
 pub async fn run() {
-    if let Err(error) = super::schedule_domain::wake_interrupted() {
+    if let Err(error) = super::schedule::wake_interrupted() {
         eprintln!("pid2-schedule-interrupted-wake: {error}");
     }
     if let Err(error) = refresh_units() {
@@ -2023,7 +2023,7 @@ pub async fn run() {
             if keys.is_empty() {
                 continue;
             }
-            match tokio::task::spawn_blocking(move || super::solver_domain::reconcile(&senses, keys)).await
+            match tokio::task::spawn_blocking(move || super::solver::reconcile(&senses, keys)).await
             {
                 Ok(Ok(())) => {
                     if let Err(error) = acknowledge_wakes(&durable) {
@@ -2052,7 +2052,7 @@ pub async fn run() {
     const WAITING_FIRE_LOOK: Duration = Duration::from_secs(60);
     let mut waiting_look = None;
     'events: loop {
-        let mut delay = match super::schedule_domain::clock(catchup) {
+        let mut delay = match super::schedule::clock(catchup) {
             Ok(delay) => delay,
             Err(error) => {
                 eprintln!("pid2-schedule-clock: {error}");
@@ -2067,21 +2067,21 @@ pub async fn run() {
         catchup = false;
         // Ordinary wakes re-read the queue immediately, but do not slide the
         // backstop. Only expiry or an empty waiting set changes its cadence.
-        match super::schedule_domain::recheck_waiting() {
+        match super::schedule::recheck_waiting() {
             Ok(true) => {
                 waiting_look.get_or_insert_with(|| tokio::time::Instant::now() + WAITING_FIRE_LOOK);
             }
             Ok(false) => waiting_look = None,
             Err(error) => eprintln!("pid2-schedule-waiting: {error}"),
         }
-        match super::schedule_domain::queued() {
+        match super::schedule::queued() {
             Ok(ids) => {
                 for id in ids {
                     let Ok(permit) = fire_slots.clone().try_acquire_owned() else {
                         break;
                     };
                     tokio::task::spawn_blocking(move || {
-                        let result = super::schedule_domain::execute(&id);
+                        let result = super::schedule::execute(&id);
                         drop(permit);
                         match result {
                             Ok(true) => {
@@ -2121,7 +2121,7 @@ pub async fn run() {
                         // A look only asks for a walk. Keep all of its lines
                         // in one key, without turning a full dirty set into
                         // an `All` retry or sending another loop wake.
-                        match super::schedule_domain::waiting_lines() {
+                        match super::schedule::waiting_lines() {
                             Ok(keys) if !keys.is_empty()=>{
                                 let lines=keys.into_iter().filter_map(|key| match key {
                                     DirtyKey::Line(routine,line)=>Some((routine,line)),

@@ -1,4 +1,4 @@
-use crate::routes::leaf_schema;
+use crate::protocol::schema;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 use std::{process::Stdio, time::Duration};
@@ -135,7 +135,7 @@ fn checked_reply(bytes: &[u8], value: &Secret, exited_ok: bool) -> Result<(Statu
         return Err(REPLY_INVALID);
     }
     let receipt: Value = serde_json::from_slice(bytes).map_err(|_| REPLY_INVALID)?;
-    if !leaf_schema::bound(&receipt, STOP) {
+    if !schema::bound(&receipt, STOP) {
         return Err(REPLY_INVALID);
     }
     let ok = receipt["ok"].as_bool().ok_or(REPLY_INVALID)?;

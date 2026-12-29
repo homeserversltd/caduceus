@@ -359,11 +359,11 @@ fn perspective_observations() -> Option<(Option<String>, Option<Value>, Option<S
         return None;
     }
     let perspective: Value = serde_json::from_slice(&bytes).ok()?;
-    if !crate::routes::leaf_schema::accepts(PERSPECTIVE_SCHEMA_ID, &perspective) {
+    if !crate::protocol::schema::accepts(PERSPECTIVE_SCHEMA_ID, &perspective) {
         return None;
     }
     let self_row = perspective.get("self")?;
-    if !crate::routes::leaf_schema::accepts_form("caduceus.ruyi.v1", "row", self_row) {
+    if !crate::protocol::schema::accepts_form("caduceus.ruyi.v1", "row", self_row) {
         return None;
     }
     let stamp_sha = optional_hex(self_row, "stamp_sha", 64)?;
@@ -405,7 +405,7 @@ pub(crate) async fn seal_for_peer(
         "observed_at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         "signal": signal,
     });
-    if !crate::routes::leaf_schema::accepts(DOCS_SCHEMA_ID, &value) {
+    if !crate::protocol::schema::accepts(DOCS_SCHEMA_ID, &value) {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(crate::gate::ApiErrorBody {

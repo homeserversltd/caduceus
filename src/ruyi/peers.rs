@@ -16,7 +16,7 @@ use tokio::{
 use super::roster::{server_now, valid_hostname, RuyiLastUpdate, RuyiRow};
 use super::stream::RUYI_STREAM_SEND_TIMEOUT;
 use super::{gateway, Failure};
-use crate::routes::leaf_schema::{self, row_schema};
+use crate::protocol::schema::{self, row_schema};
 
 const MAX_PROJECTION_BYTES: u64 = 1024 * 1024;
 
@@ -240,8 +240,8 @@ pub(crate) fn valid_peer_beam(response: &[u8]) -> bool {
     let Ok(value) = serde_json::from_slice::<Value>(&response[body_start + 4..]) else {
         return false;
     };
-    (leaf_schema::accepts("caduceus.beam.v1", &value)
-        || leaf_schema::bound_http_reply(&value, PEER_BEAM_PATH))
+    (schema::accepts("caduceus.beam.v1", &value)
+        || schema::bound_http_reply(&value, PEER_BEAM_PATH))
         && value.get("ok").and_then(Value::as_bool) == Some(true)
         && value.get("service").and_then(Value::as_str) == Some("caduceus")
 }
@@ -274,7 +274,7 @@ pub(super) async fn probe_peer(
         .ok()?;
     let roster = response_json_200(&seat_response)?;
     if (roster.get("schema").and_then(Value::as_str) != Some(row_schema())
-        && !leaf_schema::bound_http_reply(&roster, seat_target))
+        && !schema::bound_http_reply(&roster, seat_target))
         || roster.get("ok").and_then(Value::as_bool) != Some(true)
         || roster.get("service").and_then(Value::as_str) != Some("caduceus")
     {
@@ -316,7 +316,7 @@ fn local_stats() -> (Option<Value>, Option<String>) {
         .ok()
         .and_then(|sample| serde_json::from_str::<Value>(&sample).ok())
         .filter(|value| {
-            crate::routes::leaf_schema::accepts("caduceus.appliance.stats.sample.v1", value)
+            crate::protocol::schema::accepts("caduceus.appliance.stats.sample.v1", value)
         }) {
         Some(Value::Object(mut fields)) => {
             crate::shared::load_trace::stamp_receipt_fields(
@@ -435,7 +435,7 @@ async fn gateway_read_payload(
 ) -> Option<Value> {
     let mut reply = gateway::get_json(seat, path, budget).await?;
     if (reply["schema"] != "caduceus.network.read.v1"
-        && !leaf_schema::bound_http_reply(&reply, path))
+        && !schema::bound_http_reply(&reply, path))
         || reply["ok"] != true
         || reply["payload"]["ok"] != true
     {
@@ -453,7 +453,7 @@ async fn gateway_kea_rows(
 ) -> Option<Vec<KeaRow>> {
     let mut reply = gateway::post_json(seat, path, budget).await?;
     if (reply["schema"] != "caduceus.network.read.v1"
-        && !leaf_schema::bound_http_reply(&reply, path))
+        && !schema::bound_http_reply(&reply, path))
         || reply["ok"] != true
         || reply["payload"]["ok"] != true
     {
@@ -599,8 +599,8 @@ pub(super) async fn probe_candidate(
                     .and_then(Result::ok)
                     .and_then(|bytes| response_json_200(&bytes))
                     .filter(|roster| {
-                        (leaf_schema::accepts_form(row_schema(), "roster", roster)
-                            || leaf_schema::bound_http_reply(roster, path))
+                        (schema::accepts_form(row_schema(), "roster", roster)
+                            || schema::bound_http_reply(roster, path))
                             && roster.get("ok").and_then(Value::as_bool) == Some(true)
                             && roster.get("service").and_then(Value::as_str) == Some("caduceus")
                     })

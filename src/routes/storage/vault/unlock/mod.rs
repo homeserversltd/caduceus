@@ -217,7 +217,7 @@ fn read_policy(cfg: &VaultConfig) -> Result<Value, CaduceusError> {
     let payload = json!({"mapper": &cfg.mapper});
     let receipt = crate::gate::snake::crossing_path_receipt("storage/vault/policy/read", &payload)
         .map_err(|_| vault_error("vault-policy-missing".to_string()))?;
-    if !crate::routes::leaf_schema::bound(&receipt, "storage/vault/policy/read")
+    if !crate::protocol::schema::bound(&receipt, "storage/vault/policy/read")
         || receipt.get("op").and_then(Value::as_str) != Some("read")
         || !crate::gate::receipt_succeeded(&receipt)
     {
@@ -547,7 +547,7 @@ pub fn auto_decrypt_json(enabled: bool, passphrase: Option<&str>) -> Value {
             receipt.get("ok").and_then(Value::as_bool) == Some(true)
                 && receipt.get("matched").and_then(Value::as_bool) == Some(true)
                 && receipt.get("doorSignal").is_none()
-                && crate::routes::leaf_schema::bound(&receipt, "storage/vault/skeleton/verify")
+                && crate::protocol::schema::bound(&receipt, "storage/vault/skeleton/verify")
         });
         if !verified {
             return no_stop(
@@ -607,7 +607,7 @@ pub fn auto_decrypt_json(enabled: bool, passphrase: Option<&str>) -> Value {
                 );
             }
         };
-    let bound = crate::routes::leaf_schema::bound(&receipt, "storage/vault/policy/write");
+    let bound = crate::protocol::schema::bound(&receipt, "storage/vault/policy/write");
     let matches_write = receipt.get("op").and_then(Value::as_str) == Some("write")
         && receipt.get("unlock").and_then(Value::as_str) == Some(unlock);
     let verdict = if receipt.get("ok").and_then(Value::as_bool) != Some(true) {

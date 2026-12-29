@@ -5,7 +5,7 @@ use std::{collections::HashMap, sync::OnceLock, time::Instant};
 
 pub(crate) fn roster_allows(method: &str, path: &str) -> Result<bool, CaduceusError> {
     let name = crate::shared::config::resolved_profile().map_err(|message| CaduceusError::unavailable("caduceus-public-profile-invalid").with_wire_message(message))?;
-    let routes = crate::routes::profile_routes::routes_for(&name)
+    let routes = crate::protocol::profile_routes::routes_for(&name)
         .ok_or_else(|| CaduceusError::unavailable("caduceus-public-profile-invalid"))?;
     let key = format!("{method} {path}");
     Ok(routes.iter().any(|route| {
@@ -390,9 +390,9 @@ pub(super) fn intent_seat_administrative(method: &str, path: &str) -> Option<boo
                 let snakes: Vec<_> = declaration["serve"].as_array().into_iter().flatten()
                     .filter_map(|step| step.get("snake").and_then(Value::as_str)).collect();
                 if snakes.len() > 1 || FUSED.contains(name) { None } else {
-                    let seat = crate::routes::leaf_schema::intent_exousia(name)
+                    let seat = crate::protocol::schema::intent_exousia(name)
                         .map(|value| (*name, value))
-                        .or_else(|| snakes.first().and_then(|seat| crate::routes::leaf_schema::intent_exousia(seat).map(|value| (*seat, value))));
+                        .or_else(|| snakes.first().and_then(|seat| crate::protocol::schema::intent_exousia(seat).map(|value| (*seat, value))));
                     seat.and_then(|(seat, exousia)| (!FUSED.contains(&seat))
                         .then_some(exousia || declaration["administrative"].as_bool() == Some(true)))
                 }

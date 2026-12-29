@@ -4,7 +4,6 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
-#[path = "schedule/conductor.rs"]
 mod conductor;
 
 use super::Pid2Error;
@@ -19,7 +18,7 @@ pub(crate) enum ApplianceUpdateRequest {
     Coalesced,
 }
 
-pub(crate) fn request_appliance_update() -> Result<ApplianceUpdateRequest, Pid2Error> {
+fn request_appliance_update_typed() -> Result<ApplianceUpdateRequest, Pid2Error> {
     use crate::shared::harmonia::{live_harmonia_engine_pid, EngineLockObservation};
     if matches!(
         live_harmonia_engine_pid().map_err(Pid2Error::runtime)?,
@@ -288,7 +287,7 @@ pub(super) fn wake_interrupted() -> Result<(), Pid2Error> {
     Ok(())
 }
 
-pub fn status(id: &str) -> Result<Value, Pid2Error> {
+pub(crate) fn status_typed(id: &str) -> Result<Value, Pid2Error> {
     let Some(db) = super::read_db()? else {
         return Ok(json!({"schedule":null,"next_fire":null,"last_fire":null,"baseline":null}));
     };
@@ -372,12 +371,12 @@ pub fn list() -> Result<Value, Pid2Error> {
     drop(db);
     let rows = ids
         .iter()
-        .map(|id| status(id))
+        .map(|id| status_typed(id))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(json!({"schedules":rows}))
 }
 
-pub fn register(raw: &[u8]) -> Result<Value, Pid2Error> {
+pub(crate) fn register_typed(raw: &[u8]) -> Result<Value, Pid2Error> {
     let mut envelope: Value =
         serde_json::from_slice(raw).map_err(|e| Pid2Error::hold(format!("pid2-schedule-json-invalid: {e}")))?;
     clear_pause(&mut envelope);
@@ -480,9 +479,9 @@ pub fn register(raw: &[u8]) -> Result<Value, Pid2Error> {
     drop(db);
     if changed != 0 {
         super::events::notify_schedule()?;
-        super::solver_domain::deed("schedule-register", &id, "success", None);
+        super::solver::deed("schedule-register", &id, "success", None);
     }
-    Ok(json!({"ok":true,"readback":status(&id)?}))
+    Ok(json!({"ok":true,"readback":status_typed(&id)?}))
 }
 
 fn clear_pause(envelope: &mut Value) -> bool {
@@ -524,7 +523,7 @@ pub fn set_enabled(id: &str, enabled: bool, missing_noop: bool) -> Result<Value,
     drop(db);
     if changed != 0 {
         super::events::notify_schedule()?;
-        super::solver_domain::deed(
+        super::solver::deed(
             if enabled {
                 "schedule-enable"
             } else {
@@ -535,9 +534,9 @@ pub fn set_enabled(id: &str, enabled: bool, missing_noop: bool) -> Result<Value,
             None,
         );
     }
-    Ok(json!({"ok":true,"changed":changed!=0,"readback":status(id)?}))
+    Ok(json!({"ok":true,"changed":changed!=0,"readback":status_typed(id)?}))
 }
-pub fn pause_for_swap(id: &str) -> Result<Value, Pid2Error> {
+fn pause_for_swap_typed(id: &str) -> Result<Value, Pid2Error> {
     let mut db = super::initialized_db()?;
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -565,9 +564,9 @@ pub fn pause_for_swap(id: &str) -> Result<Value, Pid2Error> {
     drop(db);
     if changed != 0 {
         super::events::notify_schedule()?;
-        super::solver_domain::deed("schedule-disable", id, "success", None);
+        super::solver::deed("schedule-disable", id, "success", None);
     }
-    Ok(json!({"ok":true,"changed":changed!=0,"readback":status(id)?}))
+    Ok(json!({"ok":true,"changed":changed!=0,"readback":status_typed(id)?}))
 }
 pub fn update(id: &str, patch: &Value) -> Result<Value, Pid2Error> {
     let seat = super::declared::schedule_seat(SCHEMA).map_err(Pid2Error::runtime)?;
@@ -662,9 +661,9 @@ pub fn update(id: &str, patch: &Value) -> Result<Value, Pid2Error> {
     drop(db);
     if changed != 0 {
         super::events::notify_schedule()?;
-        super::solver_domain::deed("schedule-update", id, "success", None);
+        super::solver::deed("schedule-update", id, "success", None);
     }
-    Ok(json!({"ok":true,"readback":status(id)?}))
+    Ok(json!({"ok":true,"readback":status_typed(id)?}))
 }
 
 enum Readiness {
@@ -860,7 +859,7 @@ fn advance_slot(tx: &rusqlite::Transaction<'_>, id: &str, fire: &str) -> Result<
     tx.execute("UPDATE pid2_schedules SET last_fired_slot=CASE WHEN last_fired_slot IS NULL OR last_fired_slot<(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN (SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) ELSE last_fired_slot END,retry_slot=CASE WHEN retry_slot=(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN NULL ELSE retry_slot END,retry_queued_at=CASE WHEN retry_slot=(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN NULL ELSE retry_queued_at END,retry_order=CASE WHEN retry_slot=(SELECT slot FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2) THEN NULL ELSE retry_order END WHERE schedule_id=?1 AND EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND fire_id=?2 AND slot IS NOT NULL AND (last_fired_slot IS NULL OR slot>last_fired_slot OR slot=retry_slot))",params![id,fire]).map_err(Pid2Error::from)?;
     Ok(())
 }
-pub fn queue(id: &str, trigger: &str, slot: Option<i64>) -> Result<Value, Pid2Error> {
+pub(crate) fn queue_typed(id: &str, trigger: &str, slot: Option<i64>) -> Result<Value, Pid2Error> {
     let mut result = queue_with_id(
         id,
         trigger,
@@ -1008,7 +1007,7 @@ pub fn clock(catchup: bool) -> Result<Duration, Pid2Error> {
                 db.query_row("SELECT EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND (state IN ('Waiting','Queued','Running') OR (state='Interrupted' AND slot=?2)))",params![id,slot],|r|r.get::<_,bool>(0)).map_err(Pid2Error::from)?
             };
             if !already_held {
-                let _ = queue(
+                let _ = queue_typed(
                     &id,
                     if catchup || retry == Some(slot) {
                         "catch-up"
@@ -1046,7 +1045,7 @@ pub fn queued() -> Result<Vec<String>, Pid2Error> {
     Ok(rows)
 }
 
-pub fn mark_running_reheld(id: &str) -> Result<bool, Pid2Error> {
+fn mark_running_reheld_typed(id: &str) -> Result<bool, Pid2Error> {
     let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
         .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
@@ -1411,7 +1410,7 @@ pub fn execute(id: &str) -> Result<bool, Pid2Error> {
                 Ok(result) => {
                     let r = result.get("receiptPayload").unwrap_or(&Value::Null);
                     let seat_ok = !nas_sync
-                        || (crate::routes::leaf_schema::bound(r, crossing_band)
+                        || (crate::protocol::schema::bound(r, crossing_band)
                             && r.get("action").and_then(Value::as_str) == Some("sync"));
                     let pull = band == "storage/backup/mirror/pull";
                     let outcome_ok = !(nas_sync || pull)
@@ -1821,7 +1820,7 @@ fn run_cli(id: &str, options: RunOptions) -> i32 {
     let deadline = options.deadline;
     let trigger = if round { "round" } else { "owner" };
     if !wait {
-        return match queue(id, trigger, None) {
+        return match queue_typed(id, trigger, None) {
             Ok(value) => {
                 println!("{value}");
                 0
@@ -1969,10 +1968,10 @@ pub fn cli(args: &[String]) -> i32 {
                 if raw.len() > 1024 * 1024 {
                     Err(Pid2Error::hold("pid2-envelope-too-large"))
                 } else {
-                    register(&raw)
+                    register_typed(&raw)
                 }
             }),
-        CliCommand::Status => status(&args[1]),
+        CliCommand::Status => status_typed(&args[1]),
         CliCommand::Enable => set_enabled(&args[1], true, false),
         CliCommand::Disable => set_enabled(&args[1], false, false),
         CliCommand::Update => std::io::stdin()
@@ -2032,7 +2031,7 @@ pub fn face(metadata: &Value) -> Result<Value, Pid2Error> {
     let id = "nas-sync";
     match action {
         "sync-now" => {
-            let fired = queue(id, "owner", None)?;
+            let fired = queue_typed(id, "owner", None)?;
             Ok(face_receipt(
                 json!({"schema":"caduceus.staff.receipt.v1","ok":true,"action":action,"jobHandle":fired["fire_id"],"status":"queued","progress":0,"firstMissingSignal":null}),
                 json!({"schedule_id":id,"rows":["pid2_schedules","pid2_fires"]}),
@@ -2046,7 +2045,7 @@ pub fn face(metadata: &Value) -> Result<Value, Pid2Error> {
                 .or_else(|| metadata.get("handle"))
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            let view = status(id)?;
+            let view = status_typed(id)?;
             let fire = &view["last_fire"];
             if fire.get("fire_id").and_then(Value::as_str) != Some(handle) {
                 return Err(Pid2Error::hold("agathodaimon-nas-job-not-found"));
@@ -2070,7 +2069,7 @@ pub fn face(metadata: &Value) -> Result<Value, Pid2Error> {
             if action == "sync-schedule-update" {
                 update(id, metadata.get("schedule").unwrap_or(&Value::Null))?;
             }
-            let view = status(id)?;
+            let view = status_typed(id)?;
             let schedule = &view["schedule"];
             if schedule.is_null() {
                 return Err(Pid2Error::hold("pid2-schedule-not-found"));
@@ -2093,4 +2092,29 @@ pub fn face(metadata: &Value) -> Result<Value, Pid2Error> {
         }
         _ => Err(Pid2Error::hold("pid2-schedule-action-unknown")),
     }
+}
+
+// Preserve the legacy String-error API at the module boundary.
+pub fn status(id: &str) -> Result<Value, String> {
+    status_typed(id).map_err(String::from)
+}
+
+pub fn register(raw: &[u8]) -> Result<Value, String> {
+    register_typed(raw).map_err(String::from)
+}
+
+pub fn pause_for_swap(id: &str) -> Result<Value, String> {
+    pause_for_swap_typed(id).map_err(String::from)
+}
+
+pub fn queue(id: &str, trigger: &str, slot: Option<i64>) -> Result<Value, String> {
+    queue_typed(id, trigger, slot).map_err(String::from)
+}
+
+pub fn mark_running_reheld(id: &str) -> Result<bool, String> {
+    mark_running_reheld_typed(id).map_err(String::from)
+}
+
+pub(crate) fn request_appliance_update() -> Result<ApplianceUpdateRequest, String> {
+    request_appliance_update_typed().map_err(String::from)
 }

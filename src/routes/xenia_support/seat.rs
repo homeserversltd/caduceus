@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::ffi::CString;
 
 pub fn declaration(id: &str) -> Result<&'static Value> {
-    crate::routes::leaf_schema::declaration(id).ok_or_else(|| {
+    crate::protocol::schema::declaration(id).ok_or_else(|| {
         observation(
             "schema",
             id,
@@ -88,7 +88,7 @@ pub fn startup() -> std::result::Result<(), String> {
             let mut patterns = BTreeMap::new();
             let mut errors = Vec::new();
             for id in [super::XENIA, super::VERDICT, "appliance.xenia.install.v1", "estate.release-flag.v1", "xenia.health.v1"] {
-                match crate::routes::leaf_schema::declaration(id) {
+                match crate::protocol::schema::declaration(id) {
                     Some(seat) => collect(seat, &mut patterns),
                     None => errors.push(format!("xenia-schema-desync: startup seat {id} absent")),
                 }

@@ -431,7 +431,7 @@ fn restore(
 }
 
 fn swap(slot: &str, body: &Value, skipped: &mut usize) -> Result<Value, Failure> {
-    let seat = crate::routes::leaf_schema::declaration(LOCAL_AI_SCHEMA)
+    let seat = crate::protocol::schema::declaration(LOCAL_AI_SCHEMA)
         .ok_or_else(|| unavailable("local-ai-declaration-schema-desync"))?;
     let wanted_role = slot_role(seat, slot)
         .ok_or_else(|| failure(StatusCode::NOT_FOUND, "Unknown slot"))?;
@@ -451,7 +451,7 @@ fn swap(slot: &str, body: &Value, skipped: &mut usize) -> Result<Value, Failure>
         .map_err(|_| failure(StatusCode::CONFLICT, "A slot change is already in progress"))?;
     let local_ai =
         config::get_json("local_ai").map_err(|error| unavailable(error.wire_message()))?["value"].clone();
-    if !crate::routes::leaf_schema::accepts(LOCAL_AI_SCHEMA, &local_ai) {
+    if !crate::protocol::schema::accepts(LOCAL_AI_SCHEMA, &local_ai) {
         return Err(unavailable("local-ai-declaration-schema-desync"));
     }
     let current = &local_ai["slots"][slot];

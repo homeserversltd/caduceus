@@ -968,7 +968,7 @@ async fn action(id: String, verb: String, headers: HeaderMap, body: Option<Value
 }
 
 pub fn register(router: Router) -> Router {
-    if crate::routes::leaf_schema::declaration(SCHEMA).is_none() {
+    if crate::protocol::schema::declaration(SCHEMA).is_none() {
         eprintln!("link-up-schema-desync");
         return router;
     }

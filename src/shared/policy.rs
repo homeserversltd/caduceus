@@ -6,5 +6,5 @@ pub fn load_profile_value() -> Result<Value, String> {
 }
 
 pub fn allows_command(command: &str) -> Result<bool, String> {
-    Ok(crate::routes::profile_routes::COMMANDS.contains(&command))
+    Ok(crate::protocol::profile_routes::COMMANDS.contains(&command))
 }

@@ -36,11 +36,9 @@ pub(crate) async fn scope_caller<F: std::future::Future>(caller: CallerContext, 
 }
 
 const DEFAULT_GATE_DEADLINE: Duration = Duration::from_secs(30);
-pub(crate) const ARPEGGIO_SERVE: &str = "serve";
-pub(crate) const ARPEGGIO_RESCUE: &str = "rescue";
-pub(crate) const ARPEGGIO_OUROBOROS: &str = "ouroboros";
-pub(crate) const ARPEGGIO_FINALLY: &str = "finally";
-pub(crate) const ARPEGGIO_PARTS: [&str; 4] = [ARPEGGIO_SERVE, ARPEGGIO_RESCUE, ARPEGGIO_OUROBOROS, ARPEGGIO_FINALLY];
+pub(crate) use crate::protocol::{
+    ARPEGGIO_FINALLY, ARPEGGIO_OUROBOROS, ARPEGGIO_PARTS, ARPEGGIO_RESCUE, ARPEGGIO_SERVE,
+};
 const CHORD_RECEIPT_SCHEMA: &str = "caduceus.chord.receipt.v1";
 const MAX_CROSSING_DEADLINE: Duration = Duration::from_secs(600);
 const MAX_REQUEST_BODY_BYTES: usize = 2 * 1024 * 1024;
@@ -226,7 +224,7 @@ pub fn register(router: Router, source: &'static str) -> Result<Router, Caduceus
     let compiled = Arc::new(CompiledDoor {
         execution_class: execution_class(&declaration),
         required_payload: (declaration.get("skip_required_payload_check").and_then(Value::as_bool) != Some(true))
-            .then(|| crate::routes::leaf_schema::intent_required_payload(intent_seat)).flatten(),
+            .then(|| crate::protocol::schema::intent_required_payload(intent_seat)).flatten(),
         declaration: Arc::new(declaration),
     });
     let expected_method = method.clone();
@@ -403,8 +401,8 @@ fn admit(
             .map_err(|error| ("attendance", DoorFailure::from_error(error)))?;
     }
     match receipt_schema(declaration) {
-        Some(schema) if crate::routes::leaf_schema::declaration(schema).is_some()
-            || crate::routes::leaf_schema::shared_seat_absent(schema) => Ok(Some(schema.to_owned())),
+        Some(schema) if crate::protocol::schema::declaration(schema).is_some()
+            || crate::protocol::schema::shared_seat_absent(schema) => Ok(Some(schema.to_owned())),
         Some(_) => Err(("receipt-schema", DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync"))),
         None => Ok(None),
     }
@@ -600,8 +598,9 @@ async fn execute_inline_pure_memory(
 
     if declaration.get("raw_receipt_read").and_then(Value::as_bool) == Some(true) {
         if let Some(bytes) = payload.get("id").and_then(Value::as_str)
-            .and_then(crate::routes::leaf_schema::read_receipt)
+            .and_then(crate::protocol::schema::read_receipt)
         {
+            let bytes = axum::body::Bytes::from_static(bytes);
             let mut response = ([(CONTENT_TYPE, "application/json")], bytes).into_response();
             response.extensions_mut().insert(crate::shared::load_trace::PreStampedReceipt);
             return response;
@@ -631,9 +630,9 @@ async fn execute_inline_pure_memory(
 
     if let Some(schema) = receipt_schema {
         let valid = if schema == CHORD_RECEIPT_SCHEMA {
-            crate::routes::leaf_schema::aggregate_bound(&receipt, namespace)
+            crate::protocol::schema::aggregate_bound(&receipt, namespace)
         } else {
-            crate::routes::leaf_schema::bound(&receipt, namespace)
+            crate::protocol::schema::bound(&receipt, namespace)
         };
         if !valid {
             return inline_witness_failure(
@@ -830,8 +829,8 @@ async fn dispatch(
     // A single snake step can return an aggregate without running a native chord.
     let is_arpeggio = is_chord || validation_schema == Some(CHORD_RECEIPT_SCHEMA);
     if let Some(schema) = validation_schema {
-        if crate::routes::leaf_schema::declaration(schema).is_none()
-            && !crate::routes::leaf_schema::shared_seat_absent(schema) {
+        if crate::protocol::schema::declaration(schema).is_none()
+            && !crate::protocol::schema::shared_seat_absent(schema) {
             return Err(DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync"));
         }
     }
@@ -866,9 +865,9 @@ async fn dispatch(
             && crossed_stop.as_deref().is_some_and(|stop| {
                 if is_arpeggio {
                     crossing.pointer("/stepReceipts/0/ok").and_then(Value::as_bool) == Some(true)
-                        && crate::routes::leaf_schema::aggregate_bound(&receipt, stop)
+                        && crate::protocol::schema::aggregate_bound(&receipt, stop)
                 } else {
-                    stop_exited && crate::routes::leaf_schema::bound(&receipt, stop)
+                    stop_exited && crate::protocol::schema::bound(&receipt, stop)
                 }
             });
         let crossing_refused = crossed_stop.is_some()
@@ -880,7 +879,7 @@ async fn dispatch(
             .is_some_and(|stages| !stages.is_empty() && stages.iter().all(|stage| {
                 stage["outcome"] == "stage-completed" && stage["receipt"]["ok"] == true
                     && stage["receipt"].get("doorSignal").is_none()
-                    && stage["transition"].as_str().is_some_and(|stop| crate::routes::leaf_schema::bound(&stage["receipt"], stop))
+                    && stage["transition"].as_str().is_some_and(|stop| crate::protocol::schema::bound(&stage["receipt"], stop))
             }));
         let orchestration_failure = is_arpeggio && receipt.get("stages").and_then(Value::as_array)
             .is_some_and(|stages| stages.iter().any(|stage| stage["outcome"] != "stage-completed"));
@@ -895,9 +894,9 @@ async fn dispatch(
     let bound_stop = crossed_stop.or((!is_chord).then_some(namespace));
     if validation_schema.is_some_and(|schema| {
         if schema == CHORD_RECEIPT_SCHEMA {
-            !crate::routes::leaf_schema::aggregate_bound(&receipt, namespace)
+            !crate::protocol::schema::aggregate_bound(&receipt, namespace)
         } else {
-            !bound_stop.is_some_and(|stop| crate::routes::leaf_schema::bound(&receipt, stop))
+            !bound_stop.is_some_and(|stop| crate::protocol::schema::bound(&receipt, stop))
         }
     }) {
         crate::gate::snake::attach_door_signal(&mut receipt, "caduceus-schema-desync");
@@ -943,15 +942,15 @@ async fn dispatch(
 // An absent seat, undeclared extension, or malformed value remains unknown.
 pub(crate) fn declared_receipt_change(schema: Option<&str>, stop: Option<&str>, routine: Option<&str>, receipt: &Value) -> Option<bool> {
     let schema = schema?;
-    let seat_id = if stop.is_some_and(|path| crate::routes::leaf_schema::bound(receipt, path)) {
+    let seat_id = if stop.is_some_and(|path| crate::protocol::schema::bound(receipt, path)) {
         "caduceus.staff.receipt.v1"
     } else if schema == CHORD_RECEIPT_SCHEMA
-        && routine.is_some_and(|path| crate::routes::leaf_schema::aggregate_bound(receipt, path)) {
+        && routine.is_some_and(|path| crate::protocol::schema::aggregate_bound(receipt, path)) {
         CHORD_RECEIPT_SCHEMA
     } else {
         return None;
     };
-    let seat = crate::routes::leaf_schema::declaration(seat_id)?;
+    let seat = crate::protocol::schema::declaration(seat_id)?;
     ["changed", "mutationPerformed", "mutation_performed"].iter().find_map(|name| {
         let declared = ["required", "optional"].iter().any(|key| {
             seat.get(*key).and_then(Value::as_array)

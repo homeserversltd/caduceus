@@ -17,7 +17,7 @@ use super::perspectives::load_snapshot;
 use super::roster::{server_now, RuyiListBody, RuyiSeat, RuyiStaff};
 use super::trust::derive;
 use super::Failure;
-use crate::routes::leaf_schema::row_schema;
+use crate::protocol::schema::row_schema;
 
 pub(crate) const RUYI_STREAM_SWEEP_TIMEOUT: Duration = Duration::from_secs(2);
 pub(super) const RUYI_STREAM_SEND_TIMEOUT: Duration = Duration::from_millis(500);

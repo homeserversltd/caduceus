@@ -1,7 +1,7 @@
 //! Gateway subscription and explicitly requested satellite relay.
 use crate::shared::paths;
 use super::{named_signal, now_ts, InternetObservation};
-use crate::routes::leaf_schema;
+use crate::protocol::schema;
 use crate::shared::{config, seat_identity};
 use serde_json::Value;
 use std::{
@@ -72,7 +72,7 @@ fn perspective() -> Value {
 }
 
 fn gateway_is_local(known_perspective: Option<&Value>) -> bool {
-    if crate::routes::profile_routes::ACTIVE_PROFILE == "homeserver" {
+    if crate::protocol::profile_routes::ACTIVE_PROFILE == "homeserver" {
         return true;
     }
     let loaded_perspective;
@@ -347,8 +347,8 @@ async fn fetch_peer_stats_with_body(
         }
         let value: Value =
             serde_json::from_slice(&bytes[split + 4..]).map_err(|_| "malformed".to_owned())?;
-        if !leaf_schema::accepts("caduceus.appliance.stats.sample.v1", &value)
-            && !leaf_schema::bound_http_reply(&value, path)
+        if !schema::accepts("caduceus.appliance.stats.sample.v1", &value)
+            && !schema::bound_http_reply(&value, path)
         {
             return Err("malformed".to_owned());
         }

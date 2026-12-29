@@ -937,8 +937,8 @@ pub fn crossing_path_receipt(path: &str, input: &Value) -> Result<Value, Caduceu
             .filter(|signal| !signal.is_empty() && *signal != "none")
             .unwrap_or("caduceus-agathodaimon-refused"));
     }
-    if !crate::routes::leaf_schema::bound(&receipt, path)
-        && !crate::routes::leaf_schema::aggregate_bound(&receipt, path)
+    if !crate::protocol::schema::bound(&receipt, path)
+        && !crate::protocol::schema::aggregate_bound(&receipt, path)
     {
         attach_door_signal(&mut receipt, "caduceus-schema-desync");
     }

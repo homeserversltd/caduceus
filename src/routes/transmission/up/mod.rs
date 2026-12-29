@@ -33,7 +33,7 @@ async fn up_route(
         crate::gate::service_unavailable(COMMAND, "caduceus-transmission-up-receipt-missing")
     })?;
     if receipt.get("schema").and_then(Value::as_str) == Some("caduceus.chord.receipt.v1")
-        && (!crate::routes::leaf_schema::accepts("caduceus.chord.receipt.v1", &receipt)
+        && (!crate::protocol::schema::accepts("caduceus.chord.receipt.v1", &receipt)
             || receipt.get("routine_id").and_then(Value::as_str) != Some(CROSSING))
     {
         if let Some(out) = receipt.as_object_mut() {
@@ -91,7 +91,7 @@ async fn up_route(
             }
             if let Some(rows) = rows { out.insert("steps".into(), Value::Array(rows.clone())); }
         }
-    } else if !crate::routes::leaf_schema::bound(&receipt, "transmission/up") {
+    } else if !crate::protocol::schema::bound(&receipt, "transmission/up") {
         // A receipt answers whole with the door's verdict beside, which
         // mutation_status reads as 503; an answer that is not an object is no
         // receipt, so the door keeps naming the desync itself.

@@ -84,10 +84,8 @@ mod error;
 mod os;
 pub use error::Pid2Error;
 use error::SubscriptionReset;
-#[path = "pid2/schedule.rs"]
-pub(crate) mod schedule_domain;
-#[path = "pid2/solver.rs"]
-pub(crate) mod solver_domain;
+pub mod schedule;
+pub mod solver;
 
 
 const SCHEMA: &str = "caduceus.pid2.routine.v1";
@@ -291,7 +289,7 @@ pub fn reset_gate() -> Result<bool, Pid2Error> {
                     .as_ref()
                     .zip(time.as_ref())
                     .and_then(|(frequency, time)| {
-                        schedule_domain::slot_at(frequency, time, weekday.clone(), *queued_at)
+                        schedule::slot_at(frequency, time, weekday.clone(), *queued_at)
                     })
             })
         };
@@ -331,7 +329,7 @@ pub fn reset_gate() -> Result<bool, Pid2Error> {
     if changed {
         for (id, fire, _, _, _, _, _, _, _, state) in interrupted {
             if state != "Interrupted" {
-                schedule_domain::fire_deed(
+                schedule::fire_deed(
                     &id,
                     &fire,
                     "Interrupted",
@@ -382,7 +380,7 @@ pub(crate) mod xenia_guests {
             .chars()
             .take(80)
             .collect();
-        solver_domain::deed("reconcile", XENIA_GUESTS, "held", Some(&signal));
+        solver::deed("reconcile", XENIA_GUESTS, "held", Some(&signal));
     }
 }
 
@@ -582,7 +580,7 @@ fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, Pid2Error> {
         events::notify_routine(id)?;
     }
     if activate && changed != 0 {
-        solver_domain::deed("enable", id, "success", None);
+        solver::deed("enable", id, "success", None);
     }
     Ok(
         json!({"ok":true,"routine_id":id,"enabled":enabled,"changed":changed!=0,"readback":status_typed(id)?}),
@@ -636,7 +634,7 @@ pub(crate) fn disable_typed(id: &str) -> Result<Value, Pid2Error> {
     }
     if changed != 0 {
         events::notify_routine(id)?;
-        solver_domain::deed("disable", id, "success", None);
+        solver::deed("disable", id, "success", None);
     }
     Ok(json!({"ok":true,"routine_id":id,"changed":changed != 0,"readback":status_typed(id)?}))
 }
@@ -647,7 +645,7 @@ fn set_routine_program_intent(
     envelope: &Value,
     hold: bool,
 ) -> Result<usize, Pid2Error> {
-    let opted_in: Vec<_> = solver_domain::latching_units(envelope).collect();
+    let opted_in: Vec<_> = solver::latching_units(envelope).collect();
     let opted_in = json!(opted_in).to_string();
     let (desired, life) = if hold {
         ("Stop", "Queued")
@@ -663,7 +661,7 @@ fn set_routine_program_intent(
             life=CASE WHEN (unit,scope) IN latched THEN life ELSE ?3 END,
             last_receipt=CASE WHEN (unit,scope) IN latched THEN last_receipt ELSE NULL END,
             updated_at=?4 WHERE routine_id=?1 AND (?2='Run' OR desired<>'Stop')",
-        params![id,desired,life,now(),opted_in,solver_domain::UNEXPECTED_STOP]).map_err(Pid2Error::from)
+        params![id,desired,life,now(),opted_in,solver::UNEXPECTED_STOP]).map_err(Pid2Error::from)
 }
 
 /// Hold and release serialize with the solver's staff actions.
@@ -719,7 +717,7 @@ fn change_hold(id: &str, hold: bool) -> Result<Value, Pid2Error> {
                 let Some(unit) = action.get("unit").and_then(Value::as_str) else {
                     continue;
                 };
-                let scope = solver_domain::unit_scope(unit)?;
+                let scope = solver::unit_scope(unit)?;
                 n+=tx.execute("INSERT OR IGNORE INTO pid2_programs(unit,scope,routine_id,desired,life,updated_at) VALUES(?1,?2,?3,'Stop','Queued',?4)",params![unit,scope,id,now()]).map_err(Pid2Error::from)?;
             }
             n += set_routine_program_intent(&tx, id, &envelope, true)?;
@@ -752,7 +750,7 @@ fn change_hold(id: &str, hold: bool) -> Result<Value, Pid2Error> {
     drop(guard);
     if changed {
         events::notify_routine(id)?;
-        solver_domain::deed(if hold { "hold" } else { "release" }, id, "success", None);
+        solver::deed(if hold { "hold" } else { "release" }, id, "success", None);
     }
     Ok(
         json!({"ok":true,"routine_id":id,"held":hold && registered,"changed":changed,"acquired":hold && registered && !was_held}),
@@ -899,7 +897,7 @@ fn observe_programs(programs: &mut [Value]) {
     for entry in programs {
         let unit = entry["unit"].as_str().unwrap_or("");
         let scope = entry["scope"].as_str().unwrap_or("");
-        let observed = match solver_domain::unit_status(unit, scope) {
+        let observed = match solver::unit_status(unit, scope) {
             Ok(value) => json!({"observed":true,"readback":value.get("readback").cloned()}),
             Err(signal) => json!({"observed":false,"firstMissingSignal":signal.as_str()}),
         };
@@ -908,7 +906,7 @@ fn observe_programs(programs: &mut [Value]) {
 }
 
 pub fn request_unit(action: &str, unit: &str) -> Result<Value, Pid2Error> {
-    let seat = crate::routes::leaf_schema::declaration(SCHEMA).ok_or_else(|| Pid2Error::runtime("pid2-schema-seat-missing"))?;
+    let seat = crate::protocol::schema::declaration(SCHEMA).ok_or_else(|| Pid2Error::runtime("pid2-schema-seat-missing"))?;
     let entry = seat
         .get("unit_enum")
         .and_then(Value::as_array)
@@ -984,7 +982,7 @@ pub fn request_unit(action: &str, unit: &str) -> Result<Value, Pid2Error> {
     drop(action_guard);
     if changed != 0 {
         events::notify_unit(scope, unit)?;
-        solver_domain::deed(action, unit, "queued", None);
+        solver::deed(action, unit, "queued", None);
     }
     Ok(
         json!({"ok":true,"unit":unit,"scope":scope,"desired":desired,"life":life,"readback":status_typed(unit)?}),
@@ -994,7 +992,7 @@ pub fn request_unit(action: &str, unit: &str) -> Result<Value, Pid2Error> {
 pub fn cli(args: &[String]) -> i32 {
     if let [verb, pattern] = args {
         if verb == "pid2-observe-drm" {
-            return match solver_domain::observe_drm(pattern) {
+            return match solver::observe_drm(pattern) {
                 Ok(value) => {
                     let live = if value == "present" {
                         "connected"
@@ -1065,46 +1063,4 @@ pub fn sync_xenia_guests_routine() -> Result<(), String> {
 
 pub(crate) fn swap_lease() -> Result<std::fs::File, String> {
     swap_lease_typed().map_err(String::from)
-}
-
-pub mod schedule {
-    use super::{schedule_domain, Value};
-
-    pub use schedule_domain::{cli, clock, execute, face, list, queued, set_enabled, update};
-    pub(crate) use schedule_domain::ApplianceUpdateRequest;
-
-    pub fn status(id: &str) -> Result<Value, String> {
-        schedule_domain::status(id).map_err(String::from)
-    }
-
-    pub fn register(raw: &[u8]) -> Result<Value, String> {
-        schedule_domain::register(raw).map_err(String::from)
-    }
-
-    pub fn pause_for_swap(id: &str) -> Result<Value, String> {
-        schedule_domain::pause_for_swap(id).map_err(String::from)
-    }
-
-    pub fn queue(id: &str, trigger: &str, slot: Option<i64>) -> Result<Value, String> {
-        schedule_domain::queue(id, trigger, slot).map_err(String::from)
-    }
-
-    pub fn mark_running_reheld(id: &str) -> Result<bool, String> {
-        schedule_domain::mark_running_reheld(id).map_err(String::from)
-    }
-
-    pub(crate) fn request_appliance_update() -> Result<ApplianceUpdateRequest, String> {
-        schedule_domain::request_appliance_update().map_err(String::from)
-    }
-}
-
-pub mod solver {
-    pub use super::solver_domain::{observe_connector, observe_drm, owner_answer};
-    #[cfg(leaf_transmission_status_look)]
-    pub(crate) use super::solver_domain::queue_vpn_look;
-    pub(super) use super::solver_domain::watched_kernel;
-
-    pub fn quiesce_held(routine: &str, deadline: std::time::Instant) -> Result<(), String> {
-        super::solver_domain::quiesce_held(routine, deadline).map_err(String::from)
-    }
 }

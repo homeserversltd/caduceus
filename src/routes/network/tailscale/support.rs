@@ -221,8 +221,8 @@ fn safe_receipt(crossing: &Value, action: &str, secret: Option<&str>) -> Option<
     let front_refusal = matches!(action, "up" | "down")
         && receipt.get("action").is_none()
         && staff_ok == Some(false)
-        && crate::routes::leaf_schema::bound(receipt, stop(action));
-    if !crate::routes::leaf_schema::bound(receipt, stop(action))
+        && crate::protocol::schema::bound(receipt, stop(action));
+    if !crate::protocol::schema::bound(receipt, stop(action))
         || (receipt_action != Some(action) && !unknown_action_refusal && !front_refusal)
     {
         return None;
@@ -280,12 +280,12 @@ fn safe_receipt(crossing: &Value, action: &str, secret: Option<&str>) -> Option<
     }
     if action == "authkey" {
         let projected = scrub_marked(projected, secret)?;
-        return crate::routes::leaf_schema::accepts(SCHEMA, &projected).then_some(projected);
+        return crate::protocol::schema::accepts(SCHEMA, &projected).then_some(projected);
     }
     let mut answer = receipt.clone();
     let fields = answer.as_object_mut()?;
     fields.insert("stop".to_string(), json!({"noun": "network/tailscale", "verb": action}));
-    if crate::routes::leaf_schema::accepts(SCHEMA, &projected) {
+    if crate::protocol::schema::accepts(SCHEMA, &projected) {
         fields.entry("face").or_insert(projected);
     }
     if staff_ok == Some(true) && !crossing_ok {

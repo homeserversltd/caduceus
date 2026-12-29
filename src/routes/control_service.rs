@@ -135,7 +135,7 @@ fn missing_signal(value: &Value) -> Option<&str> {
 
 fn cross_transmission_chord((band, timeout): (&str, Duration)) -> (Value, Option<String>) {
     use crate::gate::{receipt_succeeded, snake::crossing_path_with_timeout};
-    use crate::routes::leaf_schema::{aggregate_bound, bound};
+    use crate::protocol::schema::{aggregate_bound, bound};
 
     // The direct doors use a null payload when no chord arguments are supplied.
     let mut crossing = match crossing_path_with_timeout(band, &Value::Null, timeout) {
@@ -203,7 +203,7 @@ fn execute_transmission_service(
     let execution = chord.0;
     // An unbound answer still rides whole, but cannot supply this unit's readback.
     let up_receipt = (execution == TRANSMISSION_UP.0
-        && crate::routes::leaf_schema::aggregate_bound(&receipt, execution))
+        && crate::protocol::schema::aggregate_bound(&receipt, execution))
     .then_some(&receipt);
     // sbin transmission/onness answers ok true only once Transmission reads on,
     // and nests the reading under "onness" (agathodaimon/transmission/onness/index.py).

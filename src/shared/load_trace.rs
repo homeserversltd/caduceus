@@ -72,7 +72,7 @@ fn now_utc() -> String {
 }
 
 fn schema_id(declaration_id: &str) -> Option<String> {
-    crate::routes::leaf_schema::declaration(declaration_id)
+    crate::protocol::schema::declaration(declaration_id)
         .and_then(|declaration| declaration.get("schema"))
         .and_then(Value::as_str)
         .map(str::to_owned)

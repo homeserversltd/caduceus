@@ -1,4 +1,4 @@
-use crate::routes::leaf_schema::{self, row_schema};
+use crate::protocol::schema::{self, row_schema};
 use crate::ruyi::{
     current_identity, error, fetch_peer, fetch_peer_stats, gateway, gateway_kea_candidates,
     local_stats_on_worker, normalized_mac, peer_probe_port, post_peer, response_json_200,
@@ -119,7 +119,7 @@ async fn prove_address(host: &str, port: Option<u16>, target: &str, deadline: In
         .await.map_err(|_| "timeout")?.map_err(|_| "unreachable")?;
     let roster = response_json_200(&response).ok_or("unreachable")?;
     if (roster.get("schema").and_then(Value::as_str) != Some(row_schema())
-        && !leaf_schema::bound_http_reply(&roster, path))
+        && !schema::bound_http_reply(&roster, path))
         || roster.get("ok").and_then(Value::as_bool) != Some(true)
         || roster.get("service").and_then(Value::as_str) != Some("caduceus")
     {
@@ -167,7 +167,7 @@ async fn box_sync_push(deadline: Instant) -> Result<(StatusCode, Value), Failure
         }
     })?;
     let value = crossing.as_object_mut().and_then(|result| result.remove("receiptPayload"))
-        .filter(|value| leaf_schema::bound(value, BOX_SYNC_PUSH_STOP))
+        .filter(|value| schema::bound(value, BOX_SYNC_PUSH_STOP))
         .ok_or_else(|| error(StatusCode::BAD_GATEWAY, "box-sync-receipt-invalid"))?;
     let status = if crossing["ok"] == true {
         StatusCode::OK
@@ -471,7 +471,7 @@ pub(crate) async fn road_get(raw_target: Option<&str>, raw_thing: Option<&str>) 
         let mut rows = Vec::with_capacity(stored.rows.len());
         for (_, bytes, last_seen) in stored.rows {
             let value: Value = serde_json::from_str(&bytes).map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "caduceus-ruyi-row-invalid"))?;
-            if !leaf_schema::accepts_form(row_schema(), "row", &value) {
+            if !schema::accepts_form(row_schema(), "row", &value) {
                 return Err(error(StatusCode::SERVICE_UNAVAILABLE, "caduceus-ruyi-row-invalid"));
             }
             let mut row: RuyiRow = serde_json::from_value(value).map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "caduceus-ruyi-row-invalid"))?;
@@ -517,7 +517,7 @@ pub(crate) async fn road_get(raw_target: Option<&str>, raw_thing: Option<&str>) 
                         return None;
                     }
                     crossing.as_object_mut()?.remove("receiptPayload").filter(|receipt| {
-                        receipt["ok"] == true && leaf_schema::bound(receipt, BACKUP_DRIVE_VERIFY_STOP)
+                        receipt["ok"] == true && schema::bound(receipt, BACKUP_DRIVE_VERIFY_STOP)
                     })
                 }).await.ok().flatten();
                 let signal = receipt.is_none().then(|| "backup-drive-verify-unavailable".to_owned());

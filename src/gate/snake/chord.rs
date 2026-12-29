@@ -84,7 +84,7 @@ fn stage_supports_dry_run(step: &Value) -> bool {
         .and_then(Value::as_str).is_some_and(|target| {
             crate::gate::declared_routes::selected_route_declarations().get(target)
                 .is_some_and(declares_dry_run)
-                || crate::routes::leaf_schema::intent_supports_dry_run(target)
+                || crate::protocol::schema::intent_supports_dry_run(target)
         })
 }
 
@@ -565,8 +565,8 @@ async fn native_chord_run_steps(
                         .or_else(|| d.pointer("/flags/receiptSchema").and_then(Value::as_str))).map(ToOwned::to_owned));
                 let stage_stop = raw_step.get("snake").and_then(Value::as_str);
                 let schema_ok = expected_schema.as_deref().is_none_or(|schema| {
-                    (schema != "caduceus.chord.receipt.v1" && stage_stop.is_some_and(|stop| crate::routes::leaf_schema::bound(&receipt, stop)))
-                        || (schema == "caduceus.chord.receipt.v1" && stage_stop.is_some_and(|path| crate::routes::leaf_schema::aggregate_bound(&receipt, path)))
+                    (schema != "caduceus.chord.receipt.v1" && stage_stop.is_some_and(|stop| crate::protocol::schema::bound(&receipt, stop)))
+                        || (schema == "caduceus.chord.receipt.v1" && stage_stop.is_some_and(|path| crate::protocol::schema::aggregate_bound(&receipt, path)))
                 }) && (expected_schema.is_some() || crossed_snake.as_deref().is_none_or(|path| {
                     receipt.get("stop").is_none() || {
                         let (noun, verb) = path.rsplit_once('/').unwrap_or((path, ""));
@@ -583,7 +583,7 @@ async fn native_chord_run_steps(
                         && !super::staff_invocation_failed(&receipt)
                         && receipt.get("doorSignal").is_none()
                         && (crossing_ok && receipt_ok || receipt.get("ok").and_then(Value::as_bool) == Some(false))
-                        && crossed_snake.as_deref().is_some_and(|path| crate::routes::leaf_schema::bound(&receipt, path));
+                        && crossed_snake.as_deref().is_some_and(|path| crate::protocol::schema::bound(&receipt, path));
                     if !is_ring {
                         let stage_changed = if crossed_snake.is_none() {
                             // Native and Rust stages produce their own in-process receipts,
@@ -596,7 +596,7 @@ async fn native_chord_run_steps(
                         };
                         if crossed_snake.is_none() && stage_changed != Some(false)
                             && stage_declaration.and_then(|d| d.get("mutation_allowed")).and_then(Value::as_bool)
-                                .or_else(|| crate::routes::leaf_schema::intent_mutation_allowed(&transition)) != Some(false)
+                                .or_else(|| crate::protocol::schema::intent_mutation_allowed(&transition)) != Some(false)
                         {
                             state.uncovered_mutator = true;
                         }
@@ -729,7 +729,7 @@ async fn execute_owned_chord(
         let observe_route = crate::gate::declared_routes::selected_route_declarations().get(path);
         let mutation_allowed = match observe_route.and_then(|route| route.get("mutation_allowed")) {
             Some(value) => value.as_bool(),
-            None => crate::routes::leaf_schema::intent_mutation_allowed(path),
+            None => crate::protocol::schema::intent_mutation_allowed(path),
         };
         if mutation_allowed != Some(false) {
             return Err(CaduceusError::unavailable("ouroboros-observe-not-read-only"));

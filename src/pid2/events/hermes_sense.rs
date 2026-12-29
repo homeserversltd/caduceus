@@ -437,7 +437,7 @@ async fn listen(
             tokio::select! {
                 biased;
                 changed = config.changed() => {
-                    if changed.is_err() || !super::super::solver_domain::watched_hermes().map_err(String::from)? {
+                    if changed.is_err() || !super::super::solver::watched_hermes().map_err(String::from)? {
                         return Ok(());
                     }
                     continue;
@@ -470,7 +470,7 @@ pub(super) async fn watch(wake: Wake, sense: Arc<Sense>, mut config: watch::Rece
     let mut retry_at = None;
     loop {
         config.borrow_and_update();
-        match super::super::solver_domain::watched_hermes() {
+        match super::super::solver::watched_hermes() {
             Ok(true) => {}
             other => {
                 if let Err(e) = other {

@@ -46,7 +46,7 @@ pub(crate) async fn beam_body() -> Result<BeamBody, (StatusCode, Json<crate::gat
     let profile = crate::routes::profile_routes::ACTIVE_PROFILE.to_owned();
     let gui_face = crate::routes::profile_routes::ACTIVE_GUI_FACE;
     let body = BeamBody {
-        schema: crate::routes::leaf_schema::beam_schema(),
+        schema: crate::protocol::schema::beam_schema(),
         ok: true,
         service: "caduceus",
         profile,
@@ -60,10 +60,10 @@ pub(crate) async fn beam_body() -> Result<BeamBody, (StatusCode, Json<crate::gat
         gui_face,
         syzygy_sha,
         stamp_sha,
-        seats: crate::routes::leaf_schema::initialize().map_err(|_| failure("caduceus-seat-foreign"))?,
+        seats: crate::protocol::schema::initialize().map_err(|_| failure("caduceus-seat-foreign"))?,
     };
     let value = serde_json::to_value(&body).map_err(|_| failure("caduceus-schema-desync"))?;
-    if !crate::routes::leaf_schema::accepts(body.schema, &value) {
+    if !crate::protocol::schema::accepts(body.schema, &value) {
         return Err(failure("caduceus-schema-desync"));
     }
     Ok(body)

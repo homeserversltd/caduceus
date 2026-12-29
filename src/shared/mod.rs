@@ -18,6 +18,7 @@ pub mod packages_index;
 pub mod pjlink;
 pub mod paths;
 pub mod policy;
+pub(crate) mod portals_registry;
 pub mod receipts;
 pub mod release_identity;
 pub mod seat_identity;

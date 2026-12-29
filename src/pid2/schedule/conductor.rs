@@ -54,7 +54,8 @@ pub(super) fn export(deadline: Instant) -> Option<String> {
 #[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
 mod collection {
     use super::*;
-    use crate::routes::{leaf_ruyi::road, leaf_schema, leaf_storage_backup_pair as pair};
+    use crate::protocol::schema;
+    use crate::routes::{leaf_ruyi::road, leaf_storage_backup_pair as pair};
     use std::{future::Future, sync::mpsc};
     use tokio::runtime::Handle;
 
@@ -154,7 +155,7 @@ mod collection {
         let Ok(text) = std::str::from_utf8(&pin.0) else {
             return FAILED;
         };
-        let request = json!({"schema":leaf_schema::row_schema(),"target":mac,"thing":road::BOX_SYNC_PUSH_ACT,
+        let request = json!({"schema":schema::row_schema(),"target":mac,"thing":road::BOX_SYNC_PUSH_ACT,
             "flags":{"exousia":{"pin":text}},"payload":{"timeout_ms":timeout_ms}});
         let response = road::post_value(request).await;
         drop(pin);
@@ -172,7 +173,7 @@ mod collection {
         }
         let Some(receipt) = entry
             .pointer("/answer/answers/0/answer")
-            .filter(|value| leaf_schema::bound(value, road::BOX_SYNC_PUSH_STOP))
+            .filter(|value| schema::bound(value, road::BOX_SYNC_PUSH_STOP))
         else {
             return FAILED;
         };
@@ -206,7 +207,7 @@ mod collection {
             return;
         };
         // Do not export an inlet if a mixed-version seat lacks this ACT.
-        let declared = leaf_schema::declaration(leaf_schema::row_schema())
+        let declared = schema::declaration(schema::row_schema())
             .and_then(|seat| seat.pointer("/fields/thing/declared_names"))
             .and_then(Value::as_array)
             .is_some_and(|names| names.iter().any(|name| name == road::BOX_SYNC_PUSH_ACT));

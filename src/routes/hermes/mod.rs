@@ -162,7 +162,7 @@ pub(crate) fn observation() -> Result<serde_json::Value, &'static str> {
         "alive": sample.alive,
         "observed_at": sample.observed_at.to_rfc3339_opts(SecondsFormat::Millis, true),
     });
-    if !crate::routes::leaf_schema::accepts(SCHEMA, &value) {
+    if !crate::protocol::schema::accepts(SCHEMA, &value) {
         return Err("caduceus-hermes-schema-desync");
     }
     Ok(value)

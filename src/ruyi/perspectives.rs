@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use super::roster::{current_identity, normalize_services, valid_row, RuyiRow};
 use super::{error, Failure};
-use crate::{routes::leaf_schema::row_schema, shared::seat_identity::SeatIdentity};
+use crate::{protocol::schema::row_schema, shared::seat_identity::SeatIdentity};
 
 type Snapshot = (
     Vec<RuyiRow>,
@@ -35,7 +35,7 @@ pub(super) fn validated_perspective(
     }
     let perspective = value.get("perspective").filter(|value| !value.is_null());
     if let Some(perspective) = perspective {
-        if !crate::routes::leaf_schema::accepts("harmonia.ruyi-perspective.v1", perspective) {
+        if !crate::protocol::schema::accepts("harmonia.ruyi-perspective.v1", perspective) {
             return Err(error(StatusCode::BAD_REQUEST, "caduceus-ruyi-row-invalid"));
         }
         if perspective["self"].get("mac").and_then(Value::as_str) != Some(path_mac) {
@@ -44,7 +44,7 @@ pub(super) fn validated_perspective(
                 "caduceus-ruyi-perspective-mac-mismatch",
             ));
         }
-        if !crate::routes::leaf_schema::accepts_form(row_schema(), "row", &perspective["self"]) {
+        if !crate::protocol::schema::accepts_form(row_schema(), "row", &perspective["self"]) {
             return Err(error(StatusCode::BAD_REQUEST, "caduceus-ruyi-row-invalid"));
         }
         let own_row: RuyiRow = serde_json::from_value(perspective["self"].clone())
@@ -68,7 +68,7 @@ pub(super) async fn load_snapshot() -> Result<Snapshot, Failure> {
         for (_, row_json, last_seen) in stored.rows {
             let value: Value = serde_json::from_str(&row_json)
                 .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "caduceus-ruyi-row-invalid"))?;
-            if !crate::routes::leaf_schema::accepts_form(row_schema(), "row", &value) {
+            if !crate::protocol::schema::accepts_form(row_schema(), "row", &value) {
                 return Err(error(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "caduceus-ruyi-row-invalid",

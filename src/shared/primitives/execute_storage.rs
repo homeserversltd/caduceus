@@ -111,7 +111,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
                 let crossed = crate::gate::snake::crossing_path_with_timeout("storage/disk/health", &payload, std::time::Duration::from_secs(60))?;
                 let mut receipt = crossed.get("receiptPayload").cloned().filter(serde_json::Value::is_object)
                     .ok_or_else(|| CaduceusError::bad_gateway("caduceus-staff-invalid-receipt"))?;
-                if !crate::routes::leaf_schema::bound(&receipt, "storage/disk/health") {
+                if !crate::protocol::schema::bound(&receipt, "storage/disk/health") {
                     return Err(CaduceusError::bad_gateway("caduceus-staff-invalid-receipt"));
                 }
                 if crossed["ok"].as_bool() != Some(true) {

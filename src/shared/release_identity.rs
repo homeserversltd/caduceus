@@ -168,7 +168,7 @@ pub fn read_release_identity() -> Value {
 
     json!({
         "ok": true,
-        "profile": crate::routes::profile_routes::ACTIVE_PROFILE,
+        "profile": crate::protocol::profile_routes::ACTIVE_PROFILE,
         "fire_seal_verified": verified,
         "fire_seal": fire_seal,
         "all_aligned": all_aligned,

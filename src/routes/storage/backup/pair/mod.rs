@@ -232,7 +232,7 @@ pub(crate) fn queue_pull(mac: &str, inlet: Option<&str>, deadline: Instant) -> R
     let seen = report_counter(mac).map_err(|_| "backup-pair-unavailable".to_owned())?;
     let start = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs().min(i64::MAX as u64) as i64;
     if remaining(deadline).is_zero() { return Err("no-report".into()); }
-    let request = json!({"schema":crate::routes::leaf_schema::row_schema(),"target":mac,"thing":"backup-pull","flags":{"exousia":{"pin":text}}});
+    let request = json!({"schema":crate::protocol::schema::row_schema(),"target":mac,"thing":"backup-pull","flags":{"exousia":{"pin":text}}});
     let bytes = serde_json::to_vec(&request).map_err(|_| "road-act-failed".to_owned())?;
     drop(request);
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|_| "road-act-failed".to_owned())?;
@@ -491,7 +491,7 @@ async fn link_folder_box(body: Value, peer: Option<ConnectInfo<crate::gate::Conn
 }
 
 async fn act(mac: &str, pin: &str, thing: &str, payload: Option<Value>) -> Result<Value, Failure> {
-    let mut request = json!({"schema":crate::routes::leaf_schema::row_schema(),"target":mac,"thing":thing,"flags":{"exousia":{"pin":pin}}});
+    let mut request = json!({"schema":crate::protocol::schema::row_schema(),"target":mac,"thing":thing,"flags":{"exousia":{"pin":pin}}});
     if let Some(payload) = payload { request["payload"] = payload; }
     let bytes = serde_json::to_vec(&request).map_err(|_| UNAVAILABLE)?;
     let (_, Json(answer)) = crate::routes::leaf_ruyi::road::post(bytes.into()).await.map_err(|_| UNAVAILABLE)?;
@@ -785,7 +785,7 @@ pub(crate) async fn drive_road_action(mac: &str, thing: &'static str) -> Value {
         Ok(pin) => pin,
         Err(_) => return reply(mac, host, thing, Value::Null, "pin-inlet-missing"),
     };
-    let request = json!({"schema":crate::routes::leaf_schema::row_schema(),"target":mac,"thing":thing,"flags":{"inlet":{"pin":pin.0}}});
+    let request = json!({"schema":crate::protocol::schema::row_schema(),"target":mac,"thing":thing,"flags":{"inlet":{"pin":pin.0}}});
     let result = tokio::time::timeout(std::time::Duration::from_secs(65), crate::routes::leaf_ruyi::road::post_value(request)).await;
     let value = match result {
         Ok(Ok((_, Json(value)))) => value,

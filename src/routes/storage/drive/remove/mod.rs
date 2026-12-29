@@ -62,7 +62,7 @@ async fn route(Json(payload): Json<Value>) -> Result<(StatusCode, Json<Value>), 
     }).await.map_err(|(status, Json(body))| native_refusal(status, &body.first_missing_signal, true))?
         .map_err(|signal| native_refusal(StatusCode::SERVICE_UNAVAILABLE, &signal, true))?;
 
-    if !crate::routes::leaf_schema::bound(&receipt, NAMESPACE) {
+    if !crate::protocol::schema::bound(&receipt, NAMESPACE) {
         if let Some(object) = receipt.as_object_mut() {
             object.entry("doorSignal").or_insert_with(|| json!("caduceus-schema-desync"));
             object.entry("crossedStop").or_insert_with(|| json!(NAMESPACE));

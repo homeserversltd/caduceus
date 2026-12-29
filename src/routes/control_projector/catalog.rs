@@ -3,7 +3,7 @@ use crate::shared::paths;
 use super::KnownProductEntry;
 use crate::{
     error::CaduceusError,
-    routes::leaf_schema,
+    protocol::schema,
     shared::{config, hyalos},
     stats,
 };
@@ -31,7 +31,7 @@ fn operation_failed(error: impl std::error::Error + Send + Sync + 'static) -> Ca
 }
 
 pub(super) fn schema() -> Result<String, CaduceusError> {
-    leaf_schema::declaration(SCHEMA)
+    schema::declaration(SCHEMA)
         .and_then(|seat| seat.get("schema"))
         .and_then(Value::as_str)
         .map(str::to_owned)
@@ -170,7 +170,7 @@ fn import_legacy_inner() -> Result<bool, CaduceusError> {
             {
                 value["schema"] = json!(schema()?);
             }
-            if !leaf_schema::accepts(SCHEMA, &value) {
+            if !schema::accepts(SCHEMA, &value) {
                 return Err(unavailable("caduceus-pjlink-catalog-schema-desync"));
             }
             let entry: KnownProductEntry = serde_json::from_value(value).map_err(|_| {

@@ -47,7 +47,7 @@ async fn route(Json(payload): Json<Value>) -> Result<(StatusCode, Json<Value>), 
         .map_err(|signal| native_refusal(StatusCode::SERVICE_UNAVAILABLE, signal.wire_message(), Value::Null))?;
     let mut receipt = crossed.get("receiptPayload").cloned().filter(Value::is_object)
         .ok_or_else(|| native_refusal(StatusCode::SERVICE_UNAVAILABLE, "caduceus-staff-invalid-receipt", Value::Null))?;
-    if !crate::routes::leaf_schema::bound(&receipt, NAMESPACE) {
+    if !crate::protocol::schema::bound(&receipt, NAMESPACE) {
         let Some(object) = receipt.as_object_mut() else {
             return Err(native_refusal(
                 StatusCode::SERVICE_UNAVAILABLE,

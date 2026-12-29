@@ -115,7 +115,7 @@ fn dispatch_seated_door(args: &[String]) -> Option<i32> {
     {
         return None;
     }
-    let exousia = crate::routes::leaf_schema::intent_exousia(&namespace)?;
+    let exousia = crate::protocol::schema::intent_exousia(&namespace)?;
     let expected = format!("/api/v1/{namespace}");
     let path = declaration.get("http_path").and_then(serde_json::Value::as_str).unwrap_or(&expected);
     if path != expected {
@@ -1217,10 +1217,10 @@ fn print_callable_prefix_help(prefix: &[String], node: &CallableCliPrefix) {
     let command = if prefix.is_empty() { "caduceus".to_owned() } else { format!("caduceus {}", prefix.join(" ")) };
     println!("{command}");
     if let Some(namespace) = node.namespace {
-        match crate::routes::leaf_schema::intent_payload_fields(namespace) {
+        match crate::protocol::schema::intent_payload_fields(namespace) {
             Some(fields) if fields.is_empty() => println!("Payload: none"),
             Some(fields) => {
-                let required = crate::routes::leaf_schema::intent_required_payload(namespace).unwrap_or_default();
+                let required = crate::protocol::schema::intent_required_payload(namespace).unwrap_or_default();
                 let optional: Vec<&str> = fields.iter().map(String::as_str)
                     .filter(|field| !required.iter().any(|name| name == field)).collect();
                 println!("Required: {}", if required.is_empty() { "none".to_owned() } else { required.join(", ") });

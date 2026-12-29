@@ -146,7 +146,7 @@ pub(crate) fn observe(device: &str, role: &str) -> Option<Value> {
     let crossed = crate::gate::snake::crossing_path_with_timeout(STOP, &json!({"device":device,"role":role}), Duration::from_secs(60)).ok()?;
     if crossed["ok"] != true { return None; }
     let receipt = crossed.get("receiptPayload")?;
-    if receipt["ok"] != true || !crate::routes::leaf_schema::bound(receipt, STOP)
+    if receipt["ok"] != true || !crate::protocol::schema::bound(receipt, STOP)
         || receipt["sizeBytes"].as_i64().filter(|v| *v > 0).is_none()
         || receipt["blank"].as_bool().is_none() || !receipt["contents"].is_array() { return None; }
     Some(receipt.clone())
@@ -227,7 +227,7 @@ mod backup_drive_card {
         let mut card = crossing.and_then(|v| {
             if v["ok"].as_bool() != Some(true) { return None; }
             let mut receipt = v.get("receiptPayload")?.clone();
-            if receipt["ok"].as_bool() != Some(true) || !crate::routes::leaf_schema::bound(&receipt, STOP) { return None; }
+            if receipt["ok"].as_bool() != Some(true) || !crate::protocol::schema::bound(&receipt, STOP) { return None; }
             if let (Some(object), Some(band)) = (receipt.as_object_mut(), v.get("bandPath")) {
                 object.entry("bandPath").or_insert_with(|| band.clone());
             }

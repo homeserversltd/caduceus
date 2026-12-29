@@ -1,5 +1,5 @@
 use super::{unavailable, Failure, MAX_BODY, SCHEMA};
-use crate::routes::leaf_schema;
+use crate::protocol::schema;
 use crate::routes::leaf_ruyi::gateway;
 use axum::http::StatusCode;
 use serde::de::{self, Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
@@ -66,7 +66,7 @@ pub(super) async fn gateway_set_hidden(path: &str, hidden: bool) -> Option<(u16,
             { return None; }
         }
         let value = serde_json::from_slice(&bytes[split + 4..]).ok()?;
-        if !crate::routes::leaf_schema::bound_http_reply(&value, path) { return None; }
+        if !crate::protocol::schema::bound_http_reply(&value, path) { return None; }
         Some((status, value))
     }).await.ok().flatten()
 }
@@ -103,7 +103,7 @@ pub(super) async fn gateway_notifications() -> Option<Value> {
     };
     let path = "/api/v1/notifications";
     let value = gateway::get_json(target, path, gateway::TIMEOUT).await?;
-    if (value["schema"] != SCHEMA && !crate::routes::leaf_schema::bound_http_reply(&value, path))
+    if (value["schema"] != SCHEMA && !crate::protocol::schema::bound_http_reply(&value, path))
         || !value["notifications"].is_array()
     {
         return None;
@@ -234,7 +234,7 @@ pub(super) async fn child_portals(ip: Ipv4Addr, port: u16) -> Result<Vec<ChildPo
         let value = parser.await.map_err(|_| unavailable("link-up-child-portals-unavailable"))?
             .map_err(|_| unavailable("link-up-child-portals-unavailable"))?;
         if value.identity["schema"] != "caduceus.portals.v2"
-            && !leaf_schema::bound_http_reply(&value.identity, path)
+            && !schema::bound_http_reply(&value.identity, path)
         {
             return Err(unavailable("link-up-child-portals-desync"));
         }

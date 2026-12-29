@@ -69,7 +69,7 @@ fn text<'a>(body: &'a Value, field: &str) -> Result<&'a str, &'static str> {
 
 fn request(verb: Verb, mut body: Value) -> Result<(Map<String, Value>, Secret), &'static str> {
     let seat =
-        crate::routes::leaf_schema::declaration(verb.schema()).ok_or("thyrsus-schema-desync")?;
+        crate::protocol::schema::declaration(verb.schema()).ok_or("thyrsus-schema-desync")?;
     if body
         .get("schema")
         .is_some_and(|id| id.as_str() != Some(verb.schema()))
@@ -161,7 +161,7 @@ fn receipt(
     let object = value.as_object().ok_or("thyrsus-staff-receipt-invalid")?;
     // An arbitrary JSON object or the CLI's pre-stop refusal is not proof
     // that the stop reached the finalization that owns the write deed.
-    if verb.writes() && !(crate::routes::leaf_schema::bound(&value, &format!("thyrsus/{}", verb.name()))
+    if verb.writes() && !(crate::protocol::schema::bound(&value, &format!("thyrsus/{}", verb.name()))
         && object.get("ok").and_then(Value::as_bool).is_some_and(|ok| {
             value.pointer("/final/ok").and_then(Value::as_bool) == Some(ok)
         }))
