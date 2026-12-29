@@ -353,7 +353,9 @@ fn refresh_units() -> Result<(), Pid2Error> {
                     }
                     for action in stage["actions"].as_array().into_iter().flatten() {
                         if let Some(name) = action["unit"].as_str() {
-                            let scope = action["scope"].as_str().unwrap_or("system");
+                            let scope = action["scope"].as_str().unwrap_or_else(|| {
+                                if owner_enum.contains(name) { "owner" } else { "system" }
+                            });
                             if matches!(scope, "system" | "owner") {
                                 sets.entry(scope.to_owned()).or_default().insert(name.to_owned());
                                 routine_senses |= if scope == "system" { 1 } else { 2 };
