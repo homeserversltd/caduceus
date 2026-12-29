@@ -5,7 +5,7 @@ async fn read() -> Response {
     if !crate::gate::roster_allows("GET", namespace).unwrap_or(false) {
         return crate::gate::api_error(namespace).into_response();
     }
-    match crate::gate::blocking_task(namespace, crate::shared::hermes_assistant::read).await {
+    match crate::gate::blocking_task(namespace, crate::stats::hermes_assistant::read).await {
         Ok(Ok(value)) => Json(value).into_response(),
         Ok(Err(value)) => (StatusCode::SERVICE_UNAVAILABLE, Json(value)).into_response(),
         Err(error) => error.into_response(),

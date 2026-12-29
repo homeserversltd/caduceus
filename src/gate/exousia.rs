@@ -1,8 +1,9 @@
 //! Exousia attendance, administrative route policy, and ingress admission.
 use super::connection::{is_local_connection, request_connection, ConnectionInfo};
 use super::declared_routes::{declared_http_route, intent_seat_administrative, record_admission_refusal};
-use super::redaction::{lay_redaction_literal, redact_administrative_pin, scan_raw_carrier, ADMINISTRATIVE_PIN_REDACTED};
+use super::redaction::{lay_redaction_literal, redact_administrative_pin, scan_raw_carrier};
 use super::{api_error_signal, ApiErrorBody, VAULT_ATTENDANCE_COMMAND};
+use super::ADMINISTRATIVE_PIN_REDACTED;
 use crate::error::CaduceusError;
 use crate::shared::attendance;
 use axum::{

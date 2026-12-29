@@ -55,11 +55,11 @@ fn perform_update_check(daily: bool) -> Option<Value> {
         Ok(state) => state,
         Err(error) => return Some(json!({"ok":false,"firstMissingSignal":"caduceus-stats-store-unavailable","error":error})),
     };
-    let (code, body) = crate::shared::harmonia::invoke("update_check", &[], false);
+    let (code, body) = crate::gate::harmonia::invoke("update_check", &[], false);
     UPDATE_CHECK_LAST_ATTEMPT.store(now().max(0) as u64, Ordering::Release);
     let answer = match serde_json::from_str::<Value>(body.trim()) {
         Ok(answer) => answer,
-        _ => return Some(crate::shared::harmonia::invoke_body_to_json("update_check", code, &body)),
+        _ => return Some(crate::gate::harmonia::invoke_body_to_json("update_check", code, &body)),
     };
     let checked_at = now();
     let persisted = (|| -> Result<(), String> {
@@ -111,7 +111,7 @@ fn post_update_available(answer: &Value) {
         "act": {"verb": "update-now", "label": "Update now", "target": {"mac": mac, "hostname": hostname}}
     }});
     #[cfg(leaf_notifications)]
-    crate::routes::leaf_notifications::post_update_check(envelope);
+    crate::gate::notifications::post_update_check(envelope);
     #[cfg(not(leaf_notifications))]
     {
         let _ = envelope;
@@ -125,7 +125,7 @@ fn clear_update_available() {
         "id": format!("update-available:{mac}"), "kind": "update-available"
     }});
     #[cfg(leaf_notifications)]
-    crate::routes::leaf_notifications::clear_update_check(envelope);
+    crate::gate::notifications::clear_update_check(envelope);
     #[cfg(not(leaf_notifications))]
     {
         let _ = envelope;

@@ -62,7 +62,7 @@ fn crossing(path: &str) -> Value {
     }
 }
 fn refresh() -> Result<(), ()> {
-    let (code, body) = crate::shared::harmonia::invoke("interactable_list", &[], false);
+    let (code, body) = crate::gate::harmonia::invoke("interactable_list", &[], false);
     let list = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
     // Match the existing headline's definition of a waiting interactable.
     let waiting = if code == 0 && list.get("ok").and_then(Value::as_bool) != Some(false) {

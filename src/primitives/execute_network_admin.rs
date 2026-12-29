@@ -34,7 +34,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             let pin = envelope.pointer("/flags/exousia/pin").and_then(serde_json::Value::as_str);
             let mut request = serde_json::json!({"schema": crate::protocol::schema::row_schema(), "target": target, "thing": "update-now", "flags": {"exousia": {}}});
             if let Some(pin) = pin { request["flags"]["exousia"]["pin"] = serde_json::json!(pin); }
-            let identity = crate::routes::leaf_ruyi::current_identity();
+            let identity = crate::ruyi::current_identity();
             let is_self = target.zip(identity.mac.as_deref())
                 .is_some_and(|(target, mac)| target.eq_ignore_ascii_case(mac));
             let caller = crate::gate::door::current_caller().unwrap_or_default();

@@ -706,7 +706,7 @@ fn transient_owner(
     let mut command = Command::new("/usr/bin/systemctl");
     command.args(["show", "--no-pager", "--property=ControlGroup", "--property=ExecStopPost", unit]);
     let end = Instant::now() + UPDATE_NOW_SYSTEMCTL_WAIT;
-    let Ok(output) = super::command::capture_sync(&mut command, None,
+    let Ok(output) = crate::shared::command::capture_sync(&mut command, None,
         deadline.map_or(end, |limit| end.min(limit)), 16 * 1024, 0) else {
         return TransientOwner::Unproven;
     };

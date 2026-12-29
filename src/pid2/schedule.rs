@@ -5,6 +5,8 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 mod conductor;
+#[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
+pub(crate) use conductor::{install_conductor, ConductorPair, ConductorPorts};
 
 use super::Pid2Error;
 
@@ -19,7 +21,7 @@ pub(crate) enum ApplianceUpdateRequest {
 }
 
 fn request_appliance_update_typed() -> Result<ApplianceUpdateRequest, Pid2Error> {
-    use crate::shared::harmonia::{live_harmonia_engine_pid, EngineLockObservation};
+    use crate::gate::harmonia::{live_harmonia_engine_pid, EngineLockObservation};
     if matches!(
         live_harmonia_engine_pid().map_err(Pid2Error::runtime)?,
         EngineLockObservation::Live(_)
@@ -1139,7 +1141,7 @@ fn execute_update_now(
     started: Instant,
     deadline: Instant,
 ) -> Result<bool, Pid2Error> {
-    use crate::shared::harmonia::{self, UpdateWait, UPDATE_WAIT_TIMED_OUT};
+    use crate::gate::harmonia::{self, UpdateWait, UPDATE_WAIT_TIMED_OUT};
 
     let transition = loop {
         match harmonia::wait_for_live_update(deadline) {

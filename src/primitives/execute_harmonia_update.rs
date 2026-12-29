@@ -6,7 +6,7 @@ fn update_headline() -> serde_json::Value {
 
     let status = crate::routes::update_appliance::read_json().unwrap_or(Value::Null);
     let history = crate::routes::leaf_update_history::history_json();
-    let (code, body) = crate::shared::harmonia::invoke("interactable_list", &[], false);
+    let (code, body) = crate::gate::harmonia::invoke("interactable_list", &[], false);
     let list = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
     let list_ok = match list.as_object() {
         Some(object) => object.get("ok").map_or(true, |value| value.as_bool() == Some(true)),
@@ -83,7 +83,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             Ok(value)
         }
         NativeCommand::InteractableList => {
-            let (code, body) = match crate::gate::blocking_task(name, || crate::shared::harmonia::invoke("interactable_list", &[], false)).await {
+            let (code, body) = match crate::gate::blocking_task(name, || crate::gate::harmonia::invoke("interactable_list", &[], false)).await {
                 Ok(result) => result,
                 Err(error) => return Ok(native_api_error(error)),
             };
@@ -111,15 +111,15 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             };
             let id = id.to_owned();
             let (code, body) = match crate::gate::blocking_task(name, move || {
-                let result = crate::shared::harmonia::invoke(route, &[id], false);
-                crate::shared::harmonia_posture::refresh_now();
+                let result = crate::gate::harmonia::invoke(route, &[id], false);
+                crate::routes::harmonia_posture::refresh_now();
                 result
             }).await {
                 Ok(result) => result,
                 Err(error) => return Ok(native_api_error(error)),
             };
             if matches!(act, NativeCommand::InteractableRun) {
-                let mut value = crate::shared::harmonia::invoke_body_to_json(route, code, &body);
+                let mut value = crate::gate::harmonia::invoke_body_to_json(route, code, &body);
                 if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
                     value["outcome"] = serde_json::json!("failed");
                 }

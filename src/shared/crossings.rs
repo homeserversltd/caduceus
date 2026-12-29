@@ -113,7 +113,7 @@ fn load_once() -> Result<Loaded, String> {
         ));
     }
 
-    let profile = crate::profile_id::canonical_profile_id(profile);
+    let profile = crate::protocol::profile_id::canonical_profile_id(profile);
     let mut expected_profile = if ["homeserver", "homeconsole", "hometv", "homesi", "specula"]
         .contains(&profile)
     {

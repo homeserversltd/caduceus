@@ -4,7 +4,17 @@ mod chord;
 mod ordered_serve;
 
 use crate::shared::paths;
-pub use band_index::{index_entries, list, safe_band_path, status};
+#[cfg(any(
+    leaf_xenia_validate,
+    leaf_xenia_admit,
+    leaf_xenia__colon_id_observe,
+    leaf_xenia__colon_id_run,
+    leaf_xenia_remove,
+    leaf_xenia_status,
+    leaf_xenia_status__colon_id
+))]
+pub(crate) use band_index::index_entries;
+pub(crate) use band_index::{list, safe_band_path, status};
 pub(crate) use chord::execute_native_chord;
 pub use ordered_serve::execute_ordered_serve_with_timeout;
 pub(crate) use ordered_serve::execute_ordered_serve_observed;
@@ -439,7 +449,9 @@ fn execute_command_raw(
     {
         // Invalidate before the success can reach a caller. Refresh failure cannot
         // turn this completed action into failure; the census stays unavailable.
-        crate::stats::disk_census::request_refresh();
+        if let Some(effects) = super::runtime::effects() {
+            (effects.refresh_disk_census)();
+        }
     }
     let refusal = if ok {
         Value::Null

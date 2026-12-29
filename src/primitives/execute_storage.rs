@@ -13,7 +13,7 @@ async fn execute_keyman(
     verb: &'static str,
     envelope: &serde_json::Value,
 ) -> Result<serde_json::Value, CaduceusError> {
-    let deadline = crate::routes::selected_declaration(namespace)
+    let deadline = crate::protocol::selected::selected_declaration(namespace)
         .and_then(|source| serde_json::from_str::<serde_json::Value>(source).ok())
         .and_then(|leaf| leaf.get("deadline_seconds").and_then(serde_json::Value::as_u64))
         .filter(|seconds| *seconds > 0)

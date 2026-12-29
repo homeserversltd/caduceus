@@ -271,9 +271,9 @@ fn route_percentiles(histogram: &[u64; 32]) -> (u64, u64, u64) {
     (quantile(50), quantile(95), max)
 }
 
-fn route_benchmark(doors: &crate::routes::leaf_appliance_stats::DoorSnapshot) -> Value {
+fn route_benchmark(doors: &crate::shared::door_stats::DoorSnapshot) -> Value {
     let mut result = serde_json::Map::new();
-    for (index, label) in crate::routes::leaf_appliance_stats::ROUTE_LABELS
+    for (index, label) in crate::shared::door_stats::ROUTE_LABELS
         .iter()
         .enumerate()
     {
@@ -301,7 +301,7 @@ fn benchmark(
     rss_max: u64,
     skipped_ticks: u64,
     anon_mappings_over_64_mib: u64,
-    doors: &crate::routes::leaf_appliance_stats::DoorSnapshot,
+    doors: &crate::shared::door_stats::DoorSnapshot,
     c: &Connection,
     raw_rows: usize,
 ) -> Result<String, String> {
@@ -371,7 +371,7 @@ fn flush_rollover(
     rss_max: u64,
     skipped_ticks: u64,
     anon_mappings_over_64_mib: u64,
-    doors: &crate::routes::leaf_appliance_stats::DoorSnapshot,
+    doors: &crate::shared::door_stats::DoorSnapshot,
     last_maintenance: &mut Instant,
 ) -> FlushResult {
     let first_retained_bucket = first_bucket.max(
@@ -468,6 +468,7 @@ fn flush_rollover(
 }
 
 fn collect_loop(
+    warm_harmonia_posture: fn(),
     state: Arc<RwLock<StatsState>>,
     database: &'static Mutex<Connection>,
     stopping: Arc<AtomicBool>,
@@ -488,7 +489,7 @@ fn collect_loop(
     let mut bucket_rss_start = 0u64;
     let mut bucket_rss_end = 0u64;
     let mut bucket_rss_max = 0u64;
-    let mut minute_doors = crate::routes::leaf_appliance_stats::DoorSnapshot::default();
+    let mut minute_doors = crate::shared::door_stats::DoorSnapshot::default();
     let mut hardware_cache = hardware::HardwareCache::default();
     let mut process_cache = ProcessCache::default();
     let mut tcp_cache = TcpCache::default();
@@ -560,9 +561,9 @@ fn collect_loop(
         }
         let indicator_pokes = INDICATOR_POKE_MASK.swap(0, Ordering::AcqRel) as u32;
         pulse_update_check();
-        crate::shared::local_ai_library::warm_once();
-        crate::shared::hermes_assistant::warm_once();
-        crate::shared::harmonia_posture::warm_once();
+        crate::stats::local_ai_library::warm_once();
+        crate::stats::hermes_assistant::warm_once();
+        warm_harmonia_posture();
         if indicator_pokes != 0 {
             indicators.wake(indicator_pokes);
         }
@@ -626,7 +627,7 @@ fn collect_loop(
                 persist_histogram = [0u64; 8];
                 bucket_rss_start = 0;
                 bucket_rss_max = 0;
-                minute_doors = crate::routes::leaf_appliance_stats::DoorSnapshot::default();
+                minute_doors = crate::shared::door_stats::DoorSnapshot::default();
                 skipped_ticks = 0;
             }
             match flush.error {
@@ -644,7 +645,7 @@ fn collect_loop(
                 }
             }
         }
-        let door_snapshot = crate::routes::leaf_appliance_stats::snapshot_and_reset();
+        let door_snapshot = crate::shared::door_stats::snapshot_and_reset();
         minute_doors.add_assign(&door_snapshot);
         let doors = door_snapshot.as_value();
         let sample_started = Instant::now();
@@ -728,7 +729,7 @@ fn old_elapsed(last: u64) -> bool {
     now().max(0) as u64 >= last.saturating_add(MODEL_LANE_PULSE_INTERVAL)
 }
 
-pub fn start() {
+pub(crate) fn start(warm_harmonia_posture: fn()) {
     if STATE.get().is_some() {
         return;
     }
@@ -756,7 +757,7 @@ pub fn start() {
                 .spawn({
                     let state = Arc::clone(&state);
                     let stopping = Arc::clone(&stopping);
-                    move || collect_loop(state, database, stopping)
+                    move || collect_loop(warm_harmonia_posture, state, database, stopping)
                 })
             {
                 Ok(handle) => {

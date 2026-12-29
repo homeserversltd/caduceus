@@ -2,6 +2,14 @@
 //! Route bodies live in selected route leaves.
 
 use crate::shared::paths;
+pub(crate) mod harmonia;
+mod maintenance;
+pub(crate) mod settings;
+mod runtime;
+pub(crate) use runtime::{install_runtime_effects, RuntimeEffects, Serve};
+#[cfg(leaf_pid2)]
+pub(crate) use runtime::Pid2Effects;
+
 use crate::error::CaduceusError;
 use crate::shared::{attendance, policy};
 use axum::serve::IncomingStream;
@@ -45,11 +53,12 @@ use exousia::administrative_routes_match;
 use staff_socket::serve_unix;
 
 pub use connection::ConnectionInfo;
-pub use staff_socket::{cleanup_staff_socket, prepare_staff_socket, serve_staff_connection, SocketIdentity};
+use staff_socket::{cleanup_staff_socket, prepare_staff_socket};
 pub(crate) use connection::extensions_are_local;
 pub(crate) use declared_routes::roster_allows;
 pub(crate) use exousia::{administrative_admits, attendance_origin, document_attendance_admits, vault_attendance_admits, VerifiedActor};
-pub(crate) use redaction::{strip_administrative_flags, ADMINISTRATIVE_PIN_REDACTED};
+pub(crate) use crate::protocol::ADMINISTRATIVE_PIN_REDACTED;
+pub(crate) use redaction::strip_administrative_flags;
 
 pub mod keyman;
 pub mod snake;
@@ -253,7 +262,7 @@ async fn self_telemetry_route(request: Request<Body>, next: middleware::Next) ->
     let path = request.uri().path().to_owned();
     let started = Instant::now();
     let response = next.run(request).await;
-    crate::routes::leaf_appliance_stats::record_request(
+    crate::shared::door_stats::record_request(
         &path,
         response.status(),
         started.elapsed(),
@@ -270,7 +279,7 @@ async fn health_route() -> Json<LivenessBody> {
     })
 }
 pub(crate) fn doors_readback() -> serde_json::Value {
-    serde_json::json!({"schema":"caduceus.doors.readback.v1","ok":true,"profile":crate::protocol::profile_routes::ACTIVE_PROFILE,"routes":crate::routes::SELECTED_DISCOVERY})
+    serde_json::json!({"schema":"caduceus.doors.readback.v1","ok":true,"profile":crate::protocol::profile_routes::ACTIVE_PROFILE,"routes":crate::protocol::selected::SELECTED_DISCOVERY})
 }
 
 async fn doors_route() -> Result<Response, (StatusCode, Json<ApiErrorBody>)> {
@@ -312,8 +321,8 @@ async fn execute_primitive(name: &str, envelope: &Value) -> Result<Value, Caduce
 }
 
 fn audit_native_commands() -> Result<(), CaduceusError> {
-    for namespace in crate::routes::SELECTED_UNIVERSAL_DOORS {
-        let source = crate::routes::selected_declaration(namespace)
+    for namespace in crate::protocol::selected::SELECTED_UNIVERSAL_DOORS {
+        let source = crate::protocol::selected::selected_declaration(namespace)
             .ok_or_else(|| CaduceusError::unavailable("caduceus-schema-desync").with_wire_message(format!("{namespace}: declaration missing")))?;
         let declaration: serde_json::Value = serde_json::from_str(source)
             .map_err(|error| CaduceusError::unavailable("caduceus-schema-desync").with_wire_message(format!("{namespace}: declaration invalid: {error}")))?;
@@ -340,7 +349,7 @@ fn audit_native_commands() -> Result<(), CaduceusError> {
 }
 
 fn audit_doors() -> Result<(), CaduceusError> {
-    if crate::routes::SELECTED_DISCOVERY
+    if crate::protocol::selected::SELECTED_DISCOVERY
         .iter()
         .filter(|route| **route == "/api/v1/beam")
         .count()
@@ -348,7 +357,7 @@ fn audit_doors() -> Result<(), CaduceusError> {
     {
         return Err(CaduceusError::unavailable("beam-door-bijection-failed"));
     }
-    if crate::routes::SELECTED_DISCOVERY
+    if crate::protocol::selected::SELECTED_DISCOVERY
         .iter()
         .filter(|route| **route == "/api/v1/ruyi")
         .count()
@@ -429,8 +438,8 @@ async fn answer_client_refusal(request: Request<Body>, next: middleware::Next) -
     (answer_status, Json(ApiErrorBody { ok: false, command, first_missing_signal: signal.to_owned() })).into_response()
 }
 
-pub fn router() -> Result<Router, CaduceusError> {
-    let router = crate::routes::register_selected(
+fn router(register: runtime::RegisterRoutes) -> Result<Router, CaduceusError> {
+    let router = register(
         Router::new()
             .route("/health", get(health_route))
             .route("/api/v1/doors", get(doors_route)),
@@ -497,7 +506,7 @@ fn rebuild_shares_at_start() -> Value {
     receipt
 }
 
-pub async fn run_async() -> i32 {
+async fn run_async(serve: Serve) -> i32 {
     if let Err(error) = audit_native_commands() {
         eprintln!("caduceus-native-audit-failed: {error}");
         return 1;
@@ -507,7 +516,7 @@ pub async fn run_async() -> i32 {
         Err(error) => { eprintln!("{error}"); return 1; }
     }
     #[cfg(leaf_pid2)]
-    let pid2_gate_ok = match crate::pid2::reset_gate() {
+    let pid2_gate_ok = match (serve.reset_pid2)() {
         Ok(_) => true,
         Err(error) => { eprintln!("pid2-reset-gate-failed: {error}"); false }
     };
@@ -529,7 +538,7 @@ pub async fn run_async() -> i32 {
         eprintln!("caduceus-doors-audit-failed: {error}");
         return 1;
     }
-    let app = match router() {
+    let app = match router(serve.register) {
         Ok(app) => app,
         Err(error) => { eprintln!("caduceus-router-init-failed: {error}"); return 1; }
     };
@@ -544,12 +553,9 @@ pub async fn run_async() -> i32 {
     let socket_path = PathBuf::from(
         env::var("CADUCEUS_STAFF_SOCKET").unwrap_or_else(|_| paths::STAFF_SOCKET.into()),
     );
-    #[cfg(any(
-        leaf_display_projector_power,
-        leaf_display_projector_products,
-        leaf_display_projector_scan
-    ))]
-    crate::routes::control_projector::import_catalog_at_serve_start();
+    if let Some(import) = serve.import_projector_catalog {
+        import();
+    }
     let tcp = match TcpListener::bind(addr).await {
         Ok(value) => value,
         Err(error) => {
@@ -586,11 +592,11 @@ pub async fn run_async() -> i32 {
         eprintln!("caduceus-shares-rebuild-start: {outcome}");
     });
     attendance::bind();
-    crate::stats::start();
+    (serve.start_stats)();
     #[cfg(leaf_pid2)]
-    let pid2_task = pid2_gate_ok.then(|| tokio::spawn(crate::pid2::events::run()));
+    let pid2_task = pid2_gate_ok.then(serve.start_pid2);
     let (tx, rx) = watch::channel(false);
-    let mut maintenance_task = crate::maintenance::start(rx.clone());
+    let mut maintenance_task = maintenance::start(rx.clone());
     let tcp_app = app.clone();
     let tcp_shutdown = wait_for_shutdown(rx.clone());
     let tcp_task = tokio::spawn(async move {
@@ -680,7 +686,7 @@ pub async fn run_async() -> i32 {
     }
     match timeout(
         Duration::from_millis(500),
-        tokio::task::spawn_blocking(crate::stats::stop),
+        tokio::task::spawn_blocking(serve.stop_stats),
     )
     .await
     {
@@ -704,10 +710,10 @@ pub async fn run_async() -> i32 {
     result
 }
 
-pub fn run() -> i32 {
+pub(crate) fn run(serve: Serve) -> i32 {
     match tokio::runtime::Runtime::new() {
         Ok(rt) => {
-            let code = rt.block_on(run_async());
+            let code = rt.block_on(run_async(serve));
             rt.shutdown_timeout(std::time::Duration::from_secs(1));
             code
         }
@@ -749,3 +755,16 @@ pub fn receive(
     }
     Ok(receipt)
 }
+
+#[cfg(leaf_notifications)]
+pub(crate) mod notifications;
+#[cfg(any(
+    leaf_xenia_validate,
+    leaf_xenia_admit,
+    leaf_xenia__colon_id_observe,
+    leaf_xenia__colon_id_run,
+    leaf_xenia_remove,
+    leaf_xenia_status,
+    leaf_xenia_status__colon_id
+))]
+pub(crate) mod xenia_store;

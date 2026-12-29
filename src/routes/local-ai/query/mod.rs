@@ -1,5 +1,6 @@
 use crate::shared::paths;
-use crate::shared::{config, harmonia, receipts};
+use crate::gate::harmonia;
+use crate::shared::{config, receipts};
 use serde_json::{json, Value};
 use std::path::Path;
 

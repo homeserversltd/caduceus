@@ -1,6 +1,5 @@
 use super::{unavailable, Failure, MAX_BODY, SCHEMA};
 use crate::protocol::schema;
-use crate::routes::leaf_ruyi::gateway;
 use axum::http::StatusCode;
 use serde::de::{self, Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{json, Value};
@@ -22,8 +21,8 @@ fn read(relative: &str) -> Result<String, Failure> {
     String::from_utf8(bytes).map_err(|_| unavailable("link-up-name-observation-failed"))
 }
 
-pub(super) async fn gateway_post(body: &Value) -> Option<Value> {
-    let (ip, port) = crate::gate::blocking_task("notification gateway", gateway::resolve).await.ok().flatten()?;
+pub(crate) async fn gateway_post(body: &Value) -> Option<Value> {
+    let (ip, port) = crate::gate::blocking_task("notification gateway", super::resolve_gateway).await.ok().flatten()?;
     let data = serde_json::to_vec(body).ok()?;
     timeout(Duration::from_secs(3), async {
         let mut stream = TcpStream::connect((ip, port)).await.ok()?;
@@ -40,13 +39,13 @@ pub(super) async fn gateway_post(body: &Value) -> Option<Value> {
     }).await.ok().flatten()
 }
 
-pub(super) async fn gateway_set_hidden(path: &str, hidden: bool) -> Option<(u16, Value)> {
+pub(crate) async fn gateway_set_hidden(path: &str, hidden: bool) -> Option<(u16, Value)> {
     let suffix = if hidden { "/hide" } else { "/unhide" };
     let id = path.strip_prefix("/api/v1/notifications/")?.strip_suffix(suffix)?;
     if id.is_empty() || id.contains('/') || id.bytes().any(|b| b <= b' ' || b == 127) {
         return None;
     }
-    let (ip, port) = crate::gate::blocking_task("notification gateway", gateway::resolve).await.ok().flatten()?;
+    let (ip, port) = crate::gate::blocking_task("notification gateway", super::resolve_gateway).await.ok().flatten()?;
     timeout(Duration::from_secs(3), async {
         let mut stream = TcpStream::connect((ip, port)).await.ok()?;
         let request = format!("POST {path} HTTP/1.0\r\nHost: {ip}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -82,16 +81,16 @@ static NOTIFICATION_CACHE: std::sync::Mutex<NotificationCache> = std::sync::Mute
 });
 static NOTIFICATION_FLIGHT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-pub(super) fn invalidate_gateway_notifications_cache() {
+pub(crate) fn invalidate_gateway_notifications_cache() {
     let mut cache = NOTIFICATION_CACHE.lock().unwrap_or_else(|error| error.into_inner());
     cache.generation = cache.generation.wrapping_add(1);
     cache.entry = None;
 }
 
-pub(super) async fn gateway_notifications() -> Option<Value> {
+pub(crate) async fn gateway_notifications() -> Option<Value> {
     // Serialize misses, but never hold the synchronous cache lock over I/O.
     let _flight = NOTIFICATION_FLIGHT.lock().await;
-    let target = crate::gate::blocking_task("notification gateway", gateway::resolve).await.ok().flatten()?;
+    let target = crate::gate::blocking_task("notification gateway", super::resolve_gateway).await.ok().flatten()?;
     let generation = {
         let cache = NOTIFICATION_CACHE.lock().unwrap_or_else(|error| error.into_inner());
         if let Some((cached_target, fetched_at, value)) = &cache.entry {
@@ -102,7 +101,7 @@ pub(super) async fn gateway_notifications() -> Option<Value> {
         cache.generation
     };
     let path = "/api/v1/notifications";
-    let value = gateway::get_json(target, path, gateway::TIMEOUT).await?;
+    let value = super::gateway_get_json(target, path, super::GATEWAY_TIMEOUT).await?;
     if (value["schema"] != SCHEMA && !crate::protocol::schema::bound_http_reply(&value, path))
         || !value["notifications"].is_array()
     {
@@ -117,7 +116,7 @@ pub(super) async fn gateway_notifications() -> Option<Value> {
 }
 
 #[derive(serde::Deserialize)]
-pub(super) struct ChildPortal {
+pub(crate) struct ChildPortal {
     #[serde(rename = "localURL", default)]
     pub local_url: Value,
     #[serde(default)]
@@ -184,7 +183,7 @@ impl<'de> Deserialize<'de> for ChildPortals {
 
 // The response crosses a bounded streaming channel. Unrelated entry fields
 // are skipped by the semantic reader rather than kept in a response buffer.
-pub(super) async fn child_portals(ip: Ipv4Addr, port: u16) -> Result<Vec<ChildPortal>, Failure> {
+pub(crate) async fn child_portals(ip: Ipv4Addr, port: u16) -> Result<Vec<ChildPortal>, Failure> {
     let path = "/api/v1/portals";
     let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
     tokio::time::timeout_at(deadline, async move {
@@ -242,7 +241,7 @@ pub(super) async fn child_portals(ip: Ipv4Addr, port: u16) -> Result<Vec<ChildPo
     }).await.map_err(|_| unavailable("link-up-child-portals-unavailable"))?
 }
 
-pub(super) async fn portals(deadline: Option<std::time::Instant>) -> Result<Value, Failure> {
+pub(crate) async fn portals(deadline: Option<std::time::Instant>) -> Result<Value, Failure> {
     match crate::shared::policy::allows_command("cert status") {
         Ok(true) => {}
         _ => return Err(unavailable("link-up-portal-status-unavailable")),
@@ -256,8 +255,8 @@ pub(super) async fn portals(deadline: Option<std::time::Instant>) -> Result<Valu
             }
             None => Duration::from_secs(60),
         };
-        let value = crate::routes::issue_certificate::status_json_with_timeout(bound)
-            .map_err(|signal| if deadline.is_some() && signal.wire_message() == "caduceus-agathodaimon-timeout" {
+        let value = super::certificate_status(bound)
+            .map_err(|signal| if deadline.is_some() && signal == "caduceus-agathodaimon-timeout" {
                 unavailable("link-up-sweep-budget-exhausted")
             } else { unavailable("link-up-portal-status-unavailable") })?;
         if value["ok"] != true || !value["portals"].is_array() {
@@ -269,7 +268,7 @@ pub(super) async fn portals(deadline: Option<std::time::Instant>) -> Result<Valu
     .map_err(|_| unavailable("link-up-portal-status-unavailable"))?
 }
 
-pub(super) fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     let Some(label) = name.strip_suffix(".home.arpa") else {
         return false;
     };
@@ -351,7 +350,7 @@ fn dns_records() -> Result<Vec<DnsRecord>, Failure> {
     Ok(records)
 }
 
-pub(super) fn suggest_available_name(declared: &str, portals: &Value) -> String {
+pub(crate) fn suggest_available_name(declared: &str, portals: &Value) -> String {
     let mut taken: BTreeSet<_> = dns_records()
         .unwrap_or_default()
         .into_iter()
@@ -384,7 +383,7 @@ pub(super) fn suggest_available_name(declared: &str, portals: &Value) -> String 
     declared.to_owned()
 }
 
-pub(super) fn validate_names(
+pub(crate) fn validate_names(
     names: &[String],
     candidate: &Value,
     roster: &Value,
@@ -468,7 +467,7 @@ const PREPARE_FAILED: Failure = (StatusCode::BAD_GATEWAY, "link-up-child-sub-ca-
 const SIGN_FAILED: Failure = (StatusCode::BAD_GATEWAY, "link-up-child-sub-ca-sign-failed");
 const INSTALL_FAILED: Failure = (StatusCode::BAD_GATEWAY, "link-up-child-sub-ca-install-failed");
 
-pub(super) struct EnrollmentRefusal {
+pub(crate) struct EnrollmentRefusal {
     pub failure: Failure,
     pub proof: Option<String>,
 }
@@ -560,7 +559,7 @@ async fn enrollment_write(path: &'static str, payload: Value) -> Result<(), Fail
     }
 }
 
-pub(super) async fn enroll_sub_ca(
+pub(crate) async fn enroll_sub_ca(
     child: SocketAddrV4,
     portal: &str,
     aliases: &[String],
@@ -631,7 +630,7 @@ pub(super) async fn enroll_sub_ca(
     Ok((sub_ca_fingerprint, leaf_fingerprint))
 }
 
-pub(super) async fn admit(portal: String, lan_ip: String, upstream: String, aliases: Vec<String>, mac: String, origin: &'static str, claim_tiles: Vec<String>, deadline: Option<std::time::Instant>) -> Result<Value, Failure> {
+pub(crate) async fn admit(portal: String, lan_ip: String, upstream: String, aliases: Vec<String>, mac: String, origin: &'static str, claim_tiles: Vec<String>, deadline: Option<std::time::Instant>) -> Result<Value, Failure> {
     if crate::shared::policy::allows_command("cert portal-admit").ok() != Some(true) {
         return Err((StatusCode::FORBIDDEN, "link-up-accept-on-homeserver"));
     }
@@ -646,15 +645,14 @@ pub(super) async fn admit(portal: String, lan_ip: String, upstream: String, alia
             }
             None => None,
         };
-        crate::routes::issue_certificate::portal_owned_admit_receipt(&portal, &lan_ip, &upstream, &aliases, &mac, origin, &claim_tiles, false, timeout)
-        // Structured staff refusals cross intact, including unknown fields.
-        .unwrap_or_else(|value| value)
+        super::certificate_portal_admit(&portal, &lan_ip, &upstream, &aliases, &mac, origin, &claim_tiles, false, timeout)
+            .unwrap_or_else(|value| value)
     })
     .await
     .map_err(|_| unavailable("link-up-portal-admit-unavailable"))
 }
 
-pub(super) async fn retire(portal: String, mac: String, deadline: Option<std::time::Instant>) -> Result<Value, Failure> {
+pub(crate) async fn retire(portal: String, mac: String, deadline: Option<std::time::Instant>) -> Result<Value, Failure> {
     if crate::shared::policy::allows_command("cert portal-retire").ok() != Some(true) {
         return Err((StatusCode::FORBIDDEN, "link-up-accept-on-homeserver"));
     }
@@ -669,7 +667,7 @@ pub(super) async fn retire(portal: String, mac: String, deadline: Option<std::ti
             }
             None => None,
         };
-        crate::routes::issue_certificate::portal_retire_receipt(&portal, &mac, false, timeout)
+        super::certificate_portal_retire(&portal, &mac, false, timeout)
             .unwrap_or_else(|value| value)
     }).await.map_err(|_| unavailable("link-up-portal-retire-unavailable"))
 }

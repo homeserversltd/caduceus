@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use crate::routes::native_kea_read::{self, LeaseRow, ReservationRow};
+use crate::shared::native_kea_read::{self, LeaseRow, ReservationRow};
 
 #[derive(Default)]
 struct Device {

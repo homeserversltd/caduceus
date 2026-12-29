@@ -398,8 +398,8 @@ fn sync_xenia_guests_routine_typed() -> Result<(), Pid2Error> {
     let _reconcile = RECONCILE
         .lock()
         .map_err(|_| Pid2Error::storage("pid2-xenia-reconcile-lock-poisoned"))?;
-    let (written_at, units) = crate::routes::xenia_support::store::blob_guest_units()
-        .map_err(|error| Pid2Error::storage(format!("pid2-xenia-register: {}", error.message)))?;
+    let (written_at, units) = xenia_reads::blob_guest_units()
+        .map_err(|error| Pid2Error::storage(format!("pid2-xenia-register: {error}")))?;
     if units.is_empty() {
         // An absent registration is already disabled.
         return disable_typed(XENIA_GUESTS).map(|_| ());
@@ -989,32 +989,6 @@ pub fn request_unit(action: &str, unit: &str) -> Result<Value, Pid2Error> {
     )
 }
 
-pub fn cli(args: &[String]) -> i32 {
-    if let [verb, pattern] = args {
-        if verb == "pid2-observe-drm" {
-            return match solver::observe_drm(pattern) {
-                Ok(value) => {
-                    let live = if value == "present" {
-                        "connected"
-                    } else {
-                        "disconnected"
-                    };
-                    println!(
-                        "{}",
-                        json!({"observer":"drm-connector","pattern":pattern,"value":value,"live_value":live})
-                    );
-                    0
-                }
-                Err(error) => {
-                    eprintln!("{error}");
-                    1
-                }
-            };
-        }
-    }
-    crate::routes::cli::cli_staff::pid2(args)
-}
-
 // Compatibility for callers outside PID 2. Internal and PID 2 HTTP callers use the typed seats.
 pub fn enable(raw: &[u8]) -> Result<Value, String> {
     enable_typed(raw).map_err(String::from)
@@ -1064,3 +1038,16 @@ pub fn sync_xenia_guests_routine() -> Result<(), String> {
 pub(crate) fn swap_lease() -> Result<std::fs::File, String> {
     swap_lease_typed().map_err(String::from)
 }
+
+mod unit_control;
+
+#[cfg(all(leaf_pid2, any(
+    leaf_xenia_validate,
+    leaf_xenia_admit,
+    leaf_xenia__colon_id_observe,
+    leaf_xenia__colon_id_run,
+    leaf_xenia_remove,
+    leaf_xenia_status,
+    leaf_xenia_status__colon_id
+)))]
+pub(crate) mod xenia_reads;

@@ -64,7 +64,7 @@ fn invoke_blocklist(band: &str, payload: Value) -> Result<Value, String> {
 
 #[cfg(carapace_feature_unbound)]
 fn carry_pin_marker(payload: &mut serde_json::Map<String, Value>, flags: Option<&Value>) {
-    use crate::gate::ADMINISTRATIVE_PIN_REDACTED;
+    use crate::protocol::ADMINISTRATIVE_PIN_REDACTED;
 
     // Forward the HTTP gate's marker, never a credential or arbitrary flags.
     if flags.and_then(|value| value.pointer("/exousia/pin")).and_then(Value::as_str)

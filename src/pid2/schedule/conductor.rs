@@ -2,12 +2,49 @@
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
+#[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
+mod composition {
+    use super::*;
+    use std::{future::Future, pin::Pin, sync::OnceLock};
+    use axum::{http::StatusCode, Json};
+
+    pub(crate) struct ConductorPair {
+        pub mac: String,
+        pub hostname: String,
+        pub inlet_name: Option<String>,
+        pub has_backup_drive: bool,
+    }
+
+    type RoadResult = Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)>;
+    pub(crate) struct ConductorPorts {
+        pub(crate) pairs: fn() -> Result<Vec<ConductorPair>, String>,
+        pub(crate) pull: fn(&str, Option<&str>, Instant) -> Result<(), String>,
+        pub(crate) road_post: fn(Value) -> Pin<Box<dyn Future<Output = RoadResult> + Send>>,
+    }
+
+    pub(super) static PORTS: OnceLock<ConductorPorts> = OnceLock::new();
+
+    pub(crate) fn install_conductor(ports: ConductorPorts) {
+        let _ = PORTS.set(ports);
+    }
+}
+
+#[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
+pub(crate) use composition::{install_conductor, ConductorPair, ConductorPorts};
+#[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
+use composition::PORTS;
+
+#[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
+fn ports() -> Result<&'static ConductorPorts, String> {
+    PORTS.get().ok_or_else(|| "backup-pair-unavailable".to_owned())
+}
+
 fn remaining(deadline: Instant) -> Duration {
     deadline.saturating_duration_since(Instant::now())
 }
 
 #[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
-pub(super) use crate::routes::leaf_ruyi::road::BOX_SYNC_PUSH_LIMIT as COLLECT_LIMIT;
+pub(super) use crate::protocol::backup_road::BOX_SYNC_PUSH_LIMIT as COLLECT_LIMIT;
 #[cfg(not(all(leaf_storage_backup_pair, leaf_ruyi)))]
 pub(super) const COLLECT_LIMIT: Duration = Duration::ZERO;
 
@@ -55,7 +92,7 @@ pub(super) fn export(deadline: Instant) -> Option<String> {
 mod collection {
     use super::*;
     use crate::protocol::schema;
-    use crate::routes::{leaf_ruyi::road, leaf_storage_backup_pair as pair};
+    use crate::protocol::backup_road::{BOX_SYNC_PUSH_ACT, BOX_SYNC_PUSH_STOP};
     use std::{future::Future, sync::mpsc};
     use tokio::runtime::Handle;
 
@@ -155,16 +192,17 @@ mod collection {
         let Ok(text) = std::str::from_utf8(&pin.0) else {
             return FAILED;
         };
-        let request = json!({"schema":schema::row_schema(),"target":mac,"thing":road::BOX_SYNC_PUSH_ACT,
+        let request = json!({"schema":schema::row_schema(),"target":mac,"thing":BOX_SYNC_PUSH_ACT,
             "flags":{"exousia":{"pin":text}},"payload":{"timeout_ms":timeout_ms}});
-        let response = road::post_value(request).await;
+        let Some(ports) = PORTS.get() else { return FAILED; };
+        let response = (ports.road_post)(request).await;
         drop(pin);
         let (status, axum::Json(reply)) = match response {
             Ok(reply) => reply,
             Err((_, axum::Json(error))) => return outcome(&error.first_missing_signal),
         };
         let entry = &reply["answers"][0];
-        if !status.is_success() || reply["thing"] != road::BOX_SYNC_PUSH_ACT || entry["mac"] != mac
+        if !status.is_success() || reply["thing"] != BOX_SYNC_PUSH_ACT || entry["mac"] != mac
         {
             return FAILED;
         }
@@ -173,7 +211,7 @@ mod collection {
         }
         let Some(receipt) = entry
             .pointer("/answer/answers/0/answer")
-            .filter(|value| schema::bound(value, road::BOX_SYNC_PUSH_STOP))
+            .filter(|value| schema::bound(value, BOX_SYNC_PUSH_STOP))
         else {
             return FAILED;
         };
@@ -201,8 +239,9 @@ mod collection {
         let Ok(runtime) = Handle::try_current() else {
             return;
         };
+        let Some(ports) = PORTS.get() else { return; };
         let Some(Ok(Ok(pairs))) = wait(&runtime, until, async {
-            tokio::task::spawn_blocking(pair::conductor_pairs).await
+            tokio::task::spawn_blocking(ports.pairs).await
         }) else {
             return;
         };
@@ -210,7 +249,7 @@ mod collection {
         let declared = schema::declaration(schema::row_schema())
             .and_then(|seat| seat.pointer("/fields/thing/declared_names"))
             .and_then(Value::as_array)
-            .is_some_and(|names| names.iter().any(|name| name == road::BOX_SYNC_PUSH_ACT));
+            .is_some_and(|names| names.iter().any(|name| name == BOX_SYNC_PUSH_ACT));
         for pair in pairs {
             if remaining(until).is_zero() {
                 break;
@@ -255,21 +294,8 @@ pub(super) fn collect(deadline: Instant) {
 pub(super) fn collect(_deadline: Instant) {}
 
 #[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
-fn pull(mac: &str, inlet: Option<&str>, deadline: Instant) -> Result<(), String> {
-    use crate::routes::leaf_storage_backup_pair as pair;
-    let (seen, start, act_started) = pair::queue_pull(mac, inlet, deadline)?;
-    match pair::wait_report(mac, seen, start, act_started, deadline)
-        .map_err(|_| "backup-pair-unavailable".to_owned())?
-    {
-        Some(report) if report.outcome == "ok" => Ok(()),
-        Some(report) => Err(report.signal),
-        None => Err("no-report".into()),
-    }
-}
-
-#[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
 pub(super) fn has_backup_drive_pairs() -> Result<bool, String> {
-    Ok(crate::routes::leaf_storage_backup_pair::conductor_pairs()?
+    Ok((ports()?.pairs)()?
         .into_iter()
         .any(|pair| pair.has_backup_drive))
 }
@@ -281,12 +307,13 @@ pub(super) fn has_backup_drive_pairs() -> Result<bool, String> {
 
 #[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
 pub(super) fn boxes(deadline: Instant) -> Result<Option<String>, String> {
-    let pairs = crate::routes::leaf_storage_backup_pair::conductor_pairs()
+    let ports = ports()?;
+    let pairs = (ports.pairs)()
         .map_err(|_| "backup-pair-unavailable".to_owned())?;
     let mut rows = Vec::with_capacity(pairs.len());
     for pair in pairs.into_iter().filter(|pair| pair.has_backup_drive) {
         let started = Instant::now();
-        let result = pull(&pair.mac, pair.inlet_name.as_deref(), deadline);
+        let result = (ports.pull)(&pair.mac, pair.inlet_name.as_deref(), deadline);
         rows.push((pair, result, started.elapsed()));
     }
     let mut first_missed = None;
@@ -324,9 +351,9 @@ fn tell(mac: &str, hostname: &str, miss: Option<&str>) -> bool {
             "title":format!("{name}'s backup drive missed last night's copy"),"body":format!("Backup signal: {reason}"),
             "actions":[{"label":"Dismiss","verb":"dismiss"}],
             "act":{"verb":"copy-now","label":"Copy now","target":{"mac":mac,"hostname":name}}}});
-        crate::routes::leaf_notifications::post_update_check(envelope)
+        crate::gate::notifications::post_update_check(envelope)
     } else {
-        crate::routes::leaf_notifications::clear_update_check(
+        crate::gate::notifications::clear_update_check(
             json!({"clear":true,"notification":{"id":id,"kind":"backup-box-missed"}}),
         )
     }

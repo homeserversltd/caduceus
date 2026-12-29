@@ -414,7 +414,7 @@ fn gateway_read<T>(read: impl FnOnce() -> Result<T, String>) -> Result<T, String
     if cfg!(carapace_feature_kea) {
         read()
     } else {
-        Err(crate::routes::network_read::NOT_THE_GATEWAY.into())
+        Err(NOT_THE_GATEWAY.into())
     }
 }
 
@@ -526,3 +526,5 @@ pub fn response(command: &str) -> Value {
         "schema": "caduceus.network.read.v1"
     })
 }
+
+pub(crate) const NOT_THE_GATEWAY: &str = "not-the-gateway";

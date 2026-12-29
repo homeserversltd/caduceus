@@ -1,6 +1,7 @@
 //! Ruyi's MAC-keyed roster, peer observations, and derived agreement.
 
 pub(crate) mod gateway;
+pub(crate) mod beam;
 mod peers;
 mod perspectives;
 mod roster;
@@ -12,7 +13,7 @@ use axum::{http::StatusCode, Json};
 
 pub(crate) use peers::{
     fetch_peer, fetch_peer_stats, gateway_kea_candidates, local_stats_on_worker, normalized_mac,
-    peer_probe_port, post_peer, response_json_200, valid_peer_beam, MAX_PEER_RESPONSE_BYTES,
+    peer_probe_port, post_peer, response_json_200, valid_peer_beam,
     PEER_BEAM_PATH, RUYI_PEER_TIMEOUT,
 };
 pub(crate) use roster::{

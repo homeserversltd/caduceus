@@ -39,9 +39,9 @@ fn init(db: &Connection) -> Result<(), Failure> {
     Ok(())
 }
 
-pub(super) fn initialize() -> Result<(), Failure> {
+pub(crate) fn initialize() -> Result<(), Failure> {
     if !gateway_profile() { return Ok(()); }
-    let db = crate::stats::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
+    let db = crate::shared::stats_db::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
     init(&db)?;
     db.execute_batch("BEGIN IMMEDIATE;").map_err(|_| error())?;
     let sweep = (|| {
@@ -65,7 +65,7 @@ fn expires(ttl: &str, timestamp: i64) -> Option<i64> {
     timestamp.checked_add(amount)
 }
 
-pub(super) fn post(mut row: Value, repost: bool) -> Result<Value, Failure> {
+pub(crate) fn post(mut row: Value, repost: bool) -> Result<Value, Failure> {
     let obj = row.as_object_mut().ok_or((StatusCode::BAD_REQUEST, "notification-row-invalid"))?;
     let required = |key| obj.get(key).and_then(Value::as_str).filter(|value| !value.is_empty())
         .ok_or((StatusCode::BAD_REQUEST, "notification-row-invalid"));
@@ -87,7 +87,7 @@ pub(super) fn post(mut row: Value, repost: bool) -> Result<Value, Failure> {
     obj.insert("expires_at".into(), expiry.map(stamp).unwrap_or(Value::Null));
     obj.insert("acted_at".into(), Value::Null);
     if row.to_string().len() >= 1024 { return Err((StatusCode::BAD_REQUEST, "notification-row-invalid")); }
-    let mut db = crate::stats::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
+    let mut db = crate::shared::stats_db::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
     init(&db)?;
     let tx = db.transaction().map_err(|_| error())?;
     // Expiry is projected on reads; only this posted identity is materialized here.
@@ -110,18 +110,18 @@ pub(super) fn post(mut row: Value, repost: bool) -> Result<Value, Failure> {
     Ok(json!({"schema":super::SCHEMA,"ok":true,"id":id,"state":"pending"}))
 }
 
-pub(super) fn clear(id: &str, kind: &str) -> Result<Value, Failure> {
-    let db = crate::stats::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
+pub(crate) fn clear(id: &str, kind: &str) -> Result<Value, Failure> {
+    let db = crate::shared::stats_db::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
     let timestamp = now();
     let acted = stamp(timestamp).as_str().unwrap_or("").to_owned();
     let changed = db.execute("UPDATE notifications SET state='cleared',acted_at=?3,row=json_set(row,'$.state','cleared','$.acted_at',?4) WHERE id=?1 AND kind=?2 AND state='pending' AND (expires_at IS NULL OR expires_at>?3)", params![id,kind,timestamp,acted]).map_err(|_| error())?;
     Ok(json!({"schema":super::SCHEMA,"ok":true,"id":id,"state":if changed == 0 { "absent" } else { "cleared" }}))
 }
 
-pub(super) fn clear_stale_link_ups(mac_lower: &str, active_ids: &BTreeSet<String>) -> Result<(), Failure> {
+pub(crate) fn clear_stale_link_ups(mac_lower: &str, active_ids: &BTreeSet<String>) -> Result<(), Failure> {
     let prefix = format!("link-up:{mac_lower}:");
     let active = serde_json::to_string(active_ids).map_err(|_| error())?;
-    let db = crate::stats::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
+    let db = crate::shared::stats_db::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
     init(&db)?;
     let timestamp = now();
     let acted = stamp(timestamp).as_str().unwrap_or("").to_owned();
@@ -134,8 +134,8 @@ pub(super) fn clear_stale_link_ups(mac_lower: &str, active_ids: &BTreeSet<String
     Ok(())
 }
 
-pub(super) fn list(all: bool) -> Result<Vec<Value>, Failure> {
-    let db = crate::stats::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
+pub(crate) fn list(all: bool) -> Result<Vec<Value>, Failure> {
+    let db = crate::shared::stats_db::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
     init(&db)?;
     let timestamp = now();
     let mut query = db.prepare("SELECT CASE WHEN state='pending' AND expires_at IS NOT NULL AND expires_at<=?1 THEN json_set(row,'$.state','expired','$.acted_at',strftime('%Y-%m-%dT%H:%M:%SZ',expires_at,'unixepoch')) ELSE row END, hidden FROM notifications WHERE ?2 OR (state='pending' AND (expires_at IS NULL OR expires_at>?1)) ORDER BY posted_at DESC,id DESC").map_err(|_| error())?;
@@ -149,24 +149,24 @@ fn project_hidden(row: &str, hidden: bool) -> Result<Value, Failure> {
     Ok(value)
 }
 
-pub(super) fn get(id: &str) -> Result<Value, Failure> {
-    let db = crate::stats::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
+pub(crate) fn get(id: &str) -> Result<Value, Failure> {
+    let db = crate::shared::stats_db::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
     init(&db)?;
     let row: Option<(String, bool)> = db.query_row("SELECT CASE WHEN state='pending' AND expires_at IS NOT NULL AND expires_at<=?2 THEN json_set(row,'$.state','expired','$.acted_at',strftime('%Y-%m-%dT%H:%M:%SZ',expires_at,'unixepoch')) ELSE row END, hidden FROM notifications WHERE id=?1", params![id,now()], |r| Ok((r.get(0)?,r.get(1)?))).optional().map_err(|_| error())?;
     let (row, hidden) = row.ok_or((StatusCode::NOT_FOUND,"notification-absent"))?;
     project_hidden(&row, hidden)
 }
 
-pub(super) fn set_hidden(id: &str, hidden: bool) -> Result<(), Failure> {
-    let db = crate::stats::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
+pub(crate) fn set_hidden(id: &str, hidden: bool) -> Result<(), Failure> {
+    let db = crate::shared::stats_db::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
     init(&db)?;
     let changed = db.execute("UPDATE notifications SET hidden=?2 WHERE id=?1", params![id, hidden]).map_err(|_| error())?;
     if changed == 0 { return Err((StatusCode::NOT_FOUND, "notification-absent")); }
     Ok(())
 }
 
-pub(super) fn change(id: &str, state: &str) -> Result<(), Failure> {
-    let db = crate::stats::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
+pub(crate) fn change(id: &str, state: &str) -> Result<(), Failure> {
+    let db = crate::shared::stats_db::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
     init(&db)?;
     let timestamp = now();
     let acted = if state == "pending" { None } else { Some(timestamp) };

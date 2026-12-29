@@ -2,7 +2,7 @@
 use serde_json::Value;
 
 // keyman::REDACTED is private to its module; this is the gate's marker.
-pub(crate) const ADMINISTRATIVE_PIN_REDACTED: &str = "[REDACTED]";
+use super::ADMINISTRATIVE_PIN_REDACTED;
 
 pub(crate) fn strip_administrative_flags(body: &mut Value) -> bool {
     let Some(object) = body.as_object_mut() else {

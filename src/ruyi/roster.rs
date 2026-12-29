@@ -370,20 +370,20 @@ pub(crate) async fn put_row(path_mac: String, mut value: Value) -> Result<RuyiRo
         match serde_json::to_value(&row) {
             Ok(notification_row) => {
                 if let Err((_, signal)) =
-                    crate::routes::leaf_notifications::post_stave(notification_row.clone()).await
+                    crate::gate::notifications::post_stave(notification_row.clone()).await
                 {
-                    crate::routes::leaf_notifications::record_stave_failure(
+                    crate::gate::notifications::record_stave_failure(
                         Some(&notification_row),
                         signal,
                     );
                 }
             }
-            Err(_) => crate::routes::leaf_notifications::record_stave_failure(
+            Err(_) => crate::gate::notifications::record_stave_failure(
                 None,
                 "notification-state-unavailable",
             ),
         }
-        crate::routes::leaf_notifications::signal_child_portals().await;
+        crate::gate::notifications::signal_child_portals().await;
     }
     Ok(row)
 }
@@ -392,7 +392,7 @@ pub(crate) async fn list_roster(seat: bool, include_stats: bool) -> Result<RuyiL
     // A peer may ask for the seat without recursively starting another sweep.
     if seat {
         let identity = crate::gate::blocking_task("ruyi", current_identity).await?;
-        let beam = crate::routes::leaf_beam::beam_body().await?;
+        let beam = crate::ruyi::beam::beam_body().await?;
         let (stats, stats_signal) = if include_stats {
             local_stats_on_worker().await
         } else {
@@ -424,7 +424,7 @@ pub(crate) async fn list_roster(seat: bool, include_stats: bool) -> Result<RuyiL
     }
     let (announced, mut perspectives, mut received, identity) = load_snapshot().await?;
     let self_mac = identity.mac.clone();
-    let self_beam = crate::routes::leaf_beam::beam_body().await?;
+    let self_beam = crate::ruyi::beam::beam_body().await?;
     let self_beam_hostname = self_beam
         .hostname
         .filter(|hostname| !hostname.trim().is_empty());

@@ -21,7 +21,7 @@ use crate::routes::{
 };
 use crate::shared::config;
 use crate::shared::policy;
-pub(crate) mod cli_staff;
+mod cli_staff;
 mod cli_vault;
 #[cfg(any(
     leaf_settings_appearance,
@@ -34,9 +34,9 @@ mod cli_vault;
     leaf_settings_sound,
     leaf_settings_ssh
 ))]
-use crate::shared::settings;
+use crate::gate::settings;
 
-pub fn run<I, S>(args: I) -> i32
+pub(crate) fn run<I, S>(args: I) -> i32
 where
     I: IntoIterator<Item = S>,
     S: Into<String>,
@@ -65,9 +65,35 @@ where
         return code;
     }
     match args.as_slice() {
-        [domain] if domain == "serve" => crate::gate::run(),
+        [domain] if domain == "serve" => serve(),
         _ => dispatch_field_cli(&args),
     }
+}
+
+fn serve() -> i32 {
+    #[cfg(any(
+        leaf_display_projector_power,
+        leaf_display_projector_products,
+        leaf_display_projector_scan
+    ))]
+    let import_projector_catalog = Some(pjlink::import_catalog_at_serve_start as fn());
+    #[cfg(not(any(
+        leaf_display_projector_power,
+        leaf_display_projector_products,
+        leaf_display_projector_scan
+    )))]
+    let import_projector_catalog = None;
+
+    crate::gate::run(crate::gate::Serve {
+        register: crate::routes::register_selected,
+        import_projector_catalog,
+        start_stats: || crate::stats::start(crate::routes::harmonia_posture::warm_once),
+        stop_stats: crate::stats::stop,
+        #[cfg(leaf_pid2)]
+        reset_pid2: || crate::pid2::reset_gate().map_err(String::from),
+        #[cfg(leaf_pid2)]
+        start_pid2: || tokio::spawn(crate::pid2::events::run()),
+    })
 }
 
 fn bootstrap(args: &[String]) -> Option<i32> {
@@ -93,9 +119,36 @@ fn dispatch_pid2(args: &[String]) -> Option<i32> {
         ["enable", "disable", "start", "stop", "restart", "hold", "release", "status", "list", "pid2-observe-drm"]
             .contains(&v.as_str())
     }) {
-        return Some(crate::pid2::cli(args));
+        return Some(pid2_cli(args));
     }
     None
+}
+
+#[cfg(leaf_pid2)]
+fn pid2_cli(args: &[String]) -> i32 {
+    if let [verb, pattern] = args {
+        if verb == "pid2-observe-drm" {
+            return match crate::pid2::solver::observe_drm(pattern) {
+                Ok(value) => {
+                    let live = if value == "present" {
+                        "connected"
+                    } else {
+                        "disconnected"
+                    };
+                    println!(
+                        "{}",
+                        serde_json::json!({"observer":"drm-connector","pattern":pattern,"value":value,"live_value":live})
+                    );
+                    0
+                }
+                Err(error) => {
+                    eprintln!("{error}");
+                    1
+                }
+            };
+        }
+    }
+    cli_staff::pid2(args)
 }
 
 fn dispatch_seated_door(args: &[String]) -> Option<i32> {
@@ -108,9 +161,9 @@ fn dispatch_seated_door(args: &[String]) -> Option<i32> {
     }
 
     let namespace = args.join("/");
-    let source = crate::routes::selected_declaration(&namespace)?;
+    let source = crate::protocol::selected::selected_declaration(&namespace)?;
     let declaration = serde_json::from_str::<serde_json::Value>(source).ok()?;
-    if !crate::routes::SELECTED_UNIVERSAL_DOORS.contains(&namespace.as_str())
+    if !crate::protocol::selected::SELECTED_UNIVERSAL_DOORS.contains(&namespace.as_str())
         && declaration.get("http_method").and_then(serde_json::Value::as_str).is_none()
     {
         return None;
@@ -129,8 +182,8 @@ fn dispatch_seated_door(args: &[String]) -> Option<i32> {
 }
 
 fn admit_declared_cli(args: &[String]) -> Option<i32> {
-    let namespace = crate::routes::route_for_cli(args)?;
-    let Some(declaration_source) = crate::routes::selected_declaration(namespace) else {
+    let namespace = crate::protocol::selected::route_for_cli(args)?;
+    let Some(declaration_source) = crate::protocol::selected::selected_declaration(namespace) else {
         eprintln!("caduceus-cli-declaration-missing: {namespace}");
         return Some(2);
     };
@@ -155,7 +208,7 @@ fn admit_declared_cli(args: &[String]) -> Option<i32> {
     let raw = serde_json::json!({
         "schema": crate::protocol::SCHEMA_ID,
         "intent_id": format!("cli:{namespace}"),
-        "transition": crate::routes::selected_transition(namespace).unwrap_or(namespace),
+        "transition": crate::protocol::selected::selected_transition(namespace).unwrap_or(namespace),
         "version": env!("CARGO_PKG_VERSION"),
         "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         "origin_of_intent": "near",
@@ -232,7 +285,7 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
             if domain == "storage" && object == "categories" && verb == "scan" =>
         {
             match require_policy("storage categories scan", &[]) {
-                Ok(_) => crate::storage_categories::scan_command(),
+                Ok(_) => crate::routes::storage_categories::scan_command(),
                 Err(code) => code,
             }
         }
@@ -323,7 +376,7 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
             dispatch_read("staff status", gate_receipts::status)
         }
         [domain, verb] if domain == "staff" && verb == "actuators" => {
-            dispatch_read("staff actuators", || match crate::crossings::raw() {
+            dispatch_read("staff actuators", || match crate::shared::crossings::raw() {
                 Ok(raw) => {
                     print!("{raw}");
                     0
@@ -878,7 +931,7 @@ fn argument_refusal(args: &[String], prefix: usize, index: usize, switches: &[&s
 
 #[cfg(leaf_portals_admit)]
 fn portal_flag_specs() -> Result<Vec<(String, bool)>, crate::error::CaduceusError> {
-    let schema: serde_json::Value = serde_json::from_str(include_str!("../../schema/intents/network/cert/house-ca/portal-admit.json"))
+    let schema: serde_json::Value = serde_json::from_str(include_str!("../schema/intents/network/cert/house-ca/portal-admit.json"))
         .map_err(|error| crate::error::CaduceusError::internal("caduceus-portal-admit-schema-invalid").caused_by(error))?;
     let fields = schema["payload"]["fields"].as_object()
         .ok_or_else(|| crate::error::CaduceusError::internal("caduceus-portal-admit-fields-missing"))?;
@@ -1170,7 +1223,7 @@ struct CallableCliPrefix {
 
 fn callable_cli_prefixes() -> CallableCliPrefix {
     let mut root = CallableCliPrefix::default();
-    for &(namespace, cli_path) in crate::routes::SELECTED_CALLABLE_CLI_DOORS {
+    for &(namespace, cli_path) in crate::protocol::selected::SELECTED_CALLABLE_CLI_DOORS {
         let mut node = &mut root;
         for component in cli_path.split_whitespace() {
             node = node.children.entry(component.to_owned()).or_default();
@@ -1178,7 +1231,7 @@ fn callable_cli_prefixes() -> CallableCliPrefix {
         node.namespace = Some(namespace);
         node.callable = true;
     }
-    for cli_path in crate::routes::SELECTED_NATIVE_CLI_PATHS {
+    for cli_path in crate::protocol::selected::SELECTED_NATIVE_CLI_PATHS {
         let mut node = &mut root;
         for component in cli_path.split_whitespace() {
             node = node.children.entry(component.to_owned()).or_default();

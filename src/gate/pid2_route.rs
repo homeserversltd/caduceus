@@ -25,14 +25,14 @@ fn forbidden(value:&Value)->bool {
 
 pub(crate) fn call(namespace: &str, payload: Option<&Value>, keep: &[String], seconds: u64) -> Result<Projection,String> {
     if !(1..=600).contains(&seconds) { return Err("pid2-route-deadline-out-of-range".into()); }
-    let declaration: Value = serde_json::from_str(crate::routes::selected_declaration(namespace).ok_or("pid2-route-unselected")?).map_err(|_|"pid2-route-declaration-invalid")?;
+    let declaration: Value = serde_json::from_str(crate::protocol::selected::selected_declaration(namespace).ok_or("pid2-route-unselected")?).map_err(|_|"pid2-route-declaration-invalid")?;
     let path=declaration.get("http_path").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(||format!("/api/v1/{namespace}"));
     let method=declaration.get("http_method").and_then(Value::as_str);
     if declaration.get("administrative").and_then(Value::as_bool)==Some(true) || super::administrative_routes_match(method.unwrap_or("GET"),&path) {return Err("pid2-route-administrative-refused".into());}
     let read = method==Some("GET");
     let routine_callable = declaration.get("routine_callable").and_then(Value::as_bool)==Some(true);
     if !read && !routine_callable {return Err("pid2-route-not-a-read".into());}
-    let router=super::router()?;
+    let router = super::router(super::runtime::pid2()?.register_routes)?;
     let body=payload.map(serde_json::to_vec).transpose().map_err(|_|"pid2-route-payload-invalid")?.unwrap_or_default();
     let request=Request::builder().method(method.unwrap_or("GET")).uri(&path).header("content-type","application/json").body(Body::from(body)).map_err(|_|"pid2-route-request-invalid")?;
     let runtime=tokio::runtime::Handle::try_current().map_err(|_|"pid2-route-runtime-unavailable")?;

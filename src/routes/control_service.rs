@@ -249,14 +249,6 @@ fn execute_transmission_service(
     json!({"ok": ok, "firstMissingSignal": signal, "portalService": projection, "transmissionChords": chords})
 }
 
-pub fn normalize_systemd_service(service: &str) -> String {
-    if service.ends_with(".service") {
-        service.to_string()
-    } else {
-        format!("{service}.service")
-    }
-}
-
 pub fn portal_service_allowlist() -> Result<Vec<String>, String> {
     let value = config::show_json()
         .map_err(|err| format!("caduceus-homeserver-config-missing: {err}"))?
@@ -280,10 +272,4 @@ pub fn portal_service_allowlist() -> Result<Vec<String>, String> {
     Ok(services)
 }
 
-pub fn safe_service_name(value: &str) -> bool {
-    !value.is_empty()
-        && !value.contains("..")
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'@'))
-}
+pub(crate) use crate::shared::service_name::{normalize_systemd_service, safe_service_name};

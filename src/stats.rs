@@ -8,7 +8,7 @@ use std::{
     process::Command,
     sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Arc, Mutex, OnceLock, RwLock},
     thread::JoinHandle,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 #[cfg(leaf_storage_disk_census)]
@@ -20,7 +20,7 @@ const MINUTE_RETENTION_SECONDS: i64 = 604_800;
 const RAW_HISTORY_DEFAULT_LIMIT: usize = 3600;
 const MINUTE_HISTORY_DEFAULT_LIMIT: usize = 10_080;
 const HISTORY_LIMIT_MAX: usize = 20_000;
-const UNAVAILABLE: &str = "collector unavailable";
+use store::UNAVAILABLE;
 struct StatsState {
     latest: Option<Arc<str>>,
     latest_admin: Option<Arc<str>>,
@@ -39,7 +39,9 @@ static INTERNET_ROLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8:
 const MODEL_LANE_PULSE_INTERVAL: u64 = 86_400;
 const MODEL_LANE_TIMEOUT: Duration = Duration::from_millis(400);
 
-mod store;
+use crate::shared::stats_db as store;
+pub(crate) mod hermes_assistant;
+pub(crate) mod local_ai_library;
 mod power;
 mod updates;
 mod ruyi;
@@ -66,10 +68,12 @@ pub(crate) use power::{
     PowerCalibrationSnapshot, POWER_CALIBRATION_MAX, POWER_CALIBRATION_MIN,
 };
 pub(crate) use updates::run_update_check;
-pub use ruyi::{ruyi_delete, ruyi_list, ruyi_put, ruyi_row, ruyi_snapshot, ruyi_upsert, RuyiSnapshot};
-pub use sampling::collection::{start, stop};
-pub use sampling::history::{
-    current, current_admin, history, history_with_query, request_model_lane_pulse, snapshot, HistoryQuery,
+pub use ruyi::{ruyi_delete, ruyi_put, ruyi_row, ruyi_snapshot};
+pub(crate) use sampling::collection::{start, stop};
+#[cfg(leaf_appliance_stats_admin)]
+pub(crate) use sampling::history::current_admin;
+pub(crate) use sampling::history::{
+    current, history, request_model_lane_pulse, HistoryQuery,
 };
 
 #[derive(Clone, Copy, Debug)]
@@ -97,9 +101,4 @@ pub fn poke(block: IndicatorBlock) -> Result<(), CaduceusError> {
     INDICATOR_POKE_MASK.fetch_or(u64::from(mask), Ordering::Release);
     Ok(())
 }
-fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
-}
+use store::now;

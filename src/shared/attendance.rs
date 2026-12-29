@@ -159,7 +159,7 @@ impl LiveAdminConfig {
 }
 
 fn pin_matches(pin: &str, configured: impl FnOnce() -> Result<String, CaduceusError>) -> Result<bool, CaduceusError> {
-    if pin == crate::gate::ADMINISTRATIVE_PIN_REDACTED {
+    if pin == crate::protocol::ADMINISTRATIVE_PIN_REDACTED {
         return Err(CaduceusError::unauthorized("exousia-pin-required"));
     }
     let candidate = Sha256::digest(pin.as_bytes());
@@ -300,7 +300,7 @@ fn agent_target(body: &Value) -> Result<(String, String, String, String), Caduce
     let service = target
         .get("service")
         .and_then(Value::as_str)
-        .filter(|value| crate::routes::control_service::safe_service_name(value))
+        .filter(|value| crate::shared::service_name::safe_service_name(value))
         .ok_or_else(|| CaduceusError::bad_request("caduceus-attendance-target-service-invalid"))?;
     let action = target
         .get("action")
@@ -318,7 +318,7 @@ fn agent_target(body: &Value) -> Result<(String, String, String, String), Caduce
         .pointer("/flags/exousia/pin")
         .and_then(Value::as_str)
         .filter(|value| {
-            !value.is_empty() && value.len() <= 512 && *value != crate::gate::ADMINISTRATIVE_PIN_REDACTED
+            !value.is_empty() && value.len() <= 512 && *value != crate::protocol::ADMINISTRATIVE_PIN_REDACTED
         })
         .ok_or_else(|| CaduceusError::unauthorized("exousia-pin-required"))?;
     Ok((

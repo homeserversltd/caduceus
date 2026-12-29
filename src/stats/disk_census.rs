@@ -9,6 +9,11 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 
+mod collection;
+pub(crate) use collection::{collect_json, mutation_target_admitted};
+#[cfg(leaf_storage_nas_locked_in_list)]
+pub(crate) use collection::mounted_role_disk;
+
 const BACKSTOP: Duration = Duration::from_secs(60);
 const RETRY_MIN: Duration = Duration::from_millis(250);
 const RETRY_MAX: Duration = Duration::from_secs(30);
@@ -554,7 +559,7 @@ fn collect_loop() {
                 }
             }
         }
-        let result = crate::routes::leaf_storage_disk_census::collect_json().and_then(|mut value| {
+        let result = collect_json().and_then(|mut value| {
             value["observedAt"] = Value::String(
                 chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
             );

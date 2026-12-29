@@ -39,7 +39,7 @@ pub fn snapshot() -> Value {
         &mut interface_cache,
         &mut mount_cache,
         &mut self_cache,
-        crate::routes::leaf_appliance_stats::door_stats(false),
+        crate::shared::door_stats::door_stats(false),
         0,
         0,
         None,
@@ -76,7 +76,7 @@ pub fn current() -> Result<String, CaduceusError> {
         row.as_ref().map(|(checked_at, answer)| json!({"checked_at": checked_at, "answer": canonical_update_check(answer.clone())}))))
         .unwrap_or(Value::Null);
     if let Some(end) = sample.rfind('}') {
-        sample.insert_str(end, &format!(",\"update\":{update},\"local_ai_library\":{},\"hermes_assistant\":{}", crate::shared::local_ai_library::sample(), crate::shared::hermes_assistant::sample()));
+        sample.insert_str(end, &format!(",\"update\":{update},\"local_ai_library\":{},\"hermes_assistant\":{}", crate::stats::local_ai_library::sample(), crate::stats::hermes_assistant::sample()));
     }
     Ok(sample)
 }

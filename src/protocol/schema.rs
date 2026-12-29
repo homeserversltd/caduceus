@@ -1,6 +1,6 @@
 //! Shared schema seats, validation and transport-independent projections.
 use super::{ARPEGGIO_PARTS, SCHEMA_ID};
-use crate::error::CaduceusError;
+use super::error::CaduceusError;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;

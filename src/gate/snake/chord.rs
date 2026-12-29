@@ -495,7 +495,7 @@ async fn native_chord_run_steps(
                 #[cfg(leaf_pid2)]
                 let reply: Result<Value, String> = match native.as_str() {
                     "pid2/hold" => {
-                        let receipt = if is_swap { crate::pid2::hold_from_swap(&id) } else { crate::pid2::hold(&id) }?;
+                        let receipt = (crate::gate::runtime::pid2()?.hold)(&id, is_swap)?;
                         // HomeServer's swap is safe only when both continuity
                         // routines were actually registered and held. Other
                         // profiles retain the no-op for an absent routine.
@@ -503,19 +503,19 @@ async fn native_chord_run_steps(
                             && crate::shared::config::resolved_profile()?.as_str()=="homeserver" {
                             return Err(format!("pid2-swap-routine-not-registered: {id}"));
                         }
-                        if let Err(signal) = crate::pid2::solver::quiesce_held(&id,deadline) {
+                        if let Err(signal) = (crate::gate::runtime::pid2()?.quiesce)(&id,deadline) {
                             if receipt.get("acquired").and_then(Value::as_bool)==Some(true) {
-                                let rollback = if is_swap { crate::pid2::release_from_swap(&id) } else { crate::pid2::release(&id) };
+                                let rollback = (crate::gate::runtime::pid2()?.release)(&id, is_swap);
                                 if let Err(error)=rollback { return Err(format!("{signal}; pid2-hold-rollback-failed: {error}")); }
                             }
                             Err(signal)
                         } else { Ok(receipt) }
                     },
-                    "pid2/schedule-disable" => crate::pid2::schedule::pause_for_swap(&id),
+                    "pid2/schedule-disable" => (crate::gate::runtime::pid2()?.pause_for_swap)(&id),
                     "pid2/release" if is_swap && acquired==Some(false) => Ok(json!({"ok":true,"changed":false})),
-                    "pid2/release" if is_swap && acquired==Some(true) => crate::pid2::release_from_swap(&id),
+                    "pid2/release" if is_swap && acquired==Some(true) => (crate::gate::runtime::pid2()?.release)(&id, true),
                     "pid2/release" if is_swap => Err("pid2-swap-hold-ownership-missing".into()),
-                    "pid2/release" => crate::pid2::release(&id),
+                    "pid2/release" => (crate::gate::runtime::pid2()?.release)(&id, false),
                     _ => Err("caduceus-chord-native-unknown".into()),
                 };
                 #[cfg(not(leaf_pid2))]
@@ -780,7 +780,7 @@ async fn execute_owned_chord(
     // Take the swap lease only after preflight: even a refused rehearsal must
     // not touch the PID 2 coordination file.
     #[cfg(leaf_pid2)]
-    let _swap_lease=if namespace=="storage/nas/role/swap" { Some(crate::pid2::swap_lease().map_err(|message| CaduceusError::refusal(axum::http::StatusCode::CONFLICT, "caduceus-pid2-swap-lease-failed").with_wire_message(message))?) } else { None };
+    let _swap_lease=if namespace=="storage/nas/role/swap" { Some(crate::gate::runtime::pid2().and_then(|pid2| (pid2.swap_lease)()).map_err(|message| CaduceusError::refusal(axum::http::StatusCode::CONFLICT, "caduceus-pid2-swap-lease-failed").with_wire_message(message))?) } else { None };
     let total_started = Instant::now();
     let mut state = NativeChordState {
         stages: Vec::with_capacity(serve.len() + rescue.len() + finally.len()),
@@ -825,7 +825,9 @@ async fn execute_owned_chord(
     #[cfg(leaf_storage_nas_role_swap)]
     if namespace == "storage/nas/role/swap" && state.completed.contains("snake-swap") {
         // The drive roles changed even if releasing a hold fails later.
-        crate::stats::nas_drives::request_refresh();
+        if let Some(effects) = crate::gate::runtime::effects() {
+            (effects.refresh_nas_drives)();
+        }
     }
     native_chord_run_steps(
         routine_id, &rescue, base_envelope, request_payload, total_started,

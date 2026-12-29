@@ -23,8 +23,8 @@ fn gate_error(message: impl Into<String>) -> CaduceusError {
 }
 
 pub fn status_json() -> Result<Value, CaduceusError> {
-    let declaration = crate::crossings::declaration().map_err(gate_error)?;
-    let observed_profile = crate::crossings::observed_profile().map_err(gate_error)?;
+    let declaration = crate::shared::crossings::declaration().map_err(gate_error)?;
+    let observed_profile = crate::shared::crossings::observed_profile().map_err(gate_error)?;
     let band_count = declaration
         .get("bands")
         .and_then(Value::as_array)

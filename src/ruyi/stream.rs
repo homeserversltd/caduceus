@@ -114,7 +114,7 @@ pub(crate) async fn stream_roster(
 ) -> Result<impl futures_util::Stream<Item = std::io::Result<Vec<u8>>>, Failure> {
     let (announced, mut perspectives, mut received, identity) = load_snapshot().await?;
     let self_mac = identity.mac.clone();
-    let self_beam = crate::routes::leaf_beam::beam_body().await?;
+    let self_beam = crate::ruyi::beam::beam_body().await?;
     let self_beam_hostname = self_beam
         .hostname
         .filter(|hostname| !hostname.trim().is_empty());

@@ -1,3 +1,4 @@
+use crate::gate::door::LocalDriveAttendance;
 use crate::protocol::schema::{self, row_schema};
 use crate::ruyi::{
     current_identity, error, fetch_peer, fetch_peer_stats, gateway, gateway_kea_candidates,
@@ -22,10 +23,9 @@ use tokio::{
     time::{timeout, timeout_at, Duration, Instant},
 };
 
-pub(crate) const BOX_SYNC_PUSH_ACT: &str = "box-sync-push";
+use crate::protocol::backup_road::{BOX_SYNC_PUSH_ACT, BOX_SYNC_PUSH_LIMIT};
 #[cfg(all(carapace_feature_backups, leaf_pid2))]
-pub(crate) const BOX_SYNC_PUSH_STOP: &str = "storage/backup/box-sync/push";
-pub(crate) const BOX_SYNC_PUSH_LIMIT: Duration = Duration::from_secs(240);
+use crate::protocol::backup_road::BOX_SYNC_PUSH_STOP;
 
 const BACKUP_DRIVE_VERIFY_STOP: &str = "storage/backup/drive/verify-legitimacy";
 const BACKUP_DRIVE_VERIFY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -65,11 +65,8 @@ fn receipt_safe(value: &Value, pin: &str) -> bool {
     }
 }
 
-// Constructed only after the local target's explicit PIN verification.
-pub(crate) struct LocalDriveAttendance(());
-
 async fn local_drive_act(attendance: LocalDriveAttendance, pin: &str) -> Result<(StatusCode, Value), Failure> {
-    let (status, value) = timeout(Duration::from_secs(60), crate::gate::door::execute_local_drive_eject(attendance, "storage/backup/drive/eject"))
+    let (status, value) = timeout(Duration::from_secs(60), crate::gate::door::execute_local_drive_eject(attendance))
         .await.map_err(|_| error(StatusCode::GATEWAY_TIMEOUT, "timeout"))?;
     if !receipt_safe(&value, pin) { return Err(error(StatusCode::BAD_GATEWAY, "road-act-failed")); }
     Ok((status, value))
@@ -78,8 +75,8 @@ async fn local_drive_act(attendance: LocalDriveAttendance, pin: &str) -> Result<
 struct LocalPin(String);
 
 impl LocalPin {
-    fn verify(&self, peer: Option<&str>) -> Result<(), crate::error::CaduceusError> {
-        crate::shared::attendance::verify_administrative_pin(&self.0, peer)
+    fn verify(&self, peer: Option<&str>) -> Result<LocalDriveAttendance, crate::error::CaduceusError> {
+        LocalDriveAttendance::verify(&self.0, peer)
     }
 }
 
@@ -294,7 +291,7 @@ pub(crate) async fn post_value_from_peer(
         let pin = request.pointer(pin_path).and_then(|flags| flags.get("pin")).and_then(Value::as_str).unwrap_or("");
         let candidate = LocalPin(pin.to_owned());
         let peer = peer.map(crate::gate::ConnectionInfo::pin_peer_key);
-        crate::gate::blocking_task("ruyi", move || {
+        let attendance = crate::gate::blocking_task("ruyi", move || {
             candidate.verify(peer.as_deref())
         }).await?.map_err(|signal| {
             if signal.status_code() == StatusCode::TOO_MANY_REQUESTS {
@@ -316,7 +313,7 @@ pub(crate) async fn post_value_from_peer(
         if thing == "update-now" { return update_self(self_mac).await; }
         let hostname = crate::gate::blocking_task("ruyi", crate::shared::seat_identity::local_hostname).await?;
         let (status, value) = match thing.as_str() {
-            "backup-drive-eject" => local_drive_act(LocalDriveAttendance(()), pin).await?,
+            "backup-drive-eject" => local_drive_act(attendance, pin).await?,
             "pin-check" => (StatusCode::OK, json!({"ok":true,"verified":true})),
             #[cfg(leaf_pid2)]
             "backup-enroll" => {
@@ -343,7 +340,7 @@ pub(crate) async fn post_value_from_peer(
         return Ok((status, Json(road_body(self_mac, &hostname, &thing, entry))));
     }
 
-    let beam = crate::routes::leaf_beam::beam_body().await?;
+    let beam = crate::ruyi::beam::beam_body().await?;
     let hostname = beam.hostname.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| "unknown".to_owned());
     let row_target = target.clone();
     let row = crate::gate::blocking_task("ruyi", move || {
@@ -482,7 +479,7 @@ pub(crate) async fn road_get(raw_target: Option<&str>, raw_thing: Option<&str>) 
     }).await??;
     let known_self_mac = identity.mac;
     let self_mac = known_self_mac.as_deref().unwrap_or("unknown");
-    let beam = crate::routes::leaf_beam::beam_body().await?;
+    let beam = crate::ruyi::beam::beam_body().await?;
     let hostname = beam.hostname.filter(|name| !name.trim().is_empty()).unwrap_or_else(|| "unknown".to_owned());
     let mut answers = Vec::new();
     let mut tasks = JoinSet::new();

@@ -409,7 +409,7 @@ fn merge_kea_candidates(
 
 #[cfg(carapace_feature_kea)]
 fn local_kea_candidates() -> Candidates {
-    use crate::routes::native_kea_read::read_leases_and_reservations;
+    use crate::shared::native_kea_read::read_leases_and_reservations;
 
     match read_leases_and_reservations() {
         Ok((leases, reservations)) => merge_kea_candidates(

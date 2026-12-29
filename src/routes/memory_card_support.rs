@@ -382,7 +382,7 @@ pub async fn read_http(verb: &'static str) -> Response {
     }
     #[cfg(leaf_local_ai_library)]
     if verb == "library" {
-        return match crate::gate::blocking_task(&namespace, crate::shared::local_ai_library::read).await {
+        return match crate::gate::blocking_task(&namespace, crate::stats::local_ai_library::read).await {
             Ok(Ok(value)) => Json(value).into_response(),
             Ok(Err(value)) => (StatusCode::SERVICE_UNAVAILABLE, Json(value)).into_response(),
             Err(error) => error.into_response(),

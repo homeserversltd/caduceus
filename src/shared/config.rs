@@ -117,7 +117,7 @@ pub(crate) fn harmonia_profile_index_path() -> Result<String, CaduceusError> {
                 .filter(|value| !value.is_empty())
         })
         .ok_or_else(|| config_error("caduceus-birth-certificate-profile-missing".to_string()))?;
-    let profile = crate::profile_id::canonical_profile_id(profile);
+    let profile = crate::protocol::profile_id::canonical_profile_id(profile);
     let mut components = Path::new(profile).components();
     if profile.contains('/')
         || profile.contains('\0')
@@ -138,7 +138,7 @@ pub fn overlay_birth_profile_fields(value: &mut serde_json::Value) -> Result<(),
         .get("profile")
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| config_error("caduceus-birth-certificate-profile-missing".to_string()))?;
-    let profile = crate::profile_id::canonical_profile_id(profile).to_string();
+    let profile = crate::protocol::profile_id::canonical_profile_id(profile).to_string();
     let object = value
         .as_object_mut()
         .ok_or_else(|| config_error("caduceus-public-profile-invalid".to_string()))?;
@@ -173,7 +173,7 @@ struct Resolved {
 
 fn normalize(value: &str) -> Option<String> {
     let lowercase = value.to_ascii_lowercase();
-    match crate::profile_id::canonical_profile_id(&lowercase) {
+    match crate::protocol::profile_id::canonical_profile_id(&lowercase) {
         "homeserver" => Some("homeserver".to_string()),
         "homeconsole" => Some("homeconsole".to_string()),
         "hometv" => Some("hometv".to_string()),

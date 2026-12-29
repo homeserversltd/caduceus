@@ -10,11 +10,7 @@ use tokio::time::Instant;
 
 use crate::ruyi::{self, error, stream_roster, Failure, RuyiRow, RUYI_STREAM_SWEEP_TIMEOUT};
 
-// Preserve the existing in-process entrypoints used by Beam, notifications,
-// backup pairing, and the native verbatim doors.
-#[cfg(leaf_notifications)]
-pub(crate) use crate::ruyi::gateway;
-pub(crate) use crate::ruyi::{current_identity, list_roster, local_stamp_sha, local_syzygy};
+use crate::ruyi::list_roster;
 pub(crate) mod road;
 
 fn stats_requested(uri: &axum::http::Uri) -> bool {

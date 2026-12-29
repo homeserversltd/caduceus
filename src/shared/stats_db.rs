@@ -1,5 +1,10 @@
 use crate::shared::paths;
-use super::{now, UNAVAILABLE};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub(crate) const UNAVAILABLE: &str = "collector unavailable";
+pub(crate) fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
+}
 use crate::error::CaduceusError;
 use crate::shared::config;
 use rusqlite::Connection;
@@ -12,11 +17,11 @@ struct StatsReader {
     identity: (u64, u64),
     connection: Connection,
 }
-pub(super) fn stats_unavailable(message: impl Into<String>) -> CaduceusError {
+pub(crate) fn stats_unavailable(message: impl Into<String>) -> CaduceusError {
     CaduceusError::unavailable(UNAVAILABLE).with_wire_message(message)
 }
 
-pub(super) fn stats_store_error(error: impl std::error::Error + Send + Sync + 'static) -> CaduceusError {
+pub(crate) fn stats_store_error(error: impl std::error::Error + Send + Sync + 'static) -> CaduceusError {
     CaduceusError::unavailable("caduceus-stats-store-unavailable")
         .with_wire_message(error.to_string())
         .caused_by(error)
@@ -37,7 +42,7 @@ pub(crate) fn existing_db() -> Option<&'static Mutex<Connection>> {
 }
 
 fn open_db_once() -> Result<Connection, CaduceusError> {
-    super::open_db_at(&db_path())
+    open_db_at(&db_path())
 }
 
 pub(crate) fn open_db_at(path: &std::path::Path) -> Result<Connection, CaduceusError> {
@@ -143,7 +148,7 @@ fn retire_raw_tier(c: &mut Connection) -> rusqlite::Result<()> {
     tx.commit()
 }
 
-pub(super) fn with_db_read_only<T>(
+pub(crate) fn with_db_read_only<T>(
     query: impl FnOnce(&Connection) -> Result<T, CaduceusError>,
 ) -> Result<T, CaduceusError> {
     let mut reader = READER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

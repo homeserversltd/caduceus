@@ -113,7 +113,7 @@ fn unit_entry(unit: &str) -> Result<&'static Value, Pid2Error> {
     ))]
     if unit
         .strip_suffix(".service")
-        .is_some_and(crate::routes::xenia_support::store::has_blob_guest)
+        .is_some_and(super::xenia_reads::has_blob_guest)
     {
         static BLOB_GUEST: std::sync::LazyLock<Value> =
             std::sync::LazyLock::new(|| json!({"scope": "system", "observe_only": false}));
@@ -151,7 +151,7 @@ fn unit_call_timeout(
     {
         return Err(Pid2Error::hold("pid2-unit-observe-only"));
     }
-    let result = crate::routes::leaf_pid2::unit_control_with_timeout(
+    let result = super::unit_control::unit_control_with_timeout(
         &json!({"action":action,"unit":unit,"scope":scope}),
         timeout,
     );

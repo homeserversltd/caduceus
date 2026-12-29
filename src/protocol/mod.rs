@@ -1,3 +1,9 @@
+pub(crate) mod error;
+pub(crate) mod profile_id;
+pub(crate) mod selected {
+    include!(concat!(env!("OUT_DIR"), "/selected_leaf_metadata.rs"));
+}
+
 use serde_json::{json, Map, Value};
 use std::time::Duration;
 
@@ -199,4 +205,14 @@ fn kernel_string(object: &Map<String, Value>, field: &str) -> Option<String> {
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
+}
+
+pub(crate) const ADMINISTRATIVE_PIN_REDACTED: &str = "[REDACTED]";
+
+#[cfg(leaf_ruyi)]
+pub(crate) mod backup_road {
+    pub(crate) const BOX_SYNC_PUSH_ACT: &str = "box-sync-push";
+    #[cfg(all(carapace_feature_backups, leaf_pid2))]
+    pub(crate) const BOX_SYNC_PUSH_STOP: &str = "storage/backup/box-sync/push";
+    pub(crate) const BOX_SYNC_PUSH_LIMIT: std::time::Duration = std::time::Duration::from_secs(240);
 }

@@ -3,7 +3,7 @@ use crate::gate::api_error;
 #[cfg(any(leaf_storage_categories, leaf_storage_categories_scan))]
 use crate::gate::{administrative_admits, api_error_signal, ApiErrorBody};
 #[cfg(any(leaf_storage_categories, leaf_storage_categories_scan))]
-use crate::storage_categories;
+use crate::routes::storage_categories;
 #[cfg(any(leaf_storage_categories, leaf_storage_categories_scan))]
 use axum::{extract::Json, http::HeaderMap};
 #[cfg(any(leaf_storage_categories, leaf_storage_categories_scan, leaf_storage_backup_ledger))]

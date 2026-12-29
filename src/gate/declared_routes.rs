@@ -60,8 +60,8 @@ pub(super) fn route_matches(entry: &str, method: Option<&str>, path: &str) -> bo
 
 pub(super) fn selected_route_declarations() -> &'static HashMap<&'static str, Value> {
     static ROUTES: OnceLock<HashMap<&'static str, Value>> = OnceLock::new();
-    ROUTES.get_or_init(|| crate::routes::SELECTED_LEAF_MODULES.iter().filter_map(|name| {
-        let source = crate::routes::selected_declaration(name)?;
+    ROUTES.get_or_init(|| crate::protocol::selected::SELECTED_LEAF_MODULES.iter().filter_map(|name| {
+        let source = crate::protocol::selected::selected_declaration(name)?;
         serde_json::from_str(source).ok().map(|value| (*name, value))
     }).collect())
 }
@@ -141,7 +141,7 @@ fn declared_http_route_index() -> &'static DeclaredHttpRouteIndex {
     INDEX.get_or_init(|| {
         let mut index = DeclaredHttpRouteIndex::default();
         let declarations = selected_route_declarations();
-        for name in crate::routes::SELECTED_LEAF_MODULES {
+        for name in crate::protocol::selected::SELECTED_LEAF_MODULES {
             let Some(declaration) = declarations.get(name) else {
                 continue;
             };
@@ -368,7 +368,7 @@ pub(super) fn intent_seat_administrative(method: &str, path: &str) -> Option<boo
     ];
     let table = TABLE.get_or_init(|| {
         let mut candidates: HashMap<(String, String), Vec<(&str, &Value)>> = HashMap::new();
-        for name in crate::routes::SELECTED_LEAF_MODULES {
+        for name in crate::protocol::selected::SELECTED_LEAF_MODULES {
             let Some(declaration) = selected_route_declarations().get(name) else { continue; };
             if declaration["namespace"].as_str() != Some(*name) { continue; }
             let path = match declaration.get("http_path") {
@@ -377,7 +377,7 @@ pub(super) fn intent_seat_administrative(method: &str, path: &str) -> Option<boo
             };
             let method = match declaration.get("http_method") {
                 Some(value) => value.as_str(),
-                None => crate::routes::SELECTED_UNIVERSAL_DOORS.contains(name).then_some("POST"),
+                None => crate::protocol::selected::SELECTED_UNIVERSAL_DOORS.contains(name).then_some("POST"),
             };
             let Some(method) = method else { continue; };
             candidates.entry((method.to_owned(), path.clone())).or_default().push((*name, declaration));

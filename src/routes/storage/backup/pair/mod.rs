@@ -14,12 +14,8 @@ fn report_wake() -> &'static (std::sync::Mutex<WakeMap>, std::sync::Condvar) {
     REPORT_WAKE.get_or_init(|| (std::sync::Mutex::new(WakeMap::new()), std::sync::Condvar::new()))
 }
 
-pub(crate) struct ConductorPair {
-    pub mac: String,
-    pub hostname: String,
-    pub inlet_name: Option<String>,
-    pub has_backup_drive: bool,
-}
+#[cfg(all(leaf_pid2, leaf_ruyi))]
+use crate::pid2::schedule::ConductorPair;
 pub(crate) struct ConductorReport { pub outcome: String, pub signal: String }
 
 // Ask the existing schema door's startup registry, rather than carrying a
@@ -65,6 +61,7 @@ fn report_signal(value: &str) -> &str {
     if allowed { value } else { "box-signal-undeclared" }
 }
 
+#[cfg(all(leaf_pid2, leaf_ruyi))]
 pub(crate) fn conductor_pairs() -> Result<Vec<ConductorPair>, String> {
     with_db(|db| {
         let mut q = db.prepare("SELECT mac,hostname,inlet_name,COALESCE(has_backup_drive,1) != 0 FROM backup_pairs WHERE state='accepted' ORDER BY accepted_at,mac").map_err(|_| UNAVAILABLE)?;
@@ -104,6 +101,18 @@ pub(crate) fn wait_report(mac: &str, mut seen: u64, started: i64, act_started: I
         if remaining.is_zero() { return Ok(None); }
         let (next, _) = wake.wait_timeout(guard, remaining).map_err(|_| "backup-pair-unavailable")?;
         guard = next;
+    }
+}
+
+#[cfg(all(leaf_pid2, leaf_ruyi))]
+pub(crate) fn conduct_pull(mac: &str, inlet: Option<&str>, deadline: Instant) -> Result<(), String> {
+    let (seen, start, act_started) = queue_pull(mac, inlet, deadline)?;
+    match wait_report(mac, seen, start, act_started, deadline)
+        .map_err(|_| "backup-pair-unavailable".to_owned())?
+    {
+        Some(report) if report.outcome == "ok" => Ok(()),
+        Some(report) => Err(report.signal),
+        None => Err("no-report".into()),
     }
 }
 
@@ -316,7 +325,7 @@ async fn request_or_complete(body: Value, peer: Option<ConnectInfo<crate::gate::
         if crossing["ok"] != true || receipt["ok"] != true || receipt["username"].as_str() != Some(owner.as_str()) || secret.0.is_empty() { return Err(ENROLL_FAILED); }
         Ok(secret)
     }).await.map_err(|_| ENROLL_FAILED)?;
-    let home = blocking(|| Ok(crate::routes::leaf_ruyi::current_identity().mac)).await.map_err(|_| ENROLL_FAILED)?
+    let home = blocking(|| Ok(crate::ruyi::current_identity().mac)).await.map_err(|_| ENROLL_FAILED)?
         .filter(|m| valid_mac(m)).ok_or(ENROLL_FAILED)?;
     let enrolled = act(&mac, &pin.0, "backup-enroll", Some(json!({"home":{"mac":home}}))).await.map_err(|_| ENROLL_FAILED)?;
     if enrolled.pointer("/answers/0/signal") != Some(&Value::Null) || enrolled.pointer("/answers/0/answer/answers/0/answer/enrolled").and_then(Value::as_bool) != Some(true) { return Err(ENROLL_FAILED); }
@@ -344,7 +353,7 @@ async fn request_or_complete(body: Value, peer: Option<ConnectInfo<crate::gate::
     let alert = mac.clone();
     let cleared = blocking(move || {
         #[cfg(leaf_notifications)]
-        { Ok(crate::routes::leaf_notifications::clear_update_check(json!({"clear":true,"notification":{"id":format!("backup-pair-ask:{alert}"),"kind":"backup-pair-ask"}}))) }
+        { Ok(crate::gate::notifications::clear_update_check(json!({"clear":true,"notification":{"id":format!("backup-pair-ask:{alert}"),"kind":"backup-pair-ask"}}))) }
         #[cfg(not(leaf_notifications))]
         { let _ = alert; Ok(false) }
     }).await.unwrap_or(false);
@@ -514,7 +523,7 @@ fn undo_ask(mac: &str, inlet: &str) -> Result<(), Failure> {
 
 async fn ask(mac: String, box_pin: String) -> Result<(Value, bool), Failure> {
     if !valid_mac(&mac) { return Err(INVALID); }
-    let home = blocking(|| Ok(crate::routes::leaf_ruyi::current_identity().mac)).await?;
+    let home = blocking(|| Ok(crate::ruyi::current_identity().mac)).await?;
     if home.as_deref().is_some_and(|m| valid_mac(m) && m == mac) { return Err(INVALID); }
     if box_pin.is_empty() { return Err((StatusCode::BAD_REQUEST, "backup-pair-box-pin-required")); }
     if box_pin.len() > 511 || box_pin.bytes().any(|c| matches!(c, 0 | b'\r' | b'\n' | b'"')) { return Err(INVALID); }
@@ -583,7 +592,7 @@ async fn ask(mac: String, box_pin: String) -> Result<(Value, bool), Failure> {
         "body":format!("{sender} asks {name} to hold a backup drive for the house. Press Yes on {name} to say yes."),
         "actions":[],"act":{"verb":"pair-yes","label":"Yes","fields":{"homeserver_mac":home,"main_size_bytes":size},"target":{"mac":mac,"hostname":name}}}});
     #[cfg(leaf_notifications)]
-    let posted = blocking(move || Ok(crate::routes::leaf_notifications::post_update_check(envelope))).await.unwrap_or(false);
+    let posted = blocking(move || Ok(crate::gate::notifications::post_update_check(envelope))).await.unwrap_or(false);
     #[cfg(not(leaf_notifications))]
     let posted = { let _ = envelope; false };
     if !posted {
@@ -626,7 +635,7 @@ async fn accept(mac: String, pin: String) -> Result<(Value, bool), Failure> {
         }
         stored
     }).await?;
-    let home = blocking(|| Ok(crate::routes::leaf_ruyi::current_identity().mac)).await?
+    let home = blocking(|| Ok(crate::ruyi::current_identity().mac)).await?
         .filter(|m| valid_mac(m)).ok_or((StatusCode::BAD_GATEWAY, "backup-pair-enroll-failed"))?;
     let enrolled = act(&mac, &pin, "backup-enroll", Some(json!({"home":{"mac":home}}))).await
         .map_err(|_| (StatusCode::BAD_GATEWAY, "backup-pair-enroll-failed"))?;
@@ -645,7 +654,7 @@ async fn revoke(mac: String) -> Result<(Value, bool), Failure> {
     if let Some(inlet) = ask_inlet.as_ref() {
         let key = mac.clone();
         #[cfg(leaf_notifications)]
-        let cleared = blocking(move || Ok(crate::routes::leaf_notifications::clear_update_check(json!({"clear":true,"notification":{"id":format!("backup-pair-ask:{key}"),"kind":"backup-pair-ask"}})))).await?;
+        let cleared = blocking(move || Ok(crate::gate::notifications::clear_update_check(json!({"clear":true,"notification":{"id":format!("backup-pair-ask:{key}"),"kind":"backup-pair-ask"}})))).await?;
         #[cfg(not(leaf_notifications))]
         let cleared = { let _ = key; false };
         if !cleared { return Err(UNAVAILABLE); }
@@ -714,7 +723,7 @@ fn report(body: &Value) -> Result<(Value, bool), Failure> {
     drop(guard);
     #[cfg(leaf_notifications)]
     if outcome == "ok" {
-        let _ = crate::routes::leaf_notifications::clear_update_check(json!({"clear":true,"notification":{"id":format!("backup-box-missed:{mac}"),"kind":"backup-box-missed"}}));
+        let _ = crate::gate::notifications::clear_update_check(json!({"clear":true,"notification":{"id":format!("backup-box-missed:{mac}"),"kind":"backup-box-missed"}}));
     }
     Ok(result)
 }

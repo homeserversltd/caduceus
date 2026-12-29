@@ -10,7 +10,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
     match command {
         #[cfg(leaf_beam)]
         NativeCommand::RuyiBeam => {
-            let (status, value) = match crate::routes::leaf_beam::beam_body().await {
+            let (status, value) = match crate::ruyi::beam::beam_body().await {
                 Ok(body) => (axum::http::StatusCode::OK, json_value(body)?),
                 Err(error) => ruyi_error_parts(error, name),
             };
@@ -25,7 +25,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                     let seat = matches!(cmd, NativeCommand::RuyiSeat);
                     if seat && payload.get("seat").and_then(serde_json::Value::as_str) != Some("1") { return Ok(invalid()); }
                     let stats = payload.get("stats").and_then(serde_json::Value::as_str) == Some("1");
-                    match crate::routes::leaf_ruyi::list_roster(seat, stats).await {
+                    match crate::ruyi::list_roster(seat, stats).await {
                         Ok(body) => (axum::http::StatusCode::OK, json_value(body)?),
                         Err(error) => ruyi_error_parts(error, name),
                     }

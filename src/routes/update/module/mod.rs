@@ -1,5 +1,6 @@
 use crate::gate::{api_error, api_error_signal, ApiErrorBody};
-use crate::shared::{harmonia, policy};
+use crate::gate::harmonia;
+use crate::shared::{policy};
 use axum::{http::StatusCode, Json};
 use serde_json::{json, Value};
 
@@ -23,7 +24,7 @@ fn module_request(raw: &Value) -> Result<(&str, bool), String> {
 }
 
 fn declaration() -> Result<(Value, Vec<Value>), String> {
-    let source = crate::routes::selected_declaration(NAMESPACE)
+    let source = crate::protocol::selected::selected_declaration(NAMESPACE)
         .ok_or_else(|| "caduceus-update-module-declaration-missing".to_string())?;
     let declaration: Value = serde_json::from_str(source)
         .map_err(|_| "caduceus-update-module-declaration-invalid".to_string())?;

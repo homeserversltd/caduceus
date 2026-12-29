@@ -199,7 +199,7 @@ pub fn status() -> i32 {
 // This native band selects only admitted read actuators and never reads or
 // mutates appliance network state itself.
 
-pub(crate) const NOT_THE_GATEWAY: &str = "not-the-gateway";
+use crate::shared::native_kea_read::NOT_THE_GATEWAY;
 
 pub(crate) fn is_not_the_gateway_refusal(value: &Value) -> bool {
     // A crossing failure (such as a stop mismatch) retains its old status.
@@ -232,7 +232,7 @@ pub const COMMANDS: &[ReadCommand] = &[
         args: &["reservations", "list"],
     },
     ReadCommand {
-        command: crate::routes::native_kea_read::DOORWAYS_COMMAND,
+        command: crate::shared::native_kea_read::DOORWAYS_COMMAND,
         actuator_id: "network.dhcp.doorways",
         args: &["doorways", "list"],
     },
@@ -306,9 +306,9 @@ pub(crate) fn invoke_with_origin(command: &ReadCommand) -> Result<(Value, bool),
         command.command,
         "network dhcp leases"
             | "network dhcp reservations list"
-            | crate::routes::native_kea_read::DOORWAYS_COMMAND
+            | crate::shared::native_kea_read::DOORWAYS_COMMAND
     ) {
-        return Ok((crate::routes::native_kea_read::response(command.command), false));
+        return Ok((crate::shared::native_kea_read::response(command.command), false));
     }
     let payload = if let Some(configured) = env::var_os("CADUCEUS_NETWORK_READ_CMD") {
         let configured = configured
@@ -387,7 +387,7 @@ pub(crate) fn invoke_with_origin(command: &ReadCommand) -> Result<(Value, bool),
 }
 
 pub fn command(command: &ReadCommand) -> i32 {
-    use crate::routes::native_kea_read::{LEASE_COMMAND, RESERVATION_COMMAND};
+    use crate::shared::native_kea_read::{LEASE_COMMAND, RESERVATION_COMMAND};
 
     match invoke_with_origin(command) {
         Ok((value, crossed_refusal)) => {

@@ -1963,13 +1963,13 @@ fn collect_portal_services(shown: &Value) -> ServicesObservation {
                 invalid = true;
                 continue;
             }
-            if !crate::routes::control_service::safe_service_name(service)
+            if !crate::shared::service_name::safe_service_name(service)
                 || service.starts_with('-')
             {
                 invalid = true;
                 continue;
             }
-            let unit = crate::routes::control_service::normalize_systemd_service(service);
+            let unit = crate::shared::service_name::normalize_systemd_service(service);
             if !unit.ends_with(".service") || unit.len() > 255 {
                 invalid = true;
                 continue;

@@ -38,7 +38,11 @@ struct Row { fingerprint: String, at: i64, model: Model, kanban: Kanban }
 fn hermes_present() -> bool {
     match std::env::var_os("CADUCEUS_HERMES_HOME") {
         Some(path) => PathBuf::from(path).is_dir(),
-        None => crate::gate::roster_allows("GET", "hermes/assistant/status").unwrap_or(false),
+        None => crate::shared::config::resolved_profile().ok().as_deref()
+            .and_then(crate::protocol::profile_routes::routes_for)
+            .is_some_and(|routes| routes.iter().any(|route| {
+                matches!(*route, "hermes/assistant/status" | "GET hermes/assistant/status")
+            })),
     }
 }
 fn row(initialize: bool) -> Result<Option<Row>, String> {

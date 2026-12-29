@@ -419,13 +419,24 @@ fn admit(
 }
 
 #[cfg(leaf_ruyi)]
+pub(crate) struct LocalDriveAttendance(());
+
+#[cfg(leaf_ruyi)]
+impl LocalDriveAttendance {
+    pub(crate) fn verify(pin: &str, peer: Option<&str>) -> Result<Self, CaduceusError> {
+        crate::shared::attendance::verify_administrative_pin(pin, peer)?;
+        Ok(Self(()))
+    }
+}
+
+#[cfg(leaf_ruyi)]
 pub(crate) fn execute_local_drive_eject(
-    _attendance: crate::routes::leaf_ruyi::road::LocalDriveAttendance,
-    namespace: &'static str,
+    _attendance: LocalDriveAttendance,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = (StatusCode, Value)> + Send>> {
     // Erase the future type: native registration can reach Ruyi from the generic gate.
     Box::pin(async move {
         let method = Method::POST;
+        let namespace = "storage/backup/drive/eject";
         let Some(declaration) = crate::gate::declared_routes::selected_route_declarations().get(namespace) else {
             let receipt = routing_refusal_body("caduceus-http-route-not-found", &method, &format!("/api/v1/{namespace}"));
             return (StatusCode::NOT_FOUND, receipt);
@@ -516,7 +527,9 @@ async fn execute_gate(
         };
         // Only a successful, evidenced change wakes the solver.
         #[cfg(leaf_pid2)]
-        if changed { crate::pid2::events::notify(); }
+        if changed {
+            if let Ok(pid2) = super::runtime::pid2() { (pid2.notify)(); }
+        }
         answer
     })));
     task.await.unwrap_or_else(|_| GateAnswer {
@@ -980,12 +993,8 @@ pub(crate) fn declared_receipt_change(schema: Option<&str>, stop: Option<&str>, 
 }
 
 fn apply_post_refresh_target(target: &str) {
-    match target {
-        "harmonia_posture" => crate::shared::harmonia_posture::refresh_now(),
-        "hermes_assistant" => crate::shared::hermes_assistant::refresh_now(),
-        "stats_tailscale" => { let _ = crate::stats::poke(crate::stats::IndicatorBlock::Tailscale); }
-        "stats_services" => { let _ = crate::stats::poke(crate::stats::IndicatorBlock::Services); }
-        _ => {}
+    if let Some(effects) = super::runtime::effects() {
+        (effects.post_refresh)(target);
     }
 }
 
@@ -1177,7 +1186,7 @@ fn routing_refusal_body(signal: &str, method: &Method, path: &str) -> Value {
     refusal_receipt(
         signal,
         json!({"path": path, "method": method.as_str()}),
-        json!({"doors": crate::routes::SELECTED_DISCOVERY}),
+        json!({"doors": crate::protocol::selected::SELECTED_DISCOVERY}),
         json!({"attempted": false}),
     )
 }

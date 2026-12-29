@@ -83,7 +83,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             Ok(value)
         }
         command @ (NativeCommand::KeaDoorways | NativeCommand::KeaLeases | NativeCommand::KeaReservations) => {
-            use crate::routes::native_kea_read as kea;
+            use crate::shared::native_kea_read as kea;
             let read = match command {
                 NativeCommand::KeaDoorways => kea::DOORWAYS_COMMAND,
                 NativeCommand::KeaLeases => kea::LEASE_COMMAND,
