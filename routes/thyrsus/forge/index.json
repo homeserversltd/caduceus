@@ -5,11 +5,7 @@
   "http_method": "GET",
   "administrative": false,
   "mutation_allowed": false,
-  "profiles": [
-    "homeserver",
-    "homesi"
-  ],
-  "needs": [],
+  "needs": ["portals"],
   "commands": [],
   "serve": [
     {

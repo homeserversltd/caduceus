@@ -11,10 +11,7 @@
     "network bluetooth-radio read"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homesi"
+    "bluetooth-radio"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/bluetooth-radio/read-the-bluetooth-radio-posture-present-and-enabled",

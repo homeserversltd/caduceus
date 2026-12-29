@@ -12,13 +12,7 @@
     "settings energy set"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homesi",
-    "hometv",
-    "homeconsole",
-    "specula"
+    "desktop"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/settings/energy/set",

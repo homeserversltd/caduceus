@@ -11,11 +11,7 @@
     "network identity claim"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "specula"
+    "gateway"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/identity/claim",

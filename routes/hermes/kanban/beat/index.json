@@ -8,7 +8,6 @@
   "administrative": false,
   "mutation_allowed": true,
   "routine_callable": true,
-  "profiles": ["homesi"],
   "needs": ["hermes"],
   "serve": [
     {"snake": "hermes/kanban/beat", "verb": ["kanban", "beat"]}

@@ -17,9 +17,6 @@
   "needs": [
     "gateway"
   ],
-  "profiles": [
-    "homeserver"
-  ],
   "http_method": "POST",
   "http_path": "/api/v1/network/cert/house-ca/portal-retire",
   "body": "required",

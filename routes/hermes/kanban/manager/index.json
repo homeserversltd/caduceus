@@ -8,7 +8,6 @@
   "deadline_seconds": 120,
   "administrative": true,
   "mutation_allowed": true,
-  "profiles": ["homesi"],
   "needs": ["hermes"],
   "serve": [
     {"stage_id": "before", "snake": "hermes/kanban/manager", "verb": ["kanban", "manager"], "arguments": {"position": null}, "receipt": "caduceus.staff.receipt.v1"},

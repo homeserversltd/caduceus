@@ -73,14 +73,18 @@
   },
   "sclerites": [
     "sway",
+    "sunshine",
+    "hdmi-hold",
     "pactl",
     "desktop",
     "gtk4",
     "nmcli",
+    "bluetooth-radio",
     "local-ai-memory-card",
     "local-ai-nap",
     "hermes",
     "woodpecker",
+    "woodpecker-agent",
     "portals",
     "backups",
     "pid2-unit"

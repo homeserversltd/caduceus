@@ -5,7 +5,6 @@
   "serve": [{"snake": "storage/nas-import/run"}],
   "commands": ["staff intent"],
   "needs": ["nas"],
-  "profiles": ["homeserver"],
   "http_method": "POST",
   "http_path": "/api/v1/storage/nas-import/run",
   "body": "required",

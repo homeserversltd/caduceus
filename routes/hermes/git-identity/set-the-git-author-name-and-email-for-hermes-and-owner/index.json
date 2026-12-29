@@ -13,9 +13,6 @@
   "needs": [
     "hermes"
   ],
-  "profiles": [
-    "homesi"
-  ],
   "http_method": "POST",
   "http_path": "/api/v1/hermes/git-identity/set-the-git-author-name-and-email-for-hermes-and-owner",
   "body": "required",

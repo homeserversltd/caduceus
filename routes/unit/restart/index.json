@@ -11,12 +11,7 @@
     "unit restart"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "homesi",
-    "specula"
+    "pid2-unit"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/unit/restart",

@@ -10,10 +10,7 @@
   "commands": [
     "staff intent"
   ],
-  "needs": [],
-  "profiles": [
-    "homeserver"
-  ],
+  "needs": ["gateway"],
   "http_method": "POST",
   "http_path": "/api/v1/matrix/converge-the-homeserver-matrix-and-cinny-substrate",
   "body": "optional",

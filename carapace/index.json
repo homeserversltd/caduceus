@@ -21,7 +21,9 @@
     "woodpecker",
     "portals",
     "backups",
-    "pid2-unit"
+    "pid2-unit",
+    "bluetooth-radio",
+    "rebis"
   ],
   "features": {
     "backups": {
@@ -88,7 +90,11 @@
       ]
     },
     "sway": {
-      "description": "Sway display and input controls."
+      "description": "Sway display and input controls.",
+      "children": [
+        "sunshine",
+        "hdmi-hold"
+      ]
     },
     "pactl": {
       "description": "PulseAudio/PipeWire sound controls."
@@ -181,7 +187,11 @@
       "description": "HomeSI native Hermes process-presence door."
     },
     "woodpecker": {
-      "description": "HomeSI Woodpecker agent token and posture doors."
+      "description": "Woodpecker CI status and role-specific controls.",
+      "children": [
+        "woodpecker-server",
+        "woodpecker-agent"
+      ]
     },
     "portals": {
       "description": "Appliance-owned portal tile registry for homesi, specula and homeserver."
@@ -197,6 +207,28 @@
     },
     "gtk4": {
       "description": "GTK4 face and unfinished HomeTV Updates screen debt."
+    },
+    "bluetooth-radio": {
+      "description": "Bluetooth adapter radio controls."
+    },
+    "woodpecker-server": {
+      "description": "Woodpecker server credentials and cartridge registration.",
+      "parent": "woodpecker"
+    },
+    "woodpecker-agent": {
+      "description": "Woodpecker agent credentials and posture.",
+      "parent": "woodpecker"
+    },
+    "sunshine": {
+      "description": "Sunshine streaming status and pairing.",
+      "parent": "sway"
+    },
+    "hdmi-hold": {
+      "description": "Sway HDMI output hold and release.",
+      "parent": "sway"
+    },
+    "rebis": {
+      "description": "Rebis network posture and control."
     }
   },
   "relations": [

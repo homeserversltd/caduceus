@@ -12,13 +12,7 @@
     "settings gtk-settings-shell open-one-named-settings-plug-alone-in-its-own-window-after-the-registry-check"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homesi",
-    "hometv",
-    "homeconsole",
-    "specula"
+    "desktop"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/settings/gtk-settings-shell/open-one-named-settings-plug-alone-in-its-own-window-after-the-registry-check",

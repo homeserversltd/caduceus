@@ -11,10 +11,7 @@
     "screen sunshine-unpair"
   ],
   "needs": [
-    "sway"
-  ],
-  "profiles": [
-    "homesi"
+    "sunshine"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/screen/sunshine-unpair",

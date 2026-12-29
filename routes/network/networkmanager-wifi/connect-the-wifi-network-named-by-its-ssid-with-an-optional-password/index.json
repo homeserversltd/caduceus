@@ -11,10 +11,7 @@
     "network wifi network connect"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homesi"
+    "nmcli"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/networkmanager-wifi/connect-the-wifi-network-named-by-its-ssid-with-an-optional-password",

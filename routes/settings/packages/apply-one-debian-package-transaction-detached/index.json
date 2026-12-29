@@ -3,7 +3,6 @@
   "admittance": "open",
   "flags": {},
   "needs": ["gtk4"],
-  "profiles": ["hometv", "homesi", "specula"],
   "commands": ["staff intent"],
   "serve": [{"snake": "settings/packages/apply-one-debian-package-transaction-detached"}],
   "http_method": "POST",

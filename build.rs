@@ -728,7 +728,7 @@ fn main() {
     let active = resolved_profiles.get(&requested)
         .unwrap_or_else(|| panic!("resolved profile missing: {requested}"));
     emit_profile_rosters(&mut generated, &feature_ids, active);
-    emit_selected_leaves(&out_dir, &leaf_entries, &requested, active, registration);
+    emit_selected_leaves(&out_dir, &leaf_entries, active, registration);
     emit_rust_primitives(&out_dir, &leaf_entries);
     validate_snake_shelf();
     fs::write(out_dir.join("profile_routes.rs"), generated)
@@ -1418,7 +1418,10 @@ fn validate_intent_seats(leaf_entries: &[Json], http_registration: impl Fn(&str)
 }
 
 fn validate_leaf_declarations(leaf_entries: &[Json], feature_ids: &BTreeSet<String>) {
-    let validate_needs = |entry: &serde_json::Value, label: &str| -> Result<(), String> {
+    let validate_selection = |entry: &serde_json::Value, label: &str| -> Result<(), String> {
+        if entry.get("profiles").is_some() {
+            return Err(format!("carapace-leaf-profiles-forbidden:{label}"));
+        }
         for field in ["needs", "needs_any"] {
             if field == "needs" && entry.get(field).is_none() {
                 return Err(format!("{label}:carapace-needs-missing"));
@@ -1450,7 +1453,7 @@ fn validate_leaf_declarations(leaf_entries: &[Json], feature_ids: &BTreeSet<Stri
             namespace_set.insert(namespace.to_owned()),
             "duplicate route namespace: {namespace}"
         );
-        validate_needs(entry, namespace)
+        validate_selection(entry, namespace)
             .unwrap_or_else(|error| panic!("{error}"));
         assert!(
             entry.get("commands").and_then(serde_json::Value::as_array).is_some(),
@@ -1459,7 +1462,7 @@ fn validate_leaf_declarations(leaf_entries: &[Json], feature_ids: &BTreeSet<Stri
         if let Some(operations) = entry.get("operations").and_then(serde_json::Value::as_array) {
             for (index, operation) in operations.iter().enumerate() {
                 let label = format!("{namespace}:operation:{index}");
-                validate_needs(operation, &label)
+                validate_selection(operation, &label)
                     .unwrap_or_else(|error| panic!("{error}"));
                 assert!(
                     operation.get("commands").and_then(serde_json::Value::as_array).is_some(),
@@ -1554,14 +1557,7 @@ fn resolve_profiles(
             }
         }
         for entry in leaf_entries {
-            // A profile-owned namespace must stay dark even in the '*' probe.
-            let profile_selected = entry.get("profiles").map_or(true, |value| {
-                value.as_array()
-                    .expect("route profiles must be an array")
-                    .iter()
-                    .any(|name| name.as_str() == Some(profile))
-            });
-            if profile_selected && carapace::route_is_lit(entry, &resolution)
+            if carapace::route_is_lit(entry, &resolution)
                 .unwrap_or_else(|error| panic!("{profile}:carapace-route-resolution-failed:{error}"))
             {
                 let namespace = entry["namespace"]
@@ -1754,11 +1750,13 @@ fn emit_profile_rosters(generated: &mut String, feature_ids: &BTreeSet<String>, 
 fn emit_selected_leaves(
     out_dir: &Path,
     leaf_entries: &[Json],
-    profile: &str,
     active: &ResolvedProfile,
     http_registration: impl Fn(&str) -> HttpRegistration,
 ) {
     let selected = &active.routes;
+    let resolution = carapace::Resolution {
+        lit: active.sclerites.iter().cloned().collect(),
+    };
     // Refuse declaration-level route overlaps rather than let the gate and
     // Axum choose different policies for a dynamic generic path.
     fn route_overlap(a: &str, b: &str) -> bool {
@@ -1784,9 +1782,9 @@ fn emit_selected_leaves(
         if let Some(operations) = entry["operations"].as_array().filter(|rows| !rows.is_empty()) {
             for operation in operations {
                 // A leaf can be selected for CLI use even where its operation is not mounted.
-                if operation["profiles"].as_array().is_some_and(|profiles| {
-                    !profiles.iter().any(|value| value.as_str() == Some(profile))
-                }) {
+                if !carapace::route_is_lit(operation, &resolution)
+                    .unwrap_or_else(|error| panic!("{name}:carapace-operation-resolution-failed:{error}"))
+                {
                     continue;
                 }
                 if let Some(path) = ["http_path", "path"].iter()

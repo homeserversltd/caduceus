@@ -2,7 +2,7 @@
   "namespace": "appliance/caduceus-pid2-routines/list-all-routine-registrations-and-unit-programs",
   "admittance": "open",
   "flags": {},
-  "needs": [],
+  "needs": ["backups"],
   "commands": [
     "list"
   ],
@@ -13,11 +13,5 @@
   ],
   "http_method": "POST",
   "http_path": "/api/v1/appliance/caduceus-pid2-routines/list-all-routine-registrations-and-unit-programs",
-  "body": "optional",
-  "profiles": [
-    "homeserver",
-    "homesi",
-    "hometv",
-    "specula"
-  ]
+  "body": "optional"
 }

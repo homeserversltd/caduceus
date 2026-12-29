@@ -1,8 +1,7 @@
 {
   "namespace": "portals/calibre/ingest",
   "admittance": "open",
-  "profiles": ["homeserver", "test-homeserver", "specula"],
-  "needs": ["portals"],
+  "needs": ["portals", "gateway"],
   "serve": [{"snake": "portals/calibre/ingest"}],
   "commands": ["portals calibre ingest"],
   "http_method": "POST",

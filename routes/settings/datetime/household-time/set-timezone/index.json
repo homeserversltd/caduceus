@@ -12,13 +12,7 @@
     "time set-timezone"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homesi",
-    "hometv",
-    "homeconsole",
-    "specula"
+    "desktop"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/settings/datetime/household-time/set-timezone",

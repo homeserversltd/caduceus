@@ -5,11 +5,8 @@
   "http_method": "POST",
   "administrative": true,
   "mutation_allowed": true,
-  "profiles": [
-    "homesi"
-  ],
   "needs": [
-    "woodpecker"
+    "woodpecker-agent"
   ],
   "commands": [],
   "serve": [

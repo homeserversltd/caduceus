@@ -4,13 +4,7 @@
   "flags": {
     "posture": "public-safe"
   },
-  "profiles": [
-    "homeserver",
-    "homesi",
-    "hometv",
-    "specula"
-  ],
-  "needs": [],
+  "needs": ["backups"],
   "commands": [],
   "serve": [
     {

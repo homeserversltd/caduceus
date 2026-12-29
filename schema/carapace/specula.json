@@ -69,6 +69,7 @@
   },
   "sclerites": [
     "*",
-    "nmcli=n"
+    "nmcli=n",
+    "bluetooth-radio=n"
   ]
 }

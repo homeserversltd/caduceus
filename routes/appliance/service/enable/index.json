@@ -11,11 +11,7 @@
     "appliance service enable"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "specula"
+    "gateway"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/appliance/service/enable",

@@ -13,9 +13,6 @@
   "needs": [
     "hermes"
   ],
-  "profiles": [
-    "homesi"
-  ],
   "http_method": "POST",
   "http_path": "/api/v1/hermes/matrix/connect-hermes-to-matrix-homeserver",
   "body": "optional",

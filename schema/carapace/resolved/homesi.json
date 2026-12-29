@@ -254,7 +254,6 @@
     "pid2",
     "portals",
     "portals/admit",
-    "portals/deploy",
     "python/list",
     "python/status",
     "ruyi",
@@ -355,10 +354,6 @@
     "storage/keyman-vault/list-the-user-managed-keys-in-the-secrets-register",
     "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note",
     "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
-    "storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target",
-    "storage/nas-ingress-upload-session/remove-an-upload-session-and-its-spool-file-by-its-upload-id",
-    "storage/nas-ingress-upload-session/send-one-indexed-chunk-into-an-upload-session-by-its-upload-id-and-by-its-index",
-    "storage/nas-ingress-upload-session/start-a-chunked-upload-session-for-a-named-filename-total-size-and-target-directory",
     "storage/upload/ingress",
     "storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it",
     "storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off",
@@ -609,8 +604,10 @@
     "all",
     "backups",
     "benchmark",
+    "bluetooth-radio",
     "desktop",
     "gtk4",
+    "hdmi-hold",
     "hermes",
     "local-ai-memory-card",
     "local-ai-nap",
@@ -619,8 +616,10 @@
     "pid2-unit",
     "portals",
     "settings",
+    "sunshine",
     "sway",
-    "woodpecker"
+    "woodpecker",
+    "woodpecker-agent"
   ],
   "face_controls": [
     {

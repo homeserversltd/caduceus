@@ -3,7 +3,6 @@
   "admittance": "open",
   "flags": {},
   "needs": ["transmission"],
-  "profiles": ["homeserver"],
   "commands": ["transmission status"],
   "serve": [{"rust": "network/transmission-vpn-tunnel/verify-the-transmission-vpn-tunnel-now-through-its-status-look"}],
   "http_method": "POST",

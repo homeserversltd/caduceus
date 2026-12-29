@@ -2,7 +2,7 @@
   "namespace": "appliance/caduceus-pid2-schedules/status-one-schedule-and-its-last-fire-by-its-schedule-id",
   "admittance": "open",
   "flags": {},
-  "needs": [],
+  "needs": ["backups"],
   "commands": [
     "status"
   ],
@@ -16,11 +16,5 @@
   "body": "required",
   "status_table": {
     "request-invalid": 400
-  },
-  "profiles": [
-    "homeserver",
-    "homesi",
-    "hometv",
-    "specula"
-  ]
+  }
 }

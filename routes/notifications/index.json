@@ -4,12 +4,6 @@
   "flags": {
     "posture": "guest-aggregate"
   },
-  "profiles": [
-    "homeserver",
-    "homesi",
-    "hometv",
-    "homeconsole"
-  ],
   "needs": [
     "all"
   ],

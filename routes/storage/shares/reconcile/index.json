@@ -5,8 +5,7 @@
   "flags": {},
   "serve": [{"snake": "storage/shares/converge"}],
   "commands": ["staff intent"],
-  "needs": ["all"],
-  "profiles": ["homeserver"],
+  "needs": ["gateway"],
   "body": "none",
   "receipt": "caduceus.staff.receipt.v1",
   "routine_callable": true

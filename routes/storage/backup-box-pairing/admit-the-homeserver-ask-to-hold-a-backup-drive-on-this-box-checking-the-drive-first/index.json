@@ -11,12 +11,7 @@
     "storage backup-box-pairing admit-the-homeserver-ask-to-hold-a-backup-drive-on-this-box-checking-the-drive-first"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homesi",
-    "hometv",
-    "homeconsole"
+    "desktop"
   ],
   "http_method": "POST",
   "deadline_seconds": 170,

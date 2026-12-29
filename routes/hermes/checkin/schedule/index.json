@@ -7,7 +7,6 @@
   "body": "optional",
   "administrative": true,
   "mutation_allowed": true,
-  "profiles": ["homesi"],
   "needs": ["hermes"],
   "serve": [{"snake": "hermes/checkin/schedule"}],
   "commands": ["hermes checkin schedule"],

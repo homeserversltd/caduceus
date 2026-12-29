@@ -11,10 +11,7 @@
     "network wifi radio set"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homesi"
+    "nmcli"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/wifi/radio/set",

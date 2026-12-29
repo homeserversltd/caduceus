@@ -13,11 +13,6 @@
   "needs": [
     "tailscale"
   ],
-  "profiles": [
-    "homeserver",
-    "hometv",
-    "specula"
-  ],
   "http_method": "POST",
   "http_path": "/api/v1/network/tailscaled/disable-the-tailscaled-unit",
   "body": "optional",

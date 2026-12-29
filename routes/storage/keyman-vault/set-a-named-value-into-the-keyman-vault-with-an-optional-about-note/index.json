@@ -3,8 +3,7 @@
   "admittance": "open",
   "administrative": true,
   "flags": {},
-  "profiles": ["homeserver", "homesi", "hometv"],
-  "needs": ["all"],
+  "needs": ["backups"],
   "commands": ["staff intent"],
   "serve": [
     {

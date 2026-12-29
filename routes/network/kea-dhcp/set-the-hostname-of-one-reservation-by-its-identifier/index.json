@@ -11,11 +11,7 @@
     "network dhcp update-reservation-hostname"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "specula"
+    "gateway"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/kea-dhcp/set-the-hostname-of-one-reservation-by-its-identifier",

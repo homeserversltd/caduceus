@@ -11,11 +11,7 @@
     "network dhcp boundary show"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "specula"
+    "gateway"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/dhcp/boundary/show",

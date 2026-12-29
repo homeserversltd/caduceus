@@ -825,6 +825,7 @@
     "unbound",
     "vpn",
     "woodpecker",
+    "woodpecker-server",
     "xfs"
   ],
   "face_controls": [

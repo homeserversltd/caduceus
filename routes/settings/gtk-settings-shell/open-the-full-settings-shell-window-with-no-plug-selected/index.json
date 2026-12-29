@@ -12,13 +12,7 @@
     "settings gtk-settings-shell open-the-full-settings-shell-window-with-no-plug-selected"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homesi",
-    "hometv",
-    "homeconsole",
-    "specula"
+    "desktop"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/settings/gtk-settings-shell/open-the-full-settings-shell-window-with-no-plug-selected",

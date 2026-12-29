@@ -11,11 +11,7 @@
     "network neighbor probe"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "specula"
+    "gateway"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/lan0-neighbor-table/ask-the-quiet-ipv4-neighbors-on-lan0-to-answer-unicast-arp-then-list-them",

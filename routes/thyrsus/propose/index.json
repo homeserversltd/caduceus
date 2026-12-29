@@ -5,11 +5,7 @@
   "http_method": "POST",
   "administrative": true,
   "mutation_allowed": true,
-  "profiles": [
-    "homeserver",
-    "homesi"
-  ],
-  "needs": [],
+  "needs": ["portals"],
   "commands": [],
   "serve": [
     {

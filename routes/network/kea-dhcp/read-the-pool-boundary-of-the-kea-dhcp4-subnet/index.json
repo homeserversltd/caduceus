@@ -11,11 +11,7 @@
     "network dhcp boundary show"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "specula"
+    "gateway"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/kea-dhcp/read-the-pool-boundary-of-the-kea-dhcp4-subnet",

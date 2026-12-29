@@ -11,10 +11,8 @@
     "network tailscale tailnet"
   ],
   "needs": [
-    "tailscale"
-  ],
-  "profiles": [
-    "homeserver"
+    "tailscale",
+    "gateway"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/tailscaled/sync-the-appliance-config-and-nginx-sources-to-the-live-tailnet-name",

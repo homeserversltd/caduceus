@@ -6,11 +6,6 @@
   "needs": [
     "tailscale"
   ],
-  "profiles": [
-    "homeserver",
-    "hometv",
-    "specula"
-  ],
   "commands": [
     "network tailscale authkey"
   ],

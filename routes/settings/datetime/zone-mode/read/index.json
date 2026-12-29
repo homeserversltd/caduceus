@@ -11,13 +11,7 @@
     "settings datetime zone-mode read"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homesi",
-    "hometv",
-    "homeconsole",
-    "specula"
+    "desktop"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/settings/datetime/zone-mode/read",

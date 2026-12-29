@@ -71,10 +71,12 @@
   },
   "sclerites": [
     "sway",
+    "hdmi-hold",
     "pactl",
     "desktop",
     "gtk4",
     "backups",
-    "tailscale"
+    "tailscale",
+    "rebis"
   ]
 }

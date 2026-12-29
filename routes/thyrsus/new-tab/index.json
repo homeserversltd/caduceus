@@ -13,12 +13,7 @@
     "thyrsus new-tab"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "homesi",
-    "specula"
+    "portals"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/thyrsus/new-tab",

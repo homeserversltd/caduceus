@@ -5,7 +5,6 @@
   "serve": [{"snake": "storage/disk/partlabel/unassign"}],
   "commands": ["storage disk partlabel unassign"],
   "needs": ["nas"],
-  "profiles": ["homeserver", "specula"],
   "http_method": "POST",
   "http_path": "/api/v1/storage/disk/partlabel/unassign",
   "body": "optional",

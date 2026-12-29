@@ -13,9 +13,6 @@
   "needs": [
     "gateway"
   ],
-  "profiles": [
-    "homeserver"
-  ],
   "http_method": "POST",
   "http_path": "/api/v1/network/house-ca/retire-one-homeserver-portal-by-its-name",
   "body": "required",

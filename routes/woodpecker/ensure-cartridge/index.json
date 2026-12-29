@@ -5,8 +5,7 @@
   "http_method": "POST",
   "administrative": true,
   "mutation_allowed": true,
-  "profiles": ["homeserver"],
-  "needs": ["woodpecker"],
+  "needs": ["woodpecker-server"],
   "commands": ["woodpecker ensure-cartridge"],
   "serve": [
     {"snake": "woodpecker/ensure-cartridge", "verb": ["woodpecker", "ensure-cartridge"], "stdin": "envelope"}

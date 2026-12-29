@@ -6,7 +6,6 @@
   "http_path": "/api/v1/hermes/update/await-stillness",
   "body": "optional",
   "mutation_allowed": true,
-  "profiles": ["homesi"],
   "needs": ["hermes"],
   "serve": [{"rust": "hermes/update/await-stillness"}],
   "commands": ["staff intent"],

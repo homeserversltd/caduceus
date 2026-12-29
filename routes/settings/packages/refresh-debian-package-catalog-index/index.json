@@ -3,7 +3,6 @@
   "admittance": "open",
   "flags": {},
   "needs": ["gtk4"],
-  "profiles": ["hometv", "homesi", "specula"],
   "commands": ["staff intent"],
   "serve": [{"snake": "settings/packages/refresh-debian-package-catalog-index"}],
   "http_method": "POST",

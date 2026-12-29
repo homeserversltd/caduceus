@@ -1,8 +1,7 @@
 {
   "namespace": "xenos/test-tab",
   "admittance": "open",
-  "profiles": ["homeserver", "test-homeserver", "specula"],
-  "needs": ["portals"],
+  "needs": ["portals", "gateway"],
   "serve": [{"snake": "xenos/test-tab"}],
   "commands": ["xenos test-tab"],
   "http_method": "POST",

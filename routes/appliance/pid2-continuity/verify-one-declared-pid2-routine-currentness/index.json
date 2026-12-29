@@ -10,10 +10,7 @@
   "commands": [
     "staff intent"
   ],
-  "profiles": [
-    "homeserver"
-  ],
-  "needs": [],
+  "needs": ["gateway"],
   "http_method": "POST",
   "http_path": "/api/v1/appliance/pid2-continuity/verify-one-declared-pid2-routine-currentness",
   "body": "optional",

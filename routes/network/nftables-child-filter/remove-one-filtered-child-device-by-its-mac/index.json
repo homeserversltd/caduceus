@@ -11,11 +11,7 @@
     "network firewall unregister"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "specula"
+    "gateway"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/nftables-child-filter/remove-one-filtered-child-device-by-its-mac",

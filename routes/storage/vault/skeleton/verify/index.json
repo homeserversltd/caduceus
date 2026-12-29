@@ -3,7 +3,6 @@
   "admittance": "open",
   "administrative": true,
   "flags": {},
-  "profiles": ["homeserver", "homesi", "hometv", "homeconsole", "specula"],
   "needs": ["all"],
   "commands": ["storage vault skeleton verify"],
   "serve": [{"snake": "storage/vault/skeleton/verify"}],

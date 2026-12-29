@@ -73,6 +73,7 @@
     "transmission",
     "tailscale",
     "woodpecker",
+    "woodpecker-server",
     "portals",
     "backups",
     "pid2-unit"

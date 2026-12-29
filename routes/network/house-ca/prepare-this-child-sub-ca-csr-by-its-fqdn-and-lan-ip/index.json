@@ -9,13 +9,7 @@
   ],
   "commands": ["staff intent"],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homesi",
-    "hometv",
-    "homeconsole",
-    "specula"
+    "desktop"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/house-ca/prepare-this-child-sub-ca-csr-by-its-fqdn-and-lan-ip",

@@ -3,7 +3,7 @@
   "admittance": "open",
   "administrative": true,
   "flags": {},
-  "needs": [],
+  "needs": ["backups"],
   "commands": [
     "disable"
   ],
@@ -16,12 +16,6 @@
   "http_path": "/api/v1/appliance/caduceus-pid2-routines/disable-one-routine-by-its-routine-id",
   "body": "optional",
   "deadline_seconds": 600,
-  "profiles": [
-    "homeserver",
-    "homesi",
-    "hometv",
-    "specula"
-  ],
   "ledger_deed": {
     "organ": "pid2",
     "verb": "command",

@@ -33,7 +33,7 @@ async fn state(peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>) -> Respon
 }
 
 pub fn register(router: axum::Router) -> axum::Router {
-    if matches!(crate::routes::profile_routes::ACTIVE_PROFILE, "homeserver" | "specula") {
+    if crate::protocol::profile_routes::feature_lit("gateway") {
         router.route("/api/v1/time/state", axum::routing::get(state))
     } else {
         router

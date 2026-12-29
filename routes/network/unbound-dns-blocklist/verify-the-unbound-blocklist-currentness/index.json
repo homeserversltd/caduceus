@@ -10,9 +10,6 @@
   "commands": [
     "staff intent"
   ],
-  "profiles": [
-    "homeserver"
-  ],
   "needs": [
     "unbound"
   ],

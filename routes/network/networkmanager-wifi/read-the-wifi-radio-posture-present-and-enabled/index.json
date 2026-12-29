@@ -11,10 +11,7 @@
     "network wifi radio get"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homesi"
+    "nmcli"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/networkmanager-wifi/read-the-wifi-radio-posture-present-and-enabled",

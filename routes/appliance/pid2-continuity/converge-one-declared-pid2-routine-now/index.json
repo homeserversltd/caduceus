@@ -10,10 +10,7 @@
   "commands": [
     "staff intent"
   ],
-  "profiles": [
-    "homeserver"
-  ],
-  "needs": [],
+  "needs": ["gateway"],
   "http_method": "POST",
   "http_path": "/api/v1/appliance/pid2-continuity/converge-one-declared-pid2-routine-now",
   "body": "optional",

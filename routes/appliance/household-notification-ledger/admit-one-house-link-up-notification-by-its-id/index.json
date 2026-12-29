@@ -5,12 +5,6 @@
   "needs": [
     "all"
   ],
-  "profiles": [
-    "homeserver",
-    "homesi",
-    "hometv",
-    "homeconsole"
-  ],
   "commands": [
     "staff intent"
   ],

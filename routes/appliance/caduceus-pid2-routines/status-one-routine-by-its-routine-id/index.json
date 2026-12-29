@@ -2,7 +2,7 @@
   "namespace": "appliance/caduceus-pid2-routines/status-one-routine-by-its-routine-id",
   "admittance": "open",
   "flags": {},
-  "needs": [],
+  "needs": ["backups"],
   "commands": [
     "status"
   ],
@@ -10,11 +10,5 @@
   "http_method": "POST",
   "http_path": "/api/v1/appliance/caduceus-pid2-routines/status-one-routine-by-its-routine-id",
   "body": "required",
-  "status_table": {"request-invalid": 400},
-  "profiles": [
-    "homeserver",
-    "homesi",
-    "hometv",
-    "specula"
-  ]
+  "status_table": {"request-invalid": 400}
 }

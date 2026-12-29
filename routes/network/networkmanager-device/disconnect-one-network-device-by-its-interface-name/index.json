@@ -11,10 +11,7 @@
     "network wifi device disconnect"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homesi"
+    "nmcli"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/networkmanager-device/disconnect-one-network-device-by-its-interface-name",

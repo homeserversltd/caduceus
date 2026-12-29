@@ -10,10 +10,7 @@
   "commands": [
     "staff intent"
   ],
-  "profiles": [
-    "homeserver"
-  ],
-  "needs": [],
+  "needs": ["gateway"],
   "http_method": "POST",
   "http_path": "/api/v1/network/resolv-conf/verify-the-sealed-resolv-conf-currentness",
   "body": "optional",

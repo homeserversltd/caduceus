@@ -13,9 +13,6 @@
   "needs": [
     "hermes"
   ],
-  "profiles": [
-    "homesi"
-  ],
   "http_method": "POST",
   "http_path": "/api/v1/hermes/model/read-hermes-local-brain",
   "body": "optional",
