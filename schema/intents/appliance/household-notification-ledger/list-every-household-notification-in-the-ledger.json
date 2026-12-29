@@ -6,7 +6,7 @@
     "required": ["all"]
   },
   "exousia": false,
-  "mutation_allowed": null,
+  "mutation_allowed": false,
   "returns": {
     "schema": {"type": "string", "meaning": "The notification response's schema.", "const": "caduceus.notifications.v1"},
     "notifications": {"type": "array", "meaning": "Ledger rows on the gateway, including hidden rows and projected expiry; empty off the gateway for all=1."},

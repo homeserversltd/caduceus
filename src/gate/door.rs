@@ -227,11 +227,12 @@ pub fn register(router: Router, source: &'static str) -> Result<Router, Caduceus
             .and_then(|limit| usize::try_from(limit).ok())
             .ok_or_else(|| CaduceusError::internal("caduceus-generic-raw-body-limit-invalid"))?)
     } else { None };
+    let intent_seat = declaration.get("intent_seat").and_then(Value::as_str).unwrap_or(namespace);
     let compiled = Arc::new(CompiledDoor {
         execution_class: execution_class(&declaration),
         // This migrated check owns its legacy `verified: false` missing-PIN receipt.
         required_payload: (namespace != "exousia/verify")
-            .then(|| crate::routes::leaf_schema::intent_required_payload(namespace)).flatten(),
+            .then(|| crate::routes::leaf_schema::intent_required_payload(intent_seat)).flatten(),
         declaration: Arc::new(declaration),
     });
     let expected_method = method.clone();
@@ -340,7 +341,7 @@ async fn handle_request(
     let plain_rust = !is_arpeggio_declaration(&declaration, serve, finally)
         && serve[0].get("rust").and_then(Value::as_str).is_some()
         && serve[0].get("snake").is_none() && serve[0].get("deadline_from_route").and_then(Value::as_bool) != Some(true);
-    if plain_rust {
+    if plain_rust || declaration.get("intent_seat").is_some() {
         for field in compiled.required_payload.as_ref().into_iter().flatten() {
             if payload.get(field).is_none_or(Value::is_null) {
                 return missing_field_response(namespace, method, &command, field);

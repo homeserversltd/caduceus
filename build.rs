@@ -700,6 +700,7 @@ fn main() {
     let registration = |namespace: &str| http_registration(namespace, &disabled);
     validate_chords(&leaf_entries, registration);
     validate_leaf_declarations(&leaf_entries, &feature_ids);
+    validate_intent_seats(&leaf_entries, registration);
 
     let mut generated = profile_preamble(&requested, &profile_source, active_gui_face);
     let resolved_profiles = resolve_profiles(&model, features, &leaf_entries, &mut generated);
@@ -1337,6 +1338,52 @@ fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> Ht
                 "{namespace}: chord deed stage identifiers invalid");
             // The door limits the serialized stage summary at emission time;
             // the complete identifiers remain in the returned chord receipt.
+        }
+    }
+}
+
+fn validate_intent_seats(leaf_entries: &[Json], http_registration: impl Fn(&str) -> HttpRegistration) {
+    for entry in leaf_entries {
+        let namespace = entry
+            .get("namespace")
+            .and_then(Json::as_str)
+            .expect("every route leaf declares namespace");
+        let reg = http_registration(namespace);
+        let seat = match entry.get("intent_seat") {
+            Some(value) => value
+                .as_str()
+                .filter(|s| !s.is_empty() && !s.starts_with('/') && !s.split('/').any(|part| part.is_empty() || part == ".." || part == "."))
+                .unwrap_or_else(|| panic!("invalid-intent-seat:{namespace}: intent_seat must be a safe non-empty relative path")),
+            None => namespace,
+        };
+        let seat_path = PathBuf::from(format!("schema/intents/{seat}.json"));
+        if reg == HttpRegistration::Universal {
+            assert!(
+                seat_path.is_file(),
+                "universal-door-intent-seat-missing:{namespace}: resolved intent seat {} does not exist",
+                seat_path.display()
+            );
+        }
+        if !matches!(reg, HttpRegistration::Universal | HttpRegistration::Handwritten) {
+            continue;
+        }
+        if !seat_path.is_file() {
+            continue;
+        }
+        let Some(route_mutation) = entry.get("mutation_allowed").and_then(Json::as_bool) else {
+            continue;
+        };
+        let seat_text = fs::read_to_string(&seat_path)
+            .unwrap_or_else(|error| panic!("intent-seat-unreadable:{}:{error}", seat_path.display()));
+        let seat_json: Json = serde_json::from_str(&seat_text)
+            .unwrap_or_else(|error| panic!("intent-seat-invalid:{}:{error}", seat_path.display()));
+        match seat_json.get("mutation_allowed").and_then(Json::as_bool) {
+            Some(seat_mutation) if seat_mutation == route_mutation => {}
+            other => panic!(
+                "intent-seat-mutation-allowed-mismatch:{namespace}: route declares mutation_allowed={route_mutation}, {} declares mutation_allowed={:?}",
+                seat_path.display(),
+                other.map_or_else(|| seat_json.get("mutation_allowed").cloned().unwrap_or(Json::Null), Json::Bool)
+            ),
         }
     }
 }

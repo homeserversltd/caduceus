@@ -9,7 +9,7 @@
     "required": []
   },
   "exousia": true,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "dry-run": true,
   "returns": {
     "action": {"type": "string", "const": "tailnet", "meaning": "Adopt the live tailnet label in household config, nginx and certificates."},

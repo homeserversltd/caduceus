@@ -113,7 +113,7 @@
     ]
   },
   "exousia": false,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "returns": {
     "ok": {
       "type": "boolean",

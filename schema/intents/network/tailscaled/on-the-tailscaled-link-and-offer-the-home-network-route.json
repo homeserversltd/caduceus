@@ -3,7 +3,7 @@
   "intent": "network/tailscaled/on-the-tailscaled-link-and-offer-the-home-network-route",
   "payload": {"fields": {}, "required": []},
   "exousia": true,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "returns": {
     "action": {"type": "string", "const": "up", "meaning": "Tailscale bring-up and home preference operation."},
     "observed": {"type": ["object", "null"], "meaning": "Initial connection and available preference observations. The live connection and preferences determine whether any command is dispatched."},

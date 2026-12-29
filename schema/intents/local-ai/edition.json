@@ -14,7 +14,7 @@
     "required": ["args"]
   },
   "exousia": true,
-  "mutation_allowed": false,
+  "mutation_allowed": true,
   "returns": {
     "signal": {
       "type": ["string", "null"],
