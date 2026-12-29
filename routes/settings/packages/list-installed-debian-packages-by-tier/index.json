@@ -9,5 +9,13 @@
   "http_path": "/api/v1/settings/packages/list-installed-debian-packages-by-tier",
   "body": "optional",
   "mutation_allowed": false,
-  "receipt": "caduceus.staff.receipt.v1"
+  "receipt": "caduceus.staff.receipt.v1",
+  "face_controls": [
+    {
+      "face": "GTK",
+      "id": "gtk-packages",
+      "method": "PLUG",
+      "path": "gtk://packages"
+    }
+  ]
 }

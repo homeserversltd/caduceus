@@ -9,5 +9,13 @@
   "http_path": "/api/v1/storage/backup/local-folders/list",
   "body": "optional",
   "mutation_allowed": false,
-  "receipt": "caduceus.staff.receipt.v1"
+  "receipt": "caduceus.staff.receipt.v1",
+  "face_controls": [
+    {
+      "face": "GTK",
+      "id": "gtk-backups",
+      "method": "PLUG",
+      "path": "gtk://backups"
+    }
+  ]
 }

@@ -257,9 +257,6 @@ pub fn bundle_create_json(platform: &str, dry_run: bool) -> Result<Value, Caduce
     if dry_run { payload["dry-run"] = json!(true); }
     invoke_stop_json("bundle-export", payload, 120).map_err(stop_signal)
 }
-pub fn bundle_create(platform: &str, dry_run: bool) -> i32 {
-    print(bundle_create_json(platform, dry_run))
-}
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct BundleDownload {

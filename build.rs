@@ -321,7 +321,7 @@ fn has_legacy_signal_key(value: &serde_json::Value) -> bool {
     }
 }
 
-fn check_intent_signal_keys(root: &Path) {
+fn check_intent_signal_keys(root: &Path, visit: &mut impl FnMut(&Json)) {
     // This intent returns the profile's opaque JSON without renaming its fields.
     const OPAQUE_PROFILE: &str = "schema/intents/appliance/appliance-identity/read-the-appliance-identity-from-its-profile-file.json";
 
@@ -331,7 +331,7 @@ fn check_intent_signal_keys(root: &Path) {
         let entry = entry.expect("intent schema directory entry readable");
         let path = entry.path();
         if entry.file_type().expect("intent schema entry type readable").is_dir() {
-            check_intent_signal_keys(&path);
+            check_intent_signal_keys(&path, visit);
         } else if path.extension().and_then(|extension| extension.to_str()) == Some("json") {
             let text = fs::read_to_string(&path)
                 .unwrap_or_else(|error| panic!("intent-schema-unreadable:{}:{error}", path.display()));
@@ -357,6 +357,7 @@ fn check_intent_signal_keys(root: &Path) {
                 "intent-schema-canonical-signal:{}: use firstMissingSignal instead of first_missing_signal",
                 path.display()
             );
+            visit(&schema);
         }
     }
 }
@@ -563,11 +564,10 @@ fn shelf_band_is_indexed(sbin: &Path, wanted: &str) -> bool {
                 if child_index_path.is_file() && child_index.is_none() {
                     return false;
                 }
-                // A chord is its index.json: its serve stages are the act, and it has no face file.
-                if child_index
-                    .as_ref()
-                    .and_then(|index| index.get("serve"))
-                    .is_some_and(serde_json::Value::is_array)
+                // Chords need no face file: the band index or its shared intent supplies the program.
+                if child_index.as_ref().is_some_and(|index| index["serve"].is_array())
+                    || read(&Path::new("schema/intents").join(format!("{wanted}.json")))
+                        .is_some_and(|seat| seat["serve"].is_array())
                 {
                     return true;
                 }
@@ -716,6 +716,7 @@ fn main() {
     let features = model["features"].as_object().expect("carapace model features must be an object");
     let feature_ids = features.keys().cloned().collect::<BTreeSet<_>>();
     let leaf_entries = walk_json_leaves(Path::new("routes"));
+    validate_snake_shelf(&leaf_entries);
     let disabled = http_door_opt_outs(&leaf_entries);
     let registration = |namespace: &str| http_registration(namespace, &disabled);
     validate_chords(&leaf_entries, registration);
@@ -730,7 +731,6 @@ fn main() {
     emit_profile_rosters(&mut generated, &feature_ids, active);
     emit_selected_leaves(&out_dir, &leaf_entries, active, registration);
     emit_rust_primitives(&out_dir, &leaf_entries);
-    validate_snake_shelf();
     fs::write(out_dir.join("profile_routes.rs"), generated)
         .expect("generated profile routes writable");
 }
@@ -984,7 +984,6 @@ fn validate_local_ai_schema(path: &Path) {
 fn emit_public_schemas(out_dir: &Path) {
     // Public seats have one source each. Preserve their exact bytes in the binary.
     println!("cargo:rerun-if-changed=schema");
-    check_intent_signal_keys(Path::new("schema/intents"));
     validate_local_ai_schema(Path::new("schema/appliance.local_ai.v1.json"));
     // Expose the contracted public seats, including release and update-set.
     let seat_ids = [
@@ -1716,7 +1715,7 @@ fn emit_profile_rosters(generated: &mut String, feature_ids: &BTreeSet<String>, 
     }
     generated.push_str("    _ => None,\n} }\n");
     generated.push_str("pub fn compiled_route_leaves(profile: &str) -> Option<&'static [&'static str]> { routes_for(profile) }\n");
-    generated.push_str("pub fn show_tree(profile: &str) -> i32 { match tree_for(profile) { Some(tree) => { print!(\"{tree}\"); 0 }, None => { eprintln!(\"caduceus-profile-unknown:{profile}\"); 2 } } }\n");
+    generated.push_str(&format!("pub const PROFILES: &[&str] = &{PROFILES:?};\n"));
     generated.push_str("pub static COMMANDS: &[&str] = &[");
     generated.push_str(
         &active
@@ -1961,30 +1960,37 @@ fn emit_rust_primitives(out_dir: &Path, leaf_entries: &[Json]) {
         .expect("generated Rust primitive registry writable");
 }
 
-fn validate_snake_shelf() {
-    // Validate declared snake bands only when a local shelf is supplied.
-    if let Ok(sbin) = env::var("CADUCEUS_SBIN_PATH") {
-        let shelf = Path::new(&sbin);
-        for entry in walk_json_leaves(Path::new("routes")) {
-            for stage_group in ["serve", "rescue", "finally"] {
-            if let Some(serve) = entry.get(stage_group).and_then(serde_json::Value::as_array) {
-                for step in serve {
-                    if let Some(name) = step.get("snake").and_then(serde_json::Value::as_str) {
-                        assert!(
-                            !name.starts_with('/') && !name.split('/').any(|part| part == ".."),
-                            "invalid snake band path: {name}"
-                        );
-                        assert!(
-                            shelf_band_is_indexed(shelf, name),
-                            "snake band is absent from authoritative CADUCEUS_SBIN_PATH index chain: {}",
-                            name
-                        );
-                    }
-                }
-            }
-            }
+fn collect_snake_targets(entry: &Json, targets: &mut BTreeSet<String>) {
+    for group in ["serve", "rescue", "finally"] {
+        if let Some(steps) = entry[group].as_array() {
+            targets.extend(steps.iter().filter_map(|step| step["snake"].as_str()).map(str::to_owned));
         }
-    } else {
+    }
+    if let Some(observe) = entry["ouroboros"]["observe"].as_str() {
+        targets.insert(observe.to_owned());
+    }
+}
+
+fn validate_snake_shelf(route_entries: &[Json]) {
+    let intents = Path::new("schema/intents");
+    let Ok(sbin) = env::var("CADUCEUS_SBIN_PATH") else {
+        check_intent_signal_keys(intents, &mut |_| {});
         println!("cargo:warning=CADUCEUS_SBIN_PATH absent; skipping snake shelf validation");
+        return;
+    };
+    let mut targets = BTreeSet::new();
+    for entry in route_entries {
+        collect_snake_targets(entry, &mut targets);
+    }
+    check_intent_signal_keys(intents, &mut |entry| collect_snake_targets(entry, &mut targets));
+    for name in targets {
+        assert!(
+            name.split('/').all(|part| !part.is_empty() && part != ".." && part != "."),
+            "invalid snake band path: {name}"
+        );
+        assert!(
+            shelf_band_is_indexed(Path::new(&sbin), &name),
+            "snake band is absent from authoritative CADUCEUS_SBIN_PATH index chain: {name}"
+        );
     }
 }

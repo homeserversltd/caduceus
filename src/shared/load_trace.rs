@@ -823,11 +823,6 @@ fn native_operation(command: &str) -> Option<(&'static str, &'static str, &'stat
             "local-channel-file",
             "not-applicable",
         )),
-        "network device list" => Some((
-            "caduceus.network.device.list",
-            "configured-read-command",
-            "not-applicable",
-        )),
         "network dhcp status" => Some((
             "caduceus.network.dhcp.status",
             "configured-read-command",

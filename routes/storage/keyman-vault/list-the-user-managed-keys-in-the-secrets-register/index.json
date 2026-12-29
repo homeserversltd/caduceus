@@ -14,5 +14,13 @@
   "http_path": "/api/v1/storage/keyman-vault/list-the-user-managed-keys-in-the-secrets-register",
   "body": "optional",
   "deadline_seconds": 30,
-  "receipt": "caduceus.staff.receipt.v1"
+  "receipt": "caduceus.staff.receipt.v1",
+  "face_controls": [
+    {
+      "face": "GTK",
+      "id": "gtk-keys",
+      "method": "PLUG",
+      "path": "gtk://keys"
+    }
+  ]
 }

@@ -254,6 +254,31 @@ pub(crate) fn swap() -> i32 {
     mutation("/api/v1/storage/nas/role/swap", value, raw, Duration::from_secs(1900), "storage/nas/role", "swap", &walked)
 }
 #[cfg(leaf_pid2)]
+pub(super) fn print_pid2_help(verb: &str) -> bool {
+    // Availability is checked by the caller against the compiled native CLI paths.
+    let (description, operand) = match verb {
+        "disable" => ("Disable the named routine registration.", " <routine-id>"),
+        "enable" => ("Enable a routine from its registration envelope on stdin.", " < registration.json"),
+        "hold" => ("Hold the named routine.", " <routine-id>"),
+        "list" => ("List routine registrations and unit programs.", ""),
+        "release" => ("Release the named held routine.", " <routine-id>"),
+        "status" => ("Show the state of the named routine.", " <routine-id>"),
+        #[cfg(carapace_feature_pid2_unit)]
+        "restart" => ("Queue a restart of the named unit.", " <unit>"),
+        #[cfg(carapace_feature_pid2_unit)]
+        "start" => ("Queue a start of the named unit.", " <unit>"),
+        #[cfg(carapace_feature_pid2_unit)]
+        "stop" => ("Queue a stop of the named unit.", " <unit>"),
+        _ => return false,
+    };
+    println!("{description}\nUsage: caduceus {verb}{operand}");
+    if verb != "list" {
+        println!("Find registered targets: caduceus list");
+    }
+    true
+}
+
+#[cfg(leaf_pid2)]
 pub(crate) fn pid2(args: &[String]) -> i32 {
     match args {
         [verb] if verb == "list" => output(exchange("POST", "/api/v1/appliance/caduceus-pid2-routines/list-all-routine-registrations-and-unit-programs", b"{}", Duration::from_secs(300)), "pid2", "list", &["list"]),

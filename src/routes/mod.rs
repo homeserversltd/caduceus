@@ -63,7 +63,6 @@ pub(crate) mod read_logs;
 
 pub(crate) mod report_identity;
 pub(crate) mod report_profile;
-pub(crate) mod report_sources;
 #[cfg(leaf_time)]
 pub(crate) mod set_time;
 #[cfg(leaf_update_module)]

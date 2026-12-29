@@ -1,9 +1,6 @@
 [
   {
     "prefixes": [
-      "carapace",
-      "cert bundle create",
-      "cert bundle-export",
       "cert ensure-root",
       "cert issue-leaf",
       "cert refresh-root",
@@ -21,16 +18,12 @@
       "hyalos",
       "identity show",
       "logs read",
-      "network device",
       "network dhcp",
       "network dns",
       "network status",
       "profile module toggle",
       "profile show",
-      "profile sources reseed",
-      "serve",
       "staff actuators",
-      "staff crossings",
       "staff status",
       "storage categories scan",
       "update check",
@@ -43,7 +36,6 @@
   {
     "cfg": "leaf_portals_admit",
     "prefixes": [
-      "cert apply",
       "cert apply-nginx",
       "cert constituent-lock",
       "cert portal-admit",
@@ -53,6 +45,14 @@
   {
     "cfg": "any(leaf_settings_appearance, leaf_settings_datetime, leaf_settings_default_apps, leaf_settings_display, leaf_settings_input, leaf_settings_notifications, leaf_settings_pin, leaf_settings_sound, leaf_settings_ssh)",
     "prefixes": ["settings"]
+  },
+  {
+    "cfg": "leaf_pid2",
+    "prefixes": ["disable", "enable", "hold", "list", "release", "status"]
+  },
+  {
+    "cfg": "all(leaf_pid2, carapace_feature_pid2_unit)",
+    "prefixes": ["restart", "start", "stop"]
   },
   {
     "cfg": "leaf_time",

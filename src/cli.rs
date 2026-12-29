@@ -9,12 +9,12 @@ use crate::routes::leaf_local_ai_query;
 #[cfg(leaf_update_module)]
 use crate::routes::update_module;
 #[cfg(carapace_feature_kea)]
-use crate::routes::{leaf_network_device_claim, leaf_network_device_pin_address};
+use crate::routes::leaf_network_device_pin_address;
 #[cfg(leaf_appliance_name)]
 use crate::routes::leaf_appliance_name;
 use crate::routes::{
     gate_receipts, leaf_appliance_report, leaf_log_write, leaf_storage_disk_census, network_read,
-    read_logs, report_identity, report_profile, report_sources,
+    read_logs, report_identity, report_profile,
 };
 use crate::routes::{toggle_harmonia_module as profile_module, update_appliance as update};
 use crate::shared::config;
@@ -43,6 +43,11 @@ where
     if let Some(code) = bootstrap(&args) {
         return code;
     }
+    if args.first().is_some_and(|arg| arg == "carapace")
+        && !matches!(args.as_slice(), [_, flag] if flag == "--help" || flag == "-h")
+    {
+        return carapace_cli(&args);
+    }
     if let Some(code) = help_request(&args) {
         return code;
     }
@@ -66,6 +71,40 @@ where
         [domain] if domain == "serve" => serve(),
         _ => dispatch_field_cli(&args),
     }
+}
+
+fn carapace_cli(args: &[String]) -> i32 {
+    use crate::protocol::profile_routes::{tree_for, PROFILES};
+    use std::io::{self, Write};
+
+    let reason = if let [_, profile, flag] = args {
+        if flag == "--tree" {
+            if let Some(tree) = tree_for(profile) {
+                return match io::stdout().lock().write_all(tree.as_bytes()) {
+                    Ok(()) => 0,
+                    Err(error) if error.kind() == io::ErrorKind::BrokenPipe => 0,
+                    Err(error) => {
+                        eprintln!("{error}");
+                        1
+                    }
+                };
+            }
+            "profile-unknown"
+        } else {
+            "expected-tree-flag"
+        }
+    } else {
+        "expected-profile-and-tree-flag"
+    };
+    println!("{}", cli_refusal(
+        "caduceus-cli-arguments-invalid", "carapace", "tree", args, &["carapace"], None,
+        reason, "argument-walk", serde_json::json!({
+            "profiles": PROFILES,
+            "usage": "caduceus carapace <profile> --tree",
+            "next_commands": ["caduceus carapace --help", format!("caduceus carapace {} --tree", crate::protocol::profile_routes::ACTIVE_PROFILE)]
+        })
+    ));
+    2
 }
 
 fn serve() -> i32 {
@@ -242,28 +281,12 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
     }
     match args {
         [] => print_help(),
-        [domain, profile, flag] if domain == "carapace" && flag == "--tree" => {
-            crate::routes::profile_routes::show_tree(profile)
-        }
         [domain] if domain == "help" => print_help(),
         [domain, verb] if domain == "identity" && verb == "show" => {
             dispatch_read("identity show", report_identity::show)
         }
         [domain, verb] if domain == "profile" && verb == "show" => {
             dispatch_read("profile show", report_profile::show)
-        }
-        [domain, object, verb, rest @ ..]
-            if domain == "profile" && object == "sources" && verb == "reseed" =>
-        {
-            match require_policy(report_sources::public_command(), rest) {
-                Ok(filtered) if filtered.is_empty() => report_sources::command(),
-                Ok(_) => {
-                    eprintln!("caduceus-source-map-reseed-arguments-forbidden");
-                    println!("{}", cli_refusal("caduceus-source-map-reseed-arguments-forbidden", "profile/sources", "reseed", args, &["profile", "sources", "reseed"], None, "arguments", "argument-walk", serde_json::json!({"usage": "  caduceus profile sources reseed"})));
-                    2
-                }
-                Err(code) => code,
-            }
         }
         [domain] if domain == "health" => dispatch_read("health", leaf_appliance_report::show),
         [domain, verb, rest @ ..] if domain == "logs" && verb == "read" => {
@@ -385,9 +408,6 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
                 }
             })
         }
-        [domain, verb] if domain == "staff" && verb == "crossings" => {
-            dispatch_read("staff crossings", gate_receipts::crossings)
-        }
         [domain, verb] if domain == "update" && verb == "status" => {
             dispatch_read("update status", update::status)
         }
@@ -496,38 +516,6 @@ fn dispatch_field_cert(args: &[String]) -> Option<i32> {
                     }
                 }
             })
-        }
-        [domain, verb, rest @ ..] if domain == "cert" && verb == "bundle-export" => cert_command(
-            "cert bundle-export",
-            "bundle_export",
-            &["cert bundle create"],
-            || {
-                let dry = rest.iter().any(|a| a == "--dry-run");
-                let platform = rest
-                    .iter()
-                    .find(|a| !a.starts_with('-'))
-                    .map(String::as_str)
-                    .unwrap_or("linux");
-                crate::routes::issue_certificate::bundle_create(platform, dry)
-            },
-        ),
-        [domain, object, verb, rest @ ..]
-            if domain == "cert" && object == "bundle" && verb == "create" =>
-        {
-            cert_command(
-                "cert bundle-export",
-                "bundle_export",
-                &["cert bundle create"],
-                || {
-                    let dry = rest.iter().any(|a| a == "--dry-run");
-                    let platform = rest
-                        .iter()
-                        .find(|a| !a.starts_with('-'))
-                        .map(String::as_str)
-                        .unwrap_or("linux");
-                    crate::routes::issue_certificate::bundle_create(platform, dry)
-                },
-            )
         }
         #[cfg(leaf_portals_admit)]
         [domain, verb, portal, lan_ip, rest @ ..]
@@ -730,28 +718,6 @@ fn dispatch_field_network(args: &[String]) -> Option<i32> {
             }
         }
         [domain, object, rest @ ..]
-            if domain == "network" && object == "device" && !rest.is_empty() =>
-        {
-            let command = format!("network device {}", rest.join(" "));
-            match network_read::named(&command) {
-                Some(read) => read_command(read),
-                #[cfg(carapace_feature_kea)]
-                None if command == "network device claim"
-                    || rest.first().is_some_and(|v| v == "claim") =>
-                {
-                    match policy::allows_command("network device claim") {
-                        Ok(true) => leaf_network_device_claim::command(rest),
-                        Ok(false) => public_action_not_allowed(),
-                        Err(error) => {
-                            eprintln!("{error}");
-                            1
-                        }
-                    }
-                }
-                None => public_action_not_allowed(),
-            }
-        }
-        [domain, object, rest @ ..]
             if domain == "network" && object == "dns" && !rest.is_empty() =>
         {
             let command = format!("network dns {}", rest.join(" "));
@@ -862,7 +828,6 @@ fn validate_cli_args(args: &[String]) -> Result<(), i32> {
         ["update", "now" | "check", ..] => (2, 0, 0, 0, &["--dry-run"], &[]),
         ["update", "module", ..] => (2, 1, 1, 0, &["--apply"], &[]),
         ["update", "service", "toggle", ..] => (3, 1, 1, 1, &["--dry-run"], &[]),
-        ["sync", "now", ..] => (2, 0, 0, 0, &["--dry-run", "--no-restart"], &[]),
         ["local-ai", "runtime", "update", ..] => (3, 0, 0, 0, &["--dry-run"], &[]),
         ["profile", "module", "toggle", ..] => (3, 2, 2, 2, &[], &[]),
         ["hyalos", "reflect", ..] => (2, 3, 3, 3, &["--debug"], &["--ok", "--payload", "--body-id", "--world", "--level", "--correlation-id", "--session-id", "--work-id", "--review-id", "--strike-id"]),
@@ -1226,7 +1191,7 @@ fn callable_cli_prefixes() -> CallableCliPrefix {
         }
         node.callable = true;
     }
-    for root_command in ["help", "vault"] {
+    for root_command in ["carapace", "help", "serve", "vault"] {
         let node = root.children.entry(root_command.to_owned()).or_default();
         node.callable = true;
     }
@@ -1252,6 +1217,32 @@ fn next_help_commands(prefix: &[String], children: &[String]) -> Vec<String> {
         command.push(child.clone());
         format!("caduceus {} --help", command.join(" "))
     }).collect()
+}
+
+fn print_local_help(prefix: &[String], root: &CallableCliPrefix) -> bool {
+    let [command] = prefix else { return false; };
+    match command.as_str() {
+        "carapace" => {
+            use crate::protocol::profile_routes::{ACTIVE_PROFILE, PROFILES};
+            println!("Inspect the compiled feature tree for a named profile.");
+            println!("Usage: caduceus carapace <profile> --tree");
+            println!("Profiles: {}", PROFILES.join(", "));
+            println!("Example: caduceus carapace {ACTIVE_PROFILE} --tree");
+            let runtime = ["appliance".to_owned(), "caduceus-carapace".to_owned()];
+            if callable_node(root, &runtime).is_some() {
+                println!("Runtime carapace: caduceus appliance caduceus-carapace --help");
+            }
+        }
+        "serve" => {
+            println!("Run the Caduceus HTTP actuator for this binary's profile.");
+            println!("Usage: caduceus serve");
+            println!("List this binary's callable commands without starting it: caduceus --help");
+        }
+        #[cfg(leaf_pid2)]
+        verb if cli_staff::print_pid2_help(verb) => {}
+        _ => return false,
+    }
+    true
 }
 
 fn print_callable_prefix_help(prefix: &[String], node: &CallableCliPrefix) {
@@ -1349,10 +1340,6 @@ fn canonical_help_prefix(args: &[String]) -> Vec<String> {
     if canonical.first().is_some_and(|arg| arg == "cert") {
         if canonical.get(1).is_some_and(|arg| arg == "apply") {
             canonical[1] = "apply-nginx".into();
-        } else if canonical.get(1).is_some_and(|arg| arg == "bundle")
-            && canonical.get(2).is_some_and(|arg| arg == "create")
-        {
-            canonical.splice(1..3, ["bundle-export".into()]);
         }
     }
     canonical
@@ -1373,7 +1360,9 @@ fn help_request(args: &[String]) -> Option<i32> {
         matched += 1;
     }
     if matched == prefix.len() {
-        print_callable_prefix_help(&prefix, node);
+        if !print_local_help(&prefix, &root) {
+            print_callable_prefix_help(&prefix, node);
+        }
         return Some(0);
     }
     Some(callable_refusal(&prefix, "unlit-prefix"))

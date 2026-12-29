@@ -111,7 +111,6 @@
     "beam",
     "carapace",
     "cartridges/list",
-    "cert/status",
     "config",
     "display/projector/power",
     "display/projector/products",
@@ -179,7 +178,6 @@
     "network/bluetooth-radio/set-the-bluetooth-radio-on",
     "network/cert/house-ca/status",
     "network/cert/house-ca/trust-install",
-    "network/cert/status",
     "network/cert/trust",
     "network/default-gateway/read-the-ipv4-default-gateway-from-the-kernel-route-table",
     "network/device/annotate",
@@ -637,10 +635,24 @@
     },
     {
       "face": "GTK",
+      "id": "gtk-backups",
+      "leaf": "storage/backup/local-folders/list",
+      "method": "PLUG",
+      "path": "gtk://backups"
+    },
+    {
+      "face": "GTK",
       "id": "gtk-date-time",
       "leaf": "settings/datetime/read",
       "method": "PLUG",
       "path": "gtk://date-time"
+    },
+    {
+      "face": "GTK",
+      "id": "gtk-default-applications",
+      "leaf": "settings/default-apps/read",
+      "method": "PLUG",
+      "path": "gtk://default-applications"
     },
     {
       "face": "GTK",
@@ -658,6 +670,13 @@
     },
     {
       "face": "GTK",
+      "id": "gtk-fonts",
+      "leaf": "settings/installed-fonts/read-the-installed-font-families-with-their-styles-and-folders-by-fontconfig",
+      "method": "PLUG",
+      "path": "gtk://fonts"
+    },
+    {
+      "face": "GTK",
       "id": "gtk-harmonia-updates",
       "leaf": "appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence",
       "method": "PLUG",
@@ -672,10 +691,24 @@
     },
     {
       "face": "GTK",
+      "id": "gtk-keys",
+      "leaf": "storage/keyman-vault/list-the-user-managed-keys-in-the-secrets-register",
+      "method": "PLUG",
+      "path": "gtk://keys"
+    },
+    {
+      "face": "GTK",
       "id": "gtk-notifications",
       "leaf": "settings/notifications/read",
       "method": "PLUG",
       "path": "gtk://notifications"
+    },
+    {
+      "face": "GTK",
+      "id": "gtk-packages",
+      "leaf": "settings/packages/list-installed-debian-packages-by-tier",
+      "method": "PLUG",
+      "path": "gtk://packages"
     },
     {
       "face": "GTK",
