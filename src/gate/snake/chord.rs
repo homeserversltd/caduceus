@@ -500,7 +500,7 @@ async fn native_chord_run_steps(
                         // routines were actually registered and held. Other
                         // profiles retain the no-op for an absent routine.
                         if is_swap && receipt.get("held").and_then(Value::as_bool)!=Some(true)
-                            && crate::shared::config::resolved_profile()?.as_str()=="homeserver" {
+                            && crate::protocol::profile_routes::ACTIVE_PROFILE == "homeserver" {
                             return Err(format!("pid2-swap-routine-not-registered: {id}"));
                         }
                         if let Err(signal) = (crate::gate::runtime::pid2()?.quiesce)(&id,deadline) {

@@ -42,10 +42,10 @@ struct Checkin {
 struct Row { fingerprint: String, at: i64, model: Model, kanban: Kanban, checkin: Checkin }
 
 fn hermes_present() -> bool {
+    use crate::protocol::profile_routes::{routes_for, ACTIVE_PROFILE};
     match std::env::var_os("CADUCEUS_HERMES_HOME") {
         Some(path) => PathBuf::from(path).is_dir(),
-        None => crate::shared::config::resolved_profile().ok().as_deref()
-            .and_then(crate::protocol::profile_routes::routes_for)
+        None => routes_for(ACTIVE_PROFILE)
             .is_some_and(|routes| routes.iter().any(|route| {
                 matches!(*route, "hermes/assistant/status" | "GET hermes/assistant/status")
             })),

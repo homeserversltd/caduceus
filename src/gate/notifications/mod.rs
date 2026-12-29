@@ -29,7 +29,6 @@ pub(crate) fn unavailable(signal: &'static str) -> Failure {
 
 pub(crate) fn gateway_profile() -> bool {
     crate::protocol::profile_routes::ACTIVE_PROFILE == "homeserver"
-        && crate::shared::config::resolved_profile().ok().as_deref() == Some("homeserver")
 }
 
 pub(crate) async fn gateway_on_worker() -> Result<bool, Failure> {

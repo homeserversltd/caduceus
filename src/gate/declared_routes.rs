@@ -4,8 +4,8 @@ use serde_json::Value;
 use std::{collections::HashMap, sync::OnceLock, time::Instant};
 
 pub(crate) fn roster_allows(method: &str, path: &str) -> Result<bool, CaduceusError> {
-    let name = crate::shared::config::resolved_profile().map_err(|message| CaduceusError::unavailable("caduceus-public-profile-invalid").with_wire_message(message))?;
-    let routes = crate::protocol::profile_routes::routes_for(&name)
+    use crate::protocol::profile_routes::{routes_for, ACTIVE_PROFILE};
+    let routes = routes_for(ACTIVE_PROFILE)
         .ok_or_else(|| CaduceusError::unavailable("caduceus-public-profile-invalid"))?;
     let key = format!("{method} {path}");
     Ok(routes.iter().any(|route| {

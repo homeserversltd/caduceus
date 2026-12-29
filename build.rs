@@ -289,20 +289,23 @@ fn feature_cfg_ident(feature: &str) -> String {
 
 fn walk_json_leaves(root: &Path) -> Vec<serde_json::Value> {
     let mut out = Vec::new();
-    let Ok(entries) = fs::read_dir(root) else {
-        return out;
-    };
-    for entry in entries.flatten() {
+    let entries = fs::read_dir(root)
+        .unwrap_or_else(|error| panic!("route-directory-unreadable:{}:{error}", root.display()));
+    for entry in entries {
+        let entry = entry.unwrap_or_else(|error| {
+            panic!("route-directory-entry-unreadable:{}:{error}", root.display())
+        });
         let path = entry.path();
-        if path.is_dir() {
+        let metadata = fs::metadata(&path)
+            .unwrap_or_else(|error| panic!("route-entry-unreadable:{}:{error}", path.display()));
+        if metadata.is_dir() {
             out.extend(walk_json_leaves(&path));
         } else if path.file_name().and_then(|n| n.to_str()) == Some("index.json") {
-            if let Some(value) = fs::read_to_string(&path)
-                .ok()
-                .and_then(|s| serde_json::from_str(&s).ok())
-            {
-                out.push(value);
-            }
+            let text = fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("route-leaf-unreadable:{}:{error}", path.display()));
+            let value = serde_json::from_str(&text)
+                .unwrap_or_else(|error| panic!("route-leaf-invalid:{}:{error}", path.display()));
+            out.push(value);
         }
     }
     out
@@ -334,6 +337,21 @@ fn check_intent_signal_keys(root: &Path) {
                 .unwrap_or_else(|error| panic!("intent-schema-unreadable:{}:{error}", path.display()));
             let schema: serde_json::Value = serde_json::from_str(&text)
                 .unwrap_or_else(|error| panic!("intent-schema-invalid:{}:{error}", path.display()));
+            let intent = path.strip_prefix("schema/intents").unwrap().with_extension("");
+            let intent = intent.to_str()
+                .unwrap_or_else(|| panic!("intent-schema-path-not-utf8:{}", path.display()));
+            assert_eq!(
+                schema["schema"].as_str(), Some("caduceus.staff.v1"),
+                "intent-schema-parent:{}", path.display()
+            );
+            assert_eq!(
+                schema["intent"].as_str(), Some(intent),
+                "intent-schema-path-mismatch:{}", path.display()
+            );
+            assert!(
+                schema["exousia"].is_boolean(),
+                "intent-schema-exousia:{}: expected a boolean", path.display()
+            );
             assert!(
                 path == Path::new(OPAQUE_PROFILE) || !has_legacy_signal_key(&schema),
                 "intent-schema-canonical-signal:{}: use firstMissingSignal instead of first_missing_signal",
@@ -1366,26 +1384,35 @@ fn validate_intent_seats(leaf_entries: &[Json], http_registration: impl Fn(&str)
                 seat_path.display()
             );
         }
-        if !matches!(reg, HttpRegistration::Universal | HttpRegistration::Handwritten) {
-            continue;
-        }
         if !seat_path.is_file() {
             continue;
         }
-        let Some(route_mutation) = entry.get("mutation_allowed").and_then(Json::as_bool) else {
-            continue;
+        let route_admin = entry.get("administrative").and_then(Json::as_bool);
+        let route_mutation = if matches!(reg, HttpRegistration::Universal | HttpRegistration::Handwritten) {
+            entry.get("mutation_allowed").and_then(Json::as_bool)
+        } else {
+            None
         };
+        if route_admin.is_none() && route_mutation.is_none() {
+            continue;
+        }
         let seat_text = fs::read_to_string(&seat_path)
             .unwrap_or_else(|error| panic!("intent-seat-unreadable:{}:{error}", seat_path.display()));
         let seat_json: Json = serde_json::from_str(&seat_text)
             .unwrap_or_else(|error| panic!("intent-seat-invalid:{}:{error}", seat_path.display()));
-        match seat_json.get("mutation_allowed").and_then(Json::as_bool) {
-            Some(seat_mutation) if seat_mutation == route_mutation => {}
-            other => panic!(
+        if let Some(route_admin) = route_admin {
+            assert!(
+                seat_json.get("exousia").and_then(Json::as_bool) == Some(route_admin),
+                "intent-seat-exousia-mismatch:{namespace}: route declares administrative={route_admin}, {} declares exousia={}",
+                seat_path.display(), seat_json["exousia"]
+            );
+        }
+        if let Some(route_mutation) = route_mutation {
+            assert!(
+                seat_json.get("mutation_allowed").and_then(Json::as_bool) == Some(route_mutation),
                 "intent-seat-mutation-allowed-mismatch:{namespace}: route declares mutation_allowed={route_mutation}, {} declares mutation_allowed={:?}",
-                seat_path.display(),
-                other.map_or_else(|| seat_json.get("mutation_allowed").cloned().unwrap_or(Json::Null), Json::Bool)
-            ),
+                seat_path.display(), seat_json["mutation_allowed"]
+            );
         }
     }
 }

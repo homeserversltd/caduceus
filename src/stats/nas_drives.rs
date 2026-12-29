@@ -67,7 +67,7 @@ static START: Once = Once::new();
 
 pub(super) fn start() {
     START.call_once(|| {
-        if !matches!(crate::shared::config::resolved_profile().as_deref(), Ok("homeserver" | "specula")) {
+        if !matches!(crate::protocol::profile_routes::ACTIVE_PROFILE, "homeserver" | "specula") {
             return;
         }
         STATE.lock().unwrap_or_else(|e| e.into_inner()).enabled = true;
