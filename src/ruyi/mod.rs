@@ -12,10 +12,14 @@ use crate::{error::CaduceusError, gate::ApiErrorBody};
 use axum::{http::StatusCode, Json};
 
 pub(crate) use peers::{
-    fetch_peer, fetch_peer_stats, gateway_kea_candidates, local_stats_on_worker, normalized_mac,
+    fetch_peer, fetch_peer_stats, local_stats_on_worker, normalized_mac,
     peer_probe_port, post_peer, response_json_200, valid_peer_beam,
-    PEER_BEAM_PATH, RUYI_PEER_TIMEOUT,
+    KeaCandidate, PEER_BEAM_PATH, RUYI_PEER_TIMEOUT,
 };
+#[cfg(not(carapace_feature_kea))]
+pub(crate) use peers::gateway_kea_candidates;
+#[cfg(carapace_feature_kea)]
+pub(crate) use peers::local_kea_candidates;
 pub(crate) use roster::{
     current_identity, list_roster, local_stamp_sha, local_syzygy, put_row, remove_row,
     valid_hostname, RuyiRow,

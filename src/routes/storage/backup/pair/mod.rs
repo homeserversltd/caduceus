@@ -794,7 +794,7 @@ pub(crate) async fn drive_road_action(mac: &str, thing: &'static str) -> Value {
         Ok(pin) => pin,
         Err(_) => return reply(mac, host, thing, Value::Null, "pin-inlet-missing"),
     };
-    let request = json!({"schema":crate::protocol::schema::row_schema(),"target":mac,"thing":thing,"flags":{"inlet":{"pin":pin.0}}});
+    let request = json!({"schema":crate::protocol::schema::row_schema(),"target":mac,"thing":thing,"flags":{"exousia":{"pin":pin.0}}});
     let result = tokio::time::timeout(std::time::Duration::from_secs(65), crate::routes::leaf_ruyi::road::post_value(request)).await;
     let value = match result {
         Ok(Ok((_, Json(value)))) => value,

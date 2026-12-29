@@ -1,9 +1,9 @@
 use crate::gate::door::LocalDriveAttendance;
 use crate::protocol::schema::{self, row_schema};
 use crate::ruyi::{
-    current_identity, error, fetch_peer, fetch_peer_stats, gateway, gateway_kea_candidates,
+    current_identity, error, fetch_peer, fetch_peer_stats, gateway,
     local_stats_on_worker, normalized_mac, peer_probe_port, post_peer, response_json_200,
-    valid_hostname, valid_peer_beam, RuyiRow, PEER_BEAM_PATH,
+    valid_hostname, valid_peer_beam, KeaCandidate, RuyiRow, PEER_BEAM_PATH,
     RUYI_PEER_TIMEOUT,
 };
 use axum::{
@@ -12,6 +12,7 @@ use axum::{
     http::StatusCode,
     Json,
 };
+use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -32,6 +33,79 @@ const BACKUP_DRIVE_VERIFY_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn drive_act(thing: &str) -> bool {
     thing == "backup-drive-eject"
+}
+
+// Inspect decoded object keys before Value can discard duplicate members.
+// Values are visited but never copied or printed by this pass.
+struct PinKeys<'a>(&'a mut usize);
+
+impl<'de> DeserializeSeed<'de> for PinKeys<'_> {
+    type Value = ();
+
+    fn deserialize<D: serde::Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for PinKeys<'_> {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        formatter.write_str("a JSON value")
+    }
+
+    fn visit_bool<E>(self, _: bool) -> Result<(), E> { Ok(()) }
+    fn visit_i64<E>(self, _: i64) -> Result<(), E> { Ok(()) }
+    fn visit_u64<E>(self, _: u64) -> Result<(), E> { Ok(()) }
+    fn visit_f64<E>(self, _: f64) -> Result<(), E> { Ok(()) }
+    fn visit_str<E>(self, _: &str) -> Result<(), E> { Ok(()) }
+    fn visit_unit<E>(self) -> Result<(), E> { Ok(()) }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        while seq.next_element_seed(PinKeys(&mut *self.0))?.is_some() {}
+        Ok(())
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        while let Some(key) = map.next_key::<String>()? {
+            if key == "pin" { *self.0 += 1; }
+            map.next_value_seed(PinKeys(&mut *self.0))?;
+        }
+        Ok(())
+    }
+}
+
+fn pin_key_count(body: &[u8]) -> Option<usize> {
+    let mut count = 0;
+    let mut deserializer = serde_json::Deserializer::from_slice(body);
+    PinKeys(&mut count).deserialize(&mut deserializer).ok()?;
+    deserializer.end().ok()?;
+    Some(count)
+}
+
+// Match the roster's source choice. A gateway seat is a last guess only on
+// non-gateways and only when no candidate for the requested MAC was found.
+async fn road_candidates() -> (BTreeMap<String, KeaCandidate>, Option<(Ipv4Addr, u16)>) {
+    #[cfg(carapace_feature_kea)]
+    let candidates = crate::gate::blocking_task("ruyi", crate::ruyi::local_kea_candidates)
+        .await.unwrap_or_default();
+    let seat = if cfg!(all(carapace_feature_kea, carapace_feature_unbound)) {
+        None
+    } else {
+        crate::gate::blocking_task("ruyi", gateway::resolve).await.ok().flatten()
+    };
+    #[cfg(not(carapace_feature_kea))]
+    let candidates = match seat {
+        Some(seat) => crate::ruyi::gateway_kea_candidates(seat, Duration::from_millis(1500)).await,
+        None => BTreeMap::new(),
+    };
+    (candidates, seat)
+}
+
+fn candidate_name(candidate: &KeaCandidate) -> String {
+    [Some(&candidate.hostname), candidate.fallback_hostname.as_ref()].into_iter().flatten()
+        .find(|name| valid_hostname(name) && !name.eq_ignore_ascii_case("unknown"))
+        .cloned().unwrap_or_else(|| "unknown".to_owned())
 }
 
 struct DriveRequest(Value);
@@ -96,11 +170,6 @@ const GET_THINGS: &[(&str, Option<&str>, Duration)] = &[
 
 // The returned address is the one that answered both identity requests. It is
 // deliberately not replaced with a DNS name between proof and the thing read.
-pub(super) async fn prove_stave(row: &RuyiRow, deadline: Instant) -> Result<(String, u16), &'static str> {
-    prove_address(&row.ipv4, row.caduceus_port, &row.mac, deadline)
-        .await.map(|(host, port, _)| (host, port))
-}
-
 async fn prove_address(host: &str, port: Option<u16>, target: &str, deadline: Instant) -> Result<(String, u16, Option<String>), &'static str> {
     if host.parse::<Ipv4Addr>().is_err() {
         return Err("unreachable");
@@ -254,7 +323,9 @@ async fn post_from_peer(body: Bytes, peer: Option<crate::gate::ConnectionInfo>) 
     if body.len() > 4096 {
         return Err(error(StatusCode::BAD_REQUEST, "road-act-body-invalid"));
     }
-    if body.windows(6).filter(|part| *part == b"\"pin\":").count() > 1 {
+    let pin_keys = pin_key_count(&body)
+        .ok_or_else(|| error(StatusCode::BAD_REQUEST, "road-act-body-invalid"))?;
+    if pin_keys > 1 {
         return Err(error(StatusCode::BAD_REQUEST, "road-act-pin-carrier-duplicated"));
     }
     let request: Value = serde_json::from_slice(&body)
@@ -276,10 +347,24 @@ pub(crate) async fn post_value_from_peer(
     if !request.is_object() || request.get("schema").and_then(Value::as_str) != Some(row_schema()) {
         return Err(error(StatusCode::BAD_REQUEST, "road-act-body-invalid"));
     }
+    if request.pointer("/flags/inlet/pin").is_some() {
+        let signal = if request.pointer("/flags/exousia/pin").is_some() {
+            "road-act-pin-carrier-duplicated"
+        } else {
+            "road-act-body-invalid"
+        };
+        return Err(error(StatusCode::BAD_REQUEST, signal));
+    }
     let target = request.get("target").and_then(Value::as_str).and_then(normalized_mac)
         .ok_or_else(|| error(StatusCode::BAD_REQUEST, "road-act-body-invalid"))?;
     let thing = request.get("thing").and_then(Value::as_str)
         .ok_or_else(|| error(StatusCode::BAD_REQUEST, "road-act-body-invalid"))?.to_owned();
+    if !matches!(thing.as_str(), "update-now" | "backup-drive-eject" | "pin-check" | "backup-enroll" | "backup-pull" | BOX_SYNC_PUSH_ACT) {
+        return Err(error(StatusCode::BAD_REQUEST, "thing-undeclared"));
+    }
+    if request.get("payload").is_some_and(|payload| !serde_json::to_vec(payload).is_ok_and(|bytes| bytes.len() <= 1024)) {
+        return Err(error(StatusCode::BAD_REQUEST, "payload-invalid"));
+    }
     let box_sync_deadline = if thing == BOX_SYNC_PUSH_ACT {
         Some(started + box_sync_budget(request.get("payload"))?)
     } else { None };
@@ -287,8 +372,7 @@ pub(crate) async fn post_value_from_peer(
     let self_mac = identity.mac.as_deref().unwrap_or("unknown");
 
     if identity.mac.as_deref() == Some(target.as_str()) {
-        let pin_path = if drive_act(&thing) { "/flags/inlet" } else { "/flags/exousia" };
-        let pin = request.pointer(pin_path).and_then(|flags| flags.get("pin")).and_then(Value::as_str).unwrap_or("");
+        let pin = request.pointer("/flags/exousia/pin").and_then(Value::as_str).unwrap_or("");
         let candidate = LocalPin(pin.to_owned());
         let peer = peer.map(crate::gate::ConnectionInfo::pin_peer_key);
         let attendance = crate::gate::blocking_task("ruyi", move || {
@@ -351,20 +435,16 @@ pub(crate) async fn post_value_from_peer(
     }).await??;
     let candidate = if let Some(row) = row {
         Some((row.ipv4, row.caduceus_port, row.hostname, false, false))
-    } else if cfg!(all(carapace_feature_kea, carapace_feature_unbound)) {
-        None
-    } else if let Some(seat) = crate::gate::blocking_task("ruyi", gateway::resolve).await.ok().flatten() {
-        let mut candidates = gateway_kea_candidates(seat, Duration::from_millis(1500)).await;
-        if let Some(candidate) = candidates.remove(&target) {
-            let name = [Some(candidate.hostname), candidate.fallback_hostname].into_iter().flatten()
-                .find(|name| valid_hostname(name) && !name.eq_ignore_ascii_case("unknown"))
-                .unwrap_or_else(|| "unknown".to_owned());
-            Some((candidate.address.to_string(), None, name, true, false))
-        } else {
-            Some((seat.0.to_string(), Some(seat.1), "unknown".to_owned(), true, true))
-        }
     } else {
-        None
+        let (mut candidates, seat) = road_candidates().await;
+        if let Some(candidate) = candidates.remove(&target) {
+            let name = candidate_name(&candidate);
+            Some((candidate.address.to_string(), None, name, true, false))
+        } else if let Some(seat) = seat {
+            Some((seat.0.to_string(), Some(seat.1), "unknown".to_owned(), true, true))
+        } else {
+            None
+        }
     };
     let proof_deadline = Instant::now() + RUYI_PEER_TIMEOUT;
     let proof_deadline = box_sync_deadline.map_or(proof_deadline, |deadline| deadline.min(proof_deadline));
@@ -379,13 +459,8 @@ pub(crate) async fn post_value_from_peer(
                 let name = if discovered {
                     seat_name.filter(|name| valid_hostname(name) && !name.eq_ignore_ascii_case("unknown")).unwrap_or(name)
                 } else { name };
-                let pin_path = if drive_act(&thing) { "/flags/inlet/pin" } else { "/flags/exousia/pin" };
-                let pin = request.pointer(pin_path).cloned().unwrap_or(Value::Null);
-                let mut outgoing = DriveRequest(if drive_act(&thing) {
-                    json!({"schema": row_schema(), "target": target, "thing": thing, "flags": {"inlet": {"pin": pin}}})
-                } else {
-                    json!({"schema": row_schema(), "target": target, "thing": thing, "flags": {"exousia": {"pin": pin}}})
-                });
+                let pin = request.pointer("/flags/exousia/pin").cloned().unwrap_or(Value::Null);
+                let mut outgoing = DriveRequest(json!({"schema": row_schema(), "target": target, "thing": thing, "flags": {"exousia": {"pin": pin}}}));
                 let act_deadline = if let Some(deadline) = box_sync_deadline {
                     // Hand off a duration, not this body's clock. Leave reply transit room.
                     let millis = deadline.saturating_duration_since(Instant::now())
@@ -410,7 +485,7 @@ pub(crate) async fn post_value_from_peer(
                         if status == Some("405") {
                             (Some("act-door-absent".to_owned()), None, peer_status)
                         } else if let Some(value) = end.and_then(|n| serde_json::from_slice::<Value>(&response[n+4..]).ok()) {
-                            if drive_act(&thing) && !receipt_safe(&value, request.pointer("/flags/inlet/pin").and_then(Value::as_str).unwrap_or("")) {
+                            if drive_act(&thing) && !receipt_safe(&value, request.pointer("/flags/exousia/pin").and_then(Value::as_str).unwrap_or("")) {
                                 return Err(error(StatusCode::BAD_GATEWAY, "road-act-failed"));
                             }
                             let signal = value.get("firstMissingSignal").and_then(Value::as_str)
@@ -431,7 +506,7 @@ pub(crate) async fn post_value_from_peer(
         let valid = (1..=64).contains(&s.len())
             && s.bytes().next().is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
             && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-        let pin = request.pointer(if drive_act(&thing) { "/flags/inlet/pin" } else { "/flags/exousia/pin" }).and_then(Value::as_str).unwrap_or("");
+        let pin = request.pointer("/flags/exousia/pin").and_then(Value::as_str).unwrap_or("");
         if valid && (pin.is_empty() || !s.contains(pin)) { s } else { "peer-signal-withheld" }
     }).unwrap_or("none");
     let deed_thing = match thing.as_str() {
@@ -525,15 +600,43 @@ pub(crate) async fn road_get(raw_target: Option<&str>, raw_thing: Option<&str>) 
             answers.push(answer(self_mac, &hostname, false, Some("thing-undeclared".to_owned()), None));
         }
     }
-    for row in rows.into_iter().filter(|row| known_self_mac.as_deref() != Some(row.mac.as_str()) && (target == "every" || row.mac == target)) {
+    let mut stored_macs = std::collections::BTreeSet::new();
+    let mut targets = Vec::new();
+    for row in rows {
+        stored_macs.insert(row.mac.clone());
+        if known_self_mac.as_deref() != Some(row.mac.as_str()) && (target == "every" || row.mac == target) {
+            targets.push((row.mac, row.hostname, row.ipv4, row.caduceus_port, false, false));
+        }
+    }
+    let missing = target != "every" && target != self_mac && !stored_macs.contains(&target);
+    if declared.is_some() && (target == "every" || missing) {
+        let (candidates, seat) = road_candidates().await;
+        for (mac, candidate) in candidates {
+            if known_self_mac.as_deref() == Some(mac.as_str()) || stored_macs.contains(&mac)
+                || (target != "every" && mac != target) {
+                continue;
+            }
+            let name = candidate_name(&candidate);
+            targets.push((mac, name, candidate.address.to_string(), None, true, false));
+        }
+        if missing && targets.is_empty() {
+            if let Some((host, port)) = seat {
+                targets.push((target.clone(), "unknown".to_owned(), host.to_string(), Some(port), true, true));
+            }
+        }
+    }
+    for (mac, name, address, port, discovered, gateway_guess) in targets {
         let Some((_, path, deadline)) = declared else {
-            answers.push(answer(&row.mac, &row.hostname, false, Some("thing-undeclared".to_owned()), None));
+            answers.push(answer(&mac, &name, false, Some("thing-undeclared".to_owned()), None));
             continue;
         };
-        let peer = (row.mac.clone(), row.hostname.clone());
+        let peer = (mac.clone(), name.clone());
         let handle = tasks.spawn(async move {
-            match prove_stave(&row, Instant::now() + RUYI_PEER_TIMEOUT).await {
-                Ok((host, port)) => {
+            match prove_address(&address, port, &mac, Instant::now() + RUYI_PEER_TIMEOUT).await {
+                Ok((host, port, seat_name)) => {
+                    let name = if discovered {
+                        seat_name.filter(|name| valid_hostname(name) && !name.eq_ignore_ascii_case("unknown")).unwrap_or(name)
+                    } else { name };
                     let (value, signal) = if let Some(path) = path {
                         match timeout(deadline, fetch_peer(&host, port, path)).await {
                             Err(_) => (None, Some("timeout".to_owned())),
@@ -549,9 +652,9 @@ pub(crate) async fn road_get(raw_target: Option<&str>, raw_thing: Option<&str>) 
                         debug_assert_eq!(deadline, RUYI_PEER_TIMEOUT);
                         fetch_peer_stats(&host, port).await
                     };
-                    answer(&row.mac, &row.hostname, true, signal, value)
+                    answer(&mac, &name, true, signal, value)
                 }
-                Err(signal) => answer(&row.mac, &row.hostname, false, Some(signal.to_owned()), None),
+                Err(signal) => answer(&mac, &name, false, Some(if gateway_guess { "target-unknown" } else { signal }.to_owned()), None),
             }
         });
         task_peers.insert(handle.id(), peer);
