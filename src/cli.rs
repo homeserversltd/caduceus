@@ -16,9 +16,7 @@ use crate::routes::{
     gate_receipts, leaf_appliance_report, leaf_log_write, leaf_storage_disk_census, network_read,
     read_logs, report_identity, report_profile, report_sources,
 };
-use crate::routes::{
-    sync_sources as sync, toggle_harmonia_module as profile_module, update_appliance as update,
-};
+use crate::routes::{toggle_harmonia_module as profile_module, update_appliance as update};
 use crate::shared::config;
 use crate::shared::policy;
 mod cli_staff;
@@ -409,15 +407,6 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
         [domain, verb, rest @ ..] if domain == "update" && verb == "module" => {
             match require_policy("update module", rest) {
                 Ok(filtered) => update_module::cli(&filtered),
-                Err(code) => code,
-            }
-        }
-        [domain, verb] if domain == "sync" && verb == "status" => {
-            dispatch_read("sync status", sync::status)
-        }
-        [domain, verb, rest @ ..] if domain == "sync" && verb == "now" => {
-            match require_policy("sync now", rest) {
-                Ok(filtered) => sync::now(&filtered),
                 Err(code) => code,
             }
         }

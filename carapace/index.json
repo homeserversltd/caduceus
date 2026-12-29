@@ -187,11 +187,7 @@
       "description": "Appliance-owned portal tile registry for homesi, specula and homeserver."
     },
     "console-management": {
-      "description": "Console management doors for power, session controls, ROM library sync and providers, SSH administration, storage categories and module updates.",
-      "commands": [
-        "sync status",
-        "sync now"
-      ]
+      "description": "Console management doors for power, session controls, ROM library sync and providers, SSH administration, storage categories and module updates."
     },
     "local-ai-memory-card": {
       "description": "HomeSI GPU memory-card card, library and slot doors."

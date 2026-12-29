@@ -151,12 +151,6 @@ pub fn overlay_birth_profile_fields(value: &mut serde_json::Value) -> Result<(),
     Ok(())
 }
 
-
-pub fn read_file_at(absolute: &str) -> Result<String, CaduceusError> {
-    fs::read_to_string(absolute).map_err(|err| CaduceusError::unavailable("caduceus-file-read-failed")
-        .with_wire_message(format!("{absolute}: {err}")).caused_by(err))
-}
-
 /// Only the Caduceus service account may read or write the household PIN seat.
 pub(crate) const OWNED_FILE_MODE: u32 = 0o600;
 const CONFIG_TARGET_SYMLINK: &str = "caduceus-config-target-symlink";

@@ -23,12 +23,11 @@ fn binary_present(path: &str) -> bool {
 }
 
 pub fn runtime_status_json() -> Result<Value, String> {
-    let route_ok = harmonia::route("update_module").is_ok()
-        || harmonia::route("local_ai_update_now").is_ok();
+    let route_ok = harmonia::route("update_module").is_ok();
     let server_present = binary_present(paths::LLAMA_SERVER_BIN);
     let cli_present = binary_present(paths::LLAMA_CLI_BIN);
     let receipt_path = runtime_receipt_path();
-    let receipt = config::read_file_at(&receipt_path).ok();
+    let receipt = config::read_public_file(&receipt_path).ok();
     let receipt_ok = receipt
         .as_ref()
         .and_then(|text| serde_json::from_str::<Value>(text).ok())
@@ -37,7 +36,7 @@ pub fn runtime_status_json() -> Result<Value, String> {
     let installed = server_present && cli_present;
     let first_missing_signal = match (installed, route_ok) {
         (true, true) => "none",
-        (true, false) => "caduceus-harmonia-route-missing:local_ai_update_now",
+        (true, false) => "caduceus-harmonia-route-missing:update_module",
         (false, true) if receipt.is_some() && !receipt_ok => "local-ai-runtime-incomplete",
         (false, _) => "local-ai-runtime-missing",
     };
@@ -62,20 +61,15 @@ pub fn invoke_runtime_update_json(rest: &[String]) -> Value {
         .filter(|arg| *arg != "--dry-run")
         .cloned()
         .collect();
-    let route = if harmonia::route("local_ai_update_now").is_ok() {
-        "local_ai_update_now"
+    let (code, body) = if dry_run {
+        harmonia::invoke("update_module", &flags, dry_run)
     } else {
-        "update_module"
-    };
-    let (code, body) = if route == "update_module" && !dry_run {
         harmonia::invoke_update_module("local-ai-runtime", true)
-    } else {
-        harmonia::invoke(route, &flags, dry_run)
     };
     if !dry_run {
         let _ = receipts::write_latest(&body);
     }
-    harmonia::invoke_body_to_json(route, code, &body)
+    harmonia::invoke_body_to_json("update_module", code, &body)
 }
 
 pub fn runtime_status() -> i32 {

@@ -68,8 +68,6 @@ pub(crate) mod report_sources;
 pub(crate) mod set_time;
 #[cfg(leaf_update_module)]
 pub(crate) use leaf_update_module as update_module;
-#[cfg(leaf_update_now)]
-pub(crate) use leaf_update_now as sync_sources;
 #[cfg(leaf_update_status)]
 pub(crate) use leaf_update_status as toggle_harmonia_module;
 pub(crate) mod update_appliance;

@@ -846,8 +846,6 @@
     "storage vault policy read",
     "storage vault policy write",
     "storage vault skeleton verify",
-    "sync now",
-    "sync status",
     "thyrsus new-tab",
     "time ensure-ntp",
     "time resolve",

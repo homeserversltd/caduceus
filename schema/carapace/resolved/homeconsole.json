@@ -403,8 +403,6 @@
     "storage vault policy read",
     "storage vault policy write",
     "storage vault skeleton verify",
-    "sync now",
-    "sync status",
     "time ensure-ntp",
     "time resolve",
     "time set-timezone",
