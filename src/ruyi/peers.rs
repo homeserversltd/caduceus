@@ -112,6 +112,9 @@ fn local_data_record(line: &str) -> Option<(String, String, Ipv4Addr)> {
     let mut fields = record.split_whitespace();
     let name = fields.next()?;
     let mut record_type = fields.next()?;
+    if record_type.bytes().all(|byte| byte.is_ascii_digit()) {
+        record_type = fields.next()?;
+    }
     if record_type.eq_ignore_ascii_case("IN") {
         record_type = fields.next()?;
     }
@@ -292,7 +295,7 @@ pub(super) async fn probe_peer(
         .to_owned();
     let canonical_name = crate::shared::seat_identity::resolver_target(&hostname)?;
     let (stats, stats_signal) = if include_stats {
-        fetch_peer_stats(host, port).await
+        fetch_peer_stats_before(host, port, deadline).await
     } else {
         (None, None)
     };
@@ -309,6 +312,23 @@ pub(super) async fn probe_peer(
 
 pub(crate) async fn fetch_peer_stats(host: &str, port: u16) -> (Option<Value>, Option<String>) {
     crate::stats::indicators::internet::fetch_peer_stats(host, port).await
+}
+
+async fn fetch_peer_stats_before(
+    host: &str,
+    port: u16,
+    deadline: Instant,
+) -> (Option<Value>, Option<String>) {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return (None, Some("timeout".to_owned()));
+    }
+    timeout_at(
+        deadline,
+        crate::stats::indicators::internet::fetch_peer_stats_with_timeout(host, port, remaining),
+    )
+    .await
+    .unwrap_or_else(|_| (None, Some("timeout".to_owned())))
 }
 
 fn local_stats() -> (Option<Value>, Option<String>) {
@@ -486,10 +506,7 @@ pub(crate) async fn gateway_kea_candidates(seat: (Ipv4Addr, u16), budget: Durati
             budget,
         ),
     );
-    match (leases, reservations) {
-        (Some(leases), Some(reservations)) => merge_kea_candidates(leases, reservations),
-        _ => Candidates::new(),
-    }
+    merge_kea_candidates(leases.unwrap_or_default(), reservations.unwrap_or_default())
 }
 
 async fn gateway_dns_view(seat: (Ipv4Addr, u16), budget: Duration) -> DnsView {
@@ -569,13 +586,10 @@ pub(super) async fn probe_candidate(
 ) -> Option<DiscoveredRuyiRow> {
     let host = candidate.address.to_string();
     let deadline = Instant::now() + RUYI_PEER_TIMEOUT;
-    let beam_bytes = timeout(
-        RUYI_PEER_TIMEOUT,
-        fetch_peer(&host, peer_port, PEER_BEAM_PATH),
-    )
-    .await
-    .ok()?
-    .ok()?;
+    let beam_bytes = timeout_at(deadline, fetch_peer(&host, peer_port, PEER_BEAM_PATH))
+        .await
+        .ok()?
+        .ok()?;
     if !valid_peer_beam(&beam_bytes) {
         return None;
     }
@@ -590,7 +604,7 @@ pub(super) async fn probe_candidate(
     let seat_host = if beam_hostname.is_some() {
         None
     } else {
-        let path = "/api/v1/ruyi";
+        let path = "/api/v1/ruyi?seat=1";
         match deadline.checked_duration_since(Instant::now()) {
             Some(remaining) if !remaining.is_zero() => {
                 timeout(remaining, fetch_peer(&host, peer_port, path))
@@ -648,7 +662,7 @@ pub(super) async fn probe_candidate(
         .and_then(Value::as_str)
         .map(str::to_owned);
     let (stats, stats_signal) = if include_stats {
-        fetch_peer_stats(&host, peer_port).await
+        fetch_peer_stats_before(&host, peer_port, deadline).await
     } else {
         (None, None)
     };

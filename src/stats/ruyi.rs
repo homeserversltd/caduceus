@@ -1,7 +1,6 @@
 use super::store::{open_db, stats_store_error, stats_unavailable};
 use crate::error::CaduceusError;
 use rusqlite::{params, OptionalExtension};
-use serde_json::Value;
 
 pub fn ruyi_upsert(mac: &str, row_json: &str, last_seen: i64) -> Result<(), CaduceusError> {
     ruyi_put(mac, row_json, last_seen, None)
@@ -70,32 +69,24 @@ pub fn ruyi_row(mac: &str) -> Result<Option<String>, CaduceusError> {
 }
 
 /// Remove only the registered row and its author's perspective, never peer evidence.
-pub fn ruyi_delete(mac: &str) -> Result<Option<String>, CaduceusError> {
+pub fn ruyi_delete(mac: &str) -> Result<bool, CaduceusError> {
     let mut c = open_db()?
         .lock()
         .map_err(|_| stats_unavailable("stats database lock poisoned"))?;
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(stats_store_error)?;
-    let row: Option<String> = tx
-        .query_row("SELECT row FROM ruyi WHERE mac=?1", [mac], |row| row.get(0))
-        .optional()
-        .map_err(stats_store_error)?;
-    let Some(row) = row else {
-        return Ok(None);
-    };
-    let value: Value = serde_json::from_str(&row).map_err(stats_store_error)?;
-    let hostname = value
-        .get("hostname")
-        .and_then(Value::as_str)
-        .ok_or_else(|| CaduceusError::unavailable("caduceus-ruyi-row-invalid"))?
-        .to_owned();
-    tx.execute("DELETE FROM ruyi WHERE mac=?1", [mac])
-        .map_err(stats_store_error)?;
+    let removed = tx
+        .execute("DELETE FROM ruyi WHERE mac=?1", [mac])
+        .map_err(stats_store_error)?
+        != 0;
+    if !removed {
+        return Ok(false);
+    }
     tx.execute("DELETE FROM ruyi_perspective WHERE mac=?1", [mac])
         .map_err(stats_store_error)?;
     tx.commit().map_err(stats_store_error)?;
-    Ok(Some(hostname))
+    Ok(true)
 }
 
 fn ruyi_list_result() -> Result<Vec<(String, String, i64)>, CaduceusError> {

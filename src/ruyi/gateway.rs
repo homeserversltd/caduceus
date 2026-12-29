@@ -52,14 +52,9 @@ pub(crate) fn resolve() -> Option<(Ipv4Addr, u16)> {
     let port = matched
         .then(|| seat["caduceus_port"].as_u64())
         .flatten()
-        .or_else(|| {
-            read(paths::APPLIANCE_CONFIG)
-                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-                .and_then(|value| value.pointer("/caduceus/seat_port").and_then(Value::as_u64))
-        })
         .and_then(|port| u16::try_from(port).ok())
         .filter(|port| *port != 0)
-        .unwrap_or(8787);
+        .unwrap_or(3014);
     Some((ip, port))
 }
 

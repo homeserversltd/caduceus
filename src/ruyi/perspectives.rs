@@ -66,31 +66,29 @@ pub(super) async fn load_snapshot() -> Result<Snapshot, Failure> {
         })?;
         let mut announced = Vec::with_capacity(stored.rows.len());
         for (_, row_json, last_seen) in stored.rows {
-            let value: Value = serde_json::from_str(&row_json)
-                .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "caduceus-ruyi-row-invalid"))?;
+            let Ok(value) = serde_json::from_str::<Value>(&row_json) else {
+                continue;
+            };
             if !crate::protocol::schema::accepts_form(row_schema(), "row", &value) {
-                return Err(error(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "caduceus-ruyi-row-invalid",
-                ));
+                continue;
             }
-            let mut row: RuyiRow = serde_json::from_value(value)
-                .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "caduceus-ruyi-row-invalid"))?;
-            row.last_seen = u64::try_from(last_seen)
-                .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "caduceus-ruyi-row-invalid"))?;
+            let (Ok(mut row), Ok(last_seen)) =
+                (serde_json::from_value::<RuyiRow>(value), u64::try_from(last_seen))
+            else {
+                continue;
+            };
+            row.last_seen = last_seen;
             announced.push(row);
         }
         let mut perspectives = BTreeMap::new();
         let mut received = BTreeMap::new();
         for (mac, bytes, received_at) in stored.perspectives {
-            let value = serde_json::from_str(&bytes)
-                .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "caduceus-ruyi-row-invalid"))?;
-            received.insert(
-                mac.clone(),
-                u64::try_from(received_at).map_err(|_| {
-                    error(StatusCode::SERVICE_UNAVAILABLE, "caduceus-ruyi-row-invalid")
-                })?,
-            );
+            let (Ok(value), Ok(received_at)) =
+                (serde_json::from_str(&bytes), u64::try_from(received_at))
+            else {
+                continue;
+            };
+            received.insert(mac.clone(), received_at);
             perspectives.insert(mac, value);
         }
         let identity = current_identity();

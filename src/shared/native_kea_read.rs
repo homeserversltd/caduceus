@@ -178,9 +178,25 @@ pub fn read_leases() -> Result<Vec<LeaseRow>, String> {
 
 #[cfg(carapace_feature_kea)]
 pub(crate) fn read_leases_and_reservations() -> Result<(Vec<LeaseRow>, Vec<ReservationRow>), String> {
-    let root = read_config()?;
-    let dhcp = &root["Dhcp4"];
-    Ok((leases_from(dhcp)?, reservations_from(dhcp)?))
+    let root = read_config();
+    // Without a readable configuration, the standard lease path can still work.
+    let empty = Value::Null;
+    let dhcp = root
+        .as_ref()
+        .map(|value| &value["Dhcp4"])
+        .unwrap_or(&empty);
+    let leases = leases_from(dhcp);
+    let reservations = root
+        .as_ref()
+        .map_err(Clone::clone)
+        .and_then(|_| reservations_from(dhcp));
+    match (leases, reservations) {
+        (Err(error), Err(_)) => Err(error),
+        (leases, reservations) => Ok((
+            leases.unwrap_or_default(),
+            reservations.unwrap_or_default(),
+        )),
+    }
 }
 
 fn leases_from(dhcp: &Value) -> Result<Vec<LeaseRow>, String> {

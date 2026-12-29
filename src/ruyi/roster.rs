@@ -550,9 +550,9 @@ pub(crate) fn local_syzygy() -> Result<Option<String>, String> {
     let Some(row) = crate::stats::ruyi_row(&mac)? else {
         return Ok(None);
     };
-    let row: RuyiRow =
-        serde_json::from_str(&row).map_err(|_| "caduceus-ruyi-row-invalid".to_owned())?;
-    Ok(row.syzygy_sha)
+    Ok(serde_json::from_str::<RuyiRow>(&row)
+        .ok()
+        .and_then(|row| row.syzygy_sha))
 }
 
 pub(crate) fn local_stamp_sha() -> Result<Option<String>, String> {
@@ -562,9 +562,9 @@ pub(crate) fn local_stamp_sha() -> Result<Option<String>, String> {
     let Some(row) = crate::stats::ruyi_row(&mac)? else {
         return Ok(None);
     };
-    let row: RuyiRow =
-        serde_json::from_str(&row).map_err(|_| "caduceus-ruyi-row-invalid".to_owned())?;
-    Ok(row.stamp_sha)
+    Ok(serde_json::from_str::<RuyiRow>(&row)
+        .ok()
+        .and_then(|row| row.stamp_sha))
 }
 
 pub(crate) async fn remove_row(mac: String) -> Result<Value, Failure> {
@@ -573,14 +573,16 @@ pub(crate) async fn remove_row(mac: String) -> Result<Value, Failure> {
         return Err(error(StatusCode::BAD_REQUEST, "caduceus-ruyi-row-invalid"));
     }
     crate::gate::blocking_task("ruyi", move || {
-        crate::stats::ruyi_delete(&mac)
+        let removed = crate::stats::ruyi_delete(&mac)
             .map_err(|_| {
                 error(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "caduceus-ruyi-store-failed",
                 )
-            })?
-            .ok_or_else(|| error(StatusCode::NOT_FOUND, "caduceus-ruyi-row-absent"))?;
+            })?;
+        if !removed {
+            return Err(error(StatusCode::NOT_FOUND, "caduceus-ruyi-row-absent"));
+        }
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         if let Err(error) = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
             "organ": "ruyi",

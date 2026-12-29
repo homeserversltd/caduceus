@@ -287,18 +287,30 @@ pub(super) fn project(observation: &InternetObservation) -> InternetObservation 
 /// Shared with the Ruyi roster: one native HTTP read, 500 ms including connect,
 /// write, read and EOF, and at most 256 KiB. No staff crossing or roster sweep.
 pub(crate) async fn fetch_peer_stats(host: &str, port: u16) -> (Option<Value>, Option<String>) {
-    fetch_peer_stats_with_body(host, port, "{}").await
+    fetch_peer_stats_with_timeout(host, port, PEER_TIMEOUT).await
+}
+
+pub(crate) async fn fetch_peer_stats_with_timeout(
+    host: &str,
+    port: u16,
+    budget: Duration,
+) -> (Option<Value>, Option<String>) {
+    fetch_peer_stats_with_body(host, port, "{}", budget.min(PEER_TIMEOUT)).await
 }
 
 async fn fetch_peer_internet(host: &str, port: u16) -> (Option<Value>, Option<String>) {
-    fetch_peer_stats_with_body(host, port, r#"{"internet_only":true}"#).await
+    fetch_peer_stats_with_body(host, port, r#"{"internet_only":true}"#, PEER_TIMEOUT).await
 }
 
 async fn fetch_peer_stats_with_body(
     host: &str,
     port: u16,
     body: &str,
+    budget: Duration,
 ) -> (Option<Value>, Option<String>) {
+    if budget.is_zero() {
+        return (None, Some("timeout".to_owned()));
+    }
     let path = "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check";
     let read = async {
         let mut stream = TcpStream::connect((host, port)).await?;
@@ -318,7 +330,7 @@ async fn fetch_peer_stats_with_body(
         }
         Ok::<_, io::Error>(bytes)
     };
-    let bytes = match timeout(PEER_TIMEOUT, read).await {
+    let bytes = match timeout(budget, read).await {
         Err(_) => return (None, Some("timeout".to_owned())),
         Ok(Err(error)) if error.kind() == io::ErrorKind::InvalidData => {
             return (None, Some("too-large".to_owned()))
