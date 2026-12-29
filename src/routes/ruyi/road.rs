@@ -69,7 +69,7 @@ fn receipt_safe(value: &Value, pin: &str) -> bool {
 pub(crate) struct LocalDriveAttendance(());
 
 async fn local_drive_act(attendance: LocalDriveAttendance, pin: &str) -> Result<(StatusCode, Value), Failure> {
-    let (status, value) = timeout(Duration::from_secs(60), crate::gate::door::execute_local_drive_eject(attendance))
+    let (status, value) = timeout(Duration::from_secs(60), crate::gate::door::execute_local_drive_eject(attendance, "storage/backup/drive/eject"))
         .await.map_err(|_| error(StatusCode::GATEWAY_TIMEOUT, "timeout"))?;
     if !receipt_safe(&value, pin) { return Err(error(StatusCode::BAD_GATEWAY, "road-act-failed")); }
     Ok((status, value))
@@ -498,7 +498,7 @@ pub(crate) async fn road_get(raw_target: Option<&str>, raw_thing: Option<&str>) 
             let name = hostname.clone();
             let peer = (mac.clone(), name.clone());
             let handle = tasks.spawn(async move {
-                match crate::gate::blocking_task("storage backup drive card", crate::routes::leaf_storage_backup_drive_card::read_card).await {
+                match crate::gate::blocking_task("storage backup drive card", crate::routes::storage_support::read_card).await {
                     Ok(card) => answer(&mac, &name, true, None, Some(card)),
                     Err(_) => answer(&mac, &name, true, Some("road-task-failed".to_owned()), None),
                 }

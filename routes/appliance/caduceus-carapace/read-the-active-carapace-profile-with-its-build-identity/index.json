@@ -9,5 +9,6 @@
   "http_path": "/api/v1/appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity",
   "body": "optional",
   "mutation_allowed": false,
+  "pure_memory": true,
   "status_table": {"failure": 200}
 }

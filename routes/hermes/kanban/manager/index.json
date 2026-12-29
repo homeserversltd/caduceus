@@ -21,5 +21,6 @@
   ],
   "commands": ["staff intent"],
   "receipt": "caduceus.chord.receipt.v1",
-  "ledger_deed": {"organ": "hermes", "verb": "kanban-manager", "target": "board"}
+  "ledger_deed": {"organ": "hermes", "verb": "kanban-manager", "target": "board"},
+  "post_refresh": [{"target": "hermes_assistant", "when": "field_present", "field": "position"}]
 }

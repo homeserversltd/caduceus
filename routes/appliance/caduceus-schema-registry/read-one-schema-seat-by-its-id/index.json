@@ -9,5 +9,7 @@
   "http_path": "/api/v1/appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
   "body": "required",
   "mutation_allowed": false,
+  "pure_memory": true,
+  "raw_receipt_read": true,
   "status_table": {"ok": 200, "request-invalid": 400, "not-found": 404}
 }

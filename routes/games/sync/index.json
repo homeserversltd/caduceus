@@ -1,0 +1,13 @@
+{
+  "namespace": "games/sync",
+  "admittance": "open",
+  "flags": {},
+  "needs": ["console-management"],
+  "commands": ["staff intent"],
+  "serve": [{"snake": "games/sync"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/games/sync",
+  "body": "optional",
+  "receipt": "caduceus.staff.receipt.v1",
+  "mutation_allowed": true
+}

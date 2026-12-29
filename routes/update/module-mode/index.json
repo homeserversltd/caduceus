@@ -9,5 +9,6 @@
   "http_path": "/api/v1/update/module-mode",
   "body": "optional",
   "receipt": "caduceus.staff.receipt.v1",
-  "mutation_allowed": true
+  "mutation_allowed": true,
+  "post_refresh": [{"target": "harmonia_posture", "when": "payload_nonempty"}]
 }

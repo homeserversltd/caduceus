@@ -24,5 +24,15 @@
   "receipt": "caduceus.staff.receipt.v1",
   "administrative": true,
   "mutation_allowed": true,
-  "deadline_seconds": 35
+  "deadline_seconds": 35,
+  "post_refresh": [
+    {
+      "target": "stats_tailscale",
+      "when": "ok"
+    },
+    {
+      "target": "stats_services",
+      "when": "ok"
+    }
+  ]
 }

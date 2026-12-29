@@ -156,6 +156,8 @@
     "face/screenshot",
     "face/volume",
     "face/workspace",
+    "games/provider-keys",
+    "games/sync",
     "gaming/provider-keys",
     "gaming/sync",
     "hermes",

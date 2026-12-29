@@ -102,7 +102,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
         #[cfg(leaf_storage_backup_drive_card)]
         NativeCommand::BackupDriveCardRead => crate::gate::blocking_task(
             "storage backup drive card",
-            crate::routes::leaf_storage_backup_drive_card::read_card,
+            crate::routes::storage_support::read_card,
         ).await.map_err(|_| CaduceusError::internal("caduceus-native-task-failed")),
         #[cfg(leaf_storage_disk_health)]
         NativeCommand::DiskHealthCached => {

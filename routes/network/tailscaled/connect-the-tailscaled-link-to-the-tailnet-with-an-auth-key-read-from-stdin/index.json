@@ -3,10 +3,22 @@
   "admittance": "open",
   "administrative": true,
   "flags": {},
-  "needs": ["tailscale"],
-  "profiles": ["homeserver", "hometv", "specula"],
-  "commands": ["network tailscale authkey"],
-  "serve": [{"rust": "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin"}],
+  "needs": [
+    "tailscale"
+  ],
+  "profiles": [
+    "homeserver",
+    "hometv",
+    "specula"
+  ],
+  "commands": [
+    "network tailscale authkey"
+  ],
+  "serve": [
+    {
+      "rust": "network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin"
+    }
+  ],
   "http_method": "POST",
   "http_path": "/api/v1/network/tailscaled/connect-the-tailscaled-link-to-the-tailnet-with-an-auth-key-read-from-stdin",
   "body": "required",
@@ -17,5 +29,15 @@
     "request-invalid": 400,
     "forbidden": 403,
     "failed": 503
-  }
+  },
+  "post_refresh": [
+    {
+      "target": "stats_tailscale",
+      "when": "ok"
+    },
+    {
+      "target": "stats_services",
+      "when": "ok"
+    }
+  ]
 }

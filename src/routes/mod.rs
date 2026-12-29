@@ -24,20 +24,8 @@ pub mod xenia_support;
 pub use crate::shared::attendance as change_pin;
 #[cfg(leaf_network_device_claim)]
 pub use leaf_network_device_claim as claim_device_identity;
-#[cfg(leaf_settings_appearance)]
-pub use leaf_settings_appearance as change_appearance;
-#[cfg(leaf_settings_datetime)]
-pub use leaf_settings_datetime as change_datetime;
-#[cfg(leaf_settings_default_apps)]
-pub use leaf_settings_default_apps as change_default_apps;
-#[cfg(leaf_settings_display)]
-pub use leaf_settings_display as change_display;
-#[cfg(leaf_settings_notifications)]
-pub use leaf_settings_notifications as change_notifications;
-#[cfg(leaf_settings_sound)]
-pub use leaf_settings_sound as change_sound;
-#[cfg(any(leaf_face_app, leaf_face_badge, leaf_face_bar, leaf_face_dictate, leaf_face_fetch,
-    leaf_face_focus, leaf_face_launch, leaf_face_launcher_cache, leaf_face_meter,
+#[cfg(any(leaf_face_app, leaf_face_bar, leaf_face_dictate, leaf_face_fetch,
+    leaf_face_focus, leaf_face_launch, leaf_face_launcher_cache,
     leaf_face_screenshot, leaf_face_volume, leaf_face_workspace))]
 #[path = "face/support.rs"]
 mod face_support;
@@ -70,6 +58,7 @@ pub(crate) mod tailscale_support;
 pub mod gate_receipts;
 pub(crate) mod log_support;
 #[cfg(any(
+    leaf_storage_backup_drive_card,
     leaf_storage_backup_ledger,
     leaf_storage_categories,
     leaf_storage_categories_scan,
@@ -117,8 +106,6 @@ pub use leaf_update_status as toggle_harmonia_module;
 pub mod update_appliance;
 #[cfg(leaf_log_write)]
 pub use leaf_log_write as write_appliance_log;
-#[cfg(leaf_network_device_wake)]
-pub use leaf_network_device_wake as wake_device;
 #[cfg(leaf_network_device_whitelist)]
 pub use leaf_network_device_whitelist as whitelist_device;
 

@@ -97,6 +97,8 @@
     "exousia/touch",
     "exousia/validate",
     "exousia/verify",
+    "games/provider-keys",
+    "games/sync",
     "gaming/provider-keys",
     "gaming/sync",
     "interactables",

@@ -1,1 +1,12 @@
-{"namespace":"face/meter","admittance":"open","flags":{},"serve":[{"rust":"face_meter_read"}],"commands":[],"needs":["gtk4"]}
+{
+  "namespace": "face/meter",
+  "admittance": "open",
+  "flags": {},
+  "serve": [{"rust": "face_meter_read"}],
+  "commands": ["staff intent"],
+  "needs": ["gtk4"],
+  "http_method": "POST",
+  "http_path": "/api/v1/face/meter",
+  "body": "optional",
+  "mutation_allowed": false
+}

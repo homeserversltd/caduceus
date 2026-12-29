@@ -8,5 +8,6 @@
   "http_method": "POST",
   "http_path": "/api/v1/appliance/caduceus-schema-registry/list-every-schema-seat-id",
   "body": "optional",
-  "mutation_allowed": false
+  "mutation_allowed": false,
+  "pure_memory": true
 }

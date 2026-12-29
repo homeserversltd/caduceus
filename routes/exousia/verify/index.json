@@ -10,5 +10,6 @@
   "body": "required",
   "receipt": "caduceus.staff.receipt.v1",
   "mutation_allowed": false,
+  "skip_required_payload_check": true,
   "deadline_seconds": 30
 }

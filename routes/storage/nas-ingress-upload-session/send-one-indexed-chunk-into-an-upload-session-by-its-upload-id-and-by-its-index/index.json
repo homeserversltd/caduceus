@@ -10,6 +10,8 @@
   "http_path": "/api/v1/storage/nas-ingress-upload-session/send-one-indexed-chunk-into-an-upload-session-by-its-upload-id-and-by-its-index",
   "body": "raw",
   "raw_body_limit": 8454144,
+  "raw_query_fields": {"upload_id": "string", "index": "u64"},
+  "raw_query_invalid_signal": "caduceus-file-ingress-chunk-offset-invalid",
   "mutation_allowed": true,
   "status_table": {
     "ok": 200,

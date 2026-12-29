@@ -68,12 +68,6 @@ enum ExecutionClass {
     Arpeggio,
 }
 
-const PURE_MEMORY_PRIMITIVES: [&str; 3] = [
-    "appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id",
-    "appliance/caduceus-schema-registry/list-every-schema-seat-id",
-    "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity",
-];
-
 const CHORD_STEP_FIELDS: [&str; 6] = [
     "settles_on", "stage_id", "arguments", "required", "depends_on", "deadline_seconds",
 ];
@@ -109,17 +103,16 @@ fn execution_class(declaration: &Value) -> ExecutionClass {
     }
 
     let step = &serve[0];
-    if let Some(primitive) = step.get("rust").and_then(Value::as_str) {
-        if step.get("snake").is_none()
-            && step.get("deadline_from_route").and_then(Value::as_bool) != Some(true)
-            && PURE_MEMORY_PRIMITIVES.contains(&primitive)
-            && declaration.get("mutation_allowed").and_then(Value::as_bool) == Some(false)
-        {
-            return ExecutionClass::PureMemory;
-        }
+    if step.get("rust").and_then(Value::as_str).is_some()
+        && step.get("snake").is_none()
+        && step.get("deadline_from_route").and_then(Value::as_bool) != Some(true)
+        && declaration.get("pure_memory").and_then(Value::as_bool) == Some(true)
+        && declaration.get("mutation_allowed").and_then(Value::as_bool) == Some(false)
+    {
+        return ExecutionClass::PureMemory;
     }
 
-    // Only the explicit immutable allowlist is safe to execute inline.
+    // Only declarations explicitly marked immutable pure_memory run inline.
     ExecutionClass::BlockingSnake
 }
 
@@ -232,8 +225,7 @@ pub fn register(router: Router, source: &'static str) -> Result<Router, Caduceus
     let intent_seat = declaration.get("intent_seat").and_then(Value::as_str).unwrap_or(namespace);
     let compiled = Arc::new(CompiledDoor {
         execution_class: execution_class(&declaration),
-        // This migrated check owns its legacy `verified: false` missing-PIN receipt.
-        required_payload: (namespace != "exousia/verify")
+        required_payload: (declaration.get("skip_required_payload_check").and_then(Value::as_bool) != Some(true))
             .then(|| crate::routes::leaf_schema::intent_required_payload(intent_seat)).flatten(),
         declaration: Arc::new(declaration),
     });
@@ -311,7 +303,7 @@ async fn handle_request(
         }
     }
     let (incoming, raw_body) = if raw {
-        let payload = match raw_query_payload(parts.uri.query().unwrap_or_default()) {
+        let payload = match raw_query_payload(parts.uri.query().unwrap_or_default(), &declaration) {
             Ok(payload) => payload,
             Err(failure) => return finish_failure(namespace, method, &command, "payload", failure),
         };
@@ -421,30 +413,30 @@ fn admit(
 #[cfg(leaf_ruyi)]
 pub(crate) fn execute_local_drive_eject(
     _attendance: crate::routes::leaf_ruyi::road::LocalDriveAttendance,
+    namespace: &'static str,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = (StatusCode, Value)> + Send>> {
     // Erase the future type: native registration can reach Ruyi from the generic gate.
-    Box::pin(async {
-        const NAMESPACE: &str = "storage/backup/drive/eject";
+    Box::pin(async move {
         let method = Method::POST;
-        let Some(declaration) = crate::gate::declared_routes::selected_route_declarations().get(NAMESPACE) else {
-            let receipt = routing_refusal_body("caduceus-http-route-not-found", &method, "/api/v1/storage/backup/drive/eject");
+        let Some(declaration) = crate::gate::declared_routes::selected_route_declarations().get(namespace) else {
+            let receipt = routing_refusal_body("caduceus-http-route-not-found", &method, &format!("/api/v1/{namespace}"));
             return (StatusCode::NOT_FOUND, receipt);
         };
         let command = first_command(declaration).unwrap_or_default();
         // The attendance token is scoped to this one declared snake act.
         if declaration.get("http_method").and_then(Value::as_str) != Some("POST")
-            || declaration.get(ARPEGGIO_SERVE) != Some(&json!([{"snake": NAMESPACE}]))
+            || declaration.get(ARPEGGIO_SERVE) != Some(&json!([{"snake": namespace}]))
             || declaration.get("exousia").and_then(Value::as_bool) != Some(true)
             || receipt_schema(declaration) != Some("caduceus.staff.receipt.v1")
         {
             return (StatusCode::SERVICE_UNAVAILABLE, error_body(
-                NAMESPACE, &method, &command, "caduceus-schema-desync", Some("declaration")));
+                namespace, &method, &command, "caduceus-schema-desync", Some("declaration")));
         }
         let caller = CallerContext::default();
         let receipt_schema = match admit(declaration, &command, &caller.headers, true) {
             Ok(schema) => schema,
             Err((step, failure)) => return (failure.error.status_code(), error_body(
-                NAMESPACE, &method, &command, failure.error.wire_message(), Some(step))),
+                namespace, &method, &command, failure.error.wire_message(), Some(step))),
         };
         let declaration = Arc::new(declaration.clone());
         let deed = DeedGuard {
@@ -606,7 +598,7 @@ async fn execute_inline_pure_memory(
         return error_response(StatusCode::SERVICE_UNAVAILABLE, namespace, method, command, signal, None);
     };
 
-    if primitive == PURE_MEMORY_PRIMITIVES[0] {
+    if declaration.get("raw_receipt_read").and_then(Value::as_bool) == Some(true) {
         if let Some(bytes) = payload.get("id").and_then(Value::as_str)
             .and_then(crate::routes::leaf_schema::read_receipt)
         {
@@ -684,19 +676,33 @@ fn witness_refusal_response(status: StatusCode, signal: &str, witness: Value) ->
     response
 }
 
-fn raw_query_payload(query: &str) -> Result<Value, DoorFailure> {
-    let invalid = || DoorFailure::new(StatusCode::BAD_REQUEST, "caduceus-file-ingress-chunk-offset-invalid");
+fn raw_query_payload(query: &str, declaration: &Value) -> Result<Value, DoorFailure> {
+    let invalid_signal = declaration
+        .get("raw_query_invalid_signal")
+        .and_then(Value::as_str)
+        .filter(|signal| !signal.is_empty())
+        .unwrap_or("caduceus-request-query-invalid");
+    let invalid = || {
+        DoorFailure::from_error(CaduceusError::refusal(
+            StatusCode::BAD_REQUEST,
+            invalid_signal.to_owned(),
+        ))
+    };
+    let Some(fields) = declaration.get("raw_query_fields").and_then(Value::as_object) else {
+        return Ok(Value::Object(Map::new()));
+    };
     let mut payload = Map::new();
     for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
-        match key.as_ref() {
-            "upload_id" => {
-                if payload.insert("upload_id".into(), json!(value.as_ref())).is_some() { return Err(invalid()); }
-            }
-            "index" => {
-                let index = value.parse::<u64>().map_err(|_| invalid())?;
-                if payload.insert("index".into(), json!(index)).is_some() { return Err(invalid()); }
-            }
-            _ => {}
+        let Some(kind) = fields.get(key.as_ref()).and_then(Value::as_str) else {
+            continue;
+        };
+        let parsed = match kind {
+            "string" => json!(value.as_ref()),
+            "u64" => json!(value.parse::<u64>().map_err(|_| invalid())?),
+            _ => return Err(invalid()),
+        };
+        if payload.insert(key.into_owned(), parsed).is_some() {
+            return Err(invalid());
         }
     }
     Ok(Value::Object(payload))
@@ -836,12 +842,7 @@ async fn dispatch(
             namespace, serve, finally, &envelope, chord_receipt_schema.ok_or_else(||
                 DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync"))?, deadline,
         ).await;
-        if !dry_run && matches!(namespace, "update/module-mode" | "update/schedule") && payload.as_object().is_some_and(|v| !v.is_empty()) {
-            crate::shared::harmonia_posture::refresh_now();
-        }
-        if !dry_run && namespace == "hermes/kanban/manager" && payload.get("position").is_some_and(|v| !v.is_null()) {
-            crate::shared::hermes_assistant::refresh_now();
-        }
+        run_post_refresh_after_dispatch(declaration, &payload, dry_run);
         let chord = result.map_err(|error| DoorFailure::dispatch(error).after_attempt())?;
         (chord.receipt, None, false, chord.stop_owned_only, chord.orchestration_failure, chord.uncovered_mutator)
     } else {
@@ -849,12 +850,7 @@ async fn dispatch(
         let result = crate::gate::snake::execute_ordered_serve_observed(
             serve, &envelope, Some(bounded_timeout),
         ).await;
-        if matches!(namespace, "update/module-mode" | "update/schedule") && payload.as_object().is_some_and(|v| !v.is_empty()) {
-            crate::shared::harmonia_posture::refresh_now();
-        }
-        if namespace == "hermes/model/set-hermes-local-brain" {
-            crate::shared::hermes_assistant::refresh_now();
-        }
+        run_post_refresh_after_dispatch(declaration, &payload, false);
         let (crossing, stop_exited) = result.map_err(|error| DoorFailure::dispatch(error).after_attempt())?;
         let crossing_ok = crossing.get("ok").and_then(Value::as_bool) == Some(true);
         let crossed_stop = crossing.get("crossedStop").and_then(Value::as_str).map(ToOwned::to_owned);
@@ -925,12 +921,10 @@ async fn dispatch(
             body: receipt.clone(), receipt, changed, record_gate_deed: true, crossing_refused,
         });
     }
-    if namespace.starts_with("network/tailscaled/")
-        && declaration.get("mutation_allowed").and_then(Value::as_bool) == Some(true)
+    if declaration.get("mutation_allowed").and_then(Value::as_bool) == Some(true)
         && receipt.get("ok").and_then(Value::as_bool) == Some(true)
     {
-        let _ = crate::stats::poke(crate::stats::IndicatorBlock::Tailscale);
-        let _ = crate::stats::poke(crate::stats::IndicatorBlock::Services);
+        run_post_refresh_on_ok(declaration);
     }
     let body = project_response(declaration, &receipt)
         .map_err(|signal| {
@@ -974,6 +968,56 @@ pub(crate) fn declared_receipt_change(schema: Option<&str>, stop: Option<&str>, 
             None
         }
     })
+}
+
+fn apply_post_refresh_target(target: &str) {
+    match target {
+        "harmonia_posture" => crate::shared::harmonia_posture::refresh_now(),
+        "hermes_assistant" => crate::shared::hermes_assistant::refresh_now(),
+        "stats_tailscale" => { let _ = crate::stats::poke(crate::stats::IndicatorBlock::Tailscale); }
+        "stats_services" => { let _ = crate::stats::poke(crate::stats::IndicatorBlock::Services); }
+        _ => {}
+    }
+}
+
+fn run_post_refresh_after_dispatch(declaration: &Value, payload: &Value, dry_run: bool) {
+    if dry_run {
+        return;
+    }
+    let Some(entries) = declaration.get("post_refresh").and_then(Value::as_array) else {
+        return;
+    };
+    for entry in entries {
+        let Some(target) = entry.get("target").and_then(Value::as_str) else {
+            continue;
+        };
+        let fire = match entry.get("when").and_then(Value::as_str) {
+            Some("always") => true,
+            Some("payload_nonempty") => payload.as_object().is_some_and(|v| !v.is_empty()),
+            Some("field_present") => entry
+                .get("field")
+                .and_then(Value::as_str)
+                .is_some_and(|field| payload.get(field).is_some_and(|v| !v.is_null())),
+            _ => false,
+        };
+        if fire {
+            apply_post_refresh_target(target);
+        }
+    }
+}
+
+fn run_post_refresh_on_ok(declaration: &Value) {
+    let Some(entries) = declaration.get("post_refresh").and_then(Value::as_array) else {
+        return;
+    };
+    for entry in entries {
+        if entry.get("when").and_then(Value::as_str) != Some("ok") {
+            continue;
+        }
+        if let Some(target) = entry.get("target").and_then(Value::as_str) {
+            apply_post_refresh_target(target);
+        }
+    }
 }
 
 fn first_command(declaration: &Value) -> Option<String> {
