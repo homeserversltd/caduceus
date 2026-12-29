@@ -156,6 +156,8 @@ fn admit_declared_cli(args: &[String]) -> Option<i32> {
         "schema": crate::protocol::SCHEMA_ID,
         "intent_id": format!("cli:{namespace}"),
         "transition": crate::routes::selected_transition(namespace).unwrap_or(namespace),
+        "version": env!("CARGO_PKG_VERSION"),
+        "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         "origin_of_intent": "near",
         "payload": { "args": args[prefix_len..].to_vec() }
     });

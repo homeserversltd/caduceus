@@ -132,8 +132,10 @@ fn registry() -> Result<&'static Registry, CaduceusError> {
             let declaration: Value = serde_json::from_str(bytes)
                 .map_err(|error| CaduceusError::internal("caduceus-schema-desync").caused_by(error))?;
             if declaration["schema"].as_str() != Some(id)
-                || !declaration["required"].as_array()
-                    .is_some_and(|fields| fields.iter().all(|field| field.as_str().is_some()))
+                || !declaration.get("required").is_none_or(|required| {
+                    required.as_array()
+                        .is_some_and(|fields| fields.iter().all(|field| field.as_str().is_some()))
+                })
             {
                 return Err(CaduceusError::internal("caduceus-schema-desync")
                     .with_wire_message(format!("caduceus-schema-desync: embedded seat {id}")));

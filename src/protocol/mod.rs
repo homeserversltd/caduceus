@@ -124,23 +124,23 @@ impl Envelope {
             .as_object()
             .ok_or_else(|| "protocol-envelope-not-object".to_string())?;
         let declaration = crate::routes::leaf_schema::declaration(SCHEMA_ID);
-        let schema = match declaration {
-            Some(declaration) => required_kernel_string(object, declaration, 0)?,
-            None => required_string(object, "schema")?,
-        };
+        let schema = required_string(object, "schema")?;
         if schema != SCHEMA_ID {
             return Err("protocol-schema-mismatch".into());
         }
-        let (intent_id, transition) = match declaration {
-            Some(declaration) => (
-                Some(required_kernel_string(object, declaration, 1)?),
-                Some(required_kernel_string(object, declaration, 2)?),
-            ),
-            None => (
-                kernel_string(object, "intent_id"),
-                kernel_string(object, "transition"),
-            ),
-        };
+        if let Some(declaration) = declaration {
+            let fields = declaration["kernel"]["required"]
+                .as_array()
+                .ok_or_else(|| "protocol-kernel-definition-missing".to_string())?;
+            for field in fields {
+                let name = field
+                    .as_str()
+                    .ok_or_else(|| "protocol-kernel-definition-missing".to_string())?;
+                required_string(object, name)?;
+            }
+        }
+        let intent_id = kernel_string(object, "intent_id");
+        let transition = kernel_string(object, "transition");
         let origin_of_intent = object
             .get("origin_of_intent")
             .filter(|value| !value.is_null())
@@ -178,19 +178,6 @@ impl Envelope {
     pub fn into_raw(self) -> Value {
         self.raw
     }
-}
-
-fn required_kernel_string(
-    object: &Map<String, Value>,
-    declaration: &Value,
-    index: usize,
-) -> Result<String, String> {
-    let field = declaration["kernel"]["required"]
-        .as_array()
-        .and_then(|fields| fields.get(index))
-        .and_then(Value::as_str)
-        .ok_or_else(|| format!("protocol-kernel-definition-missing:{index}"))?;
-    required_string(object, field)
 }
 
 fn required_string(object: &Map<String, Value>, field: &str) -> Result<String, String> {

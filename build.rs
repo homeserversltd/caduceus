@@ -966,12 +966,13 @@ fn emit_public_schemas(out_dir: &Path) {
     check_intent_signal_keys(Path::new("schema/intents"));
     validate_local_ai_schema(Path::new("schema/appliance.local_ai.v1.json"));
     // Expose the contracted public seats, including release and update-set.
-    let seats = [
+    let seat_ids = [
         "caduceus.agathodaimon.crossings.v1",
         "caduceus.beam.v1",
         "caduceus.carapace.v1",
         "caduceus.carapace.resolved.v1",
         "caduceus.docs.seal.v1",
+        "caduceus.docs.search.v1",
         "caduceus.hermes.alive.v1",
         "caduceus.portals.v2",
         "caduceus.notifications.v1",
@@ -992,8 +993,10 @@ fn emit_public_schemas(out_dir: &Path) {
         "harmonia.interactables.dns_record.receipt.v1",
         "harmonia.interactables.ruyi_perspective_seed.receipt.v1",
         "estate.release-flag.v1",
+        "estate.artifact.manifest.v1",
         "harmonia.update-set.v1",
         "harmonia.update_module.v1",
+        "harmonia.module.ladder.v1",
         "harmonia.run_profile.v1",
         "harmonia.ledger.entry.v1",
         "caduceus.update.status.v1",
@@ -1010,6 +1013,8 @@ fn emit_public_schemas(out_dir: &Path) {
         "appliance.load.context.v1",
         "caduceus.benchmark.v1",
         "hyalos.channel.event.v2",
+        "hyalos.kinds.v1",
+        "hyalos.row.v1",
         "caduceus.exousia.posture.v1",
         "coronatio.exousia.agent.service.v1",
         "coronatio.exousia.agent.posture.v1",
@@ -1030,8 +1035,39 @@ fn emit_public_schemas(out_dir: &Path) {
         "caduceus.pjlink.known_product.v1",
         "appliance.crossings.v1",
         "caduceus.staff.crossing.v1",
+    ];
+    println!("cargo:rerun-if-changed=schema/index.json");
+    let index_bytes = fs::read_to_string("schema/index.json").expect("schema/index.json readable");
+    let index: serde_json::Value =
+        serde_json::from_str(&index_bytes).expect("schema/index.json valid JSON");
+    let index_seats: std::collections::BTreeSet<&str> = index["seats"]
+        .as_object()
+        .expect("schema/index.json seats must be an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let shared_seats: std::collections::BTreeSet<&str> = [
+        "caduceus.staff.v1",
+        "caduceus.staff.receipt.v1",
+        "caduceus.chord.v1",
+        "caduceus.chord.receipt.v1",
+        "hestia.portal.v1",
     ]
-    .map(|id| PathBuf::from(format!("schema/{id}.json")));
+    .into_iter()
+    .collect();
+    let mut covered_seats = shared_seats;
+    for id in seat_ids {
+        assert!(
+            covered_seats.insert(id),
+            "public-schema-seat-duplicate-or-shared:{id}"
+        );
+    }
+    if covered_seats != index_seats {
+        let missing: Vec<&str> = index_seats.difference(&covered_seats).copied().collect();
+        let unlisted: Vec<&str> = covered_seats.difference(&index_seats).copied().collect();
+        panic!("public-schema-catalogue-mismatch: missing={missing:?} unlisted={unlisted:?}");
+    }
+    let seats = seat_ids.map(|id| PathBuf::from(format!("schema/{id}.json")));
     let mut embedded = String::from("const EMBEDDED_SEATS: &[(&str, &str)] = &[\n");
     for path in seats {
         println!("cargo:rerun-if-changed={}", path.display());

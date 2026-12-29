@@ -78,6 +78,11 @@ const CHORD_STEP_FIELDS: [&str; 6] = [
     "settles_on", "stage_id", "arguments", "required", "depends_on", "deadline_seconds",
 ];
 
+struct IncomingRequestBody {
+    payload: Value,
+    envelope: Option<Value>,
+}
+
 struct CompiledDoor {
     declaration: Arc<Value>,
     execution_class: ExecutionClass,
@@ -301,19 +306,29 @@ async fn handle_request(
             caller_headers.append(CONTENT_TYPE, value.clone());
         }
     }
-    let (payload, raw_body) = if raw {
+    let (incoming, raw_body) = if raw {
         let payload = match raw_query_payload(parts.uri.query().unwrap_or_default()) {
             Ok(payload) => payload,
             Err(failure) => return finish_failure(namespace, method, &command, "payload", failure),
         };
-        (payload, Some(Arc::new(Mutex::new(Some(body)))))
+        (
+            IncomingRequestBody {
+                payload,
+                envelope: None,
+            },
+            Some(Arc::new(Mutex::new(Some(body)))),
+        )
     } else {
-        let payload = match read_payload(parts.headers, body, &declaration).await {
-            Ok(payload) => payload,
+        let incoming = match read_payload(parts.headers, body, &declaration).await {
+            Ok(incoming) => incoming,
             Err(failure) => return finish_failure(namespace, method, &command, "payload", failure),
         };
-        (payload, None)
+        (incoming, None)
     };
+    let IncomingRequestBody {
+        payload,
+        envelope: incoming_envelope,
+    } = incoming;
     let caller = CallerContext {
         headers: caller_headers,
         peer: parts.extensions.get::<axum::extract::ConnectInfo<crate::gate::ConnectionInfo>>().map(|c| c.0),
@@ -344,12 +359,22 @@ async fn handle_request(
             &command,
             &request_id,
             payload,
+            incoming_envelope,
             receipt_schema.as_deref(),
             &mut deed,
         )).await;
     }
 
-    let reply = execute_gate(declaration, caller, method.clone(), command, payload, receipt_schema, deed).await;
+    let reply = execute_gate(
+        declaration,
+        caller,
+        method.clone(),
+        command,
+        payload,
+        incoming_envelope,
+        receipt_schema,
+        deed,
+    ).await;
     match reply.refusal {
         Some(signal) => witness_refusal_response(reply.status, &signal, reply.body),
         None => json_door_response(reply.status, reply.body),
@@ -424,7 +449,7 @@ pub(crate) fn execute_local_drive_eject(
         };
         // Ruyi already verified its target PIN. The gate never receives that PIN
         // or synthesizes a Unix peer, attendance header, or credential carrier.
-        let reply = execute_gate(declaration, caller, method, command, json!({}), receipt_schema, deed).await;
+        let reply = execute_gate(declaration, caller, method, command, json!({}), None, receipt_schema, deed).await;
         (reply.status, reply.body)
     })
 }
@@ -441,6 +466,7 @@ async fn execute_gate(
     method: Method,
     command: String,
     payload: Value,
+    incoming_envelope: Option<Value>,
     receipt_schema: Option<String>,
     mut deed: DeedGuard,
 ) -> GateAnswer {
@@ -454,7 +480,7 @@ async fn execute_gate(
     let task_method = method.clone();
     let context = crate::shared::load_trace::current();
     let task = tokio::spawn(scope_caller(caller, crate::shared::load_trace::scope_context(context, async move {
-        let result = dispatch(&task_declaration, &task_namespace, &task_request_id, payload, receipt_schema.as_deref(), &mut deed).await;
+        let result = dispatch(&task_declaration, &task_namespace, &task_request_id, payload, incoming_envelope, receipt_schema.as_deref(), &mut deed).await;
         #[cfg(leaf_pid2)]
         let changed = result.as_ref().is_ok_and(|reply| reply.status.is_success() && reply.changed == Some(true) && reply.receipt.get("ok").and_then(Value::as_bool)==Some(true) && reply.receipt.get("converged").and_then(Value::as_bool)!=Some(false));
         let answer = match result {
@@ -506,6 +532,55 @@ fn json_door_response(status: StatusCode, body: Value) -> Response {
     response
 }
 
+fn prepare_gate_envelope(
+    namespace: &str,
+    request_id: &str,
+    payload: &Value,
+    incoming_envelope: Option<Value>,
+) -> Result<Value, &'static str> {
+    match incoming_envelope {
+        Some(mut envelope) => {
+            let Some(object) = envelope.as_object_mut() else {
+                return Err("protocol-envelope-not-object");
+            };
+            if object
+                .get("intent_id")
+                .is_none_or(|value| value.is_null() || value.as_str() == Some(""))
+            {
+                object.insert(
+                    "intent_id".into(),
+                    json!(format!("caduceus-{namespace}-{request_id}")),
+                );
+            }
+            if object
+                .get("transition")
+                .is_none_or(|value| value.is_null() || value.as_str() == Some(""))
+            {
+                object.insert("transition".into(), json!(namespace));
+            }
+            if object.get("origin_of_intent").is_none_or(Value::is_null) {
+                object.insert("origin_of_intent".into(), json!("near"));
+            }
+            crate::gate::snake::complete_kernel(object);
+            if let Some(context) = crate::shared::load_trace::current() {
+                crate::shared::load_trace::attach_to_envelope(&mut envelope, &context, None);
+            }
+            Ok(envelope)
+        }
+        None => {
+            let mut envelope = crate::gate::snake::route_envelope(namespace, payload);
+            let Some(object) = envelope.as_object_mut() else {
+                return Err("protocol-envelope-not-object");
+            };
+            object.insert(
+                "intent_id".into(),
+                json!(format!("caduceus-{namespace}-{request_id}")),
+            );
+            Ok(envelope)
+        }
+    }
+}
+
 async fn execute_inline_pure_memory(
     declaration: &Value,
     namespace: &str,
@@ -513,6 +588,7 @@ async fn execute_inline_pure_memory(
     command: &str,
     request_id: &str,
     payload: Value,
+    incoming_envelope: Option<Value>,
     receipt_schema: Option<&str>,
     deed: &mut DeedGuard,
 ) -> Response {
@@ -536,15 +612,15 @@ async fn execute_inline_pure_memory(
         }
     }
 
-    let mut envelope = crate::gate::snake::route_envelope(namespace, &payload);
-    if let Some(object) = envelope.as_object_mut() {
-        object.insert("intent_id".into(), json!(format!("caduceus-{namespace}-{request_id}")));
-    } else {
-        return error_response(
-            StatusCode::SERVICE_UNAVAILABLE, namespace, method, command,
-            "protocol-envelope-not-object", None,
-        );
-    }
+    let envelope = match prepare_gate_envelope(namespace, request_id, &payload, incoming_envelope) {
+        Ok(envelope) => envelope,
+        Err(signal) => {
+            return error_response(
+                StatusCode::SERVICE_UNAVAILABLE, namespace, method, command,
+                signal, None,
+            );
+        }
+    };
 
     deed.attempted = true;
     let receipt = match crate::shared::primitives::execute(primitive, &envelope).await {
@@ -626,7 +702,7 @@ async fn read_payload(
     headers: HeaderMap,
     body: Body,
     declaration: &Value,
-) -> Result<Value, DoorFailure> {
+) -> Result<IncomingRequestBody, DoorFailure> {
     let body_mode = declaration.get("body").and_then(Value::as_str).unwrap_or("optional");
     let bytes = to_bytes(body, MAX_REQUEST_BODY_BYTES).await
         .map_err(|_| DoorFailure::new(StatusCode::PAYLOAD_TOO_LARGE, "caduceus-request-body-too-large"))?;
@@ -636,14 +712,20 @@ async fn read_payload(
             if !empty {
                 return Err(DoorFailure::new(StatusCode::BAD_REQUEST, "caduceus-request-body-not-allowed"));
             }
-            Ok(Value::Object(Map::new()))
+            Ok(IncomingRequestBody {
+                payload: Value::Object(Map::new()),
+                envelope: None,
+            })
         }
         "optional" | "required" => {
             if empty {
                 if body_mode == "required" {
                     return Err(DoorFailure::new(StatusCode::BAD_REQUEST, "caduceus-request-body-required"));
                 }
-                return Ok(Value::Object(Map::new()));
+                return Ok(IncomingRequestBody {
+                    payload: Value::Object(Map::new()),
+                    envelope: None,
+                });
             }
             if !content_type_is_json(&headers) {
                 return Err(DoorFailure::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "caduceus-request-content-type-invalid"));
@@ -664,9 +746,15 @@ async fn read_payload(
                 if let Some(flags) = value.get("flags").filter(|flags| !flags.is_null()) {
                     object.entry("flags".to_string()).or_insert_with(|| flags.clone());
                 }
-                return Ok(Value::Object(object));
+                return Ok(IncomingRequestBody {
+                    payload: Value::Object(object),
+                    envelope: Some(value),
+                });
             }
-            Ok(value)
+            Ok(IncomingRequestBody {
+                payload: value,
+                envelope: None,
+            })
         }
         _ => Err(DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-generic-body-declaration-invalid")),
     }
@@ -685,6 +773,7 @@ async fn dispatch(
     namespace: &str,
     request_id: &str,
     payload: Value,
+    incoming_envelope: Option<Value>,
     receipt_schema: Option<&str>,
     deed: &mut DeedGuard,
 ) -> Result<DoorReply, DoorFailure> {
@@ -718,12 +807,8 @@ async fn dispatch(
     }
     let serve = effective_serve.as_slice();
 
-    let mut envelope = crate::gate::snake::route_envelope(namespace, &payload);
-    if let Some(object) = envelope.as_object_mut() {
-        object.insert("intent_id".into(), json!(format!("caduceus-{namespace}-{request_id}")));
-    } else {
-        return Err(DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "protocol-envelope-not-object"));
-    }
+    let envelope = prepare_gate_envelope(namespace, request_id, &payload, incoming_envelope)
+        .map_err(|signal| DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal))?;
 
     let is_chord = is_arpeggio_declaration(declaration, serve, finally);
     let chord_receipt_schema = if is_chord {

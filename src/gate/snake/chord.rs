@@ -169,9 +169,8 @@ fn native_chord_request_envelope(
 
     let mut payload = match object.get("payload") {
         Some(Value::Object(payload)) => payload.clone(),
-        Some(Value::Null) => return Err(CaduceusError::unavailable("caduceus-chord-request-payload-not-object")),
+        Some(Value::Null) | None => serde_json::Map::new(),
         Some(_) => return Err(CaduceusError::unavailable("caduceus-chord-request-payload-not-object")),
-        None => serde_json::Map::new(),
     };
     let stage_arguments = arguments
         .as_object()

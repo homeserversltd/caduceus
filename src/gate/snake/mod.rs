@@ -61,7 +61,7 @@ fn cli_argv(path: &Path, args: &[String]) -> Vec<std::ffi::OsString> {
     command_argv(path, args, privileged)
 }
 
-fn complete_kernel(fields: &mut serde_json::Map<String, Value>) {
+pub(crate) fn complete_kernel(fields: &mut serde_json::Map<String, Value>) {
     let version = fields.entry("version").or_insert(Value::Null);
     if version.is_null() {
         *version = json!(env!("CARGO_PKG_VERSION"));

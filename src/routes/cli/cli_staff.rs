@@ -268,7 +268,15 @@ pub(crate) fn pid2(args: &[String]) -> i32 {
             let walked = ["pid2", verb.as_str()];
             let raw = match attendance_input() { Ok(raw) => raw, Err(signal) => return input_refusal(signal.signal(), "pid2", verb, &walked, "input-read") };
             let supplied = match parse_input(raw.as_deref()) { Ok(value) => value, Err(signal) => return input_refusal(signal.signal(), "pid2", verb, &walked, "envelope-parse") };
-            let mut body = json!({"schema":crate::protocol::SCHEMA_ID,"intent_id":format!("cli:pid2:{verb}"),"transition":format!("pid2-{verb}"),"origin_of_intent":"near","payload":{}});
+            let mut body = json!({
+                "schema": crate::protocol::SCHEMA_ID,
+                "intent_id": format!("cli:pid2:{verb}"),
+                "transition": format!("pid2-{verb}"),
+                "version": env!("CARGO_PKG_VERSION"),
+                "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                "origin_of_intent": "near",
+                "payload": {}
+            });
             if let Some(object) = supplied.as_object() {
                 for (key, value) in object { body[key] = value.clone(); }
             }

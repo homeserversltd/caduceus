@@ -51,8 +51,14 @@ pub async fn execute(
             .as_nanos(),
         action
     );
-    let envelope =
-        json!({"schema":SCHEMA,"intent_id":intent_id,"transition":action,"origin_of_intent":route});
+    let envelope = json!({
+        "schema": SCHEMA,
+        "intent_id": intent_id,
+        "transition": action,
+        "version": env!("CARGO_PKG_VERSION"),
+        "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        "origin_of_intent": route,
+    });
     let mut receipt = match crate::gate::receive(
         envelope,
         declaration_value
