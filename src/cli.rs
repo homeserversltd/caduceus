@@ -459,7 +459,6 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
             }
         }
         _ => {
-            eprintln!("caduceus-public-action-not-allowed");
             callable_refusal(args, "unlit-prefix")
         }
     }
