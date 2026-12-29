@@ -67,6 +67,7 @@
   "sclerites": [
     "kea",
     "unbound",
+    "gateway",
     "keyman",
     "nas",
     "linker",

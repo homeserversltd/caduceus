@@ -897,6 +897,7 @@
     "console-management",
     "desktop",
     "firewall",
+    "gateway",
     "gtk4",
     "hermes",
     "kea",

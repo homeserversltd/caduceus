@@ -11,11 +11,7 @@
     "network cert house-ca portal-admit"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "specula"
+    "gateway"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/house-ca/admit-one-homeserver-portal-by-its-name-and-address",

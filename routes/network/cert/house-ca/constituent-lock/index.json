@@ -11,15 +11,11 @@
     "network cert house-ca constituent-lock",
     {
       "name": "cert constituent-lock",
-      "needs": ["nas"]
+      "needs": ["gateway"]
     }
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "specula"
+    "gateway"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/cert/house-ca/constituent-lock",

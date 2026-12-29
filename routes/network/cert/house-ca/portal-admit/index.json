@@ -11,15 +11,11 @@
     "network cert house-ca portal-admit",
     {
       "name": "cert portal-admit",
-      "needs": ["nas"]
+      "needs": ["gateway"]
     }
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "specula"
+    "gateway"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/cert/house-ca/portal-admit",

@@ -11,11 +11,11 @@
     "network cert house-ca portal-retire",
     {
       "name": "cert portal-retire",
-      "needs": ["nas"]
+      "needs": ["gateway"]
     }
   ],
   "needs": [
-    "all"
+    "gateway"
   ],
   "profiles": [
     "homeserver"

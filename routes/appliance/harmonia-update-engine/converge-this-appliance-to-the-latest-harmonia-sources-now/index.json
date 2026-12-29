@@ -8,6 +8,7 @@
   "http_method": "POST",
   "http_path": "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now",
   "body": "optional",
+  "administrative": true,
   "mutation_allowed": true,
   "status_field": "state",
   "status_table": {"started": 202, "coalesced": 202, "busy": 409, "failed": 503, "ok": 202}

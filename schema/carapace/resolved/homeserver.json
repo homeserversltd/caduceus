@@ -808,6 +808,7 @@
     "backups",
     "benchmark",
     "firewall",
+    "gateway",
     "kea",
     "keyman",
     "linker",

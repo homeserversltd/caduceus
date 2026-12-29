@@ -11,19 +11,15 @@
     "network cert house-ca ensure-root",
     {
       "name": "cert ensure-root",
-      "needs": ["nas"]
+      "needs": ["gateway"]
     },
     {
       "name": "cert refresh-root",
-      "needs": ["nas"]
+      "needs": ["gateway"]
     }
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "specula"
+    "gateway"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/cert/house-ca/ensure-root",

@@ -11,11 +11,7 @@
     "network cert house-ca constituent-lock"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "specula"
+    "gateway"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/house-ca/hold-the-house-ca-constituent-lock-for-one-portal-by-its-name-and-lan-ip",

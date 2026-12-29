@@ -6,6 +6,6 @@
   "serve": [],
   "commands": [],
   "needs": [
-    "nas"
+    "gateway"
   ]
 }

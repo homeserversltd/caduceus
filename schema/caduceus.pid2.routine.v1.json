@@ -65,7 +65,6 @@
     {"unit": "calibre-simple-watch.service", "scope": "system"},
     {"unit": "transmissionVPN.service", "scope": "system"},
     {"unit": "sddm.service", "scope": "system"},
-    {"unit": "sway-seat.service", "scope": "owner"},
     {"unit": "sunshine.service", "scope": "owner"},
     {"unit": "sunshine@screen.service", "scope": "owner"},
     {"unit": "sunshine@headless.service", "scope": "owner"},

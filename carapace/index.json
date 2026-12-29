@@ -5,6 +5,7 @@
     "settings",
     "kea",
     "unbound",
+    "gateway",
     "sway",
     "pactl",
     "desktop",
@@ -69,6 +70,9 @@
       "children": [
         "firewall"
       ]
+    },
+    "gateway": {
+      "description": "House certificate authority and gateway-only certificate operations."
     },
     "nft": {
       "description": "nftables support required by firewall policy.",

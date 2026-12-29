@@ -11,7 +11,7 @@
     "network cert house-ca portal-retire"
   ],
   "needs": [
-    "all"
+    "gateway"
   ],
   "profiles": [
     "homeserver"

@@ -11,11 +11,7 @@
     "network cert house-ca bundle-export"
   ],
   "needs": [
-    "all"
-  ],
-  "profiles": [
-    "homeserver",
-    "specula"
+    "gateway"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/network/house-ca/export-the-house-ca-trust-bundle-for-one-platform-by-its-platform",
