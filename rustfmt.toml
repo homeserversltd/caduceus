@@ -1,0 +1,2 @@
+# Match Cargo.toml when rustfmt is invoked directly on files in this repo.
+edition = "2021"

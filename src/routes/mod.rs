@@ -42,6 +42,12 @@ pub(crate) mod cartridges_route_support;
 pub(crate) mod exousia_support;
 #[cfg(any(leaf_network_tailscale_up, leaf_network_tailscale_down, leaf_network_tailscale_authkey, leaf_network_tailscale_tailnet))]
 pub(crate) mod tailscale_support;
+#[cfg(any(
+    leaf_network_device_wifi_saved,
+    leaf_network_device_wifi_scan,
+    leaf_network_device_wifi_status
+))]
+pub(crate) mod wifi_support;
 pub(crate) mod gate_receipts;
 pub(crate) mod log_support;
 #[cfg(any(
