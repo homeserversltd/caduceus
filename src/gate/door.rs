@@ -1130,7 +1130,12 @@ fn error_body(namespace: &str, method: &Method, command: &str, signal: &str, sto
     receipt
 }
 
-fn missing_field_response(namespace: &str, method: &Method, command: &str, field: &str) -> Response {
+pub(crate) fn missing_field_receipt(
+    namespace: &str,
+    method: &Method,
+    command: &str,
+    field: &str,
+) -> Value {
     let signal = "caduceus-one-name-required-field-missing";
     let (noun, verb) = namespace.rsplit_once('/').unwrap_or((namespace, ""));
     let mut receipt = refusal_receipt(signal,
@@ -1138,7 +1143,14 @@ fn missing_field_response(namespace: &str, method: &Method, command: &str, field
         Value::Null, json!({"attempted": false, "step": "payload"}));
     receipt["stop"] = json!({"noun": noun, "verb": verb});
     receipt["command"] = json!(command);
-    json_door_response(StatusCode::BAD_REQUEST, receipt)
+    receipt
+}
+
+fn missing_field_response(namespace: &str, method: &Method, command: &str, field: &str) -> Response {
+    json_door_response(
+        StatusCode::BAD_REQUEST,
+        missing_field_receipt(namespace, method, command, field),
+    )
 }
 
 fn finish_failure(

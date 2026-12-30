@@ -1,6 +1,7 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "network/tailscale/tailnet",
+  "optional_precondition_signals": ["tailscale-tailnet-not-running"],
   "payload": {
     "fields": {
       "name": {"type": "string", "meaning": "Optional confirmation of the normalized live tailnet label. An empty string uses the live label directly; a nonempty string must lowercase to the live label, not a different requested name.", "maxLength": 63, "default": ""},
@@ -33,7 +34,7 @@
       "type": "string",
       "meaning": "First transaction, helper or rollback refusal; none for a successful apply, dry-run or converged no-op. Rollback detail is separate in attempt. The named certificate helper can pass its own signal through unchanged.",
       "enum": [
-        "none", "tailscale-envelope-invalid", "tailscale-tailnet-failed", "agathodaimon-dry-run-invalid", "tailscale-tailnet-dry-run-invalid", "tailscale-tailnet-live-name-unavailable", "tailscale-tailnet-live-name-unusable", "tailscale-tailnet-name-mismatch", "tailscale-tailnet-config-lock-unavailable",
+        "none", "tailscale-envelope-invalid", "tailscale-tailnet-failed", "agathodaimon-dry-run-invalid", "tailscale-tailnet-dry-run-invalid", "tailscale-tailnet-not-running", "tailscale-tailnet-live-name-unavailable", "tailscale-tailnet-live-name-unusable", "tailscale-tailnet-name-mismatch", "tailscale-tailnet-config-lock-unavailable",
         "tailscale-config-canonical-unavailable", "tailscale-config-factory-selected", "tailscale-config-selection-unreadable", "tailscale-config-unreadable", "tailscale-config-invalid", "tailscale-config-too-large", "tailscale-config-cors-invalid", "tailscale-config-portals-invalid", "tailscale-origin-invalid", "tailscale-origin-label-invalid", "tailscale-tailnet-url-invalid", "tailscale-tailnet-origin-invalid", "tailscale-tailnet-remote-url-invalid", "tailscale-homeserver-config-unreadable", "tailscale-homeserver-config-seat-refused", "tailscale-homeserver-config-invalid",
         "tailscale-tailnet-snapshot-read-failed", "tailscale-tailnet-managed-seat-not-regular", "tailscale-tailnet-directory-unreadable", "tailscale-tailnet-nginx-directory-unreadable", "tailscale-tailnet-nginx-directory-refused", "tailscale-tailnet-nginx-config-unreadable",
         "tailscale-tailnet-house-ca-unavailable", "tailscale-tailnet-house-ca-lock-unavailable", "tailscale-tailnet-hestia-site-unreadable", "tailscale-tailnet-hestia-temporary-seat-exists", "tailscale-tailnet-hestia-issue-failed", "tailscale-tailnet-hestia-readback-failed", "tailscale-tailnet-certificate-refresh-unavailable", "tailscale-tailnet-certificate-inventory-invalid", "tailscale-tailnet-certificate-refresh-failed", "tailscale-tailnet-temporary-seat-exists", "tailscale-tailnet-restore-temporary-exists", "tailscale-tailnet-write-seat-refused", "tailscale-tailnet-signal-handler-unavailable",

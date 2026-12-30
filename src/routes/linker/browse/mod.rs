@@ -1,6 +1,6 @@
 use axum::{
     extract::{Json, Query},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, Method, StatusCode},
     routing::get,
     Json as ResponseJson, Router,
 };
@@ -32,7 +32,7 @@ fn admit_document(
     })
 }
 
-async fn cross(headers: HeaderMap, payload: Value) -> DoorReply {
+async fn cross(headers: HeaderMap, method: Method, payload: Value) -> DoorReply {
     match crate::shared::policy::allows_command(COMMAND) {
         Ok(true) => {},
         Ok(false) => return Err(crate::gate::api_error(COMMAND)),
@@ -44,6 +44,19 @@ async fn cross(headers: HeaderMap, payload: Value) -> DoorReply {
         }
     }
     admit_document(&headers)?;
+    if !payload
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .is_some_and(|path| !path.is_empty())
+    {
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            ResponseJson(crate::gate::door::missing_field_receipt(
+                NAMESPACE, &method, COMMAND, "path",
+            )),
+        ));
+    }
 
     let result = crate::gate::blocking_task(COMMAND, move || {
         crate::gate::snake::crossing_path_with_timeout(
@@ -67,6 +80,10 @@ async fn cross(headers: HeaderMap, payload: Value) -> DoorReply {
                 && receipt_payload.get("converged").and_then(Value::as_bool) != Some(false)
             {
                 StatusCode::OK
+            } else if crate::gate::snake::staff_invocation_failed(&receipt_payload) {
+                StatusCode::INTERNAL_SERVER_ERROR
+            } else if crate::gate::snake::staff_client_input_refused(&receipt_payload) {
+                StatusCode::BAD_REQUEST
             } else {
                 StatusCode::SERVICE_UNAVAILABLE
             };
@@ -88,19 +105,21 @@ fn query_payload(query: HashMap<String, String>) -> Value {
 
 async fn browse_get(
     headers: HeaderMap,
+    method: Method,
     Query(query): Query<HashMap<String, String>>,
 ) -> DoorReply {
-    cross(headers, query_payload(query)).await
+    cross(headers, method, query_payload(query)).await
 }
 
 async fn browse_post(
     headers: HeaderMap,
+    method: Method,
     Json(mut payload): Json<Value>,
 ) -> DoorReply {
     if let Some(fields) = payload.as_object_mut() {
         fields.remove("filter");
     }
-    cross(headers, payload).await
+    cross(headers, method, payload).await
 }
 
 pub fn register(router: Router) -> Router {

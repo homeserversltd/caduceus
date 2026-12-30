@@ -899,13 +899,13 @@ fn stop_exited(crossing: &Value) -> bool {
 
 // The staff launcher stamps these invocation failures with the selected stop
 // identity too. A normally exiting launcher is not evidence of a stop reply.
-pub(super) fn staff_invocation_failed(receipt: &Value) -> bool {
+pub(crate) fn staff_invocation_failed(receipt: &Value) -> bool {
     matches!(receipt.get("firstMissingSignal").and_then(Value::as_str),
         Some("agathodaimon-stop-raised" | "agathodaimon-stop-has-no-act"
             | "agathodaimon-envelope-invocation-failed"))
 }
 
-pub(super) fn staff_client_input_refused(receipt: &Value) -> bool {
+pub(crate) fn staff_client_input_refused(receipt: &Value) -> bool {
     if receipt.get("ok").and_then(Value::as_bool) != Some(false)
         || receipt.get("doorSignal").is_some()
         || staff_invocation_failed(receipt)

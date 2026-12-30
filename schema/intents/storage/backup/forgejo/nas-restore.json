@@ -1,6 +1,7 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "storage/backup/forgejo/nas-restore",
+  "optional_precondition_signals": ["forgejo-nas-restore-source-missing"],
   "payload": {
     "fields": {},
     "required": []
