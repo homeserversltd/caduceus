@@ -7,5 +7,7 @@
   "http_method": "POST",
   "http_path": "/api/v1/games/provider-keys",
   "body": "optional",
+  "administrative": true,
+  "mutation_allowed": true,
   "receipt": "caduceus.staff.receipt.v1"
 }

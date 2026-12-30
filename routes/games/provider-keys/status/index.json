@@ -1,0 +1,12 @@
+{
+  "namespace": "games/provider-keys/status",
+  "admittance": "open",
+  "needs": ["console-management"],
+  "commands": ["games provider-keys status"],
+  "serve": [{"snake": "games/provider-keys/status"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/games/provider-keys/status",
+  "administrative": false,
+  "mutation_allowed": false,
+  "receipt": "caduceus.staff.receipt.v1"
+}

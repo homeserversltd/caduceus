@@ -1,0 +1,12 @@
+{
+  "namespace": "update/module-mode/read",
+  "admittance": "open",
+  "needs": ["all"],
+  "commands": ["update module-mode read"],
+  "serve": [{"snake": "update/module-mode/read"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/update/module-mode/read",
+  "administrative": false,
+  "mutation_allowed": false,
+  "receipt": "caduceus.staff.receipt.v1"
+}

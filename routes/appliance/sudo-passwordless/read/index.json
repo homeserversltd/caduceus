@@ -1,0 +1,12 @@
+{
+  "namespace": "appliance/sudo-passwordless/read",
+  "admittance": "open",
+  "needs": ["all"],
+  "commands": ["appliance sudo-passwordless read"],
+  "serve": [{"snake": "appliance/sudo-passwordless/read"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/appliance/sudo-passwordless/read",
+  "administrative": false,
+  "mutation_allowed": false,
+  "receipt": "caduceus.staff.receipt.v1"
+}

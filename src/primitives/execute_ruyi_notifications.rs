@@ -93,9 +93,8 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             let Some(verb) = payload.get("verb").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned) else {
                 return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"firstMissingSignal":"notification-row-invalid","outcome":"request-invalid"}));
             };
-            let fields = payload.get("fields").filter(|v| v.is_object()).cloned().unwrap_or_else(|| serde_json::json!({}));
             let caller = crate::gate::door::current_caller().unwrap_or_default();
-            let (status, value) = crate::routes::leaf_notifications::act_named(id, verb, caller.headers, fields).await;
+            let (status, value) = crate::routes::leaf_notifications::act_named(id, verb, caller.headers).await;
             value_with_status_outcome(status, value)
         }
         _ => unreachable!(),

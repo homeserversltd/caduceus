@@ -1,0 +1,18 @@
+{
+  "namespace": "update/module-mode/set",
+  "admittance": "open",
+  "needs": ["all"],
+  "commands": ["update module-mode set"],
+  "serve": [{"snake": "update/module-mode/set"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/update/module-mode/set",
+  "administrative": false,
+  "mutation_allowed": true,
+  "receipt": "caduceus.staff.receipt.v1",
+  "post_refresh": [
+    {
+      "target": "harmonia_posture",
+      "when": "always"
+    }
+  ]
+}

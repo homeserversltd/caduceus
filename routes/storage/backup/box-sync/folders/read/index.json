@@ -1,0 +1,12 @@
+{
+  "namespace": "storage/backup/box-sync/folders/read",
+  "admittance": "open",
+  "needs": ["backups"],
+  "commands": ["storage backup box-sync folders read"],
+  "serve": [{"snake": "storage/backup/box-sync/folders/read"}],
+  "http_method": "POST",
+  "http_path": "/api/v1/storage/backup/box-sync/folders/read",
+  "administrative": false,
+  "mutation_allowed": false,
+  "receipt": "caduceus.staff.receipt.v1"
+}

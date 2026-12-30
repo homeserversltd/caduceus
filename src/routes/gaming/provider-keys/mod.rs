@@ -2,7 +2,8 @@
 pub const NAMESPACE: &str = "gaming/provider-keys";
 
 use crate::error::CaduceusError;
-use axum::{extract::Json, http::StatusCode, Router};
+use crate::gate::{access_attendance_admits, strip_administrative_flags};
+use axum::{extract::Json, http::{HeaderMap, StatusCode}, Router};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -77,8 +78,17 @@ pub(super) async fn status() -> Result<(StatusCode, Json<Value>), (StatusCode, J
 }
 
 pub(super) async fn save(
-    Json(body): Json<ProviderKeysBody>,
+    headers: HeaderMap,
+    Json(mut body): Json<Value>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
+    access_attendance_admits(&headers, &body, "POST", "/api/v1/gaming/provider-keys")?;
+    strip_administrative_flags(&mut body);
+    let body = serde_json::from_value::<ProviderKeysBody>(body).map_err(|_| {
+        crate::gate::api_error_from(
+            "gaming provider-keys save",
+            CaduceusError::bad_request("caduceus-games-provider-keys-invalid"),
+        )
+    })?;
     let keys = [
         ("THEGAMESDB_API_KEY", body.thegamesdb_api_key),
         ("SCREENSCRAPER_API_KEY", body.screenscraper_api_key),

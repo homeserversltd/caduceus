@@ -11,7 +11,6 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 pub const DEFAULT_HARMONIA_BIN: &str = paths::HARMONIA_BIN;
-const HARMONIA_PRESS_BAND: &str = "appliance/harmonia-press";
 const HARMONIA_UPDATE_NOW_BAND: &str =
     "appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now";
 
@@ -27,10 +26,11 @@ fn update_receipt_options(args: &[&str]) -> bool {
     )
 }
 
-fn harmonia_band(argv: &[String]) -> &'static str {
+fn harmonia_band(argv: &[String]) -> Option<&'static str> {
     let tail: Vec<&str> = argv.iter().skip(1).map(String::as_str).collect();
-    match tail.as_slice() {
-        ["update", "--check"] => "appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check",
+    Some(match tail.as_slice() {
+        ["update", "--check", options @ ..] if update_receipt_options(options) =>
+            "appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check",
         ["update", "--apply", options @ ..] if update_receipt_options(options) =>
             HARMONIA_UPDATE_NOW_BAND,
         ["update-module", _, "--module", _, "--apply", options @ ..] if update_receipt_options(options) =>
@@ -41,8 +41,8 @@ fn harmonia_band(argv: &[String]) -> &'static str {
         ["interactable", "run", _] => "appliance/harmonia-pending-interactables/run-one-pending-harmonia-interactable-by-its-id",
         ["interactable", "silence", _] => "appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-on-by-its-id",
         ["interactable", "unsilence", _] => "appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-off-by-its-id",
-        _ => HARMONIA_PRESS_BAND,
-    }
+        _ => return None,
+    })
 }
 const HARMONIA_PRESS_LONG_DEADLINE: std::time::Duration =
     std::time::Duration::from_secs(24 * 60 * 60);
@@ -164,10 +164,12 @@ fn strip_manager_footer(stderr: &mut String, invocation_id: &str) -> Option<(i32
     Some(completion)
 }
 
-fn harmonia_press_payload(invocation_id: &str, argv: &[String], intent_id: Option<&str>) -> Value {
+fn harmonia_press_payload(invocation_id: &str, argv: &[String], intent_id: Option<&str>) -> Option<Value> {
     let tail: Vec<&str> = argv.iter().skip(1).map(String::as_str).collect();
     let mapped = match tail.as_slice() {
-        ["update", "--check"] => Some(("update-check", Value::Null, json!({}))),
+        ["update", "--check", options @ ..] if update_receipt_options(options) => {
+            Some(("update-check", Value::Null, json!({})))
+        }
         ["update", "--apply", options @ ..] if update_receipt_options(options) => {
             Some(("update", Value::Null, json!({"apply": true})))
         }
@@ -206,13 +208,9 @@ fn harmonia_press_payload(invocation_id: &str, argv: &[String], intent_id: Optio
         if flags.as_object().is_some_and(|fields| !fields.is_empty()) {
             input["envelope"]["flags"] = flags;
         }
-        return input;
+        return Some(input);
     }
-    let mut input = json!({"argv": argv, "invocation_id": invocation_id});
-    if let Some(intent_id) = intent_id {
-        input["intent_id"] = json!(intent_id);
-    }
-    input
+    None
 }
 
 // The staff band owns systemd-run and its dollar escaping. The transient
@@ -224,9 +222,11 @@ fn invoke_harmonia_press_band(
     stdout_file: &File,
     stderr_file: &File,
 ) -> io::Result<std::process::ExitStatus> {
-    let input = harmonia_press_payload(invocation_id, argv, intent_id);
+    let invalid_argv = || io::Error::new(io::ErrorKind::InvalidInput, "caduceus-harmonia-update-argv-invalid");
+    let band = harmonia_band(argv).ok_or_else(invalid_argv)?;
+    let input = harmonia_press_payload(invocation_id, argv, intent_id).ok_or_else(invalid_argv)?;
     crate::gate::snake::crossing_path_with_streamed_output(
-        harmonia_band(argv),
+        band,
         &input,
         HARMONIA_PRESS_LONG_DEADLINE,
         stdout_file,
@@ -696,7 +696,7 @@ fn marker_invocation_id(text: &str) -> Option<String> {
 }
 
 // This is a read-only manager readback. Launch remains exclusively on the
-// existing harmonia-press staff crossing above.
+// update-now staff crossing.
 fn transient_owner(
     unit: &str,
     expected_cgroup: &str,
@@ -856,7 +856,7 @@ async fn start_update_now(deadline: Option<Instant>, engine_pid: &mut Option<u32
     };
     let band = harmonia_band(&argv);
     if argv.first().map(String::as_str) != Some(DEFAULT_HARMONIA_BIN)
-        || band != HARMONIA_UPDATE_NOW_BAND
+        || band != Some(HARMONIA_UPDATE_NOW_BAND)
     {
         return update_now_response(
             1,
@@ -927,9 +927,11 @@ async fn start_update_now(deadline: Option<Instant>, engine_pid: &mut Option<u32
         return update_now_response(1, false, "failed", UPDATE_WAIT_TIMED_OUT, None, None);
     }
     let invocation_id = uuid::Uuid::new_v4().to_string();
-    let payload = harmonia_press_payload(&invocation_id, &argv, None);
+    let Some(payload) = harmonia_press_payload(&invocation_id, &argv, None) else {
+        return update_now_response(1, false, "failed", "caduceus-harmonia-update-argv-invalid", None, None);
+    };
     let started_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let child = match crate::gate::snake::crossing_spawn(band, &payload) {
+    let child = match crate::gate::snake::crossing_spawn(HARMONIA_UPDATE_NOW_BAND, &payload) {
         Ok(child) => child,
         Err(signal) => {
             return update_now_response(

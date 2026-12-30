@@ -49,8 +49,8 @@
     },
     "required": []
   },
-  "exousia": false,
-  "mutation_allowed": null,
+  "exousia": true,
+  "mutation_allowed": true,
   "returns": {
     "path": {"type": "string", "meaning": "Provider configuration file, not its contents."},
     "configured": {"type": "object", "meaning": "In status, one presence boolean per supported provider key."},

@@ -289,23 +289,18 @@ pub(crate) async fn accept_named(id: String, headers: HeaderMap, body: Value) ->
     let key = id.clone();
     match tokio::task::spawn_blocking(move || ledger::get(&key)).await {
         Ok(Ok(row)) if row["kind"] == "house-link-up" => mutate(id, headers, body, false).await,
-        Ok(Ok(_)) => {
-            // The generic notify act stop must never receive a child credential.
-            let mut fields = body;
-            if let Some(object) = fields.as_object_mut() { object.remove("child_pin"); }
-            action(id, "accept".to_owned(), headers, Some(fields)).await
-        }
+        Ok(Ok(_)) => action(id, "accept".to_owned(), headers).await,
         Ok(Err(error)) => refusal(error),
         Err(_) => refusal(unavailable("notification-state-unavailable")),
     }
 }
 
 pub(crate) async fn dismiss_named(id: String, headers: HeaderMap) -> (StatusCode, Value) {
-    action(id, "dismiss".to_owned(), headers, None).await
+    action(id, "dismiss".to_owned(), headers).await
 }
 
-pub(crate) async fn act_named(id: String, verb: String, headers: HeaderMap, fields: Value) -> (StatusCode, Value) {
-    action(id, verb, headers, Some(fields)).await
+pub(crate) async fn act_named(id: String, verb: String, headers: HeaderMap) -> (StatusCode, Value) {
+    action(id, verb, headers).await
 }
 
 async fn set_hidden(id: String, hidden: bool, path: &str) -> (StatusCode, Value) {
@@ -398,7 +393,7 @@ async fn receive_post(
 async fn post(peer: Option<axum::extract::ConnectInfo<crate::gate::ConnectionInfo>>, bytes: axum::body::Bytes) -> Response { receive_post(false, peer, bytes).await }
 async fn forward(peer: Option<axum::extract::ConnectInfo<crate::gate::ConnectionInfo>>, bytes: axum::body::Bytes) -> Response { receive_post(true, peer, bytes).await }
 
-async fn action(id: String, verb: String, headers: HeaderMap, body: Option<Value>) -> (StatusCode, Value) {
+async fn action(id: String, verb: String, headers: HeaderMap) -> (StatusCode, Value) {
     let gateway = match gateway_on_worker().await {
         Ok(gateway) => gateway,
         Err(error) => return refusal(error),
@@ -413,20 +408,13 @@ async fn action(id: String, verb: String, headers: HeaderMap, body: Option<Value
         let row = tokio::task::spawn_blocking(move || ledger::get(&row_id)).await.map_err(|_| unavailable("notification-state-unavailable"))??;
         if row["state"] != "pending" { return Err((StatusCode::CONFLICT, "notification-not-pending")); }
         if verb != "dismiss" && !row["actions"].as_array().is_some_and(|actions| actions.iter().any(|a| a["verb"] == verb)) { return Err((StatusCode::BAD_REQUEST,"notification-verb-unknown")); }
-        if verb == "accept" && row["kind"] == "house-link-up" { return Err((StatusCode::BAD_REQUEST,"notification-verb-unknown")); }
-        let state = if verb == "dismiss" { "dismissed".to_owned() } else {
-            if crate::gate::blocking_task("notify act policy", || crate::shared::policy::allows_command("notify act"))
-                .await.ok().and_then(Result::ok) != Some(true) { return Err((StatusCode::FORBIDDEN,"notification-staff-forbidden")); }
-            let input = json!({"id":id,"verb":verb,"fields":body.unwrap_or_else(||json!({})),"row":row});
-            let staff = crate::gate::blocking_task("notify act", move || crate::gate::snake::crossing_receipt_preserving("notify/act", &input, false)).await.map_err(|_| unavailable("notification-staff-unavailable"))?;
-            if staff["ok"] != true { return Ok(json!({"schema":SCHEMA,"ok":false,"id":id,"state":row["state"],"staff":staff})); }
-            let state = staff["state_after"].as_str().unwrap_or("pending").to_owned();
-            let key = id.clone(); let next = state.clone();
-            tokio::task::spawn_blocking(move || ledger::change(&key,&next)).await.map_err(|_| unavailable("notification-state-unavailable"))??;
-            return Ok(json!({"schema":SCHEMA,"ok":true,"id":id,"state":state,"staff":staff}));
+        let state = match verb.as_str() {
+            "dismiss" => "dismissed",
+            "open-updates" if row["kind"] == "update" => "pending",
+            _ => return Err((StatusCode::BAD_REQUEST, "notification-verb-unknown")),
         };
-        let key = id.clone(); let next = state.clone();
-        tokio::task::spawn_blocking(move || ledger::change(&key,&next)).await.map_err(|_| unavailable("notification-state-unavailable"))??;
+        let key = id.clone();
+        tokio::task::spawn_blocking(move || ledger::change(&key, state)).await.map_err(|_| unavailable("notification-state-unavailable"))??;
         Ok(json!({"schema":SCHEMA,"ok":true,"id":id,"state":state}))
     }.await;
     match result {
