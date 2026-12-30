@@ -3732,6 +3732,10 @@
             }
           ]
         },
+        "observe_timeout_secs": {
+          "type": "integer",
+          "description": "The time allowed for each observation, including read-back, in seconds. Defaults to timeout_secs."
+        },
         "lane": {
           "description": "The lane in which the ask runs.",
           "anyOf": [
@@ -3774,6 +3778,7 @@
         "act_intent"
       ],
       "properties": {
+        "observe_timeout_secs": false,
         "observe_intent": {
           "pattern": "^[a-z0-9_-]+(/[a-z0-9_-]+)+$"
         },
