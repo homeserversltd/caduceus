@@ -17,10 +17,14 @@ fn refusal_with_status(status: StatusCode, signal: String, noun: &str, verb: &st
         "stop": {"noun": noun, "verb": verb}, "observed": {"route": route},
         "could_change_to": null,
         "attempt": {"attempted": attempted, "step": format!("{noun}/{verb}"), "outcome": signal},
-        "final_receipt": {"ok": false, "firstMissingSignal": signal}
+        "final_receipt": {"ok": false, "firstMissingSignal": signal, "stamps": []}
     })))
 }
 fn respond(result: Result<Value, Pid2Error>, request: Option<Value>, _transition: &str, noun: &str, verb: &str, route: &str, attempted: Option<bool>) -> Response {
+    let mut envelope = request.as_ref().filter(|value| value["schema"] == crate::protocol::SCHEMA_ID).cloned();
+    if let Some(envelope) = envelope.as_mut() {
+        crate::shared::secret_fields::scrub(envelope, None);
+    }
     result.map(|db_answer| {
         let ok = db_answer.get("ok").and_then(Value::as_bool).unwrap_or(true);
         let outcome = if ok { "success" } else { "pid2-db-reported-not-ok" };
@@ -29,8 +33,12 @@ fn respond(result: Result<Value, Pid2Error>, request: Option<Value>, _transition
             "stop": {"noun": noun, "verb": verb}, "observed": {"route": route},
             "could_change_to": null,
             "attempt": {"attempted": request.is_some(), "step": format!("{noun}/{verb}"), "outcome": outcome},
-            "final_receipt": {"ok": ok, "firstMissingSignal": if ok { "none" } else { outcome }}
+            "final_receipt": {"ok": ok, "firstMissingSignal": if ok { "none" } else { outcome },
+                "stamps": [{"step": format!("{noun}/{verb}"), "outcome": outcome}]}
         });
+        if let Some(envelope) = envelope.as_ref() {
+            receipt["envelope"] = envelope.clone();
+        }
         if let Some(intent_id) = request.as_ref().and_then(|r| r.get("intent_id")).and_then(Value::as_str) {
             receipt["intent_id"] = json!(intent_id);
         }
@@ -44,11 +52,17 @@ fn respond(result: Result<Value, Pid2Error>, request: Option<Value>, _transition
             }
         }
         Json(receipt)
-    }).map_err(|error| match error {
-        Pid2Error::BadRequest(signal) => refusal_with_status(
-            StatusCode::BAD_REQUEST, signal.into_owned(), noun, verb, route, Some(false),
-        ),
-        error => refusal(String::from(error), noun, verb, route, attempted),
+    }).map_err(|error| {
+        let (status, Json(mut receipt)) = match error {
+            Pid2Error::BadRequest(signal) => refusal_with_status(
+                StatusCode::BAD_REQUEST, signal.into_owned(), noun, verb, route, Some(false),
+            ),
+            error => refusal(String::from(error), noun, verb, route, attempted),
+        };
+        if let Some(envelope) = envelope {
+            receipt["envelope"] = envelope;
+        }
+        (status, Json(receipt))
     })
 }
 static IN_FLIGHT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
@@ -73,13 +87,20 @@ pub(crate) async fn status_read(id: String, noun: &str, verb: &str, route: &str)
 pub(crate) async fn command_payload(verb: String, payload: Value, request: Value, noun: &str, stop_verb: &str, route: &str) -> Response {
     let transition=format!("pid2-{verb}");
     let result=work(move || {
-        let target=payload.get("routine_id").or_else(||payload.get("unit")).and_then(Value::as_str).unwrap_or("");
+        let required = |field, signal| payload.get(field).and_then(Value::as_str)
+            .ok_or_else(|| Pid2Error::bad_request(signal));
+        let target = |signal| payload.get("routine_id").or_else(|| payload.get("unit")).and_then(Value::as_str)
+            .ok_or_else(|| Pid2Error::bad_request(signal));
         match verb.as_str() {
-            "disable" => crate::pid2::disable_typed(target),
-            "hold" => crate::pid2::hold_typed(target),
-            "release" => crate::pid2::release_typed(target),
-            "answer" => crate::pid2::solver::owner_answer(payload.get("routine_id").and_then(Value::as_str).unwrap_or(""), payload.get("line").and_then(Value::as_str).unwrap_or(""), payload.get("value").and_then(Value::as_str).unwrap_or("")),
-            "start" | "stop" | "restart" => crate::pid2::request_unit(&verb, target),
+            "disable" => crate::pid2::disable_typed(target("pid2-routine-id-required")?),
+            "hold" => crate::pid2::hold_typed(target("pid2-routine-id-required")?),
+            "release" => crate::pid2::release_typed(target("pid2-routine-id-required")?),
+            "answer" => crate::pid2::solver::owner_answer(
+                required("routine_id", "pid2-routine-id-required")?,
+                required("line", "pid2-line-required")?,
+                required("value", "pid2-value-required")?,
+            ),
+            "start" | "stop" | "restart" => crate::pid2::request_unit(&verb, target("pid2-unit-required")?),
             _ => Err(Pid2Error::hold("pid2-action-unknown")),
         }
     }).await;
@@ -105,12 +126,13 @@ pub(crate) async fn schedule_command_payload(verb: String, payload: Value, reque
     }
     let transition=format!("schedule-{verb}");
     let result=work(move || {
-        let id=payload.get("schedule_id").and_then(Value::as_str).unwrap_or("");
+        let id = || payload.get("schedule_id").and_then(Value::as_str)
+            .ok_or_else(|| Pid2Error::bad_request("pid2-schedule-id-required"));
         match verb.as_str() {
-            "enable"=>crate::pid2::schedule::set_enabled(id,true,false),
-            "disable"=>crate::pid2::schedule::set_enabled(id,false,false),
-            "update"=>crate::pid2::schedule::update(id,&payload),
-            "run"=>crate::pid2::schedule::queue_typed(id,"owner",None),
+            "enable"=>crate::pid2::schedule::set_enabled(id()?,true,false),
+            "disable"=>crate::pid2::schedule::set_enabled(id()?,false,false),
+            "update"=>crate::pid2::schedule::update(id()?,&payload),
+            "run"=>crate::pid2::schedule::queue_typed(id()?,"owner",None),
             _=>Err(Pid2Error::hold("pid2-schedule-action-unknown")),
         }
     }).await;

@@ -482,23 +482,7 @@ fn execute_command_raw(
         } else {
             "caduceus-agathodaimon-refused"
         });
-    let mut stamped = forwarded.clone();
-    let object = stamped
-        .as_object_mut()
-        .ok_or_else(|| CaduceusError::bad_request("protocol-envelope-not-object"))?;
-    if object.contains_key("caduceusReceipt") {
-        return Err(CaduceusError::unavailable("caduceus-envelope-stamp-collision"));
-    }
-    object.insert(
-        "caduceusReceipt".into(),
-        json!({
-            "stepReceipt":payload,
-            "rawChildStdout":stdout,
-            "ok":ok,
-            "bandPath":band,
-            "firstMissingSignal":first_missing,
-        }),
-    );
+    // Crossing bookkeeping belongs to the wrapper, not the request.
     Ok(json!({
         "ok":ok,
         "profile":active_profile(),
@@ -508,7 +492,7 @@ fn execute_command_raw(
         "rawChildStdout":stdout,
         "rawChildStderr":stderr,
         "rawEnvelope":forwarded,
-        "envelope":stamped,
+        "envelope":forwarded,
         "refusal":refusal,
         "firstMissingSignal":first_missing
     }))
@@ -902,7 +886,7 @@ fn over_bound_receipt(path: &str, error: &CaduceusError) -> Option<Value> {
         "observed": Value::Object(observed),
         "could_change_to": null,
         "attempt": {"attempted": true},
-        "final_receipt": {"ok": false, "firstMissingSignal": head}
+        "final_receipt": {"ok": false, "firstMissingSignal": head, "stamps": []}
     }))
 }
 

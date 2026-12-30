@@ -166,14 +166,13 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             Ok(value)
         }
         NativeCommand::StatsLatest => {
-            let refresh = ["/refresh_internet", "/flags/refresh_internet", "/target/refresh_internet",
-                "/payload/refresh_internet", "/payload/flags/refresh_internet", "/payload/target/refresh_internet"]
-                .iter().any(|path| envelope.pointer(path).and_then(serde_json::Value::as_bool) == Some(true));
-            let internet_only = ["/internet_only", "/flags/internet_only", "/target/internet_only",
-                "/payload/internet_only", "/payload/flags/internet_only", "/payload/target/internet_only",
-                // The HTTP route wraps a raw payload in its own payload envelope.
-                "/payload/payload/internet_only", "/payload/payload/flags/internet_only", "/payload/payload/target/internet_only"]
-                .iter().any(|path| envelope.pointer(path).and_then(serde_json::Value::as_bool) == Some(true));
+            // Bare peer requests are carried in payload; flags remain an
+            // operational modifier, not a target or an envelope within payload.
+            let enabled = |path| envelope.pointer(path).and_then(serde_json::Value::as_bool) == Some(true);
+            let refresh = enabled("/refresh_internet") || enabled("/flags/refresh_internet")
+                || enabled("/payload/refresh_internet") || enabled("/payload/flags/refresh_internet");
+            let internet_only = enabled("/internet_only") || enabled("/flags/internet_only")
+                || enabled("/payload/internet_only") || enabled("/payload/flags/internet_only");
             if internet_only {
                 let internet = if refresh {
                     crate::stats::indicators::refresh_internet().await

@@ -149,9 +149,11 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
                 return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-update-module-target-missing", "outcome": "request-invalid"}));
             };
             let apply = matches!(action, NativeCommand::ModuleConverge);
-            if apply && envelope.get("flags").and_then(|f| f.get("apply"))
-                .or_else(|| envelope.get("payload").and_then(|p| p.get("flags")).and_then(|f| f.get("apply")))
-                .and_then(serde_json::Value::as_bool) != Some(true) {
+            // Bare HTTP ingress lifts flags into the carrier; an explicit v1
+            // envelope can still carry the intent seat's payload.flags.
+            let flags = envelope.get("flags").and_then(|flags| flags.get("apply"))
+                .or_else(|| envelope.pointer("/payload/flags/apply"));
+            if apply && flags.and_then(serde_json::Value::as_bool) != Some(true) {
                 return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-update-module-apply-required", "outcome": "request-invalid"}));
             }
             let raw = serde_json::json!({

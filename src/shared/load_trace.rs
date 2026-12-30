@@ -264,8 +264,10 @@ pub(crate) fn stamp_receipt_fields(fields: &mut Map<String, Value>, fallback_ok:
     }
     if !fields.contains_key("final_receipt") {
         let final_receipt =
-            json!({"ok": ok, "firstMissingSignal": fields.get("firstMissingSignal")});
+            json!({"ok": ok, "firstMissingSignal": fields.get("firstMissingSignal"), "stamps": []});
         fields.insert("final_receipt".into(), final_receipt);
+    } else if let Some(final_receipt) = fields.get_mut("final_receipt").and_then(Value::as_object_mut) {
+        final_receipt.entry("stamps").or_insert_with(|| json!([]));
     }
 }
 
@@ -892,7 +894,7 @@ where
     state.serialize_field("attempt", &Value::Null)?;
     state.serialize_field(
         "final_receipt",
-        &json!({"ok": fields.ok, "firstMissingSignal": fields.first_missing_signal}),
+        &json!({"ok": fields.ok, "firstMissingSignal": fields.first_missing_signal, "stamps": []}),
     )?;
     state.serialize_field("firstMissingSignal", fields.first_missing_signal)?;
     state.serialize_field("command", fields.command)?;

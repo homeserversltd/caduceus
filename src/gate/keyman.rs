@@ -185,19 +185,16 @@ fn redact_with_secrets(envelope: &Value, intent: &str) -> (Value, Vec<Secret>) {
 
 fn finish(verb: &str, mut result: Value, envelope: &Value) -> Result<Value, CaduceusError> {
     result["first_missing_signal"] = result["firstMissingSignal"].clone();
-    let (mut stamped, secrets) = redact_with_secrets(envelope, intent(verb));
+    let (safe, secrets) = redact_with_secrets(envelope, intent(verb));
     secret_fields::receipt(&mut result, intent(verb), |field| *field = json!(REDACTED));
 
     let stamp = json!({"verb":verb,"outcome":if result["ok"] == true {"ok"} else {"failed"},"timestamp":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros,true)});
-    let object = stamped.as_object_mut()
-        .ok_or_else(|| CaduceusError::bad_request("protocol-envelope-not-object"))?;
-    let stamps = object.entry("stamps").or_insert_with(|| json!([]));
-    if stamps.is_null() { *stamps = json!([]); }
-    stamps.as_array_mut()
-        .ok_or_else(|| CaduceusError::bad_request("keyman-envelope-stamps-invalid"))?
-        .push(stamp);
+    if !safe.is_object() {
+        return Err(CaduceusError::bad_request("protocol-envelope-not-object"));
+    }
+    super::receipts::append_execution_stamp(&mut result, stamp);
 
-    let mut safe_envelope = scrub(&stamped, &secrets);
+    let mut safe_envelope = scrub(&safe, &secrets);
     secret_fields::scrub(&mut safe_envelope, Some(intent(verb)));
     let mut result = scrub(&result, &secrets);
     secret_fields::scrub(&mut result, Some(intent(verb)));

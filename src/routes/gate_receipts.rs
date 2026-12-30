@@ -272,7 +272,7 @@ fn native_staff_band_receipt(band: &str, signal: &str) -> Value {
         "observed": {"bandPath": band},
         "could_change_to": null,
         "attempt": null,
-        "final_receipt": {"ok": false, "firstMissingSignal": signal},
+        "final_receipt": {"ok": false, "firstMissingSignal": signal, "stamps": []},
         "mutationPerformed": false,
         "firstMissingSignal": signal,
         "bandPath": band,
@@ -291,13 +291,7 @@ fn staff_band_receipt(band: &str, metadata: Value) -> Value {
         Ok(walked) => walked,
         Err(signal) => return native_staff_band_receipt(band, signal.wire_message()),
     };
-    let Some(caduceus) = walked
-        .get("envelope")
-        .and_then(|value| value.get("caduceusReceipt"))
-    else {
-        return native_staff_band_receipt(band, "caduceus-snake-receipt-missing");
-    };
-    let Some(mut receipt) = caduceus.get("stepReceipt").cloned() else {
+    let Some(mut receipt) = walked.get("receiptPayload").cloned() else {
         return native_staff_band_receipt(band, "caduceus-snake-staff-receipt-missing");
     };
     let signal = if !crate::protocol::schema::bound(&receipt, band) {
@@ -350,7 +344,7 @@ fn ingress_no_stop(band: &str, target: Option<&Path>, signal: &str, pre_spawn: b
         "stop": {"noun": noun, "verb": verb}, "observed": {"bandPath": band},
         "could_change_to": target.map(|path| json!({"path": path})),
         "attempt": {"attempted": if pre_spawn { json!(false) } else { Value::Null }, "step": band, "outcome": signal},
-        "final_receipt": {"ok": false, "firstMissingSignal": signal},
+        "final_receipt": {"ok": false, "firstMissingSignal": signal, "stamps": []},
         "firstMissingSignal": signal, "execution": "door-refused",
     });
     if pre_spawn { receipt["mutationPerformed"] = json!(false); }

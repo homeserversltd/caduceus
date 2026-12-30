@@ -77,7 +77,8 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
         }
         #[cfg(all(leaf_ruyi, leaf_storage_backup_pair))]
         NativeCommand::RuyiRoadDriveEject => {
-            let mac = envelope.pointer("/payload/mac").and_then(serde_json::Value::as_str).unwrap_or("");
+            let mac = envelope.pointer("/payload/mac").and_then(serde_json::Value::as_str)
+                .ok_or_else(|| CaduceusError::bad_request("backup-drive-request-invalid"))?;
             Ok(crate::routes::leaf_storage_backup_pair::drive_road_action(mac, "backup-drive-eject").await)
         }
         #[cfg(leaf_network_tailscale_authkey)]

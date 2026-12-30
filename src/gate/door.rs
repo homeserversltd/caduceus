@@ -622,7 +622,7 @@ async fn execute_inline_pure_memory(
         }
     }
 
-    let envelope = match prepare_gate_envelope(namespace, request_id, &payload, incoming_envelope) {
+    let envelope = match prepare_gate_envelope(namespace, request_id, &payload, incoming_envelope.clone()) {
         Ok(envelope) => envelope,
         Err(signal) => {
             return error_response(
@@ -643,6 +643,7 @@ async fn execute_inline_pure_memory(
         }
     };
 
+    project_admitted_envelope(&mut receipt, incoming_envelope.as_ref(), false);
     scrub_door_receipt(declaration, namespace, &mut receipt);
     if let Some(schema) = receipt_schema {
         let valid = if schema == CHORD_RECEIPT_SCHEMA {
@@ -819,7 +820,7 @@ async fn dispatch(
     }
     let serve = effective_serve.as_slice();
 
-    let envelope = prepare_gate_envelope(namespace, request_id, &payload, incoming_envelope)
+    let envelope = prepare_gate_envelope(namespace, request_id, &payload, incoming_envelope.clone())
         .map_err(|signal| DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, signal))?;
 
     let is_chord = is_arpeggio_declaration(declaration, serve, finally);
@@ -889,6 +890,7 @@ async fn dispatch(
         (receipt, crossed_stop, crossing_refused, all_stop_owned, orchestration_failure, false, false)
     };
 
+    project_admitted_envelope(&mut receipt, incoming_envelope.as_ref(), is_chord);
     scrub_door_receipt(declaration, namespace, &mut receipt);
     let crossed_stop = crossed_stop.as_deref();
     if crossed_stop.is_some() && !receipt.is_object() {
@@ -906,21 +908,15 @@ async fn dispatch(
         crate::gate::snake::attach_door_signal(&mut receipt, "caduceus-schema-desync");
         return Err(DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync").with_witness(receipt, None).after_attempt());
     }
-    if !is_chord {
+    if !is_chord && matches!(receipt.get("schema").and_then(Value::as_str),
+        Some("caduceus.staff.receipt.v1" | CHORD_RECEIPT_SCHEMA)) {
         let ok = receipt.get("ok").and_then(Value::as_bool).unwrap_or(false);
-        // Only extend the envelope already returned by the stop; the outbound
-        // envelope and internal crossing wrapper are not safe return sources.
-        if let Some(envelope) = receipt.get_mut("envelope").and_then(Value::as_object_mut) {
-            let stamps = envelope.entry("stamps").or_insert_with(|| json!([]));
-            if let Some(stamps) = stamps.as_array_mut() {
-                stamps.push(json!({
-                    "hop": "caduceus",
-                    "bandPath": crossed_stop.unwrap_or(namespace),
-                    "ok": ok,
-                    "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-                }));
-            }
-        }
+        super::receipts::append_execution_stamp(&mut receipt, json!({
+            "hop": "caduceus",
+            "bandPath": crossed_stop.unwrap_or(namespace),
+            "ok": ok,
+            "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        }));
     }
     let changed = declared_receipt_change(validation_schema, bound_stop, is_arpeggio.then_some(namespace), &receipt);
     // Bind the HTTP answer to its own intent only after checking the crossing's stop.
@@ -961,6 +957,17 @@ async fn dispatch(
     let record_gate_deed = is_arpeggio && (orchestration_failure || (!stop_owned_only && !dry_run_no_effect
         && (uncovered_mutator || receipt.get("ok").and_then(Value::as_bool) != Some(true) || changed == Some(true))));
     Ok(DoorReply { status, body, receipt, changed, record_gate_deed, crossing_refused })
+}
+
+// Never project the execution copy (which may carry load tracing) over the
+// original HTTP command. Foreign stop receipts retain their standing echoes.
+fn project_admitted_envelope(receipt: &mut Value, envelope: Option<&Value>, native_chord: bool) {
+    let Some(envelope) = envelope else { return; };
+    if matches!(receipt.get("schema").and_then(Value::as_str),
+        Some("caduceus.staff.receipt.v1" | CHORD_RECEIPT_SCHEMA))
+        && (native_chord || receipt.get("envelope").is_none()) {
+        receipt["envelope"] = envelope.clone();
+    }
 }
 
 fn scrub_door_receipt(declaration: &Value, namespace: &str, receipt: &mut Value) {
@@ -1078,7 +1085,7 @@ fn refusal_receipt(signal: &str, observed: Value, could_change_to: Value, attemp
         "observed": observed,
         "could_change_to": could_change_to,
         "attempt": attempt,
-        "final_receipt": {"ok": false, "firstMissingSignal": signal},
+        "final_receipt": {"ok": false, "firstMissingSignal": signal, "stamps": []},
         "firstMissingSignal": signal,
     })
 }

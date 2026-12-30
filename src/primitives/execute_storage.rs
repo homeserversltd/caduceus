@@ -126,8 +126,10 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
         #[cfg(leaf_storage_nas_prefire)]
         NativeCommand::NasPrefire => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
-            let device = payload.get("device").and_then(serde_json::Value::as_str).unwrap_or("").to_owned();
-            let role = payload.get("role").and_then(serde_json::Value::as_str).unwrap_or("").to_owned();
+            let device = payload.get("device").and_then(serde_json::Value::as_str)
+                .ok_or_else(|| CaduceusError::bad_request("nas-prefire-device-required"))?.to_owned();
+            let role = payload.get("role").and_then(serde_json::Value::as_str)
+                .ok_or_else(|| CaduceusError::bad_request("nas-prefire-role-required"))?.to_owned();
             let mut value = crate::gate::blocking_task("storage nas prefire", move || crate::routes::storage_support::judge(&device, &role)).await
                 .unwrap_or_else(|_| crate::routes::storage_support::answer("nas-prefire-unavailable"));
             value["outcome"] = serde_json::json!("ok");

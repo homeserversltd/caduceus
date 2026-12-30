@@ -459,8 +459,10 @@ pub(crate) async fn post_value_from_peer(
                 let name = if discovered {
                     seat_name.filter(|name| valid_hostname(name) && !name.eq_ignore_ascii_case("unknown")).unwrap_or(name)
                 } else { name };
-                let pin = request.pointer("/flags/exousia/pin").cloned().unwrap_or(Value::Null);
-                let mut outgoing = DriveRequest(json!({"schema": row_schema(), "target": target, "thing": thing, "flags": {"exousia": {"pin": pin}}}));
+                let mut outgoing = DriveRequest(json!({"schema": row_schema(), "target": target, "thing": thing}));
+                if let Some(pin) = request.pointer("/flags/exousia/pin").filter(|pin| !pin.is_null()) {
+                    outgoing["flags"] = json!({"exousia": {"pin": pin}});
+                }
                 let act_deadline = if let Some(deadline) = box_sync_deadline {
                     // Hand off a duration, not this body's clock. Leave reply transit room.
                     let millis = deadline.saturating_duration_since(Instant::now())

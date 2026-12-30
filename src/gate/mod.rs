@@ -476,7 +476,7 @@ fn rebuild_shares_at_start() -> Value {
             "observed": null,
             "could_change_to": null,
             "attempt": {"attempted": false},
-            "final_receipt": {"ok": false, "firstMissingSignal": signal}
+            "final_receipt": {"ok": false, "firstMissingSignal": signal, "stamps": []}
         })
     };
     let (mut receipt, crossing_ok) = match crate::gate::snake::crossing_path_with_timeout(
@@ -747,7 +747,7 @@ pub fn receive(
     let admittance = admittance::check_declared_admittance(declaration)?;
     let _ = discovery::walk_compiled_route_set(route_set)?;
     let mut receipt =
-        receipts::append_stamp(&envelope, admittance, attendance_witness, true, true, None);
+        receipts::append_stamp(&envelope, admittance, attendance_witness, true, true, None)?;
     if let Some((started, locus)) = benchmark_started {
         receipt["benchmarkStamp"] = serde_json::json!({
             "schema": crate::protocol::BENCHMARK_REPORT_SCHEMA,

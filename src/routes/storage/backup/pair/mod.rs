@@ -295,9 +295,9 @@ fn accepted_drive(db: &Connection, mac: &str) -> Result<bool, Failure> {
 
 // Complete an owner's standing ask only from the box's proven IPv4 address.
 async fn request_or_complete(body: Value, peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>) -> Result<(Value, bool), Failure> {
-    let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();
-    let hostname = body.get("hostname").and_then(Value::as_str).unwrap_or("").to_owned();
-    let supplied = body.get("credential_sha256").and_then(Value::as_str).unwrap_or("").to_owned();
+    let mac = body.get("mac").and_then(Value::as_str).ok_or(INVALID)?.to_owned();
+    let hostname = body.get("hostname").and_then(Value::as_str).ok_or(INVALID)?.to_owned();
+    let supplied = body.get("credential_sha256").and_then(Value::as_str).ok_or(INVALID)?.to_owned();
     let ipv4 = match peer { Some(ConnectInfo(crate::gate::ConnectionInfo::Tcp(address))) => match address.ip() { std::net::IpAddr::V4(ip) => ip.to_string(), _ => return Err(INVALID) }, _ => return Err(INVALID) };
     if !valid_mac(&mac) || !valid_digest(&supplied) || hostname.is_empty() || hostname.len() > 253 { return Err(INVALID); }
     let (part, size) = request_drive(&body)?;
@@ -817,16 +817,18 @@ pub(crate) async fn drive_road_action(mac: &str, thing: &'static str) -> Value {
 }
 
 fn basic(verb: &str, body: &Value, peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>) -> Result<(Value, bool), Failure> {
-    let mac = body.get("mac").and_then(Value::as_str).unwrap_or("");
+    let mac = body.get("mac").and_then(Value::as_str);
     match verb {
         "request" => {
-            let hostname = body.get("hostname").and_then(Value::as_str).unwrap_or("");
-            let supplied = body.get("credential_sha256").and_then(Value::as_str).unwrap_or("");
+            let mac = mac.ok_or(INVALID)?;
+            let hostname = body.get("hostname").and_then(Value::as_str).ok_or(INVALID)?;
+            let supplied = body.get("credential_sha256").and_then(Value::as_str).ok_or(INVALID)?;
             let ipv4 = match peer { Some(ConnectInfo(crate::gate::ConnectionInfo::Tcp(address))) => match address.ip() { std::net::IpAddr::V4(ip) => ip.to_string(), _ => return Err(INVALID) }, _ => return Err(INVALID) };
             request(mac, hostname, supplied, &ipv4)
         }
         "status" => {
-            let credential = body.get("credential").and_then(Value::as_str).unwrap_or("");
+            let mac = mac.ok_or(UNKNOWN)?;
+            let credential = body.get("credential").and_then(Value::as_str).ok_or(UNKNOWN)?;
             let state = matching_state(mac, credential)?.ok_or(UNKNOWN)?;
             Ok((json!({"ok":true,"state":state}), false))
         }

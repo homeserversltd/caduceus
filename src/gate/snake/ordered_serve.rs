@@ -4,34 +4,18 @@ use crate::error::CaduceusError;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
-fn rust_step_stamp(
-    base_envelope: &Value,
-    primitive: &str,
-    payload: &Value,
-) -> Result<Value, CaduceusError> {
-    let mut stamped = base_envelope.clone();
-    let object = stamped
-        .as_object_mut()
-        .ok_or_else(|| CaduceusError::bad_request("protocol-envelope-not-object"))?;
-    if object.contains_key("caduceusReceipt") {
-        return Err(CaduceusError::unavailable("caduceus-envelope-stamp-collision"));
-    }
+fn rust_step_stamp(primitive: &str, payload: &Value) -> Value {
     let ok = payload.get("ok").and_then(Value::as_bool) == Some(true);
     let first_missing = payload
         .get("firstMissingSignal")
         .and_then(Value::as_str)
         .unwrap_or(if ok { "none" } else { "caduceus-rust-primitive-refused" });
-    let stamp = json!({
+    json!({
         "stepReceipt":payload,
         "ok":ok,
         "primitive":primitive,
         "firstMissingSignal":first_missing
-    });
-    object.insert("caduceusReceipt".into(), stamp);
-    stamped
-        .get("caduceusReceipt")
-        .cloned()
-        .ok_or_else(|| CaduceusError::unavailable("caduceus-snake-step-stamp-missing"))
+    })
 }
 
 pub async fn execute_ordered_serve_with_timeout(
@@ -81,15 +65,17 @@ pub(crate) async fn execute_ordered_serve_observed(
             .await
             .map_err(|_| CaduceusError::unavailable("caduceus-blocking-task-join-failed"))??;
             stop_exited = super::stop_exited(&result);
-            let stamp = result
-                .get("envelope")
-                .and_then(|envelope| envelope.get("caduceusReceipt"))
-                .cloned()
-                .ok_or_else(|| CaduceusError::unavailable("caduceus-snake-step-stamp-missing"))?;
             let payload = result
                 .get("receiptPayload")
                 .cloned()
                 .ok_or_else(|| CaduceusError::unavailable("caduceus-snake-step-receipt-missing"))?;
+            let stamp = json!({
+                "stepReceipt": payload,
+                "rawChildStdout": result["rawChildStdout"],
+                "ok": result["ok"],
+                "bandPath": result["bandPath"],
+                "firstMissingSignal": result["firstMissingSignal"],
+            });
             let stop = Some(band.clone());
             (band, stamp, payload, stop)
         } else if let Some(primitive) = step.rust {
@@ -110,7 +96,7 @@ pub(crate) async fn execute_ordered_serve_observed(
                 }
                 None => crate::gate::execute_primitive(&primitive, base_envelope).await?,
             };
-            let stamp = rust_step_stamp(base_envelope, &primitive, &payload)?;
+            let stamp = rust_step_stamp(&primitive, &payload);
             (primitive, stamp, payload, None)
         } else {
             return Err(CaduceusError::unavailable("gate-route-step-must-name-one-band"));

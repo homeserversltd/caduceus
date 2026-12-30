@@ -71,7 +71,7 @@ fn stage_id(step: &Value, ordinal: usize) -> String {
         .map(ToOwned::to_owned).unwrap_or_else(|| format!("step-{ordinal}"))
 }
 
-fn attach_chord_receipt_parts(receipt: &mut Value, declared_stage_ids: &[String]) {
+fn attach_chord_receipt_parts(receipt: &mut Value, declared_stage_ids: &[String], envelope: &Value) {
     if receipt["schema"] != crate::gate::door::CHORD_RECEIPT_SCHEMA {
         return;
     }
@@ -90,11 +90,19 @@ fn attach_chord_receipt_parts(receipt: &mut Value, declared_stage_ids: &[String]
         json!({"stages": declared_stage_ids})
     };
     receipt["attempt"] = json!({"attempted": attempted, "stages": stages});
+    let stamps: Vec<_> = receipt["stages"].as_array().into_iter().flatten()
+        .filter(|stage| stage["outcome"] != "stage-skipped")
+        .map(|stage| json!({"stage_id": stage["stage_id"], "transition": stage["transition"], "outcome": stage["outcome"]}))
+        .collect();
     receipt["final_receipt"] = json!({
         "ok": receipt["ok"],
         "firstMissingSignal": receipt["firstMissingSignal"],
         "failedStage": receipt["failedStage"],
+        "stamps": stamps,
     });
+    let mut safe = envelope.clone();
+    crate::shared::secret_fields::scrub(&mut safe, receipt["routine_id"].as_str());
+    receipt["envelope"] = safe;
 }
 
 fn stage_supports_dry_run(step: &Value) -> bool {
@@ -523,7 +531,8 @@ async fn native_chord_run_steps(
             }).await.map_err(|_| CaduceusError::unavailable("caduceus-blocking-task-join-failed"))
                 .and_then(|result| result)
         } else if let Some(native) = step.native.as_deref() {
-            let id = resolved_arguments.get("routine_id").or_else(||resolved_arguments.get("schedule_id")).and_then(Value::as_str).unwrap_or("").to_owned();
+            let id = resolved_arguments.get("routine_id").or_else(|| resolved_arguments.get("schedule_id"))
+                .and_then(Value::as_str).filter(|id| !id.is_empty()).map(str::to_owned);
             let acquired=resolved_arguments.get("acquired").and_then(Value::as_bool);
             let native = native.to_owned();
             let is_swap=routine_id=="storage/nas/role/swap";
@@ -531,9 +540,9 @@ async fn native_chord_run_steps(
             let deadline=Instant::now()+stage_timeout;
             tokio::task::spawn_blocking(move || {
                 #[cfg(leaf_pid2)]
-                let reply: Result<Value, String> = match native.as_str() {
-                    "pid2/hold" => {
-                        let receipt = (crate::gate::runtime::pid2()?.hold)(&id, is_swap)?;
+                let reply: Result<Value, String> = match (native.as_str(), id.as_deref()) {
+                    ("pid2/hold", Some(id)) => {
+                        let receipt = (crate::gate::runtime::pid2()?.hold)(id, is_swap)?;
                         // HomeServer's swap is safe only when both continuity
                         // routines were actually registered and held. Other
                         // profiles retain the no-op for an absent routine.
@@ -541,19 +550,20 @@ async fn native_chord_run_steps(
                             && crate::protocol::profile_routes::ACTIVE_PROFILE == "homeserver" {
                             return Err(format!("pid2-swap-routine-not-registered: {id}"));
                         }
-                        if let Err(signal) = (crate::gate::runtime::pid2()?.quiesce)(&id,deadline) {
+                        if let Err(signal) = (crate::gate::runtime::pid2()?.quiesce)(id,deadline) {
                             if receipt.get("acquired").and_then(Value::as_bool)==Some(true) {
-                                let rollback = (crate::gate::runtime::pid2()?.release)(&id, is_swap);
+                                let rollback = (crate::gate::runtime::pid2()?.release)(id, is_swap);
                                 if let Err(error)=rollback { return Err(format!("{signal}; pid2-hold-rollback-failed: {error}")); }
                             }
                             Err(signal)
                         } else { Ok(receipt) }
                     },
-                    "pid2/schedule-disable" => (crate::gate::runtime::pid2()?.pause_for_swap)(&id),
-                    "pid2/release" if is_swap && acquired==Some(false) => Ok(json!({"ok":true,"changed":false})),
-                    "pid2/release" if is_swap && acquired==Some(true) => (crate::gate::runtime::pid2()?.release)(&id, true),
-                    "pid2/release" if is_swap => Err("pid2-swap-hold-ownership-missing".into()),
-                    "pid2/release" => (crate::gate::runtime::pid2()?.release)(&id, false),
+                    ("pid2/schedule-disable", Some(id)) => (crate::gate::runtime::pid2()?.pause_for_swap)(id),
+                    ("pid2/release", _) if is_swap && acquired==Some(false) => Ok(json!({"ok":true,"changed":false})),
+                    ("pid2/release", Some(id)) if is_swap && acquired==Some(true) => (crate::gate::runtime::pid2()?.release)(id, true),
+                    ("pid2/release", _) if is_swap && acquired.is_none() => Err("pid2-swap-hold-ownership-missing".into()),
+                    ("pid2/release", Some(id)) if !is_swap => (crate::gate::runtime::pid2()?.release)(id, false),
+                    ("pid2/hold" | "pid2/release" | "pid2/schedule-disable", None) => Err("caduceus-chord-native-id-required".into()),
                     _ => Err("caduceus-chord-native-unknown".into()),
                 };
                 #[cfg(not(leaf_pid2))]
@@ -826,7 +836,7 @@ async fn execute_owned_chord(
                 "ok": false, "stages": [], "changed": false, "failedStage": missing,
                 "firstMissingSignal": "chord-dry-run-undeclared-stage", "firstMissingField": missing
             });
-            attach_chord_receipt_parts(&mut receipt, &declared_stage_ids);
+            attach_chord_receipt_parts(&mut receipt, &declared_stage_ids, base_envelope);
             return Ok(ChordExecution {
                 receipt,
                 preflight_input_refused: false,
@@ -929,6 +939,6 @@ async fn execute_owned_chord(
     });
     if let Some(changed) = state.changed { aggregate["changed"] = json!(changed); }
     if let Some(stage) = state.settled_by { aggregate["settledBy"] = json!(stage); }
-    attach_chord_receipt_parts(&mut aggregate, &declared_stage_ids);
+    attach_chord_receipt_parts(&mut aggregate, &declared_stage_ids, base_envelope);
     Ok(ChordExecution { receipt: aggregate, preflight_input_refused, stop_owned_only, orchestration_failure, uncovered_mutator: state.uncovered_mutator })
 }

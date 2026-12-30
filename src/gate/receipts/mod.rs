@@ -1,5 +1,6 @@
 use crate::protocol::Envelope;
-use serde_json::Value;
+use crate::error::CaduceusError;
+use serde_json::{json, Value};
 
 pub fn append_stamp(
     envelope: &Envelope,
@@ -8,8 +9,9 @@ pub fn append_stamp(
     registers_lit: bool,
     ok: bool,
     first_missing_signal: Option<&str>,
-) -> Value {
-    let mut receipt = envelope.raw().as_object().cloned().unwrap_or_default();
+) -> Result<Value, CaduceusError> {
+    let mut receipt = envelope.raw().as_object().cloned()
+        .ok_or_else(|| CaduceusError::bad_request("protocol-envelope-not-object"))?;
     receipt.insert("admittance".into(), Value::String(admittance.into()));
     receipt.insert(
         "attendance".into(),
@@ -27,5 +29,22 @@ pub fn append_stamp(
     if let Some(signal) = first_missing_signal {
         receipt.insert("firstMissingSignal".into(), Value::String(signal.into()));
     }
-    Value::Object(receipt)
+    Ok(Value::Object(receipt))
+}
+
+/// Add execution evidence to the receipt, never to the admitted command.
+pub(crate) fn append_execution_stamp(receipt: &mut Value, stamp: Value) {
+    let Some(fields) = receipt.as_object_mut() else { return; };
+    let ok = fields.get("ok").cloned().unwrap_or(Value::Null);
+    let signal = fields.get("firstMissingSignal").cloned().unwrap_or(Value::Null);
+    let final_receipt = fields.entry("final_receipt").or_insert(Value::Null);
+    if final_receipt.is_null() {
+        *final_receipt = json!({"ok": ok, "firstMissingSignal": signal});
+    }
+    if let Some(final_fields) = final_receipt.as_object_mut() {
+        let stamps = final_fields.entry("stamps").or_insert_with(|| json!([]));
+        if let Some(stamps) = stamps.as_array_mut() {
+            stamps.push(stamp);
+        }
+    }
 }
