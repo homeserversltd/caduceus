@@ -35,7 +35,7 @@
     {"stage_id": "remove", "snake": "network/kea-dhcp/remove-one-reservation-by-its-identifier", "arguments": {"identifier": {"$ref": "stages.reserve.receipt.result.created"}}, "on_refusal_of": ["name"], "deadline_seconds": 20}
   ],
   "returns": {
-    "routine_id": {"type": "string", "const": "network/identity/device/add", "meaning": "Arpeggio path."},
+    "routine_id": {"type": "string", "const": "network/lan-device-identity/add-one-device-identity-with-its-reservation-and-dns-name-by-its-mac-hostname-and-ip-or-auto-ip", "meaning": "Arpeggio path."},
     "request": {"type": "string", "meaning": "Redacted serialization of the request envelope."},
     "stages": {
       "type": "array",
