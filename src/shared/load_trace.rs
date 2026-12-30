@@ -289,6 +289,7 @@ pub async fn stamp_door_answer(request: Request<Body>, next: Next) -> Response<B
             "/health"
                 | "/api/v1/schema"
                 | "/api/v1/carapace"
+                | "/api/v1/ruyi"
                 | "/api/v1/log/tail"
                 | "/api/v1/hyalos/tail"
         ) || path.starts_with("/api/v1/schema/")
