@@ -14,13 +14,25 @@ fn forgejo_credentials() -> Result<(String, String)> {
     let missing = || observation("F", "forge.credential", "forge-credential-unavailable");
     let mut command = crate::gate::snake::staff_command();
     let mut child = command
-        .args(["storage", "backup", "forgejo", "credential"])
-        .stdin(Stdio::null())
+        .arg("storage/backup/forgejo/credential")
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| missing())?;
     let deadline = Instant::now() + Duration::from_secs(15);
+    let Some(mut stdin) = child.stdin.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(missing());
+    };
+    let written = stdin.write_all(b"{}");
+    drop(stdin);
+    if written.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(missing());
+    }
     let Some(stdout) = child.stdout.take() else {
         let _ = child.kill();
         let _ = child.wait();
