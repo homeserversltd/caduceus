@@ -53,19 +53,6 @@
       "type": "string"
     }
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean",
-    "converged": "boolean",
-    "id": "string",
-    "silenced": "boolean",
-    "silenced_at": [
-      "string",
-      "null"
-    ],
-    "stamps": "array",
-    "first_missing_signal": "string"
-  },
   "required": [
     "schema",
     "ok",

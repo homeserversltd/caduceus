@@ -39,16 +39,6 @@
       "type": "string"
     }
   },
-  "field_types": {
-    "schema": "string",
-    "module_id": "string",
-    "profile_id": "string",
-    "identity": "string",
-    "ok": "boolean",
-    "changed": "boolean",
-    "operation_count": "integer",
-    "first_missing_signal": "string"
-  },
   "required": [
     "schema",
     "module_id",

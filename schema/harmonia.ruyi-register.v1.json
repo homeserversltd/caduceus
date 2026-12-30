@@ -67,17 +67,6 @@
       "type": "integer"
     }
   },
-  "field_types": {
-    "schema": "string",
-    "state": "string",
-    "self": "RuyiRow|null",
-    "roster_count": "integer",
-    "roster": "array<RuyiRow>",
-    "first_missing_signal": "string|null",
-    "held_back_by": "array<string>",
-    "event": "string",
-    "staff_start_wait_ms": "integer"
-  },
   "required": [
     "schema",
     "state",

@@ -96,23 +96,6 @@
       "description": "Secrets-redacted failure text truncated at a UTF-8 boundary to at most 4096 bytes on ok=false rows; null otherwise."
     }
   },
-  "field_types": {
-    "schema": "string",
-    "run_id": "string",
-    "profile_id": "string",
-    "module_id": "string",
-    "module_version": "string|null",
-    "ok": "boolean",
-    "changed": "boolean",
-    "operation_count": "integer",
-    "first_missing_signal": "string",
-    "recorded_at": "string",
-    "receipt_ref": "string|null",
-    "ledger_sequence": "integer|null",
-    "profile_identity": "string|null",
-    "step": "string|null",
-    "error": "string|null"
-  },
   "required": [
     "schema",
     "run_id",

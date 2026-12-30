@@ -42,14 +42,6 @@
       ]
     }
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean",
-    "state": "string",
-    "reason": "string|null",
-    "before_fingerprint": "string|null",
-    "after_fingerprint": "string|null"
-  },
   "required": [
     "schema",
     "ok",

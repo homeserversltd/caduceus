@@ -48,19 +48,6 @@
       "type": "string"
     }
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean",
-    "id": "string",
-    "hostname": "string",
-    "record": "string",
-    "at": "integer",
-    "target": "string",
-    "backup_path": "string",
-    "checkconf": "object",
-    "reload": "object",
-    "first_missing_signal": "string"
-  },
   "required": [
     "schema",
     "ok",

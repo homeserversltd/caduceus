@@ -62,52 +62,6 @@
   "serpents_shelf": {
     "path": "/usr/local/sbin"
   },
-  "transport_protocol": {
-    "http": "existing per-route request/response bodies, unchanged, for every LAN-open caller that isn't Arcadia",
-    "socket": {
-      "schema": "caduceus.transport.v1",
-      "kind": "dual-transport",
-      "transports": {
-        "tcp": {
-          "address": "0.0.0.0:8787",
-          "audience": "LAN-open HTTP callers",
-          "connection_info": "peer SocketAddr",
-          "authorization": {
-            "existing_http_policy": true,
-            "attendance": true
-          }
-        },
-        "staff-uds": {
-          "path": "/run/caduceus/staff.sock",
-          "audience": "local staff",
-          "connection_info": "Linux peer credentials (uid,gid,pid)",
-          "authorization": {
-            "filesystem": {
-              "owner": "root",
-              "owner_group": "owner",
-              "mode": "0660"
-            },
-            "existing_http_policy": true,
-            "attendance": true,
-            "peer_credentials": "SO_PEERCRED uid == 0 admits local root to administrative routes over /run/caduceus/staff.sock without PIN material; non-root Unix peers and TCP callers remain subject to Exousia/attendance"
-          },
-          "lifecycle": {
-            "parent_directory": {
-              "owner": "root",
-              "owner_group": "root",
-              "mode": "0755"
-            },
-            "stale_socket": "type/liveness-safe refusal unless connect probe is refused",
-            "shutdown_cleanup": "remove only the socket identity created by this process"
-          }
-        }
-      },
-      "event_streaming": {
-        "status": "deferred",
-        "inheritance": "workflow-coronatio-subscription-broadcast-arcadia-inheritance-contract"
-      }
-    }
-  },
   "flags": {
     "presence_gated": true,
     "version_compared": false,

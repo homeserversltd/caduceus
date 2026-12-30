@@ -97,20 +97,6 @@
       "description": "One row for each member the body declares, keyed by the member's name; null unless the Wukong stamp's verdict is VALID"
     }
   },
-  "field_types": {
-    "schema": "string",
-    "profile": "string",
-    "members": "array<Member>",
-    "member_flags": "map<member,MemberFlag|string>",
-    "syzygy_signal": "string",
-    "syzygy_sha": "string|null",
-    "set_verdict": "string",
-    "transaction_state": "string",
-    "restored_paths": "array<string>",
-    "rollback_errors": "array<string>",
-    "failed_step": "string",
-    "wukong_staff_member_sources": "map<member,MemberSource>|null"
-  },
   "required": [
     "schema",
     "members",

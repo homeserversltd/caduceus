@@ -33,11 +33,6 @@
       }
     }
   },
-  "field_types": {
-    "schema": "string",
-    "interactables": "array<Item>",
-    "receipts": "array<object>"
-  },
   "required": [
     "schema",
     "interactables",

@@ -164,30 +164,6 @@
       "description": "stamp moves the component to the stamp's term; seal moves it to a fire seal's term; newest means no pin in developer mode or because no VALID stamp named the component, taking its own repo's newest flagged Release for a binary or the tip of its configured ref for a source shelf"
     }
   },
-  "field_types": {
-    "schema": "string",
-    "source_policy": "string",
-    "ok": "boolean",
-    "mutation": "boolean",
-    "network_access": "boolean",
-    "certificate_path": "string",
-    "certificate_schema": "string|null",
-    "component": "string",
-    "owning_module": "string",
-    "step_id": "string",
-    "requested_ref": "string|null",
-    "blessed_ref": "string|null",
-    "ordered_candidate_identities": "array",
-    "credential_selectors": "array",
-    "blocker": "string|null",
-    "resolution": "object|null",
-    "authority": "string",
-    "authority_ref": "string",
-    "resolved_revision": "string|null",
-    "digest": "string|null",
-    "mode": "string",
-    "followed": "string"
-  },
   "required": [
     "schema",
     "ok",

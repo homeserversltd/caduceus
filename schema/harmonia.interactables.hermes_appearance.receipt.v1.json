@@ -47,17 +47,6 @@
       "type": "string"
     }
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean",
-    "id": "string",
-    "kind": "string",
-    "changed": "boolean",
-    "skin_name": "string",
-    "skin_sha256": "string",
-    "homes": "array<HermesAppearanceHomeReceipt>",
-    "first_missing_signal": "string"
-  },
   "required": [
     "schema",
     "ok",
