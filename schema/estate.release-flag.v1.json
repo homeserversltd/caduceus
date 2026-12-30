@@ -51,6 +51,11 @@
       "pattern": "^[0-9a-f]{64}$",
       "description": "64-hex digest whose input the producing component declares in its own release documentation; for caduceus, the compact JSON of the per-profile digest map in publisher PROFILES order; for a single-binary component, that binary."
     },
+    "content_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Optional 64-hex SHA-256 digest of the paired harmonia-content.tar.gz Release asset; absent means no content tarball evidence."
+    },
     "lineage": {
       "type": "object",
       "fields": {
@@ -113,7 +118,8 @@
     "env_sha",
     "sha256",
     "rustc_version",
-    "lineage"
+    "lineage",
+    "content_sha256"
   ],
   "evolution": {
     "law": "additive-only",
