@@ -723,6 +723,20 @@
         {
           "properties": {
             "tool": {
+              "const": "staff"
+            },
+            "permutation": {
+              "const": "propose"
+            }
+          },
+          "required": [
+            "tool",
+            "permutation"
+          ]
+        },
+        {
+          "properties": {
+            "tool": {
               "const": "command"
             },
             "permutation": {
@@ -1595,6 +1609,32 @@
           "if": {
             "properties": {
               "tool": {
+                "const": "staff"
+              },
+              "permutation": {
+                "const": "propose"
+              }
+            },
+            "required": [
+              "tool",
+              "permutation"
+            ]
+          },
+          "then": {
+            "properties": {
+              "args": {
+                "$ref": "#/definitions/ladderArgs_staff_propose"
+              }
+            },
+            "required": [
+              "args"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "tool": {
                 "const": "command"
               },
               "permutation": {
@@ -1903,6 +1943,18 @@
             {
               "type": "string",
               "pattern": "^\\$constants\\.[A-Za-z0-9_.-]+$"
+            }
+          ]
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4095
+            },
+            {
+              "$ref": "#/definitions/constantRef"
             }
           ]
         },
@@ -3609,6 +3661,16 @@
           "pattern": "^[a-z0-9_-]+(/[a-z0-9_-]+)*$",
           "description": "The intent name of the staff stop to ask."
         },
+        "observe_intent": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]+(/[a-z0-9_-]+)*$",
+          "description": "The staff stop used to observe the current state."
+        },
+        "act_intent": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]+(/[a-z0-9_-]+)*$",
+          "description": "The staff stop used to change the state."
+        },
         "observe": {
           "type": "object",
           "description": "The payload used to observe the current state."
@@ -3630,6 +3692,18 @@
               "type": "object",
               "minProperties": 1,
               "description": "Expected values keyed by dotted member paths into caduceus.staff.receipt.v1."
+            },
+            "different_receipt": {
+              "type": "object",
+              "minProperties": 1,
+              "description": "Receipt fields identifying a different state."
+            },
+            "different_signals": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "First-missing signals identifying a different state."
             }
           },
           "oneOf": [
@@ -3670,11 +3744,50 @@
         }
       },
       "required": [
-        "intent",
         "observe",
         "act",
         "converged"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "intent"
+          ]
+        },
+        {
+          "required": [
+            "observe_intent",
+            "act_intent"
+          ]
+        }
       ]
+    },
+    "ladderArgs_staff_propose": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/ladderArgs_staff_ask"
+        }
+      ],
+      "required": [
+        "observe_intent",
+        "act_intent"
+      ],
+      "properties": {
+        "observe_intent": {
+          "pattern": "^[a-z0-9_-]+(/[a-z0-9_-]+)+$"
+        },
+        "act_intent": {
+          "pattern": "^[a-z0-9_-]+(/[a-z0-9_-]+)+$"
+        },
+        "converged": {
+          "required": [
+            "receipt"
+          ]
+        },
+        "timeout_secs": {
+          "minimum": 1
+        }
+      }
     },
     "ladderArgs_command_act": {
       "type": "object",
@@ -3793,19 +3906,6 @@
     }
   },
   "properties": {
-    "beam_convergence": {"type": "boolean", "default": false},
-    "update_set_member": {"type": ["string", "null"]},
-    "source_shelf_member": {"type": ["string", "null"]},
-    "unique_member": {"type": "boolean", "default": false},
-    "gui_face": {"type": ["string", "null"]},
-    "gui_member": {"type": ["string", "null"]},
-    "require_mode": {"type": "boolean", "default": false},
-    "hold_scope": {
-      "anyOf": [
-        {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"},
-        {"type": "null"}
-      ]
-    },
     "authorities": {
       "type": "array",
       "items": {
@@ -3867,6 +3967,14 @@
         "interactable"
       ]
     },
+    "birth_only_seeds": {
+      "description": "Paths relative to files_root that are placed at birth and not consumed by ladder steps.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
     "files_root": {
       "type": "string"
     },
@@ -3883,6 +3991,19 @@
       "type": "string",
       "format": "date-time",
       "description": "ISO 8601. When this manifest was last authored. Joins version as a kernel field per the operator's 2026-08-30 Alkahest ruling. Optional today because no live manifest carries it yet -- required will follow once adoption is real, not before."
+    },
+    "beam_convergence": {"type": "boolean", "default": false},
+    "update_set_member": {"type": ["string", "null"]},
+    "source_shelf_member": {"type": ["string", "null"]},
+    "unique_member": {"type": "boolean", "default": false},
+    "gui_face": {"type": ["string", "null"]},
+    "gui_member": {"type": ["string", "null"]},
+    "require_mode": {"type": "boolean", "default": false},
+    "hold_scope": {
+      "anyOf": [
+        {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"},
+        {"type": "null"}
+      ]
     }
   },
   "required": [
