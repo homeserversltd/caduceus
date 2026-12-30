@@ -942,6 +942,9 @@ pub(super) fn staff_client_input_refused(receipt: &Value) -> bool {
         _ => return false,
     }
     let kind = signal.split_once(':').map_or(signal, |(kind, _)| kind);
+    if kind == "caduceus-one-name-required-field-missing" {
+        return true;
+    }
     // A declared input class must not mask an independently named crossing fault.
     if matches!(kind, "admit-refused" | "caduceus-http-route-not-found" | "chord-ref-unresolved"
         | "chord-stage-refused" | "not-the-gateway" | "single-instance-lock-contended"
