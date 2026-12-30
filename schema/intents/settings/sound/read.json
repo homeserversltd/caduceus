@@ -47,6 +47,13 @@
           ],
           "meaning": "Default sink mute observation."
         },
+        "input_muted": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "meaning": "Default source mute observation."
+        },
         "card_profile": {
           "type": [
             "string",

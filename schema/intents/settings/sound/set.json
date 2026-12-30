@@ -31,6 +31,10 @@
         "type": "boolean",
         "meaning": "Mute or unmute the default sink."
       },
+      "input_muted": {
+        "type": "boolean",
+        "meaning": "Mute or unmute the default source."
+      },
       "card_profile": {
         "type": "string",
         "meaning": "Profile of the default sink card; the stop requires a nonempty string without C0 controls, and pactl checks profile availability.",
@@ -40,7 +44,7 @@
       }
     },
     "required": [],
-    "meaning": "Supply one or more of the six settings; none is individually required. The stop applies the recognized settings in request order. test_tone belongs to test-tone/play."
+    "meaning": "Supply one or more of the seven settings; none is individually required. The stop applies the recognized settings in request order. test_tone belongs to test-tone/play."
   },
   "exousia": true,
   "mutation_allowed": true,
@@ -102,6 +106,7 @@
         "agathodaimon-stop-raised",
         "command-failed:card_profile",
         "command-failed:input_device",
+        "command-failed:input_muted",
         "command-failed:input_volume",
         "command-failed:muted",
         "command-failed:output_device",
@@ -111,6 +116,7 @@
         "invalid JSON",
         "invalid:card_profile",
         "invalid:input_device:type",
+        "invalid:input_muted:boolean-required",
         "invalid:input_volume:percentage-range",
         "invalid:input_volume:percentage-required",
         "invalid:muted:boolean-required",
@@ -121,6 +127,7 @@
         "unknown-field:test_tone",
         "unsupported:card_profile",
         "unsupported:input_device",
+        "unsupported:input_muted",
         "unsupported:input_volume",
         "unsupported:muted",
         "unsupported:output_device",
