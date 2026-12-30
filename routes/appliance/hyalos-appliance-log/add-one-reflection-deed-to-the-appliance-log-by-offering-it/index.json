@@ -15,6 +15,7 @@
   "http_method": "POST",
   "http_path": "/api/v1/appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it",
   "body": "required",
+  "local_only": true,
   "mutation_allowed": true,
   "status_table": {
     "request-invalid": 400,

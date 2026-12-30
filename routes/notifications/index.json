@@ -10,8 +10,8 @@
   "operations": [
     {"http_method":"POST","http_path":"/api/v1/notifications","mutation_allowed":true,"needs":["all"],"commands":[]},
     {"http_method":"POST","http_path":"/api/v1/notifications/forward","mutation_allowed":true,"needs":["all"],"commands":[]},
-    {"http_method":"POST","http_path":"/api/v1/notifications/{id}/hide","admin_mode_required":false,"mutation_allowed":true,"needs":["all"],"commands":[]},
-    {"http_method":"POST","http_path":"/api/v1/notifications/{id}/unhide","admin_mode_required":false,"mutation_allowed":true,"needs":["all"],"commands":[]},
+    {"http_method":"POST","http_path":"/api/v1/notifications/{id}/hide","mutation_allowed":true,"needs":["all"],"commands":[]},
+    {"http_method":"POST","http_path":"/api/v1/notifications/{id}/unhide","mutation_allowed":true,"needs":["all"],"commands":[]},
     {
       "http_method": "GET",
       "http_path": "/api/v1/notifications",

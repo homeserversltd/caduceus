@@ -1,0 +1,22 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "gaming/provider-keys",
+  "payload": {
+    "meaning": "GET reads configured status without a payload. POST saves at least one nonblank value; omitted or blank providers are left unchanged.",
+    "fields": {
+      "thegamesdb_api_key": {"type": "string", "secret": true, "meaning": "TheGamesDB provider value."},
+      "screenscraper_api_key": {"type": "string", "secret": true, "meaning": "Screenscraper provider value."}
+    },
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": null,
+  "returns": {
+    "keys": {"type": "object", "meaning": "On GET, provider entries describe configured status and environment variable names, not values."},
+    "configured": {"type": "object", "meaning": "Presence booleans carried by the backing status receipt."},
+    "changed": {"type": "boolean", "meaning": "On POST, whether the provider file contents changed."},
+    "preserved_existing": {"type": "boolean", "meaning": "On POST, whether unsubmitted provider values were retained."},
+    "mutationPerformed": {"type": "boolean", "meaning": "Whether the backing stop performed a write."},
+    "firstMissingSignal": {"type": "string", "meaning": "Named admission or provider failure, including caduceus-games-provider-keys-empty for a save without a nonblank value."}
+  }
+}

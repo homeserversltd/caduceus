@@ -339,16 +339,9 @@ async fn handle_request(
         raw_body,
     };
 
-    let serve = declaration.get(ARPEGGIO_SERVE).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-    let finally = declaration.get(ARPEGGIO_FINALLY).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-    let plain_rust = !is_arpeggio_declaration(&declaration, serve, finally)
-        && serve[0].get("rust").and_then(Value::as_str).is_some()
-        && serve[0].get("snake").is_none() && serve[0].get("deadline_from_route").and_then(Value::as_bool) != Some(true);
-    if plain_rust || declaration.get("intent_seat").is_some() {
-        for field in compiled.required_payload.as_ref().into_iter().flatten() {
-            if payload.get(field).is_none_or(Value::is_null) {
-                return missing_field_response(namespace, method, &command, field);
-            }
+    for field in compiled.required_payload.as_ref().into_iter().flatten() {
+        if payload.get(field).is_none_or(Value::is_null) {
+            return missing_field_response(namespace, method, &command, field);
         }
     }
 

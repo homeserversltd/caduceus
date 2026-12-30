@@ -1,0 +1,19 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "gaming/sync",
+  "payload": {"meaning": "POST takes no input fields; the handler submits an empty payload to the library sync stop.", "fields": {}, "required": []},
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "games": {"type": "array", "items": {"type": "string"}, "meaning": "Discovered game display names."},
+    "game_count": {"type": "integer", "meaning": "Number of games admitted to artwork processing."},
+    "blocked_payloads": {"type": "array", "meaning": "Games omitted because required user-provided BIOS files were missing."},
+    "bios_requirements": {"type": "object", "meaning": "Per-system BIOS prerequisites."},
+    "artwork": {"type": "array", "meaning": "Per-game artwork and cache metadata."},
+    "payload_boundary": {"type": "string", "meaning": "Runtime-content boundary reported by the backing stop."},
+    "provider_env_path": {"type": "string", "meaning": "Path to optional provider configuration; no provider value is returned."},
+    "mutationPerformed": {"type": "boolean", "meaning": "When present on refusal, whether a mutation was performed."},
+    "exceptionType": {"type": "string", "meaning": "On a sync failure, the backing stop's exception class."},
+    "firstMissingSignal": {"type": "string", "meaning": "Named admission or sync failure."}
+  }
+}

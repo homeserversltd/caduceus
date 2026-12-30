@@ -2,6 +2,7 @@
   "namespace": "woodpecker/ensure-cartridge",
   "admittance": "open",
   "http_method": "POST",
+  "household_peer_required": true,
   "administrative": false,
   "mutation_allowed": true,
   "needs": ["woodpecker-server"],

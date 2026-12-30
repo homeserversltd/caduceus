@@ -53,22 +53,21 @@ pub(crate) async fn update_service_toggle_route(
     _headers: HeaderMap,
     body: Result<Json<Value>, JsonRejection>,
 ) -> (StatusCode, Json<Value>) {
-    let state = body.ok().and_then(|Json(body)| {
+    let body = body.ok().map(|Json(body)| body);
+    let state = update::service_toggle_state(body.as_ref().and_then(|body| {
         body.get("state").or_else(|| body.pointer("/payload/state"))
-            .and_then(Value::as_str).filter(|state| matches!(*state, "on" | "off"))
-            .map(str::to_owned)
-    });
+    })).map(str::to_owned);
     let (status, mut value) = match state {
-        None => (
+        Err(signal) => (
             StatusCode::BAD_REQUEST,
             update::service_native(
                 "toggle",
-                "caduceus-one-name-required-field-missing",
+                signal,
                 false,
                 "input",
             ),
         ),
-        Some(state) => match policy::allows_command("update service toggle") {
+        Ok(state) => match policy::allows_command("update service toggle") {
             Ok(true) => {
                 let request = state.clone();
                 let value = match tokio::task::spawn_blocking(move || {

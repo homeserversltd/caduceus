@@ -1,1 +1,1 @@
-{"namespace":"gaming/sync","admittance":"open","receipt":"caduceus.staff.receipt.v1","serve":[{"snake":"games/sync"}],"commands":["gaming sync"],"needs":["console-management"]}
+{"namespace":"gaming/sync","admittance":"open","receipt":"caduceus.staff.receipt.v1","serve":[{"snake":"games/sync"}],"commands":["gaming sync"],"needs":["console-management"],"http_method":"POST","administrative":true,"mutation_allowed":true}

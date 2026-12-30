@@ -254,9 +254,25 @@ pub fn service_status_json() -> Result<Value, String> {
     Ok(response)
 }
 
+pub(crate) fn service_toggle_state(state: Option<&Value>) -> Result<&str, &'static str> {
+    match state {
+        None | Some(Value::Null) => service_toggle_argument(""),
+        Some(Value::String(state)) => service_toggle_argument(state),
+        Some(_) => Err("update-service-action-invalid"),
+    }
+}
+
+fn service_toggle_argument(state: &str) -> Result<&str, &'static str> {
+    match state {
+        "on" | "off" => Ok(state),
+        state if state.trim().is_empty() => Err("caduceus-one-name-required-field-missing"),
+        _ => Err("update-service-action-invalid"),
+    }
+}
+
 pub fn service_toggle_json(state: &str, rest: &[String]) -> Result<Value, String> {
-    if !matches!(state, "on" | "off") {
-        return Ok(service_native("toggle", "caduceus-public-action-not-allowed", false, "policy"));
+    if let Err(signal) = service_toggle_argument(state) {
+        return Ok(service_native("toggle", signal, false, "input"));
     }
     if let Err(signal) = update_timer_name() {
         return Ok(service_native(state, &signal, false, "timer"));

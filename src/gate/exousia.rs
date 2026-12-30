@@ -177,42 +177,47 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
     };
     request.extensions_mut().insert(VerifiedActor(actor));
 
-    let ensure_cartridge = method == "POST" && path == "/api/v1/woodpecker/ensure-cartridge";
+    let household_peer_required = declaration.as_ref().is_some_and(|route| route["household_peer_required"] == true);
     let local_only = declaration.as_ref().is_some_and(|route| route["local_only"] == true);
-    if local_only && !loopback_or_unix(peer_info) {
+    let hyalos_write = matches!(path.as_str(),
+        "/api/v1/appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it"
+        | "/api/v1/appliance/hyalos-appliance-log/add-one-schema-stamped-channel-event-to-the-appliance-log-by-appending-it");
+    if hyalos_write {
+        if !is_local_connection(&request) {
+            return api_error_signal("hyalos write", "caduceus-hyalos-write-local-only").into_response();
+        }
+    } else if local_only && !loopback_or_unix(peer_info) {
         return api_error_signal("route transport gate", "caduceus-local-only").into_response();
     }
-    if ensure_cartridge && !loopback_or_unix(peer_info) && !rfc1918_peer(peer_info) {
+    if household_peer_required && !loopback_or_unix(peer_info) && !rfc1918_peer(peer_info) {
         return api_error_signal("route transport gate", "caduceus-household-peer-required").into_response();
     }
     // This single native door always verifies Exousia itself, like pair/accept.
     // The ordinary Admin Mode gate can waive verification and redacts the PIN
     // before dispatch. Keep the PIN on this native-only route, never on a snake step.
-    const LINK_FOLDER: &str = "storage/backup-box-pairing/link-one-lan-box-for-folder-backup";
-    if administrative && method == "POST" && path.strip_prefix("/api/v1/") == Some(LINK_FOLDER)
+    if administrative && method == "POST"
         && declaration.as_ref().is_some_and(|route| {
-            route["namespace"] == LINK_FOLDER
-                && route["serve"] == serde_json::json!([{"rust": LINK_FOLDER}])
+            route["native_exousia_passthrough"] == true
+                && route["namespace"].as_str().is_some_and(|namespace| {
+                    path.strip_prefix("/api/v1/") == Some(namespace)
+                        && crate::gate::door::is_registered_namespace(namespace)
+                        && route["serve"] == serde_json::json!([{"rust": namespace}])
+                })
+                && ["rescue", "finally"].into_iter().all(|key| {
+                    route.get(key).is_none_or(|steps| steps.as_array().is_some_and(Vec::is_empty))
+                })
+                && route.get("ouroboros").is_none()
         })
     {
         return next.run(request).await;
     }
-    if matches!(path.as_str(),
-        "/api/v1/appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it"
-        | "/api/v1/appliance/hyalos-appliance-log/add-one-schema-stamped-channel-event-to-the-appliance-log-by-appending-it")
-        && !is_local_connection(&request)
-    {
-        return api_error_signal("hyalos write", "caduceus-hyalos-write-local-only").into_response();
-    }
     let hyalos_read = administrative && declaration.as_ref().is_some_and(|declaration| {
         matches!(
             declaration["namespace"].as_str(),
-            Some("log/read" | "log/tail"
-                | "appliance/hyalos-appliance-log/read-the-appliance-log-level"
+            Some("appliance/hyalos-appliance-log/read-the-appliance-log-level"
                 | "appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit"
                 | "appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok")
-        ) || (declaration["namespace"].as_str() == Some("log/level")
-            && matches!(method.as_str(), "GET" | "HEAD"))
+        )
     });
     if !administrative || hyalos_read {
         // The staff socket keeps its original read path. Off it the log
@@ -262,7 +267,7 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
                 ).into_response(),
             };
             request = Request::from_parts(parts, body);
-        } else if !administrative && method == "POST" && (json_body || local_only || ensure_cartridge)
+        } else if !administrative && method == "POST" && (json_body || local_only || household_peer_required)
             && path != "/api/v1/ruyi/road"
             && !declaration.as_ref().is_some_and(|route| route["body"] == "raw")
         {

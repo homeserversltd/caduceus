@@ -8,6 +8,7 @@
   "http_path": "/api/v1/storage/backup-box-pairing/link-one-lan-box-for-folder-backup",
   "body": "required",
   "administrative": true,
+  "native_exousia_passthrough": true,
   "mutation_allowed": true,
   "status_table": {
     "ok": 200,
