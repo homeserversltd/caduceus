@@ -724,8 +724,10 @@ pub(crate) fn accepts_form(id: &str, form: &str, value: &Value) -> bool {
 }
 
 pub(crate) fn try_list_json() -> Result<Value, CaduceusError> {
-    let seats = seats()?;
-    Ok(json!({"ok": true, "schemas": seats.keys().collect::<Vec<_>>()}))
+    let registry = registry()?;
+    let intents: Vec<_> = super::selected::SELECTED_INTENT_SEATS.iter().copied()
+        .filter(|id| registry.intents.contains_key(intent_key(id))).collect();
+    Ok(json!({"ok": true, "schemas": registry.seats.keys().collect::<Vec<_>>(), "intents": intents}))
 }
 
 pub(crate) fn list_json() -> Value {
@@ -733,13 +735,26 @@ pub(crate) fn list_json() -> Value {
 }
 
 pub(crate) fn read_json(id: &str) -> Value {
-    let seats = match seats() {
-        Ok(seats) => seats,
+    let registry = match registry() {
+        Ok(registry) => registry,
         Err(error) => return registry_refusal(&error),
     };
-    match seats.get(id) {
-        Some(seat) => json!({"ok": true, "id": id, "seat": seat.declaration}),
-        None => json!({"ok": false, "firstMissingSignal": "caduceus-schema-absent", "outcome": "not-found"}),
+    if let Some(seat) = registry.seats.get(id) {
+        return json!({"ok": true, "id": id, "seat": seat.declaration});
+    }
+    if let Some(seat) = registry.intents.get(intent_key(id)) {
+        return json!({"ok": true, "id": id, "seat": seat.declaration});
+    }
+    json!({"ok": false, "firstMissingSignal": "caduceus-schema-absent", "outcome": "not-found"})
+}
+
+/// Parse a canonical dry-run request with one compatibility spelling. A bad
+/// value or disagreement must never turn a requested preview into a live act.
+pub(crate) fn compatible_dry_run(payload: &Value, legacy: &str) -> Result<bool, &'static str> {
+    let read = |key: &str| payload.get(key).map(|value| value.as_bool().ok_or("caduceus-dry-run-invalid")).transpose();
+    match (read("dry-run")?, read(legacy)?) {
+        (Some(canonical), Some(old)) if canonical != old => Err("caduceus-dry-run-conflict"),
+        (canonical, old) => Ok(canonical.or(old).unwrap_or(false)),
     }
 }
 

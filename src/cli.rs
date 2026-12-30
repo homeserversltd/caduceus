@@ -220,18 +220,10 @@ fn pid2_cli(args: &[String]) -> i32 {
 
 // Keep the offline hands and standing caller aliases off the generic client.
 fn preserves_field_cli(args: &[String]) -> bool {
-    let words: Vec<_> = args.iter().map(String::as_str).collect();
-    matches!(words.as_slice(),
-        ["serve" | "help" | "carapace" | "health" | "hyalos" | "schedule" | "time"
-            | "pid2-owner-sense" | "pid2-hermes-sense" | "pid2-observe-drm", ..]
-        | ["identity" | "profile", "show", ..]
-        | ["staff", "status" | "actuators", ..]
-        | ["logs", "read", ..]
-        | ["config", "path" | "show" | "get", ..]
-        | ["disk", "census", ..]
-        | ["cert", "status" | "ensure-root" | "refresh-root" | "issue-leaf"
-            | "trust-fetch" | "trust-install", ..]
-        | ["update", "now" | "status", ..])
+    crate::protocol::selected::FIELD_CLI_PREFIXES.iter().any(|prefix| {
+        let mut args = args.iter();
+        prefix.split(' ').all(|word| args.next().is_some_and(|arg| arg == word))
+    })
 }
 
 fn seated_requires_serve(namespace: &str, declaration: &serde_json::Value, exousia: Option<bool>) -> bool {
@@ -256,58 +248,34 @@ fn seated_refusal_with_help(args: &[String], prefix: usize, signal: &str, reason
     2
 }
 
-fn has_secret_stdin(value: &serde_json::Value) -> bool {
-    match value {
-        serde_json::Value::Object(object) => {
-            object.get("stdin").is_some_and(|stdin| stdin == "secret")
-                || object.values().any(has_secret_stdin)
-        }
-        serde_json::Value::Array(items) => items.iter().any(has_secret_stdin),
-        _ => false,
-    }
-}
-
 fn dispatch_seated_door(args: &[String]) -> Option<i32> {
-    if preserves_field_cli(args) || args == ["storage", "nas", "role", "swap"] {
-        return None;
-    }
+    use crate::protocol::selected::{selected_declaration, SELECTED_CALLABLE_CLI_DOORS};
 
     // Discard invalid route segments without discarding a slash in a value
     // (for example an IANA timezone in a positional argument).
     let segments = args.iter().take_while(|word| !word.is_empty() && !word.contains('/')).count();
     let (prefix, namespace, source) = (1..=segments).rev().find_map(|prefix| {
         let namespace = args[..prefix].join("/");
-        let source = crate::protocol::selected::selected_declaration(&namespace)?;
+        let source = selected_declaration(&namespace)?;
         Some((prefix, namespace, source))
     })?;
+    if !SELECTED_CALLABLE_CLI_DOORS.iter().any(|(name, _)| *name == namespace) {
+        return None;
+    }
     let Ok(declaration) = serde_json::from_str::<serde_json::Value>(source) else {
         return Some(seated_refusal(args, prefix, "caduceus-cli-declaration-invalid", "declaration"));
     };
-    if has_secret_stdin(&declaration) {
-        return Some(seated_refusal(args, prefix, "caduceus-cli-seated-door-required", "secret-stdin"));
-    }
     let seat = intent_seat(&namespace, &declaration);
     let exousia = crate::protocol::schema::intent_exousia(seat);
     let requires_serve = seated_requires_serve(seat, &declaration, exousia);
-    let unavailable = || requires_serve.then(|| {
-        seated_refusal(args, prefix, "caduceus-cli-seated-door-required", "seated-door-unavailable")
-    });
-    if !crate::protocol::selected::SELECTED_UNIVERSAL_DOORS.contains(&namespace.as_str())
-        && declaration.get("http_method").and_then(serde_json::Value::as_str).is_none()
-    {
-        return unavailable();
-    }
-    let expected = format!("/api/v1/{namespace}");
-    let path = declaration.get("http_path").and_then(serde_json::Value::as_str).unwrap_or(&expected);
-    if path != expected {
-        return unavailable();
-    }
+    let unavailable = || Some(seated_refusal(args, prefix, "caduceus-cli-seated-door-required", "seated-door-unavailable"));
+    let path = format!("/api/v1/{namespace}");
     let Some(exousia) = exousia else { return unavailable() };
     let Some(command) = declaration["commands"].as_array()
         .and_then(|commands| commands.first()).and_then(serde_json::Value::as_str)
     else { return unavailable() };
     if let Some(fields) = declaration["raw_query_fields"].as_object() {
-        let path = match query_path(args, prefix, path, &declaration, fields) {
+        let path = match query_path(args, prefix, &path, &declaration, fields) {
             Ok(path) => path,
             Err(code) => return Some(code),
         };
@@ -339,7 +307,7 @@ fn dispatch_seated_door(args: &[String]) -> Option<i32> {
         return Some(code);
     }
     let exousia = exousia || declaration["administrative"] == true;
-    Some(cli_staff::one_name(&namespace, path, &declaration, exousia, binding))
+    Some(cli_staff::one_name(&namespace, &path, &declaration, exousia, binding))
 }
 
 fn intent_seat<'a>(namespace: &'a str, declaration: &'a serde_json::Value) -> &'a str {
@@ -417,6 +385,9 @@ fn admit_declared_cli(args: &[String]) -> Option<i32> {
         }
     };
     let prefix_len = namespace.split('/').count();
+    if crate::protocol::selected::SELECTED_SECRET_STDIN_DOORS.contains(&namespace) {
+        return Some(seated_refusal(args, prefix_len, "caduceus-cli-seated-door-required", "secret-stdin"));
+    }
     let swap = namespace == "storage/nas/role/swap" && args.len() == 4;
     if !swap && !preserved && seated_requires_serve(
         namespace, &declaration, crate::protocol::schema::intent_exousia(namespace),
@@ -1052,10 +1023,6 @@ const NATIVE_CLI_SPECS: &[NativeCliSpec] = &[
         "Ensure the household root certificate exists.", "[--dry-run] [--renewal-authority NAME]", "--dry-run"),
     native!("cert issue-leaf", Walk(0, 1, 0), ["--dry-run"], ["--sans", "--ips"],
         "Issue a leaf certificate for an identity.", "[NAME] [--sans NAMES] [--ips ADDRESSES] [--dry-run]", "home.arpa --dry-run"),
-    native!("cert bundle-export", Walk(0, 1, 0), ["--dry-run"], [],
-        "Export a certificate bundle.", "[NAME] [--dry-run]", "--dry-run"),
-    native!("cert bundle create", Walk(0, 1, 0), ["--dry-run"], [],
-        "Create a certificate bundle.", "[NAME] [--dry-run]", "--dry-run"),
     native!("cert constituent-lock", Walk(2, 2, 2), ["--dry-run"], [],
         "Bind a portal name to a LAN constituent.", "PORTAL LAN-IP [--dry-run]", "demo.home.arpa 192.0.2.10 --dry-run"),
     native!("cert apply-nginx", Walk(4, 4, 4), ["--dry-run"], [],
@@ -1390,7 +1357,7 @@ fn dispatch_config_write(args: &[String]) -> Option<i32> {
         || declaration["http_method"] != "POST"
         || declaration["http_path"].as_str().is_some_and(|declared| declared != path)
         || crate::protocol::schema::intent_exousia(namespace) != Some(true)
-        || has_secret_stdin(&declaration)
+        || crate::protocol::selected::SELECTED_SECRET_STDIN_DOORS.contains(&namespace)
     {
         return Some(seated_refusal(args, 2, "caduceus-cli-seated-door-required", "seated-door-unavailable"));
     }

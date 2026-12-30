@@ -114,15 +114,14 @@ async fn mutate(
     id: String,
     headers: HeaderMap,
     body: Value,
-    dismiss: bool,
+    dry_run: bool,
 ) -> (StatusCode, Value) {
     let gateway = match gateway_on_worker().await {
         Ok(gateway) => gateway,
         Err(error) => return refusal(error),
     };
-    let _cache_invalidation = SatelliteMutation::begin(gateway);
     let started = Instant::now();
-    let verb = if dismiss { "dismiss" } else { "accept" };
+    let verb = "accept";
     let deed_id = id.clone();
     let result: Result<(StatusCode, Value), Failure> = async {
         if !gateway {
@@ -145,13 +144,6 @@ async fn mutate(
         if candidate["state"] != "pending" { return Err((StatusCode::CONFLICT, "notification-not-pending")); }
         if candidate["kind"] != "house-link-up" { return Err((StatusCode::BAD_REQUEST, "notification-verb-unknown")); }
         let roster = roster().await?;
-        if dismiss {
-            let stored_id = id.clone();
-            tokio::task::spawn_blocking(move || ledger::change(&stored_id, "dismissed"))
-                .await.map_err(|_| unavailable("notification-state-unavailable"))??;
-            return Ok((StatusCode::OK, json!({"schema": SCHEMA, "ok": true, "id": id, "state": "dismissed"})));
-        }
-        let dry_run = body["dry_run"] == true;
         let child_pin = match body.as_object_mut().and_then(|object| object.remove("child_pin")) {
             _ if dry_run => None,
             None | Some(Value::Null) => None,
@@ -261,6 +253,10 @@ async fn mutate(
             "enrollment":"gateway-proxy","staff":receipt,"portal":names[0],"names":names})))
     }
     .await;
+    // A preview is not a deed, even when validation refuses it.
+    if dry_run {
+        return result.unwrap_or_else(refusal);
+    }
     match result {
         Ok((status, value)) => {
             record(&deed_id, verb, &value, started);
@@ -283,12 +279,17 @@ pub(crate) async fn accept_named(id: String, headers: HeaderMap, body: Value) ->
         Ok(gateway) => gateway,
         Err(error) => return refusal(error),
     };
-    let _cache_invalidation = SatelliteMutation::begin(gateway);
+    // Acceptance is never forwarded; a satellite refusal must leave its cache alone.
     if !gateway { return refusal((StatusCode::FORBIDDEN, if id.starts_with("link-up:") { "link-up-accept-on-homeserver" } else { "notification-act-on-homeserver" })); }
     if let Err(error) = admin(&headers) { return refusal(error); }
+    let dry_run = match crate::protocol::schema::compatible_dry_run(&body, "dry_run") {
+        Ok(dry_run) => dry_run,
+        Err(signal) => return refusal((StatusCode::BAD_REQUEST, signal)),
+    };
     let key = id.clone();
     match tokio::task::spawn_blocking(move || ledger::get(&key)).await {
-        Ok(Ok(row)) if row["kind"] == "house-link-up" => mutate(id, headers, body, false).await,
+        Ok(Ok(row)) if row["kind"] == "house-link-up" => mutate(id, headers, body, dry_run).await,
+        Ok(Ok(_)) if dry_run => refusal((StatusCode::BAD_REQUEST, "notification-verb-unknown")),
         Ok(Ok(_)) => action(id, "accept".to_owned(), headers).await,
         Ok(Err(error)) => refusal(error),
         Err(_) => refusal(unavailable("notification-state-unavailable")),

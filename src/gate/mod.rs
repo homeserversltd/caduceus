@@ -284,7 +284,17 @@ async fn health_route() -> Json<LivenessBody> {
     })
 }
 pub(crate) fn doors_readback() -> serde_json::Value {
-    serde_json::json!({"schema":"caduceus.doors.readback.v1","ok":true,"profile":crate::protocol::profile_routes::ACTIVE_PROFILE,"routes":crate::protocol::selected::SELECTED_DISCOVERY})
+    use crate::protocol::selected::{SELECTED_DISCOVERY, SELECTED_DOOR_DESCRIPTORS};
+    static DOORS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let doors = DOORS.get_or_init(|| serde_json::from_str(SELECTED_DOOR_DESCRIPTORS)
+        .expect("build-generated door descriptors are valid JSON"));
+    serde_json::json!({
+        "schema": "caduceus.doors.readback.v1",
+        "ok": true,
+        "profile": crate::protocol::profile_routes::ACTIVE_PROFILE,
+        "routes": SELECTED_DISCOVERY,
+        "doors": doors,
+    })
 }
 
 async fn doors_route() -> Result<Response, (StatusCode, Json<ApiErrorBody>)> {

@@ -1,7 +1,7 @@
 {
   "schema": "caduceus.doors.readback.v1",
   "schema_version": "1.0.0",
-  "role": "Flat public Caduceus doors discovery readback",
+  "role": "Public Caduceus doors discovery readback",
   "authority": {
     "owner": "caduceus",
     "path": "schema/caduceus.doors.readback.v1.json"
@@ -9,13 +9,16 @@
   "evolution": {
     "law": "additive-only",
     "unknown_fields_preserved": true,
-    "missing_field_semantics": "Only the declared flat required fields are part of this readback."
+    "missing_field_semantics": "Only the declared flat required fields are guaranteed; an absent doors field does not imply that no doors are served."
   },
   "required": [
     "schema",
     "ok",
     "profile",
     "routes"
+  ],
+  "optional": [
+    "doors"
   ],
   "fields": {
     "schema": {
@@ -32,6 +35,78 @@
       "type": "array",
       "items": {
         "type": "string"
+      }
+    },
+    "doors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "namespace",
+          "methods",
+          "registration",
+          "administrative",
+          "exousia",
+          "body",
+          "intent_seat",
+          "cli"
+        ],
+        "fields": {
+          "path": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "meaning": "Declared methods for this path; empty when a handwritten route does not declare them."
+          },
+          "registration": {
+            "type": "string",
+            "enum": [
+              "universal",
+              "handwritten"
+            ]
+          },
+          "administrative": {
+            "type": "boolean",
+            "meaning": "At least one operation at this path declares administrative admission."
+          },
+          "exousia": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "meaning": "Intent-seat declaration, or null when unspecified."
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "meaning": "Common body mode, or null when undeclared or mixed."
+          },
+          "intent_seat": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cli": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       }
     }
   },

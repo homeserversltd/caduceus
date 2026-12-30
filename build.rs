@@ -2215,6 +2215,32 @@ fn emit_profile_rosters(generated: &mut String, feature_ids: &BTreeSet<String>, 
     }
 }
 
+// These field commands keep their local dispatch. Both the compiled seated
+// roster and the CLI read this same list.
+const FIELD_CLI_PREFIXES: &[&str] = &[
+    "serve", "help", "carapace", "health", "hyalos", "schedule", "time",
+    "pid2-owner-sense", "pid2-hermes-sense", "pid2-observe-drm", "identity show", "profile show",
+    "staff status", "staff actuators", "logs read", "config path", "config show", "config get",
+    "disk census", "cert status", "cert ensure-root", "cert refresh-root", "cert issue-leaf",
+    "cert trust-fetch", "cert trust-install", "update now", "update status",
+];
+
+fn http_only_cli(namespace: &str) -> bool {
+    matches!(namespace.split('/').next(), Some("access" | "beam" | "ruyi" | "docs" | "thyrsus"))
+        || namespace.starts_with("woodpecker/agent")
+}
+
+fn has_secret_stdin(value: &Json) -> bool {
+    match value {
+        Json::Object(object) => {
+            object.get("stdin").is_some_and(|stdin| stdin == "secret")
+                || object.values().any(has_secret_stdin)
+        }
+        Json::Array(items) => items.iter().any(has_secret_stdin),
+        _ => false,
+    }
+}
+
 fn emit_selected_leaves(
     out_dir: &Path,
     leaf_entries: &[Json],
@@ -2237,16 +2263,53 @@ fn emit_selected_leaves(
     }
     let mut discovery = BTreeSet::new();
     let mut selected_paths = Vec::new();
+    let mut selected_intents = BTreeSet::new();
+    let mut door_descriptors = Vec::new();
+    let mut callable_cli_doors = Vec::new();
+    let mut secret_stdin_doors = Vec::new();
     for name in selected {
         let registration = http_registration(name);
-        if registration == HttpRegistration::Disabled {
-            continue;
-        }
         let entry = leaf_entries.iter()
             .find(|entry| entry["namespace"].as_str() == Some(name.as_str()))
             .expect("resolved leaf has a declaration");
-        let path = entry["http_path"].as_str().filter(|path| !path.is_empty()).map(str::to_owned)
-            .unwrap_or_else(|| format!("/api/v1/{name}"));
+        let seat = entry["intent_seat"].as_str().unwrap_or(name);
+        let id = format!("intents/{seat}");
+        let seat_path = PathBuf::from(format!("schema/{id}.json"));
+        let intent = seat_path.is_file().then(|| {
+            let bytes = fs::read_to_string(&seat_path)
+                .unwrap_or_else(|error| panic!("intent-seat-unreadable:{}:{error}", seat_path.display()));
+            serde_json::from_str::<Json>(&bytes)
+                .unwrap_or_else(|error| panic!("intent-seat-invalid:{}:{error}", seat_path.display()))
+        }).filter(|intent| intent["schema"] == "caduceus.staff.v1" && intent["intent"] == seat);
+        if intent.is_some() {
+            selected_intents.insert(id.clone());
+        }
+        let secret_stdin = has_secret_stdin(entry);
+        if secret_stdin {
+            secret_stdin_doors.push(rust_string(name));
+        }
+        if registration == HttpRegistration::Disabled {
+            continue;
+        }
+        let canonical = format!("/api/v1/{name}");
+        let path = entry["http_path"].as_str().filter(|path| !path.is_empty()).unwrap_or(&canonical);
+        let method = entry["http_method"].as_str().filter(|method| !method.is_empty());
+        let cli_tokens: Vec<_> = name.split('/').collect();
+        let cli_words = cli_tokens.join(" ");
+        let callable = method.is_some()
+            && intent.as_ref().and_then(|seat| seat["exousia"].as_bool()).is_some()
+            && entry["http_path"].as_str().unwrap_or(&canonical) == canonical
+            && entry["commands"][0].as_str().is_some_and(|command| !command.trim().is_empty())
+            && !secret_stdin && !http_only_cli(name)
+            && name != "storage/nas/role/swap"
+            && !FIELD_CLI_PREFIXES.iter().any(|prefix| {
+                cli_words == *prefix || cli_words.strip_prefix(prefix).is_some_and(|rest| rest.starts_with(' '))
+            });
+        if callable {
+            callable_cli_doors.push(format!("({}, {})", rust_string(name), rust_string(&cli_words)));
+        }
+        let universal = registration == HttpRegistration::Universal;
+        let mut rows = BTreeMap::<&str, Vec<&Json>>::new();
         if let Some(operations) = entry["operations"].as_array().filter(|rows| !rows.is_empty()) {
             for operation in operations {
                 // A leaf can be selected for CLI use even where its operation is not mounted.
@@ -2260,12 +2323,40 @@ fn emit_selected_leaves(
                     .find(|path| !path.is_empty())
                 {
                     discovery.insert(path.to_owned());
+                    rows.entry(path).or_default().push(operation);
                 }
             }
         } else {
-            discovery.insert(path.clone());
+            discovery.insert(path.to_owned());
+            rows.insert(path, vec![entry]);
         }
-        selected_paths.push((name, path, registration == HttpRegistration::Universal));
+        for (wire_path, operations) in rows {
+            let methods: BTreeSet<_> = operations.iter().filter_map(|op| {
+                op["http_method"].as_str().filter(|method| !method.is_empty())
+                    .or_else(|| universal.then_some("POST"))
+                    .map(str::to_ascii_uppercase)
+            }).collect();
+            let administrative = operations.iter().any(|op| {
+                op["administrative"].as_bool().or_else(|| entry["administrative"].as_bool()) == Some(true)
+            });
+            let body_for = |op: &Json| op["body"].as_str().map(str::to_owned)
+                .or_else(|| entry["body"].as_str().map(str::to_owned))
+                .or_else(|| universal.then(|| "optional".to_owned()));
+            let body = body_for(operations[0]);
+            let body = body.filter(|body| operations.iter().all(|op| body_for(op).as_ref() == Some(body)));
+            door_descriptors.push(serde_json::json!({
+                "path": wire_path,
+                "namespace": name,
+                "methods": methods,
+                "registration": if universal { "universal" } else { "handwritten" },
+                "administrative": administrative,
+                "exousia": intent.as_ref().and_then(|seat| seat["exousia"].as_bool()),
+                "body": body,
+                "intent_seat": intent.as_ref().map(|_| &id),
+                "cli": (callable && wire_path == canonical).then_some(&cli_tokens),
+            }));
+        }
+        selected_paths.push((name, path.to_owned(), universal));
     }
     for (i, (left, lp, lg)) in selected_paths.iter().enumerate() {
         for (right, rp, rg) in selected_paths.iter().skip(i + 1) {
@@ -2370,8 +2461,16 @@ fn emit_selected_leaves(
             .collect::<Vec<_>>()
             .join(",")
     ));
+    for (constant, values) in [
+        ("SELECTED_INTENT_SEATS", selected_intents.iter().map(|id| rust_string(id)).collect::<Vec<_>>()),
+        ("SELECTED_SECRET_STDIN_DOORS", secret_stdin_doors),
+        ("FIELD_CLI_PREFIXES", FIELD_CLI_PREFIXES.iter().map(|prefix| rust_string(prefix)).collect()),
+    ] {
+        metadata.push_str(&format!("pub(crate) const {constant}: &[&str] = &[{}];\n", values.join(",")));
+    }
+    metadata.push_str(&format!("pub(crate) const SELECTED_DOOR_DESCRIPTORS: &str = {};\n",
+        rust_string(&Json::Array(door_descriptors).to_string())));
     let mut universal_door_leaves = Vec::new();
-    let mut callable_cli_doors = Vec::new();
     let mut callable_native_cli_paths = BTreeSet::new();
     let mut active_cli_cfgs: BTreeSet<String> = selected.iter().map(|name| module_ident(name)).collect();
     active_cli_cfgs.extend(active.sclerites.iter().map(|feature| feature_cfg_ident(feature)));
@@ -2392,8 +2491,6 @@ fn emit_selected_leaves(
             }
             HttpRegistration::Universal => {
                 universal_door_leaves.push(rust_string(namespace));
-                let cli_words = namespace.split('/').collect::<Vec<_>>().join(" ");
-                callable_cli_doors.push(format!("({}, {})", rust_string(namespace), rust_string(&cli_words)));
                 modules.push_str(&format!("    router = crate::gate::door::register(router, crate::protocol::selected::selected_declaration({}).ok_or_else(|| crate::error::CaduceusError::internal(\"caduceus-selected-declaration-missing\"))?)?;\n", rust_string(namespace)));
             }
             HttpRegistration::Disabled => {}

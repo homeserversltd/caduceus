@@ -54,7 +54,14 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             let device_id = payload.get("deviceId").and_then(serde_json::Value::as_str).unwrap_or("");
             let entry_id = payload.get("entry_id").and_then(serde_json::Value::as_str).unwrap_or("");
             let state = payload.get("state").and_then(serde_json::Value::as_str).unwrap_or("");
-            let dry_run = payload.get("dryRun").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            let dry_run = if matches!(action, NativeCommand::PjScan | NativeCommand::PjAdd | NativeCommand::PjPowerSet) {
+                match crate::protocol::schema::compatible_dry_run(payload, "dryRun") {
+                    Ok(dry_run) => dry_run,
+                    Err(signal) => return Ok(serde_json::json!({
+                        "ok": false, "mutation": false, "firstMissingSignal": signal, "outcome": "request-invalid",
+                    })),
+                }
+            } else { false };
             let from_profile = payload.get("fromProfile").and_then(serde_json::Value::as_bool).unwrap_or(false);
             let result = match action {
                 NativeCommand::PjDevices => crate::routes::control_projector::devices_json(),

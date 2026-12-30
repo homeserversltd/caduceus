@@ -1,5 +1,6 @@
 {
   "namespace": "network/pjlink-projector-catalog/add-a-scanned-projector-product-to-the-catalog-store-by-its-device-id",
+  "intent_seat": "network/pjlink-projector-catalog/add-a-scanned-projector-product-to-the-catalog-store-by-its-device-id",
   "admittance": "open",
   "needs": [
     "all"
@@ -17,6 +18,7 @@
   "body": "required",
   "mutation_allowed": true,
   "status_table": {
+    "request-invalid": 400,
     "forbidden": 403,
     "failed": 503
   }

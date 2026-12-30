@@ -7,9 +7,9 @@
         "type": "string",
         "meaning": "ID of a PJLink device declared in the carapace profile; HTTP defaults a missing or non-string value to the empty string."
       },
-      "dryRun": {
+      "dry-run": {
         "type": "boolean",
-        "meaning": "When true, use the profile-backed dry-run path instead of the operation; omitted or non-boolean HTTP values default to false.",
+        "meaning": "When true, use the profile-backed dry-run path instead of the operation; Omission defaults to false. The legacy dryRun spelling is accepted for compatibility; conflicting or non-boolean values are refused.",
         "default": false
       }
     },
@@ -83,6 +83,8 @@
       "meaning": "The enum lists fixed literal outcomes. Open forms can also appear: caduceus-pjlink-device-invalid:<serde error>, caduceus-pjlink-resolve-failed:<OS error>, caduceus-pjlink-connect-failed:<OS error>, caduceus-pjlink-read-timeout-set-failed:<OS error>, caduceus-pjlink-write-timeout-set-failed:<OS error>, caduceus-pjlink-stream-clone-failed:<OS error>, caduceus-pjlink-greeting-read-failed:<OS error>, caduceus-pjlink-write-failed:<OS error>, caduceus-pjlink-flush-failed:<OS error>, caduceus-pjlink-response-read-failed:<OS error>. Also caduceus-pjlink-product-scan-invalid:<serialization error>. The legacy key=value CLI prints the signal as first_missing_signal.",
       "enum": [
         "none",
+        "caduceus-dry-run-invalid",
+        "caduceus-dry-run-conflict",
         "caduceus-pjlink-device-missing",
         "caduceus-pjlink-resolve-empty",
         "caduceus-pjlink-password-required",
