@@ -3,7 +3,7 @@
   "admittance": "open",
   "flags": {},
   "http_method": "POST",
-  "administrative": true,
+  "administrative": false,
   "mutation_allowed": true,
   "needs": ["woodpecker-server"],
   "commands": ["woodpecker ensure-cartridge"],

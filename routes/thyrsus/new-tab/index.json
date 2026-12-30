@@ -1,7 +1,8 @@
 {
   "namespace": "thyrsus/new-tab",
   "admittance": "open",
-  "administrative": true,
+  "administrative": false,
+  "local_only": true,
   "mutation_allowed": true,
   "flags": {},
   "serve": [

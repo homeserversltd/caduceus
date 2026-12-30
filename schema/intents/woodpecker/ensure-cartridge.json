@@ -8,7 +8,7 @@
     },
     "required": ["id"]
   },
-  "exousia": true,
+  "exousia": false,
   "mutation_allowed": true,
   "returns": {
     "cartridge_id": {"type": ["string", "null"], "meaning": "Cartridge slug when known."},

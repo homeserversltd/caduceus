@@ -14,7 +14,7 @@ use axum::{
     Json,
 };
 use serde_json::Value;
-use std::time::Instant;
+use std::{net::IpAddr, time::Instant};
 
 fn attendance_header<'a>(headers: &'a HeaderMap, name: &str) -> Result<Option<&'a str>, CaduceusError> {
     let values = headers.get_all(name);
@@ -84,10 +84,6 @@ pub(crate) struct VerifiedActor(pub(crate) &'static str);
 
 const INTERNAL_ADMIN_GATE_HEADER: &str = "x-caduceus-internal-administrative-gate";
 const ADMINISTRATIVE_REQUEST_BODY_MAX_BYTES: usize = 2 * 1024 * 1024;
-const THYRSUS_ASSISTANT_DELEGATED_ROUTES: [&str; 2] = [
-    "/api/v1/thyrsus/new-tab",
-    "/api/v1/thyrsus/propose",
-];
 
 fn hermes_unix_uid() -> Option<u32> {
     crate::shared::os::passwd_ids_by_name(c"hermes")
@@ -96,8 +92,35 @@ fn hermes_unix_uid() -> Option<u32> {
         .map(|(uid, _)| uid)
 }
 
-fn is_thyrsus_assistant_delegated(method: &str, path: &str) -> bool {
-    method == "POST" && THYRSUS_ASSISTANT_DELEGATED_ROUTES.contains(&path)
+fn loopback_or_unix(peer: Option<ConnectionInfo>) -> bool {
+    match peer {
+        Some(ConnectionInfo::Unix { .. }) => true,
+        Some(ConnectionInfo::Tcp(addr)) => addr.ip().to_canonical().is_loopback(),
+        None => false,
+    }
+}
+
+fn rfc1918_peer(peer: Option<ConnectionInfo>) -> bool {
+    matches!(peer, Some(ConnectionInfo::Tcp(addr))
+        if matches!(addr.ip().to_canonical(), IpAddr::V4(ip) if ip.is_private()))
+}
+
+async fn reject_unused_pin(request: Request<Body>) -> Result<Request<Body>, CaduceusError> {
+    let (parts, body) = request.into_parts();
+    let bytes = to_bytes(body, ADMINISTRATIVE_REQUEST_BODY_MAX_BYTES).await.map_err(|_| {
+        CaduceusError::refusal(StatusCode::PAYLOAD_TOO_LARGE, "caduceus-request-body-too-large")
+    })?;
+    // Universal doors can forward both the envelope and its payload. The raw
+    // scan also sees overwritten top-level members.
+    if scan_raw_carrier(&bytes).is_some_and(|scan| scan.pin_carried)
+        || serde_json::from_slice::<Value>(&bytes).is_ok_and(|body| {
+            body.pointer("/flags/exousia/pin").is_some()
+                || body.pointer("/payload/flags/exousia/pin").is_some()
+        })
+    {
+        return Err(CaduceusError::bad_request("caduceus-unused-exousia-pin"));
+    }
+    Ok(Request::from_parts(parts, Body::from(bytes)))
 }
 
 pub(crate) fn administrative_admits(
@@ -121,14 +144,34 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
     let method = request.method().as_str().to_owned();
     let path = request.uri().path().to_owned();
     let administrative = administrative_routes_match(&method, &path);
-    let declaration = administrative
-        .then(|| declared_http_route(&method, &path))
-        .flatten();
+    let declaration = declared_http_route(&method, &path);
+    let peer_info = request_connection(&request);
+    let actor = match peer_info {
+        Some(ConnectionInfo::Unix { uid, .. }) if uid != 0 => {
+            match super::blocking_task("administrative route gate", move || {
+                hermes_unix_uid().is_some_and(|hermes_uid| uid == hermes_uid)
+            }).await {
+                Ok(true) => "hermes",
+                _ => "owner",
+            }
+        }
+        _ => "owner",
+    };
+    request.extensions_mut().insert(VerifiedActor(actor));
+
+    let ensure_cartridge = method == "POST" && path == "/api/v1/woodpecker/ensure-cartridge";
+    let local_only = declaration.as_ref().is_some_and(|route| route["local_only"] == true);
+    if local_only && !loopback_or_unix(peer_info) {
+        return api_error_signal("route transport gate", "caduceus-local-only").into_response();
+    }
+    if ensure_cartridge && !loopback_or_unix(peer_info) && !rfc1918_peer(peer_info) {
+        return api_error_signal("route transport gate", "caduceus-household-peer-required").into_response();
+    }
     // This single native door always verifies Exousia itself, like pair/accept.
     // The ordinary Admin Mode gate can waive verification and redacts the PIN
     // before dispatch. Keep the PIN on this native-only route, never on a snake step.
     const LINK_FOLDER: &str = "storage/backup-box-pairing/link-one-lan-box-for-folder-backup";
-    if method == "POST" && path.strip_prefix("/api/v1/") == Some(LINK_FOLDER)
+    if administrative && method == "POST" && path.strip_prefix("/api/v1/") == Some(LINK_FOLDER)
         && declaration.as_ref().is_some_and(|route| {
             route["namespace"] == LINK_FOLDER
                 && route["serve"] == serde_json::json!([{"rust": LINK_FOLDER}])
@@ -143,7 +186,7 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
     {
         return api_error_signal("hyalos write", "caduceus-hyalos-write-local-only").into_response();
     }
-    let hyalos_read = declaration.as_ref().is_some_and(|declaration| {
+    let hyalos_read = administrative && declaration.as_ref().is_some_and(|declaration| {
         matches!(
             declaration["namespace"].as_str(),
             Some("log/read" | "log/tail"
@@ -173,39 +216,30 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
                 .into_response();
             }
         }
-        request.headers_mut().insert(
-            INTERNAL_ADMIN_GATE_HEADER,
-            axum::http::HeaderValue::from_static("1"),
-        );
-        return next.run(request).await;
-    }
-
-    let peer_info = request_connection(&request);
-    if matches!(peer_info, Some(ConnectionInfo::Unix { uid: 0, .. })) {
-        request.headers_mut().insert(
-            INTERNAL_ADMIN_GATE_HEADER,
-            axum::http::HeaderValue::from_static("1"),
-        );
-        return next.run(request).await;
-    }
-
-    let is_hermes_unix = match peer_info {
-        Some(ConnectionInfo::Unix { uid, .. }) if uid != 0 => {
-            match super::blocking_task("administrative route gate", move || {
-                hermes_unix_uid().is_some_and(|hermes_uid| uid == hermes_uid)
-            })
-            .await
-            {
-                Ok(matched) => matched,
-                Err(_) => false,
-            }
+        // Leave raw streaming doors and unrelated non-JSON POST bodies alone.
+        // Workflow doors check the carrier even with an incorrect media type.
+        let json_body = request.headers().get(axum::http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .map(str::trim)
+            .is_some_and(|value| value.eq_ignore_ascii_case("application/json")
+                || value.to_ascii_lowercase().ends_with("+json"));
+        if !administrative && method == "POST" && (json_body || local_only || ensure_cartridge)
+            && !declaration.as_ref().is_some_and(|route| route["body"] == "raw")
+        {
+            request = match reject_unused_pin(request).await {
+                Ok(request) => request,
+                Err(error) => return super::api_error_from("route admission gate", error).into_response(),
+            };
         }
-        _ => false,
-    };
-    let actor = if is_hermes_unix { "hermes" } else { "owner" };
-    request.extensions_mut().insert(VerifiedActor(actor));
+        request.headers_mut().insert(
+            INTERNAL_ADMIN_GATE_HEADER,
+            axum::http::HeaderValue::from_static("1"),
+        );
+        return next.run(request).await;
+    }
 
-    if is_hermes_unix && is_thyrsus_assistant_delegated(&method, &path) {
+    if matches!(peer_info, Some(ConnectionInfo::Unix { uid: 0, .. })) {
         request.headers_mut().insert(
             INTERNAL_ADMIN_GATE_HEADER,
             axum::http::HeaderValue::from_static("1"),
