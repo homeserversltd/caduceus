@@ -666,20 +666,10 @@ async fn execute_inline_pure_memory(
         }
     }
 
-    let body = match project_response(declaration, &receipt) {
-        Ok(body) => body,
-        Err(signal) => {
-            return inline_witness_failure(
-                deed,
-                signal,
-                receipt,
-            );
-        }
-    };
     let status = status_from_declaration(declaration, &receipt)
         .unwrap_or_else(|| crate::gate::mutation_status(&receipt));
     deed.suppress_abort_record();
-    json_door_response(status, body)
+    json_door_response(status, receipt)
 }
 
 fn inline_witness_failure(deed: &mut DeedGuard, error: CaduceusError, witness: Value) -> Response {
@@ -948,11 +938,7 @@ async fn dispatch(
     {
         run_post_refresh_on_ok(declaration);
     }
-    let body = project_response(declaration, &receipt)
-        .map_err(|signal| {
-            let failure = DoorFailure::from_error(signal).with_witness(receipt.clone(), changed);
-            if is_chord { failure } else { failure.after_attempt() }
-        })?;
+    let body = receipt.clone();
     let status = status_from_declaration(declaration, &receipt)
         .unwrap_or_else(|| crate::gate::mutation_status(&receipt));
     let dry_run_no_effect = dry_run && changed == Some(false);
@@ -1051,10 +1037,7 @@ fn receipt_schema(declaration: &Value) -> Option<&str> {
 }
 
 fn status_from_declaration(declaration: &Value, receipt: &Value) -> Option<StatusCode> {
-    let table = declaration.get("status_table")
-        .or_else(|| declaration.get("statusTable"))
-        .or_else(|| declaration.get("status"))?
-        .as_object()?;
+    let table = declaration.get("status_table")?.as_object()?;
     let ok = receipt.get("ok").and_then(Value::as_bool) == Some(true);
     let status_field = declaration.get("status_field").and_then(Value::as_str).unwrap_or("outcome");
     let outcome = receipt.get(status_field).and_then(Value::as_str);
@@ -1064,50 +1047,6 @@ fn status_from_declaration(declaration: &Value, receipt: &Value) -> Option<Statu
     let code = mapped.as_u64().and_then(|value| u16::try_from(value).ok())
         .or_else(|| mapped.as_str().and_then(|value| value.parse::<u16>().ok()))?;
     StatusCode::from_u16(code).ok()
-}
-
-fn project_response(declaration: &Value, source: &Value) -> Result<Value, CaduceusError> {
-    let invalid = || CaduceusError::unavailable("caduceus-http-response-project-invalid");
-    let Some(project) = declaration.get("project").or_else(|| declaration.get("projection")) else {
-        return Ok(source.clone());
-    };
-    if let Some(path) = project.as_str() {
-        return lookup_project_path(source, path).ok_or_else(invalid);
-    }
-    if let Some(path) = project.get("path").and_then(Value::as_str) {
-        return lookup_project_path(source, path).ok_or_else(invalid);
-    }
-    let fields = project.get("fields").and_then(Value::as_object)
-        .or_else(|| project.as_object())
-        .ok_or_else(invalid)?;
-    let mut output = Map::new();
-    for (name, path) in fields {
-        if name == "fields" || name == "path" { continue; }
-        let path = path.as_str().ok_or_else(invalid)?;
-        let value = lookup_project_path(source, path)
-            .ok_or_else(invalid)?;
-        output.insert(name.clone(), value);
-    }
-    Ok(Value::Object(output))
-}
-
-fn lookup_project_path(source: &Value, path: &str) -> Option<Value> {
-    if path.is_empty() || path == "." || path == "$" {
-        return Some(source.clone());
-    }
-    if path.starts_with('/') {
-        return source.pointer(path).cloned();
-    }
-    let path = path.strip_prefix("$.").unwrap_or(path);
-    let mut current = source;
-    for segment in path.split('.') {
-        current = if let Ok(index) = segment.parse::<usize>() {
-            current.get(index)?
-        } else {
-            current.get(segment)?
-        };
-    }
-    Some(current.clone())
 }
 
 fn receipt_signal(receipt: &Value) -> Option<&str> {

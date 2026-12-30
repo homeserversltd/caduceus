@@ -39,16 +39,6 @@
       "type": "string"
     }
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean",
-    "id": "string",
-    "mac": "string",
-    "hostname": "string",
-    "at": "integer",
-    "perspective_file_written": "boolean",
-    "first_missing_signal": "string"
-  },
   "required": [
     "schema",
     "ok",

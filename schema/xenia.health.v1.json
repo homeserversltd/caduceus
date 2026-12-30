@@ -35,13 +35,6 @@
       "pattern": "^[0-9a-f]{40}$"
     }
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean",
-    "service": "string",
-    "version": "string",
-    "source_sha": "string|null"
-  },
   "required": [
     "schema",
     "ok",

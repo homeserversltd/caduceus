@@ -76,20 +76,6 @@
       "description": "Stored local-MAC Ruyi row stamp, null when absent"
     }
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean",
-    "service": "string",
-    "profile": "string",
-    "hostname": "string|null",
-    "caduceus_sha": "string",
-    "env_sha": "string",
-    "rustc_version": "string",
-    "gui_face": "string|null",
-    "syzygy_sha": "string|null",
-    "seats": "object",
-    "stamp_sha": "string|null"
-  },
   "required": [
     "schema",
     "ok",

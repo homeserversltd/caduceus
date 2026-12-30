@@ -32,13 +32,6 @@
       "additionalProperties": false
     }
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean|null",
-    "firstMissingSignal": "string|null",
-    "keys": "object|null",
-    "lengths": "object|null"
-  },
   "optional": ["ok", "firstMissingSignal", "keys", "lengths"],
   "additionalProperties": true,
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."

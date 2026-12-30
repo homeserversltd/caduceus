@@ -21,16 +21,6 @@
     "firstMissingSignal": {"type": "string", "const": "none"},
     "load_context": {"type": "object", "schema_ref": "appliance.load.context.v1"}
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean",
-    "download": "number",
-    "upload": "number",
-    "latency": "number|null",
-    "mutationPerformed": "boolean",
-    "firstMissingSignal": "string",
-    "load_context": "object"
-  },
   "required": ["schema"],
   "optional": ["ok", "download", "upload", "latency", "mutationPerformed", "firstMissingSignal", "load_context"],
   "error_responses": {

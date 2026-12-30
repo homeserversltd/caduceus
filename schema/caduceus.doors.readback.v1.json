@@ -35,12 +35,6 @@
       }
     }
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean",
-    "profile": "string",
-    "routes": "array<string>"
-  },
   "optional": [],
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."
 }

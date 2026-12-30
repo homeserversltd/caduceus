@@ -365,32 +365,6 @@
       "description": "Unix seconds when the door wrote the register."
     }
   },
-  "field_types": {
-    "schema": "string",
-    "id": "string",
-    "display": "string",
-    "version": "string",
-    "kind": "string",
-    "client_class": "string",
-    "source": "object",
-    "install": "object|null",
-    "transport": "object",
-    "proxy_route": "string",
-    "fragment_path": "string",
-    "health": "object",
-    "fault_recovery": "object",
-    "capabilities": "array",
-    "requires_kit": "string|null",
-    "style": "object|null",
-    "content_inventory_digest": "string",
-    "enabled": "boolean",
-    "priority": "integer",
-    "granted": "array",
-    "installed": "object|null",
-    "discovered": "object|null",
-    "xenoi": "object",
-    "written_at": "integer"
-  },
   "required": [
     "schema"
   ],

@@ -35,19 +35,6 @@
     "rpcPort": {"type": ["integer", "null"]},
     "freshUntil": {"type": ["number", "null"]}
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean|null",
-    "firstMissingSignal": "string|null",
-    "provider": "string|null",
-    "steps": "array|null",
-    "on": "boolean|null",
-    "conditions": "object|null",
-    "forwardPort": "integer|null",
-    "peerPort": "integer|null",
-    "rpcPort": "integer|null",
-    "freshUntil": "number|null"
-  },
   "optional": [
     "ok",
     "firstMissingSignal",

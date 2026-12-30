@@ -111,22 +111,6 @@
       }
     }
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean",
-    "firstMissingSignal": "string",
-    "role": "string",
-    "device": "string",
-    "partition": "string|null",
-    "partlabel": "string|null",
-    "mapper": "string|null",
-    "mountpoint": "string|null",
-    "steps": "array",
-    "servicesStarted": "array",
-    "rolledBack": "boolean",
-    "lockedIn": "boolean",
-    "prefire": "object"
-  },
   "optional": ["lockedIn", "prefire"],
   "additionalProperties": true,
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."

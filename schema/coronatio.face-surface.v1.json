@@ -79,14 +79,6 @@
       "description": "Map keyed by primitive, pointing to the executable showcase specification in crown source rather than embedding source contents."
     }
   },
-  "field_types": {
-    "schema": "string",
-    "face": "string",
-    "source_sha": "string",
-    "primitives": "array",
-    "author_face": "array",
-    "showcase": "object"
-  },
   "required": [
     "schema",
     "face",

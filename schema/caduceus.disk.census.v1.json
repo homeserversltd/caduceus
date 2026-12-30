@@ -57,13 +57,6 @@
     },
     "firstMissingSignal": {"type": ["string", "null"]}
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean|null",
-    "readOnly": "boolean|null",
-    "devices": "array|null",
-    "firstMissingSignal": "string|null"
-  },
   "optional": ["ok", "readOnly", "devices", "firstMissingSignal"],
   "additionalProperties": true,
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."

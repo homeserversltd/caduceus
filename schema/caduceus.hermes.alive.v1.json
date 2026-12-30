@@ -10,7 +10,6 @@
     "alive": {"type": "integer", "minimum": 0, "description": "One per PID running the Hermes launcher or Python hermes_cli.main entry; not turns, chats, threads or cleanup helpers"},
     "observed_at": {"type": "string", "format": "date-time", "description": "UTC time of the /proc observation, unchanged during the three-second monotonic TTL"}
   },
-  "field_types": {"schema": "string", "ok": "boolean", "alive": "integer", "observed_at": "string"},
   "required": ["schema", "ok", "alive", "observed_at"],
   "optional": [],
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."

@@ -181,28 +181,6 @@
       "optional": ["running_source_sha", "installed_source_sha", "currentness", "currentness_reason", "health", "health_reason"]
     }
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean",
-    "verdict": "string",
-    "id": "string|null",
-    "check": "string",
-    "field": "string",
-    "message": "string",
-    "suggestion": "string",
-    "entry": "appliance.xenia.v1:entry",
-    "tabs": "object",
-    "seat": "object",
-    "seat_retained": "boolean",
-    "changed": "boolean",
-    "observed": "object",
-    "attempt": "object",
-    "final": "object",
-    "xenoi": "map<id,appliance.xenia.v1:entry>",
-    "runtime": "object",
-    "receipt": "object",
-    "envelope": "object"
-  },
   "optional": [
     "id",
     "check",

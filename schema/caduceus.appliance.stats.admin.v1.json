@@ -21,16 +21,6 @@
     "services": {"type": "object"},
     "vpn": {"type": "object"}
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean",
-    "ts": "integer",
-    "power": "object",
-    "tailscale": "object",
-    "internet": "object",
-    "services": "object",
-    "vpn": "object"
-  },
   "blocks": {
     "power": {
       "fields": {

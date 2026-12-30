@@ -28,22 +28,6 @@
     "build_env_sha": {"type": ["string", "null"]},
     "fire_seal": {"type": ["object", "null"]}
   },
-  "field_types": {
-    "schema": "string",
-    "profile": "string",
-    "gui_face": ["string", "null"],
-    "manual_front": ["string", "null"],
-    "mode": "string",
-    "sclerites": "array",
-    "harmonia_routes": "object",
-    "harmonia_profile": ["string", "null"],
-    "services": ["object", "null"],
-    "pjlink": ["object", "null"],
-    "planned_capabilities": ["array", "null"],
-    "source_sha": ["string", "null"],
-    "build_env_sha": ["string", "null"],
-    "fire_seal": ["object", "null"]
-  },
   "required": ["schema", "profile", "mode", "sclerites"],
   "optional": ["gui_face", "manual_front", "harmonia_routes", "harmonia_profile", "services", "pjlink", "planned_capabilities", "source_sha", "build_env_sha", "fire_seal"],
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."

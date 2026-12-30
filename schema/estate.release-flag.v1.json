@@ -102,17 +102,6 @@
       "description": "Optional declared-surface lineage; every nested field is optional for additive compatibility."
     }
   },
-  "field_types": {
-    "schema": "literal:estate.release-flag.v1",
-    "component": "string",
-    "source_sha": "string",
-    "env_sha": "string",
-    "sha256": "string",
-    "flagged_at": "string",
-    "pipeline_url": "string",
-    "rustc_version": "string",
-    "lineage": "object"
-  },
   "required": [
     "schema",
     "component",

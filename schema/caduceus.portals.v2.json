@@ -33,7 +33,6 @@
       }
     }
   },
-  "field_types": {"schema": "string", "ok": "boolean", "entries": "array", "changed": "boolean"},
   "required": ["schema", "ok", "entries"],
   "optional": ["changed"],
   "storage": {

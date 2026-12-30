@@ -34,13 +34,6 @@
       "type": "boolean"
     }
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean",
-    "firstMissingSignal": "string",
-    "posture": "string",
-    "bound": "boolean"
-  },
   "optional": [
     "posture",
     "bound"

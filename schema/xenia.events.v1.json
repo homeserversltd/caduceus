@@ -41,15 +41,6 @@
       "type": "integer"
     }
   },
-  "field_types": {
-    "schema": "string",
-    "streamId": "string",
-    "leaseSeconds": "integer",
-    "renewRoute": "string",
-    "route": "string",
-    "status": "string",
-    "nextRenewalBeforeSeconds": "integer"
-  },
   "required": [
     "schema",
     "streamId"

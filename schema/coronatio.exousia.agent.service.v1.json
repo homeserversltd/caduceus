@@ -51,17 +51,6 @@
       "type": "object"
     }
   },
-  "field_types": {
-    "schema": "string",
-    "ok": "boolean",
-    "success": "boolean",
-    "active": "boolean",
-    "enabled": "boolean|null",
-    "firstMissingSignal": "string",
-    "service": "string",
-    "action": "string",
-    "receipt": "object"
-  },
   "optional": [
     "service",
     "action",

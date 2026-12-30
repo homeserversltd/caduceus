@@ -78,14 +78,6 @@
     },
     "load_context": {"type": "object", "schema_ref": "appliance.load.context.v1"}
   },
-  "field_types": {
-    "schema": "string",
-    "retention": "object",
-    "consolidation": "object",
-    "window": "object",
-    "tiers": "object",
-    "load_context": "object"
-  },
   "required": ["schema"],
   "optional": ["retention", "consolidation", "window", "tiers", "load_context"],
   "error_responses": {

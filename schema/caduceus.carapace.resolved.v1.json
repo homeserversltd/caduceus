@@ -18,13 +18,6 @@
     "commands": {"type": "array", "items": {"type": "string"}, "description": "Sorted, distinct command names admitted for this profile."},
     "sclerites": {"type": "array", "items": {"type": "string"}, "description": "Sorted, distinct sclerite identifiers lit for this profile."}
   },
-  "field_types": {
-    "schema": "string",
-    "profile": "string",
-    "routes": "array",
-    "commands": "array",
-    "sclerites": "array"
-  },
   "required": ["schema", "profile", "routes", "commands", "sclerites"],
   "canonical_bytes": "build.rs emits schema/carapace/resolved/<profile>.json as UTF-8 JSON with two-space indentation and one trailing LF."
 }

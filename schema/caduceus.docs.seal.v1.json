@@ -73,15 +73,6 @@
       "description": "ruyi-perspective-absent when the local perspective is absent, unreadable, or invalid"
     }
   },
-  "field_types": {
-    "schema": "string",
-    "profile": "string",
-    "stamp_sha": "string|null",
-    "fire_seal": "object|null",
-    "documentation_sha": "string|null",
-    "observed_at": "string",
-    "signal": "string|null"
-  },
   "required": [
     "schema",
     "profile",
