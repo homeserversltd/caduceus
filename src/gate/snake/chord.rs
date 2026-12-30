@@ -561,8 +561,7 @@ async fn native_chord_run_steps(
                 let receipt_ok = receipt.get("ok").and_then(Value::as_bool) == Some(true);
                 let stage_declaration = crate::gate::declared_routes::selected_route_declarations().get(transition.as_str());
                 let expected_schema = raw_step.get("receipt").and_then(Value::as_str).map(ToOwned::to_owned)
-                    .or_else(|| stage_declaration.and_then(|d| d.get("receipt").and_then(Value::as_str)
-                        .or_else(|| d.pointer("/flags/receiptSchema").and_then(Value::as_str))).map(ToOwned::to_owned));
+                    .or_else(|| stage_declaration.and_then(|d| d.get("receipt").and_then(Value::as_str)).map(ToOwned::to_owned));
                 let stage_stop = raw_step.get("snake").and_then(Value::as_str);
                 let schema_ok = expected_schema.as_deref().is_none_or(|schema| {
                     (schema != "caduceus.chord.receipt.v1" && stage_stop.is_some_and(|stop| crate::protocol::schema::bound(&receipt, stop)))

@@ -352,9 +352,13 @@ async fn handle_request(
         }
     }
 
+    // For an enveloped request only the envelope can carry operational flags.
+    // For a bare request, `payload` is the original top-level HTTP body.
+    let benchmark = incoming_envelope.as_ref().unwrap_or(&payload)
+        .pointer("/flags/benchmark").and_then(Value::as_bool) == Some(true);
     if compiled.execution_class == ExecutionClass::PureMemory
         && crate::shared::load_trace::current().is_none()
-        && payload.pointer("/flags/benchmark").and_then(Value::as_bool) != Some(true)
+        && !benchmark
     {
         return scope_caller(caller, execute_inline_pure_memory(
             &declaration,
@@ -758,16 +762,13 @@ async fn read_payload(
                 return Err(DoorFailure::new(StatusCode::BAD_REQUEST, "caduceus-request-body-object-required"));
             }
             if value.get("schema").and_then(Value::as_str) == Some(crate::protocol::SCHEMA_ID) {
-                let mut object = match value.get("payload") {
+                let object = match value.get("payload") {
                     None | Some(Value::Null) => Map::new(),
                     Some(Value::Object(map)) => map.clone(),
                     Some(_) => {
                         return Err(DoorFailure::new(StatusCode::BAD_REQUEST, "caduceus-request-body-object-required"));
                     }
                 };
-                if let Some(flags) = value.get("flags").filter(|flags| !flags.is_null()) {
-                    object.entry("flags".to_string()).or_insert_with(|| flags.clone());
-                }
                 return Ok(IncomingRequestBody {
                     payload: Value::Object(object),
                     envelope: Some(value),
@@ -1033,7 +1034,6 @@ fn first_command(declaration: &Value) -> Option<String> {
 
 fn receipt_schema(declaration: &Value) -> Option<&str> {
     declaration.get("receipt").and_then(Value::as_str)
-        .or_else(|| declaration.pointer("/flags/receiptSchema").and_then(Value::as_str))
 }
 
 fn status_from_declaration(declaration: &Value, receipt: &Value) -> Option<StatusCode> {

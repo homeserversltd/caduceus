@@ -1,1 +1,1 @@
-{"namespace":"settings/ssh/authorized-keys","admittance":"open","flags":{"receiptSchema":"caduceus.staff.receipt.v1","firstMissingSignal":"agathodaimon-sbin-settings-ssh-authorized-keys"},"serve":[],"commands":[],"needs":["console-management"]}
+{"namespace":"settings/ssh/authorized-keys","admittance":"open","receipt":"caduceus.staff.receipt.v1","serve":[],"commands":[],"needs":["console-management"]}
