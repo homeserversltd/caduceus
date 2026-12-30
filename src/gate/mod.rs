@@ -129,7 +129,7 @@ pub(crate) fn staff_refusal_fields(
         ("observed".into(), observed),
         ("could_change_to".into(), serde_json::Value::Null),
         ("attempt".into(), serde_json::Value::Null),
-        ("final_receipt".into(), serde_json::json!({"ok": false, "firstMissingSignal": signal})),
+        ("final_receipt".into(), serde_json::json!({"ok": false, "firstMissingSignal": signal, "stamps": []})),
         ("command".into(), serde_json::json!(command)),
         ("firstMissingSignal".into(), serde_json::Value::String(signal)),
     ]);

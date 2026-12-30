@@ -660,6 +660,7 @@ async fn execute_inline_pure_memory(
         }
     }
 
+    stamp_door_execution(&mut receipt, namespace, incoming_envelope.is_some());
     let status = status_from_declaration(declaration, &receipt)
         .unwrap_or_else(|| crate::gate::mutation_status(&receipt));
     deed.suppress_abort_record();
@@ -908,15 +909,8 @@ async fn dispatch(
         crate::gate::snake::attach_door_signal(&mut receipt, "caduceus-schema-desync");
         return Err(DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync").with_witness(receipt, None).after_attempt());
     }
-    if !is_chord && matches!(receipt.get("schema").and_then(Value::as_str),
-        Some("caduceus.staff.receipt.v1" | CHORD_RECEIPT_SCHEMA)) {
-        let ok = receipt.get("ok").and_then(Value::as_bool).unwrap_or(false);
-        super::receipts::append_execution_stamp(&mut receipt, json!({
-            "hop": "caduceus",
-            "bandPath": crossed_stop.unwrap_or(namespace),
-            "ok": ok,
-            "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-        }));
+    if !is_chord {
+        stamp_door_execution(&mut receipt, crossed_stop.unwrap_or(namespace), incoming_envelope.is_some());
     }
     let changed = declared_receipt_change(validation_schema, bound_stop, is_arpeggio.then_some(namespace), &receipt);
     // Bind the HTTP answer to its own intent only after checking the crossing's stop.
@@ -963,11 +957,28 @@ async fn dispatch(
 // original HTTP command. Foreign stop receipts retain their standing echoes.
 fn project_admitted_envelope(receipt: &mut Value, envelope: Option<&Value>, native_chord: bool) {
     let Some(envelope) = envelope else { return; };
-    if matches!(receipt.get("schema").and_then(Value::as_str),
-        Some("caduceus.staff.receipt.v1" | CHORD_RECEIPT_SCHEMA))
+    // A schema-less native object is stamped as a staff receipt by the
+    // response boundary. A named domain answer must not gain an echo here.
+    if receipt.is_object() && matches!(receipt.get("schema").and_then(Value::as_str),
+        None | Some("caduceus.staff.receipt.v1" | CHORD_RECEIPT_SCHEMA))
         && (native_chord || receipt.get("envelope").is_none()) {
         receipt["envelope"] = envelope.clone();
     }
+}
+
+fn stamp_door_execution(receipt: &mut Value, band: &str, explicit_envelope: bool) {
+    if !matches!(receipt.get("schema").and_then(Value::as_str),
+        Some("caduceus.staff.receipt.v1" | CHORD_RECEIPT_SCHEMA))
+        && !(receipt.get("schema").is_none() && explicit_envelope) {
+        return;
+    }
+    let ok = receipt.get("ok").and_then(Value::as_bool).unwrap_or(false);
+    super::receipts::append_execution_stamp(receipt, json!({
+        "hop": "caduceus",
+        "bandPath": band,
+        "ok": ok,
+        "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+    }));
 }
 
 fn scrub_door_receipt(declaration: &Value, namespace: &str, receipt: &mut Value) {
