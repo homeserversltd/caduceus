@@ -449,7 +449,7 @@ async fn verify_owner_pin(pin: String, peer: Option<crate::gate::ConnectionInfo>
     })).await
 }
 
-async fn link_folder_box(body: Value, peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>) -> Result<(Value, bool), Failure> {
+async fn link_folder_box(body: &Value, flags: Option<&Value>, peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>) -> Result<(Value, bool), Failure> {
     let mac = body.get("mac").and_then(Value::as_str).filter(|mac| valid_mac(mac)).ok_or(INVALID)?.to_owned();
     let hostname = body.get("hostname").and_then(Value::as_str).filter(|host| !host.is_empty() && host.len() <= 253).ok_or(INVALID)?.to_owned();
     let digest = body.get("credential_sha256").and_then(Value::as_str).filter(|digest| valid_digest(digest)).ok_or(INVALID)?.to_owned();
@@ -460,8 +460,8 @@ async fn link_folder_box(body: Value, peer: Option<ConnectInfo<crate::gate::Conn
         },
         _ => None,
     };
-    let pin = body.pointer("/flags/exousia/pin").and_then(Value::as_str).unwrap_or("").to_owned();
-    let box_pin = match body.pointer("/flags/inlet/pin") {
+    let pin = flags.and_then(|flags| flags.pointer("/exousia/pin")).and_then(Value::as_str).unwrap_or("").to_owned();
+    let box_pin = match flags.and_then(|flags| flags.pointer("/inlet/pin")) {
         None => None,
         Some(pin) => match pin.as_str().ok_or(INVALID)? {
             "" => None,
@@ -469,7 +469,6 @@ async fn link_folder_box(body: Value, peer: Option<ConnectInfo<crate::gate::Conn
             _ => return Err(INVALID),
         },
     };
-    drop(body);
     verify_owner_pin(pin, peer.map(|ConnectInfo(peer)| peer)).await?;
     let _guard = PAIR_LOCK.lock().await;
     blocking(move || {
@@ -848,7 +847,7 @@ async fn handle(OriginalUri(uri): OriginalUri, peer: Option<ConnectInfo<crate::g
         "copy-now" => "copy-now",
         _ => "",
     };
-    let (status, value) = handle_named(verb, peer, body).await;
+    let (status, value) = handle_named(verb, peer, body, None).await;
     (status, Json(value)).into_response()
 }
 
@@ -856,6 +855,7 @@ pub(crate) async fn handle_named(
     verb: &'static str,
     peer: Option<ConnectInfo<crate::gate::ConnectionInfo>>,
     body: Value,
+    envelope_flags: Option<Value>,
 ) -> (StatusCode, Value) {
     if verb == "request" && request_drive(&body).is_err() {
         return (StatusCode::BAD_REQUEST, json!({"ok":false,"signal":"backup-pair-invalid"}));
@@ -863,9 +863,10 @@ pub(crate) async fn handle_named(
     let verb = verb.to_owned();
     let started = Instant::now();
     let mutation = matches!(verb.as_str(), "request" | "ask" | "accept" | "revoke" | "report" | "copy-now" | "link-folder-box");
-    let is_copy_now = verb == "copy-now";
+    let dual_refusal_signal = matches!(verb.as_str(), "accept" | "revoke" | "list" | "copy-now");
     let is_request = verb == "request";
     let work = async move {
+        let flags = envelope_flags.as_ref().filter(|_| body.is_object()).or_else(|| body.get("flags"));
         let deed = if verb == "link-folder-box" { "link-folder".to_owned() } else { verb.clone() };
         let target = if verb == "copy-now" { body.get("mac").and_then(Value::as_str).filter(|mac| valid_mac(mac)).unwrap_or("backup-pair").to_owned() } else { "backup-pair".to_owned() };
         let result = if verb == "copy-now" {
@@ -874,20 +875,20 @@ pub(crate) async fn handle_named(
             blocking(move || copy_now(mac)).await
         } else if verb == "ask" {
             let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();
-            let box_pin = body.pointer("/flags/inlet/pin").and_then(Value::as_str).unwrap_or("").to_owned();
+            let box_pin = flags.and_then(|flags| flags.pointer("/inlet/pin")).and_then(Value::as_str).unwrap_or("").to_owned();
             drop(body);
             let _guard = PAIR_LOCK.lock().await;
             ask(mac, box_pin).await
         } else if verb == "link-folder-box" {
-            link_folder_box(body, peer).await
+            link_folder_box(&body, flags, peer).await
         } else if verb == "revoke" {
             let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();
             let _guard = PAIR_LOCK.lock().await;
             revoke(mac).await
         } else if verb == "accept" {
-            let pin = body.pointer("/flags/exousia/pin").and_then(Value::as_str).unwrap_or("").to_owned();
+            let pin = flags.and_then(|flags| flags.pointer("/exousia/pin")).and_then(Value::as_str).unwrap_or("").to_owned();
             let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();
-            let box_pin = body.pointer("/flags/inlet/pin").and_then(Value::as_str).unwrap_or("").to_owned();
+            let box_pin = flags.and_then(|flags| flags.pointer("/inlet/pin")).and_then(Value::as_str).unwrap_or("").to_owned();
             drop(body);
             match verify_owner_pin(pin, peer.map(|ConnectInfo(peer)| peer)).await {
                 Err(error) => Err(error),
@@ -919,7 +920,7 @@ pub(crate) async fn handle_named(
     let result = if mutation { tokio::spawn(work).await.unwrap_or(Err(UNAVAILABLE)) } else { work.await };
     match result {
         Ok((mut value, _)) => { if is_request { if let Some(object) = value.as_object_mut() { object.remove("firstMissingSignal"); } } (StatusCode::OK, value) },
-        Err((status,signal)) if is_copy_now => (status, json!({"ok":false,"signal":signal,"firstMissingSignal":signal})),
+        Err((status,signal)) if dual_refusal_signal => (status, json!({"ok":false,"signal":signal,"firstMissingSignal":signal})),
         Err((status,signal)) => (status, json!({"ok":false,"signal":signal})),
     }
 }

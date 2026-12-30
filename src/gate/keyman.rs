@@ -1,5 +1,5 @@
 use crate::error::CaduceusError;
-use crate::shared::secret_fields::keyman_secret_field as secret_name;
+use crate::shared::secret_fields;
 use serde_json::{json, Map, Value};
 use std::{collections::{HashMap, HashSet}, process::Command, time::{Duration, Instant}};
 
@@ -9,26 +9,60 @@ const REDACTED: &str = "[REDACTED]";
 const RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
 const KEYMAN_RECEIPT_SCHEMA: &str = "keyman.receipt.v1";
 
-fn collect_strings(value: &Value, secrets: &mut HashSet<String>) {
+// The serialized stdin buffer and working copies of request secrets never
+// survive the operation, including early returns.
+struct Wipe<T: AsMut<[u8]>>(T);
+impl<T: AsMut<[u8]>> Drop for Wipe<T> {
+    fn drop(&mut self) {
+        wipe(self.0.as_mut());
+    }
+}
+
+fn wipe(bytes: &mut [u8]) {
+    for byte in bytes {
+        // Each byte is live, uniquely borrowed, and valid to write.
+        unsafe { std::ptr::write_volatile(byte, 0); }
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+}
+
+fn wipe_document(value: &mut Value) {
     match value {
-        Value::String(s) if !s.is_empty() => { secrets.insert(s.clone()); },
+        // The buffer is valid UTF-8 again before String access resumes.
+        Value::String(text) => wipe(unsafe { text.as_mut_vec() }),
+        Value::Array(items) => items.iter_mut().for_each(wipe_document),
+        Value::Object(fields) => fields.values_mut().for_each(wipe_document),
+        _ => {}
+    }
+}
+
+type Secret = Wipe<Vec<u8>>;
+impl Wipe<Vec<u8>> {
+    fn text(&self) -> &str { std::str::from_utf8(&self.0).expect("secret copied from str") }
+}
+
+fn intent(verb: &str) -> &'static str {
+    match verb {
+        "create-key" => "storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
+        "update-key" => "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
+        "admin-password" => "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
+        _ => "",
+    }
+}
+
+fn collect_strings(value: &Value, secrets: &mut Vec<Secret>) {
+    match value {
+        Value::String(s) if !s.is_empty() => { secrets.push(Wipe(s.as_bytes().to_vec())); },
         Value::Array(a) => for v in a { collect_strings(v, secrets); },
         Value::Object(o) => for v in o.values() { collect_strings(v, secrets); },
         _ => {}
     }
 }
-fn collect_secrets(value: &Value, secrets: &mut HashSet<String>) {
-    match value {
-        Value::Array(a) => for v in a { collect_secrets(v, secrets); },
-        Value::Object(o) => for (k, v) in o { if secret_name(k) { collect_strings(v, secrets); } else { collect_secrets(v, secrets); } },
-        _ => {}
-    }
-}
-fn scrub_text(text: &str, secrets: &[String]) -> String {
-    secrets.iter().fold(text.to_owned(), |v, secret| v.replace(secret, REDACTED))
+fn scrub_text(text: &str, secrets: &[Secret]) -> String {
+    secrets.iter().fold(text.to_owned(), |v, secret| v.replace(secret.text(), REDACTED))
 }
 
-fn scrub(value: &Value, secrets: &[String]) -> Value {
+fn scrub(value: &Value, secrets: &[Secret]) -> Value {
     match value {
         Value::String(s) => Value::String(scrub_text(s, secrets)),
         Value::Array(a) => Value::Array(a.iter().map(|v| scrub(v, secrets)).collect()),
@@ -38,7 +72,7 @@ fn scrub(value: &Value, secrets: &[String]) -> Value {
             // Reserve plain redacted keys so a suffix never displaces another field.
             let reserved: HashSet<_> = keys.iter().map(String::as_str).collect();
             let mut ordinals = HashMap::new();
-            for ((k, v), base) in o.iter().zip(&keys) {
+            for ((_, v), base) in o.iter().zip(&keys) {
                 let key = if out.contains_key(base) {
                     let next = ordinals.entry(base.as_str()).or_insert(2_usize);
                     loop {
@@ -51,7 +85,7 @@ fn scrub(value: &Value, secrets: &[String]) -> Value {
                 } else {
                     base.clone()
                 };
-                out.insert(key, if secret_name(k) { json!(REDACTED) } else { scrub(v, secrets) });
+                out.insert(key, scrub(v, secrets));
             }
             Value::Object(out)
         },
@@ -135,16 +169,25 @@ fn plan(verb: &str, payload: &Value) -> Result<(Vec<String>, Option<Value>, bool
         _ => Err(invalid_field())
     }
 }
-fn finish(verb: &str, mut result: Value, envelope: &Value, backend: Option<&Value>) -> Result<Value, CaduceusError> {
+fn redact_with_secrets(envelope: &Value, intent: &str) -> (Value, Vec<Secret>) {
+    let mut safe = envelope.clone();
+    let mut secrets = Vec::new();
+    secret_fields::envelope(&mut safe, intent, |field| {
+        collect_strings(field, &mut secrets);
+        wipe_document(field);
+        *field = json!(REDACTED);
+    });
+    secrets.sort_unstable_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+    secrets.dedup_by(|a, b| a.0 == b.0);
+    (safe, secrets)
+}
+
+fn finish(verb: &str, mut result: Value, envelope: &Value) -> Result<Value, CaduceusError> {
     result["first_missing_signal"] = result["firstMissingSignal"].clone();
-    let mut secret_set = HashSet::new();
-    collect_secrets(envelope, &mut secret_set);
-    if let Some(backend) = backend { collect_secrets(backend, &mut secret_set); }
-    let mut secrets: Vec<_> = secret_set.into_iter().collect();
-    secrets.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    let (mut stamped, secrets) = redact_with_secrets(envelope, intent(verb));
+    secret_fields::receipt(&mut result, intent(verb), |field| *field = json!(REDACTED));
 
     let stamp = json!({"verb":verb,"outcome":if result["ok"] == true {"ok"} else {"failed"},"timestamp":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros,true)});
-    let mut stamped = envelope.clone();
     let object = stamped.as_object_mut()
         .ok_or_else(|| CaduceusError::bad_request("protocol-envelope-not-object"))?;
     let stamps = object.entry("stamps").or_insert_with(|| json!([]));
@@ -169,14 +212,13 @@ pub fn execute(verb: &str, envelope: &Value, timeout: Duration) -> Result<Value,
     let planned = payload.get("planned").and_then(Value::as_bool) == Some(true);
     let result = execute_inner(verb, envelope, timeout);
     if !planned && matches!(verb, "create-key" | "update-key" | "admin-password") {
-        let mut secrets = HashSet::new();
-        collect_secrets(envelope, &mut secrets);
+        let (_, secrets) = redact_with_secrets(envelope, intent(verb));
         let non_secret_target = match verb {
             "create-key" => payload.get("target").and_then(Value::as_str)
                 .filter(|s| matches!(*s, "vault" | "external" | "both"))
                 .unwrap_or("vault"),
             "update-key" => payload.get("device").and_then(Value::as_str)
-                .filter(|s| s.starts_with("/dev/") && device_valid(s) && !secrets.iter().any(|secret| s.contains(secret)))
+                .filter(|s| s.starts_with("/dev/") && device_valid(s) && !secrets.iter().any(|secret| s.contains(secret.text())))
                 .unwrap_or("device"),
             _ => "admin-password",
         };
@@ -200,13 +242,17 @@ pub fn execute(verb: &str, envelope: &Value, timeout: Duration) -> Result<Value,
 }
 
 fn execute_inner(verb: &str, envelope: &Value, timeout: Duration) -> Result<Value, CaduceusError> {
-    let answer = |result| finish(verb, result, envelope, None);
+    let answer = |result| finish(verb, result, envelope);
     let (args, document, planned) = match plan(verb, &envelope["payload"]) {
         Ok(p) => p,
         Err(error) => return answer(failure(verb,error.signal(),false,Value::Null,json!(false),false)),
     };
-    let input = document.map(|v| serde_json::to_vec(&v).unwrap_or_default()).unwrap_or_default();
-    if input.len() > INPUT_LIMIT { return answer(failure(verb,"keyman-request-too-large",planned,Value::Null,json!(false),false)); }
+    let input = Wipe(document.map(|mut v| {
+        let bytes = serde_json::to_vec(&v).unwrap_or_default();
+        wipe_document(&mut v);
+        bytes
+    }).unwrap_or_default());
+    if input.0.len() > INPUT_LIMIT { return answer(failure(verb,"keyman-request-too-large",planned,Value::Null,json!(false),false)); }
     let override_bin = std::env::var_os("CADUCEUS_KEYMAN_BIN");
     let timeout = if override_bin.is_some() {
         std::env::var("CADUCEUS_KEYMAN_FAKE_TIMEOUT_MS").ok().and_then(|s| s.parse::<u64>().ok()).filter(|v| *v > 0 && *v <= timeout.as_millis() as u64).map(Duration::from_millis).unwrap_or(timeout)
@@ -216,7 +262,7 @@ fn execute_inner(verb: &str, envelope: &Value, timeout: Duration) -> Result<Valu
     command.arg(verb).args(&args);
     let command_failed = || answer(failure(verb, "keyman-crown-command-failed", planned,
         json!({"returnCode":null}), Value::Null, true));
-    let output = match run_sync(&mut command, Some(&input), Instant::now() + timeout, Stream::Sensitive(LIMIT), Stream::Discard) {
+    let output = match run_sync(&mut command, Some(&input.0), Instant::now() + timeout, Stream::Sensitive(LIMIT), Stream::Discard) {
         Ok(output) => output,
         Err(RunError::Spawn(_)) => return answer(failure(verb, "keyman-crown-timeout-or-unavailable", planned,
             json!({"command":"not-started"}), json!(false), false)),
@@ -234,7 +280,7 @@ fn execute_inner(verb: &str, envelope: &Value, timeout: Duration) -> Result<Valu
         _ => return answer(failure(verb, "keyman-crown-receipt-invalid", planned, json!({"returnCode":code}), Value::Null, true)),
     };
     let receipt = project_backend(verb, planned, &code, &backend);
-    finish(verb, receipt, envelope, Some(&backend))
+    finish(verb, receipt, envelope)
 }
 
 fn project_backend(verb: &str, planned: bool, code: &Value, backend: &Value) -> Value {
@@ -256,7 +302,7 @@ fn project_backend(verb: &str, planned: bool, code: &Value, backend: &Value) -> 
     if backend.get("schema").is_some_and(|schema| schema.as_str() != Some(KEYMAN_RECEIPT_SCHEMA))
         || field("command", "operation").and_then(Value::as_str) != Some(verb)
         || final_ok.is_some_and(|ok| ok.as_bool() != Some(claimed_ok))
-        || backend.get("planned").is_some_and(|value| value.as_bool() != Some(planned))
+        || backend.pointer("/payload/planned").or_else(|| backend.get("planned")).is_some_and(|value| value.as_bool() != Some(planned))
         || !(signal.is_string() || claimed_ok && signal.is_null())
     {
         return invalid();
@@ -277,7 +323,7 @@ fn project_backend(verb: &str, planned: bool, code: &Value, backend: &Value) -> 
         "none"
     };
     let ok = signal == "none";
-    let could_change_to = field("could_change_to", "could-change").cloned().unwrap_or_else(|| json!([verb]));
+    let could_change_to = field("could_change_to", "could-change").filter(|value| !value.is_null()).cloned().unwrap_or_else(|| json!([verb]));
     let final_receipt = field("final_receipt", "final").cloned()
         .unwrap_or_else(|| json!({"ok":ok,"changed":changed,"firstMissingSignal":signal}));
     json!({

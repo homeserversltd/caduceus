@@ -90,9 +90,9 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                     let caller = crate::gate::door::current_caller().unwrap_or_default();
                     let peer = caller.peer.map(crate::gate::ConnectionInfo::pin_peer_key);
                     let origin = crate::gate::attendance_origin(&caller.headers).map(|origin| origin.map(str::to_owned));
-                    let payload = payload.clone();
+                    let body = if envelope.get("transition").and_then(serde_json::Value::as_str) == Some("exousia.open") { envelope } else { payload }.clone();
                     let result = crate::gate::blocking_task("exousia open", move || {
-                        origin.and_then(|origin| crate::shared::attendance::open_request_json(&payload, origin.as_deref(), peer.as_deref()))
+                        origin.and_then(|origin| crate::shared::attendance::open_request_json(&body, origin.as_deref(), peer.as_deref()))
                     }).await.map_err(|_| CaduceusError::unavailable("caduceus-blocking-task-join-failed"))?;
                     ("open", result)
                 }
@@ -198,12 +198,10 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             }
         }
         NativeCommand::LogClear => {
-            let mut body = envelope.get("payload").cloned().unwrap_or_else(|| serde_json::json!({}));
-            if let (Some(flags), Some(object)) = (envelope.get("flags"), body.as_object_mut()) {
-                object.insert("flags".into(), flags.clone());
-            }
+            let body = envelope.get("payload").cloned().unwrap_or_else(|| serde_json::json!({}));
+            let flags = envelope.get("flags").cloned();
             // As with the former blocking task, a response timeout must not cancel an admitted clear.
-            let (status, value) = tokio::spawn(crate::routes::log_support::clear_native(body))
+            let (status, value) = tokio::spawn(crate::routes::log_support::clear_native(body, flags))
                 .await.map_err(|error| CaduceusError::internal("caduceus-native-task-failed").caused_by(error))?;
             value_with_status_outcome(status, value)
         }

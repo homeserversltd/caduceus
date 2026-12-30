@@ -1,7 +1,7 @@
 //! Execute an arpeggio's stages, references, rescue, and finalizers.
 use super::{execute_with_timeout_and_bound, over_bound_receipt, safe_band_path, MAX_CHORD_OUTPUT_BYTES};
 use crate::error::CaduceusError;
-use crate::shared::secret_fields::{chord_reference_names_secret, chord_secret_field};
+use crate::shared::secret_fields::{self, chord_reference_names_secret};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -13,7 +13,7 @@ struct NativeChordState {
     stop_owned_refusals: usize,
     uncovered_mutator: bool,
     completed: HashSet<String>,
-    receipts: HashMap<String, Value>,
+    receipts: HashMap<String, (String, Value)>,
     seen: HashSet<String>,
     failed_stage: Option<String>,
     first_missing_signal: Option<String>,
@@ -47,27 +47,21 @@ fn native_chord_stage_row(
     arguments: Value,
     receipt: Value,
 ) -> Value {
+    let mut arguments = arguments;
+    let mut receipt = receipt;
+    secret_fields::payload(&mut arguments, transition, redact_chord_field);
+    secret_fields::receipt(&mut receipt, transition, redact_chord_field);
     json!({
         "stage_id": stage_id,
         "transition": transition,
         "outcome": outcome,
-        "arguments": redact_chord_fields(arguments),
-        "receipt": redact_chord_fields(receipt)
+        "arguments": arguments,
+        "receipt": receipt
     })
 }
 
-fn redact_chord_fields(mut value: Value) -> Value {
-    fn redact(value: &mut Value) {
-        match value {
-            Value::Object(fields) => for (name, field) in fields {
-                if chord_secret_field(name) { *field = json!("[REDACTED]"); } else { redact(field); }
-            },
-            Value::Array(items) => items.iter_mut().for_each(redact),
-            _ => {},
-        }
-    }
-    redact(&mut value);
-    value
+fn redact_chord_field(field: &mut Value) {
+    *field = json!("[REDACTED]");
 }
 
 fn stage_id(step: &Value, ordinal: usize) -> String {
@@ -133,10 +127,12 @@ fn native_chord_dotted_lookup(value: &Value, path: &str) -> Option<Value> {
 fn native_chord_resolve_reference(
     reference: &str,
     request_payload: &Value,
-    receipts: &HashMap<String, Value>,
+    receipts: &HashMap<String, (String, Value)>,
+    routine_id: &str,
     allow_unrun: bool,
 ) -> Result<Value, CaduceusError> {
-    if chord_reference_names_secret(reference) {
+    if chord_reference_names_secret(reference, routine_id,
+        |id| receipts.get(id).map(|(intent, _)| intent.as_str()), secret_fields::intent_reference) {
         return Err(CaduceusError::unavailable("chord-ref-secret"));
     }
     let resolved = if let Some(path) = reference.strip_prefix("request.payload.") {
@@ -145,7 +141,7 @@ fn native_chord_resolve_reference(
         reference.strip_prefix("stages.").and_then(|rest| rest.split_once(".receipt."))
             .filter(|(id, path)| !id.is_empty() && !path.is_empty())
             .and_then(|(id, path)| match receipts.get(id) {
-                Some(receipt) => native_chord_dotted_lookup(receipt, path),
+                Some((_, receipt)) => native_chord_dotted_lookup(receipt, path),
                 None if allow_unrun => Some(Value::Null),
                 None => None,
             })
@@ -156,20 +152,21 @@ fn native_chord_resolve_reference(
 fn native_chord_resolve_arguments(
     value: &Value,
     request_payload: &Value,
-    receipts: &HashMap<String, Value>,
+    receipts: &HashMap<String, (String, Value)>,
+    routine_id: &str,
     allow_unrun: bool,
 ) -> Result<Value, CaduceusError> {
     if let Some(object) = value.as_object() {
         if object.len() == 1 {
             if let Some(reference) = object.get("$ref").and_then(Value::as_str) {
-                return native_chord_resolve_reference(reference, request_payload, receipts, allow_unrun);
+                return native_chord_resolve_reference(reference, request_payload, receipts, routine_id, allow_unrun);
             }
         }
         let mut resolved = serde_json::Map::new();
         for (key, entry) in object {
             resolved.insert(
                 key.clone(),
-                native_chord_resolve_arguments(entry, request_payload, receipts, allow_unrun)?,
+                native_chord_resolve_arguments(entry, request_payload, receipts, routine_id, allow_unrun)?,
             );
         }
         return Ok(Value::Object(resolved));
@@ -177,7 +174,7 @@ fn native_chord_resolve_arguments(
     if let Some(array) = value.as_array() {
         return array
             .iter()
-            .map(|entry| native_chord_resolve_arguments(entry, request_payload, receipts, allow_unrun))
+            .map(|entry| native_chord_resolve_arguments(entry, request_payload, receipts, routine_id, allow_unrun))
             .collect::<Result<Vec<_>, _>>()
             .map(Value::Array);
     }
@@ -188,6 +185,7 @@ fn native_chord_request_envelope(
     base_envelope: &Value,
     routine_id: &str,
     stage_id: &str,
+    transition: &str,
     arguments: &Value,
 ) -> Result<Value, CaduceusError> {
     let mut envelope = base_envelope.clone();
@@ -223,8 +221,14 @@ fn native_chord_request_envelope(
         Some(_) => return Err(CaduceusError::unavailable("caduceus-chord-stage-not-object")),
     };
     stage.insert("stage_id".into(), json!(stage_id));
-    stage.insert("arguments".into(), redact_chord_fields(arguments.clone()));
-    routine.insert("request".into(), redact_chord_fields(base_envelope.clone()));
+    let mut safe_arguments = arguments.clone();
+    secret_fields::payload(&mut safe_arguments, transition, redact_chord_field);
+    let mut safe_request = base_envelope.clone();
+    secret_fields::envelope(&mut safe_request, routine_id, redact_chord_field);
+    // The effective stage can give meaning to inherited payload fields.
+    secret_fields::envelope(&mut safe_request, transition, redact_chord_field);
+    stage.insert("arguments".into(), safe_arguments);
+    routine.insert("request".into(), safe_request);
     routine.insert("routine_id".into(), json!(routine_id));
     routine.insert("stage".into(), Value::Object(stage));
     object.insert("routine".into(), Value::Object(routine));
@@ -391,6 +395,7 @@ async fn native_chord_run_steps(
             &declared_arguments,
             request_payload,
             &state.receipts,
+            routine_id,
             allow_unrun,
         ) {
             Ok(arguments) => arguments,
@@ -484,6 +489,7 @@ async fn native_chord_run_steps(
             base_envelope,
             routine_id,
             &step_id,
+            &transition,
             &resolved_arguments,
         ) {
             Ok(envelope) => envelope,
@@ -679,7 +685,7 @@ async fn native_chord_run_steps(
             state.completed.insert(step_id.clone());
         }
         if !receipt.is_null() {
-            state.receipts.insert(step_id.clone(), receipt.clone());
+            state.receipts.insert(step_id.clone(), (transition.clone(), receipt.clone()));
         }
         if !is_ring && !is_finally && !is_rescue && outcome == "stage-completed"
             && raw_step.get("settles_on").and_then(Value::as_str)

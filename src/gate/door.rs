@@ -339,9 +339,16 @@ async fn handle_request(
         raw_body,
     };
 
-    for field in compiled.required_payload.as_ref().into_iter().flatten() {
-        if payload.get(field).is_none_or(Value::is_null) {
-            return missing_field_response(namespace, method, &command, field);
+    // This landed alternate form carries its required inputs in target and
+    // flags, not in the legacy payload. Its native stop validates those rooms.
+    let agent_attendance = namespace == "appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id"
+        && incoming_envelope.as_ref().and_then(|body| body.get("transition"))
+            .and_then(Value::as_str) == Some("exousia.open");
+    if !agent_attendance {
+        for field in compiled.required_payload.as_ref().into_iter().flatten() {
+            if payload.get(field).is_none_or(Value::is_null) {
+                return missing_field_response(namespace, method, &command, field);
+            }
         }
     }
 
@@ -408,8 +415,7 @@ fn admit(
             .map_err(|error| ("attendance", DoorFailure::from_error(error)))?;
     }
     match receipt_schema(declaration) {
-        Some(schema) if crate::protocol::schema::declaration(schema).is_some()
-            || crate::protocol::schema::shared_seat_absent(schema) => Ok(Some(schema.to_owned())),
+        Some(schema) if crate::protocol::schema::declaration(schema).is_some() => Ok(Some(schema.to_owned())),
         Some(_) => Err(("receipt-schema", DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync"))),
         None => Ok(None),
     }
@@ -836,8 +842,7 @@ async fn dispatch(
     // A single snake step can return an aggregate without running a native chord.
     let is_arpeggio = is_chord || validation_schema == Some(CHORD_RECEIPT_SCHEMA);
     if let Some(schema) = validation_schema {
-        if crate::protocol::schema::declaration(schema).is_none()
-            && !crate::protocol::schema::shared_seat_absent(schema) {
+        if crate::protocol::schema::declaration(schema).is_none() {
             return Err(DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync"));
         }
     }

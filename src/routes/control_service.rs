@@ -246,7 +246,7 @@ fn execute_transmission_service(
         "metadata": metadata
     });
     chords.push(receipt);
-    json!({"ok": ok, "firstMissingSignal": signal, "portalService": projection, "transmissionChords": chords})
+    json!({"ok": ok, "firstMissingSignal": signal, "active": projection["active"], "enabled": projection["enabled"], "portalService": projection, "transmissionChords": chords})
 }
 
 pub fn portal_service_allowlist() -> Result<Vec<String>, String> {

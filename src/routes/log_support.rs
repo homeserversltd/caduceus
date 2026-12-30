@@ -33,8 +33,8 @@ pub(crate) fn stamp_refusal(verb: &str, mut body: Value, attempted: Option<bool>
     body
 }
 
-pub(crate) async fn clear_native(body: Value) -> (StatusCode, Value) {
-    match hyalos::clear_json(&body).await {
+pub(crate) async fn clear_native(body: Value, flags: Option<Value>) -> (StatusCode, Value) {
+    match hyalos::clear_json(&body, flags.as_ref()).await {
         Ok(body) => (mutation_status(&body), stamp_refusal("clear", body, None)),
         Err(signal) => (
             StatusCode::BAD_REQUEST,

@@ -37,15 +37,12 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
         }
         #[cfg(leaf_portals_deploy)]
         action @ (NativeCommand::UploadSessionStart | NativeCommand::UploadSessionRemove | NativeCommand::UploadSessionComplete) => {
-            let mut payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
             let caller = crate::gate::door::current_caller().unwrap_or_default();
             let headers = caller.headers;
             let (status, value) = match action {
                 NativeCommand::UploadSessionStart => {
-                    if let (Some(object), Some(flags)) = (payload.as_object_mut(), envelope.get("flags")) {
-                        object.insert("flags".into(), flags.clone());
-                    }
-                    crate::routes::leaf_portals_deploy::start_session(headers, caller.peer, payload).await
+                    crate::routes::leaf_portals_deploy::start_session(headers, caller.peer, payload, envelope.get("flags")).await
                 }
                 NativeCommand::UploadSessionRemove | NativeCommand::UploadSessionComplete => {
                     match payload.get("upload_id").and_then(serde_json::Value::as_str).map(str::to_owned) {

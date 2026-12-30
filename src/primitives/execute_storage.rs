@@ -46,15 +46,12 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
                 NativeCommand::BackupPairRequest => ("request", crate::gate::door::current_caller().unwrap_or_default().peer.map(axum::extract::ConnectInfo)),
                 _ => ("status", None),
             };
-            let (status, value) = crate::routes::leaf_storage_backup_pair::handle_named(verb, peer, payload).await;
+            let (status, value) = crate::routes::leaf_storage_backup_pair::handle_named(verb, peer, payload, None).await;
             value_with_status_outcome(status, value)
         }
         #[cfg(leaf_storage_backup_pair)]
         cmd @ (NativeCommand::BackupPairAsk | NativeCommand::BackupPairLinkFolder | NativeCommand::BackupPairList | NativeCommand::BackupPairAccept | NativeCommand::BackupPairRevoke | NativeCommand::BackupPairCopyNow) => {
-            let mut body = envelope.get("payload").cloned().unwrap_or_else(|| serde_json::json!({}));
-            if let (Some(object), Some(flags)) = (body.as_object_mut(), envelope.get("flags")) {
-                object.insert("flags".into(), flags.clone());
-            }
+            let body = envelope.get("payload").cloned().unwrap_or_else(|| serde_json::json!({}));
             let verb = match cmd {
                 NativeCommand::BackupPairAsk => "ask",
                 NativeCommand::BackupPairLinkFolder => "link-folder-box",
@@ -66,7 +63,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
             let peer = if matches!(verb, "link-folder-box" | "accept") {
                 crate::gate::door::current_caller().unwrap_or_default().peer.map(axum::extract::ConnectInfo)
             } else { None };
-            let (status, value) = crate::routes::leaf_storage_backup_pair::handle_named(verb, peer, body).await;
+            let (status, value) = crate::routes::leaf_storage_backup_pair::handle_named(verb, peer, body, envelope.get("flags").cloned()).await;
             if status == axum::http::StatusCode::TOO_MANY_REQUESTS {
                 return Err(crate::shared::attendance::pin_rate_limited());
             }

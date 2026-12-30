@@ -1,30 +1,67 @@
-fn normalized(name: &str) -> String {
-    name.bytes()
-        .filter(u8::is_ascii_alphanumeric)
-        .map(|byte| char::from(byte.to_ascii_lowercase()))
-        .collect()
+mod reference;
+pub(crate) use reference::chord_reference_names_secret;
+
+use serde_json::Value;
+include!(concat!(env!("OUT_DIR"), "/intent_secrets.rs"));
+
+fn paths(intent: &str) -> &'static [&'static str] {
+    INTENT_SECRETS.binary_search_by_key(&intent, |&(key, _)| key)
+        .map(|index| INTENT_SECRETS[index].1).unwrap_or_default()
 }
 
-fn keyman_name(name: &str) -> bool {
-    name.contains("password") || name.ends_with("pin") || matches!(name,
-        "key" | "keymaterial" | "privatekey" | "secretkey" | "seed" | "seedphrase"
-        | "token" | "credential" | "passphrase" | "keybytes" | "keydata" | "keyfilematerial")
+pub(crate) fn intent_reference(intent: &str, room: &str, path: &str) -> bool {
+    paths(intent).iter().any(|field| reference::reference_matches(field, room, path))
 }
 
-pub(crate) fn keyman_secret_field(name: &str) -> bool {
-    keyman_name(&normalized(name))
+fn visit(value: &mut Value, fields: &[&str], redact: &mut impl FnMut(&mut Value)) {
+    let Some((field, rest)) = fields.split_first() else {
+        if !(value.is_null() || value.as_object().is_some_and(|fields| fields.is_empty())) {
+            redact(value);
+        }
+        return;
+    };
+    if *field == "*" {
+        if let Some(array) = value.as_array_mut() {
+            for child in array { visit(child, rest, redact); }
+        } else if let Some(object) = value.as_object_mut() {
+            for child in object.values_mut() { visit(child, rest, redact); }
+        }
+    } else if let Some(child) = value.get_mut(field) {
+        visit(child, rest, redact);
+    }
 }
 
-pub(crate) fn chord_secret_field(name: &str) -> bool {
-    let name = normalized(name);
-    keyman_name(&name) || matches!(name.as_str(),
-        "secret" | "authkey" | "apikey" | "accesskey" | "accesstoken" | "authtoken"
-        | "bearertoken" | "refreshtoken" | "credentials")
+fn in_room(value: &mut Value, intent: &str, room: &str, redact: &mut impl FnMut(&mut Value)) {
+    for path in paths(intent) {
+        if let Some(path) = path.strip_prefix(room).and_then(|path| path.strip_prefix('.')) {
+            visit(value, &path.split('.').collect::<Vec<_>>(), redact);
+        }
+    }
 }
 
-pub(crate) fn chord_reference_names_secret(reference: &str) -> bool {
-    let path = reference.strip_prefix("request.payload.").or_else(|| {
-        reference.strip_prefix("stages.")?.split_once(".receipt.").map(|(_, path)| path)
-    });
-    path.is_some_and(|path| path.split('.').any(chord_secret_field))
+pub(crate) fn payload(value: &mut Value, intent: &str, mut redact: impl FnMut(&mut Value)) {
+    in_room(value, intent, "payload", &mut redact);
+    if let Some(flags) = value.get_mut("flags") {
+        in_room(flags, intent, "flags", &mut redact);
+        visit(flags, &["exousia", "pin"], &mut redact);
+    }
+}
+
+pub(crate) fn envelope(value: &mut Value, intent: &str, mut redact: impl FnMut(&mut Value)) {
+    visit(value, &["flags", "exousia", "pin"], &mut redact);
+    if let Some(body) = value.get_mut("payload") { payload(body, intent, &mut redact); }
+    for path in paths(intent).iter().filter(|path| !path.starts_with("returns.") && !path.starts_with("payload.")) {
+        visit(value, &path.split('.').collect::<Vec<_>>(), &mut redact);
+    }
+}
+
+pub(crate) fn receipt(value: &mut Value, intent: &str, mut redact: impl FnMut(&mut Value)) {
+    in_room(value, intent, "returns", &mut redact);
+    if let Some(flags) = value.get_mut("flags") {
+        in_room(flags, intent, "flags", &mut redact);
+        visit(flags, &["exousia", "pin"], &mut redact);
+    }
+    if let Some(body) = value.get_mut("payload") { in_room(body, intent, "returns", &mut redact); }
+    if let Some(body) = value.get_mut("details") { in_room(body, intent, "payload", &mut redact); }
+    if let Some(body) = value.get_mut("envelope") { envelope(body, intent, &mut redact); }
 }

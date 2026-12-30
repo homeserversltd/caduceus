@@ -9,9 +9,8 @@ use std::{
 pub mod error {
     include!("src/protocol/error.rs");
 }
-#[allow(dead_code)] // The build only uses the chord reference predicate.
 mod secret_fields {
-    include!("src/shared/secret_fields.rs");
+    include!("src/shared/secret_fields/reference.rs");
 }
 mod carapace {
     include!("src/carapace/mod.rs");
@@ -728,7 +727,8 @@ fn main() {
     validate_snake_shelf(&leaf_entries);
     let disabled = http_door_opt_outs(&leaf_entries);
     let registration = |namespace: &str| http_registration(namespace, &disabled);
-    validate_chords(&leaf_entries, registration);
+    let secrets = emit_intent_secrets(&out_dir);
+    validate_chords(&leaf_entries, registration, &secrets);
     validate_leaf_declarations(&leaf_entries, &feature_ids);
     validate_intent_seats(&leaf_entries, registration);
 
@@ -1088,6 +1088,11 @@ fn emit_public_schemas(out_dir: &Path) {
         "caduceus.pjlink.known_product.v1",
         "appliance.crossings.v1",
         "caduceus.staff.crossing.v1",
+        "caduceus.staff.v1",
+        "caduceus.staff.receipt.v1",
+        "caduceus.chord.v1",
+        "caduceus.chord.receipt.v1",
+        "hestia.portal.v1",
     ];
     println!("cargo:rerun-if-changed=schema/index.json");
     let index_bytes = fs::read_to_string("schema/index.json").expect("schema/index.json readable");
@@ -1099,16 +1104,7 @@ fn emit_public_schemas(out_dir: &Path) {
         .keys()
         .map(String::as_str)
         .collect();
-    let shared_seats: std::collections::BTreeSet<&str> = [
-        "caduceus.staff.v1",
-        "caduceus.staff.receipt.v1",
-        "caduceus.chord.v1",
-        "caduceus.chord.receipt.v1",
-        "hestia.portal.v1",
-    ]
-    .into_iter()
-    .collect();
-    let mut covered_seats = shared_seats;
+    let mut covered_seats = BTreeSet::new();
     for id in seat_ids {
         assert!(
             covered_seats.insert(id),
@@ -1224,7 +1220,78 @@ fn http_registration(namespace: &str, disabled: &BTreeSet<&str>) -> HttpRegistra
     }
 }
 
-fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> HttpRegistration) {
+fn emit_intent_secrets(out_dir: &Path) -> BTreeMap<String, BTreeSet<String>> {
+    fn scan(value: &Json, path: &mut Vec<String>, secrets: &mut BTreeSet<String>) {
+        let Some(object) = value.as_object() else { return; };
+        if object.get("secret").and_then(Json::as_bool) == Some(true) {
+            assert!(!path.is_empty(), "secret declaration without a wire path");
+            secrets.insert(path.join("."));
+        }
+        // These keys describe schema structure, rather than wire path segments.
+        for (name, child) in object {
+            match name.as_str() {
+                "fields" => {
+                    if let Some(fields) = child.as_object() {
+                        for (field, shape) in fields {
+                            path.push(field.clone());
+                            scan(shape, path, secrets);
+                            path.pop();
+                        }
+                    }
+                }
+                "forms" => {
+                    if let Some(forms) = child.as_object() {
+                        for form in forms.values() { scan(form, path, secrets); }
+                    }
+                }
+                "items" | "additionalProperties" => {
+                    path.push("*".into());
+                    scan(child, path, secrets);
+                    path.pop();
+                }
+                "properties" => scan(&serde_json::json!({"fields": child}), path, secrets),
+                _ if child.is_object() => {
+                    path.push(name.clone());
+                    scan(child, path, secrets);
+                    path.pop();
+                }
+                _ => {}
+            }
+        }
+    }
+    fn visit(root: &Path, dir: &Path, table: &mut BTreeMap<String, BTreeSet<String>>) {
+        println!("cargo:rerun-if-changed={}", dir.display());
+        for entry in fs::read_dir(dir).expect("intent directory readable") {
+            let entry = entry.expect("intent entry readable");
+            let path = entry.path();
+            let kind = entry.file_type().expect("intent file type readable");
+            if kind.is_dir() { visit(root, &path, table); }
+            else if kind.is_file() && path.extension().is_some_and(|ext| ext == "json") {
+                println!("cargo:rerun-if-changed={}", path.display());
+                let seat: Json = serde_json::from_slice(&fs::read(&path).expect("intent readable"))
+                    .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+                let intent = path.strip_prefix(root).unwrap().with_extension("");
+                let mut secrets = BTreeSet::new();
+                scan(&seat, &mut Vec::new(), &mut secrets);
+                if !secrets.is_empty() { table.insert(intent.to_str().unwrap().to_owned(), secrets); }
+            }
+        }
+    }
+    let root = Path::new("schema/intents");
+    let mut table = BTreeMap::new();
+    visit(root, root, &mut table);
+    let mut output = String::from("const INTENT_SECRETS: &[(&str, &[&str])] = &[\n");
+    for (intent, paths) in &table {
+        let paths = paths.iter().map(|path| rust_string(path)).collect::<Vec<_>>().join(", ");
+        output.push_str(&format!("({}, &[{}]),\n", rust_string(intent), paths));
+    }
+    output.push_str("];\n");
+    fs::write(out_dir.join("intent_secrets.rs"), output).expect("intent secrets writable");
+    table
+}
+
+fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> HttpRegistration,
+    secrets: &BTreeMap<String, BTreeSet<String>>) {
     let chord_seat_path = "schema/caduceus.chord.v1.json";
     println!("cargo:rerun-if-changed={chord_seat_path}");
     let chord_seat: serde_json::Value = serde_json::from_str(
@@ -1241,12 +1308,16 @@ fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> Ht
     let depends_field = checks["depends_on"].as_str().expect("caduceus.chord.v1 dependency check missing");
     let markers = checks["markers"].as_array().expect("caduceus.chord.v1 markers missing");
     // Chord references and dependencies may name earlier stages only.
-    fn check_chord_refs(value: &serde_json::Value, seen: &BTreeSet<String>, namespace: &str) {
+    fn check_chord_refs(value: &Json, seen: &BTreeSet<String>, namespace: &str,
+        intents: &BTreeMap<String, &str>, secrets: &BTreeMap<String, BTreeSet<String>>) {
         match value {
             serde_json::Value::Object(object) => {
                 if object.len() == 1 {
                     if let Some(reference) = object.get("$ref").and_then(serde_json::Value::as_str) {
-                        assert!(!secret_fields::chord_reference_names_secret(reference),
+                        assert!(!secret_fields::chord_reference_names_secret(reference, namespace,
+                            |id| intents.get(id).copied(),
+                            |intent, room, path| secrets.get(intent).is_some_and(|paths| paths.iter()
+                                .any(|field| secret_fields::reference_matches(field, room, path)))),
                             "{namespace}: chord-ref-secret");
                         if let Some(rest) = reference.strip_prefix("stages.") {
                             let stage = rest.split_once(".receipt.").map(|(id, _)| id)
@@ -1256,9 +1327,9 @@ fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> Ht
                         return;
                     }
                 }
-                for child in object.values() { check_chord_refs(child, seen, namespace); }
+                for child in object.values() { check_chord_refs(child, seen, namespace, intents, secrets); }
             }
-            serde_json::Value::Array(array) => for child in array { check_chord_refs(child, seen, namespace); },
+            serde_json::Value::Array(array) => for child in array { check_chord_refs(child, seen, namespace, intents, secrets); },
             _ => {}
         }
     }
@@ -1272,6 +1343,22 @@ fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> Ht
     };
     for entry in leaf_entries {
         let namespace = entry["namespace"].as_str().unwrap_or("unknown");
+        let mut intents = BTreeMap::new();
+        let ring_observer = entry["ouroboros"]["observe"].as_str();
+        let mut next = usize::from(ring_observer.is_some());
+        for list in ["serve", "rescue", "finally"] {
+            if list == "finally" && ring_observer.is_some() { next += 1; }
+            for step in entry[list].as_array().into_iter().flatten() {
+                if let Some(intent) = step.get("snake").or_else(|| step.get("rust")).and_then(Json::as_str) {
+                    let id = step[stage_id_field].as_str().map(str::to_owned).unwrap_or_else(|| format!("step-{next}"));
+                    intents.insert(id, intent);
+                }
+                next += 1;
+            }
+        }
+        if let Some(intent) = ring_observer {
+            for id in ["observe", "reobserve"] { intents.insert(id.into(), intent); }
+        }
         let serve = entry.get("serve").and_then(serde_json::Value::as_array);
         if let Some(value) = entry.get("rescue") {
             assert!(value.is_array(), "{namespace}: caduceus.chord.v1 rescue must be an array");
@@ -1282,8 +1369,7 @@ fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> Ht
         let route_deadline = entry.get("deadline_seconds").and_then(Json::as_u64).unwrap_or(30);
         let mut ring_budget = 0u64;
         if let Some(ring) = ring {
-            assert!(chord_seat["optional"].as_array().is_some_and(|fields| fields.iter().any(|v| v.as_str() == Some("ouroboros")))
-                && chord_seat["fields"].get("ouroboros").is_some(), "{namespace}: ouroboros absent from chord seat");
+            assert!(chord_seat["fields"].get("ouroboros").is_some(), "{namespace}: ouroboros absent from chord seat");
             assert!(ring.is_object(), "{namespace}: ouroboros must be an object");
             let path = ring.get("observe").and_then(serde_json::Value::as_str).unwrap_or("");
             assert!(!path.is_empty() && path.split('/').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')),
@@ -1323,7 +1409,7 @@ fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> Ht
             });
         let mut seen = BTreeSet::new();
         if let Some(ring) = ring {
-            check_chord_refs(&ring["arguments"], &seen, namespace);
+            check_chord_refs(&ring["arguments"], &seen, namespace, &intents, secrets);
             seen.insert("observe".to_owned());
         }
         let mut serve_ids = BTreeSet::new();
@@ -1368,7 +1454,7 @@ fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> Ht
                     let mut rescue_eligible = serve_ids.clone();
                     if ring.is_some() { rescue_eligible.insert("observe".to_owned()); }
                     let eligible = if list == "rescue" { &rescue_eligible } else { &seen };
-                    if let Some(args) = step.get(arguments_field) { check_chord_refs(args, eligible, namespace); }
+                    if let Some(args) = step.get(arguments_field) { check_chord_refs(args, eligible, namespace, &intents, secrets); }
                     if let Some(dependencies) = step.get(depends_field).and_then(serde_json::Value::as_array) {
                         for dependency in dependencies {
                             let id = dependency.as_str().expect("chord dependency must be a stage id");

@@ -9,13 +9,6 @@ use std::sync::OnceLock;
 
 include!(concat!(env!("OUT_DIR"), "/public_schema_seats.rs"));
 
-const SHARED_SEATS: [&str; 5] = [
-    SCHEMA_ID,
-    "caduceus.staff.receipt.v1",
-    "caduceus.chord.v1",
-    "caduceus.chord.receipt.v1",
-    "hestia.portal.v1",
-];
 
 struct Seat {
     bytes: String,
@@ -96,9 +89,8 @@ fn arpeggio_drift(chord: Option<&Seat>) -> Value {
     let Some(chord) = chord else {
         return json!({"walker_only": [], "seat_only": []});
     };
-    let names: Vec<&str> = ["required", "optional"].iter()
-        .filter_map(|key| chord.declaration.get(*key).and_then(Value::as_array))
-        .flatten().filter_map(Value::as_str).collect();
+    let names: Vec<&str> = chord.declaration["fields"].as_object().into_iter()
+        .flat_map(|fields| fields.keys()).map(String::as_str).collect();
     let walker_only: Vec<&str> = ARPEGGIO_PARTS.iter().copied()
         .filter(|name| !names.contains(name)).collect();
     let seat_only: Vec<&str> = names.into_iter()
@@ -141,33 +133,9 @@ fn registry() -> Result<&'static Registry, CaduceusError> {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/"))
             .join("opt/caduceus/source/schema");
-        let mut loaded = Vec::new();
-        let mut absent = Vec::new();
-        for id in SHARED_SEATS {
-            let parsed = std::fs::read_to_string(folder.join(format!("{id}.json")))
-                .ok().and_then(|bytes| {
-                    let declaration: Value = serde_json::from_str(&bytes).ok()?;
-                    declaration.is_object().then_some((bytes, declaration))
-                });
-            let Some((bytes, declaration)) = parsed else {
-                absent.push(id);
-                continue;
-            };
-            let found = declaration.get("schema").and_then(Value::as_str);
-            if found != Some(id) {
-                return Err(CaduceusError::unavailable("caduceus-seat-foreign")
-                    .with_wire_message(format!("caduceus-seat-foreign: {id} found {}", found.unwrap_or("<missing-or-non-string>"))));
-            }
-            if id == SCHEMA_ID
-                && !declaration["kernel"]["required"].as_array()
-                    .is_some_and(|fields| fields.iter().all(|field| field.as_str().is_some()))
-            {
-                absent.push(id);
-                continue;
-            }
-            loaded.push(json!({"id": id, "schema_version": declaration.get("schema_version")}));
-            seats.insert(id, seat(id, bytes, declaration)?);
-        }
+        let loaded: Vec<_> = seats.values().map(|seat| json!({
+            "id": seat.declaration["schema"], "schema_version": seat.declaration.get("schema_version")
+        })).collect();
         let arpeggio_drift = arpeggio_drift(seats.get("caduceus.chord.v1"));
         let (intents, invalid_intents) = load_intent_seats(&folder);
         let intents: BTreeMap<_, _> = intents.into_iter().map(|(id, (bytes, declaration))| {
@@ -185,7 +153,7 @@ fn registry() -> Result<&'static Registry, CaduceusError> {
         let census = json!({
             "folder": folder.to_string_lossy(),
             "loaded": loaded,
-            "absent": absent,
+            "absent": [],
             "arpeggio_drift": arpeggio_drift,
             "intents": {
                 "loaded_count": intents.len(),
@@ -251,11 +219,6 @@ pub(crate) fn declaration(id: &str) -> Option<&'static Value> {
     seats().ok()?.get(id).map(|seat| &seat.declaration)
 }
 
-/// Only a missing shared seat selects the schema-id primitive at the gate.
-pub(crate) fn shared_seat_absent(id: &str) -> bool {
-    SHARED_SEATS.contains(&id) && seats().is_ok_and(|seats| !seats.contains_key(id))
-}
-
 // The embedded registry verifies these wire identities against the declared IDs.
 pub(crate) fn row_schema() -> &'static str {
     "caduceus.ruyi.v1"
@@ -271,10 +234,14 @@ pub(crate) fn accepts(id: &str, value: &Value) -> bool {
     let matches = value.get("schema").and_then(Value::as_str) == Some(id);
     let Ok(seats) = seats() else { return false; };
     let Some(seat) = seats.get(id) else {
-        return matches && SHARED_SEATS.contains(&id);
+        return false;
     };
     matches && seat.declaration["required"].as_array().is_none_or(|fields| {
-        fields.iter().all(|field| field.as_str().is_none_or(|name| value.get(name).is_some()))
+        fields.iter().all(|field| field.as_str().is_some_and(|name| {
+            value.get(name).is_some_and(|value| !value.is_null()
+                || seat.declaration["fields"][name]["type"].as_array()
+                    .is_some_and(|types| types.iter().any(|kind| kind == "null")))
+        }))
     })
 }
 
@@ -304,9 +271,6 @@ pub(crate) fn accepts_form(id: &str, form: &str, value: &Value) -> bool {
         return false;
     }
     let Ok(seats) = seats() else { return false; };
-    if SHARED_SEATS.contains(&id) && !seats.contains_key(id) {
-        return true;
-    }
     seats.get(id)
             .and_then(|seat| seat.declaration["forms"][form]["required"].as_array())
             .is_some_and(|fields| {

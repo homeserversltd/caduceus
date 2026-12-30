@@ -130,8 +130,10 @@ pub(crate) async fn start_session(
     headers: HeaderMap,
     peer: Option<crate::gate::ConnectionInfo>,
     mut body: Value,
+    flags: Option<&Value>,
 ) -> (StatusCode, Value) {
-    let pin = body.pointer_mut("/flags/exousia/pin").map(Value::take);
+    let pin = flags.filter(|_| body.is_object()).or_else(|| body.get("flags"))
+        .and_then(|flags| flags.pointer("/exousia/pin")).cloned();
     crate::gate::strip_administrative_flags(&mut body);
     if let Err(answer) = staff_admitted() {
         return answer;

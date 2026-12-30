@@ -192,7 +192,7 @@ fn harmonia_press_payload(invocation_id: &str, argv: &[String], intent_id: Optio
         let cli_intent = tail.windows(2).find(|pair| pair[0] == "--intent-id").map(|pair| pair[1]);
         let identity = cli_intent.or(intent_id).map(str::to_owned)
             .unwrap_or_else(|| format!("caduceus-{invocation_id}"));
-        return json!({
+        let mut input = json!({
             "invocation_id": invocation_id,
             "envelope": {
                 "schema": "harmonia.command.v1",
@@ -201,9 +201,12 @@ fn harmonia_press_payload(invocation_id: &str, argv: &[String], intent_id: Optio
                 "version": "1.0.0",
                 "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
                 "target": target,
-                "flags": flags,
             }
         });
+        if flags.as_object().is_some_and(|fields| !fields.is_empty()) {
+            input["envelope"]["flags"] = flags;
+        }
+        return input;
     }
     let mut input = json!({"argv": argv, "invocation_id": invocation_id});
     if let Some(intent_id) = intent_id {

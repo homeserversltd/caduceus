@@ -330,7 +330,7 @@ fn agent_target(body: &Value) -> Result<(String, String, String, String), Caduce
 }
 
 pub(crate) fn open_request_json(body: &Value, origin: Option<&str>, peer: Option<&str>) -> Result<Value, CaduceusError> {
-    if body.get("schema").and_then(Value::as_str) == Some("caduceus.staff.v1") {
+    if body.get("transition").and_then(Value::as_str) == Some("exousia.open") {
         let (document, service, action, pin) = agent_target(body)?;
         if !pin_matches_for_peer(&pin, peer)? {
             return Ok(envelope(false, "exousia-pin-wrong"));

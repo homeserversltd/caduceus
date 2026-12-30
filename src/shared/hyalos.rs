@@ -876,14 +876,14 @@ fn record_hyalos_change(kind: &str, mut attributes: Value, mode: OfferMode, star
     }
 }
 
-pub(crate) async fn clear_json(body: &Value) -> DoorResult {
+pub(crate) async fn clear_json(body: &Value, flags: Option<&Value>) -> DoorResult {
     let body = body.as_object().ok_or(CLEAR_INVALID)?;
     // A misplaced selector must not be mistaken for an unfiltered clear.
     if body.keys().any(|key| !matches!(key.as_str(), "kind" | "verb" | "flags")) {
         return Err(CLEAR_INVALID);
     }
     let mut no_clobber = false;
-    if let Some(flags) = body.get("flags") {
+    if let Some(flags) = flags.or_else(|| body.get("flags")) {
         let flags = flags.as_object().ok_or(CLEAR_INVALID)?;
         if flags.is_empty() || flags.keys().any(|key| !matches!(key.as_str(), "exousia" | "no_clobber")) {
             return Err(CLEAR_INVALID);

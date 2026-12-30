@@ -342,7 +342,7 @@ pub(crate) async fn set_hidden_named(id: String, hidden: bool) -> (StatusCode, V
             segment.push(char::from(HEX[usize::from(byte & 0x0f)]));
         }
     }
-    set_hidden(
+    let (status, mut receipt) = set_hidden(
         id,
         hidden,
         &format!(
@@ -350,7 +350,15 @@ pub(crate) async fn set_hidden_named(id: String, hidden: bool) -> (StatusCode, V
             if hidden { "hide" } else { "unhide" }
         ),
     )
-    .await
+    .await;
+    if let Some(object) = receipt.as_object_mut() {
+        object.insert("stop".into(), json!({
+            "noun": "appliance/household-notification-ledger",
+            "verb": if hidden { "set-one-household-notification-hidden-on-by-its-id" }
+                else { "set-one-household-notification-hidden-off-by-its-id" },
+        }));
+    }
+    (status, receipt)
 }
 
 async fn hide(axum::extract::Path(id): axum::extract::Path<String>, uri: axum::http::Uri) -> (StatusCode, Json<Value>) {

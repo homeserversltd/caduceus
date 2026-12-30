@@ -18,13 +18,11 @@
         "deadline_seconds": {"type": "integer", "minimum": 1, "maximum": 600, "description": "Deadline for observe."},
         "reobserve_deadline_seconds": {"type": "integer", "minimum": 1, "maximum": 600, "description": "Deadline for reobserve."}
       },
-      "optional": ["arguments"],
       "reserved_stage_ids": ["observe", "reobserve"],
       "description": "When declared, observe and reobserve are reserved stage ids; the named stop answers #/$defs/observe_answer.",
       "additionalProperties": true
     }
   },
-  "optional": ["rescue", "finally", "ouroboros"],
   "$defs": {
     "stage": {
       "type": "object",
@@ -44,7 +42,6 @@
         "receipt": {"type": "string", "description": "Stage receipt seat id."},
         "settles_on": {"type": "string", "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$", "description": "Serve only, at most once per arpeggio: dotted path into this stage's receipt; exactly true settles later serve stages."}
       },
-      "optional": ["arguments", "required", "depends_on", "on_refusal_of", "deadline_seconds", "receipt", "settles_on"],
       "additionalProperties": true
     },
     "observe_answer": {

@@ -269,6 +269,7 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
             request = Request::from_parts(parts, body);
         } else if !administrative && method == "POST" && (json_body || local_only || household_peer_required)
             && path != "/api/v1/ruyi/road"
+            && path != "/api/v1/appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id"
             && !declaration.as_ref().is_some_and(|route| route["body"] == "raw")
         {
             request = match reject_unused_pin(request).await {

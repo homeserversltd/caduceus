@@ -252,9 +252,8 @@ struct Policy {
 }
 
 fn read_seat<T: DeserializeOwned>(id: &str) -> StoreResult<T> {
-    let bytes = config::read_public_file(&paths::schema_file(id))
-        .map_err(|_| "seat-unreadable")?;
-    serde_json::from_str(&bytes).map_err(|_| "seat-invalid")
+    let bytes = crate::protocol::schema::schema_bytes(id).ok().flatten().ok_or("seat-unreadable")?;
+    serde_json::from_str(bytes).map_err(|_| "seat-invalid")
 }
 
 fn load_policy() -> StoreResult<Policy> {
