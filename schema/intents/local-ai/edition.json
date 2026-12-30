@@ -5,13 +5,14 @@
     "fields": {
       "args": {
         "type": "array",
-        "meaning": "Exactly two strings as passed by the front door: check followed by memory (check eligibility) or none (always eligible). The stop does not write the edition.",
+        "meaning": "Legacy argument vector: check followed by memory (check eligibility) or none (always eligible). The stop does not write the edition.",
         "minItems": 2,
         "maxItems": 2,
         "prefixItems": [{"type": "string", "const": "check"}, {"type": "string", "enum": ["memory", "none"]}]
-      }
+      },
+      "target": {"type": "string", "enum": ["memory", "none"], "meaning": "Edition to check: memory checks eligibility, while none is always eligible. The stop does not write the edition."}
     },
-    "required": ["args"]
+    "required": []
   },
   "exousia": true,
   "mutation_allowed": true,

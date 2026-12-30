@@ -1,0 +1,47 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "games/provider-keys/status",
+  "payload": {
+    "fields": {},
+    "required": []
+  },
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "ok": {
+      "type": "boolean",
+      "meaning": "Whether provider-key status was observed."
+    },
+    "path": {
+      "type": "string",
+      "meaning": "Provider configuration file, not its contents."
+    },
+    "configured": {
+      "type": "object",
+      "meaning": "In status, one presence boolean per supported provider key."
+    },
+    "configured_names": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "THEGAMESDB_API_KEY",
+          "SCREENSCRAPER_API_KEY"
+        ]
+      },
+      "meaning": "Names with a nonempty value; no key material."
+    },
+    "mode": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "Observed octal mode, or null when the file is absent."
+    },
+    "mutationPerformed": {
+      "type": "boolean",
+      "meaning": "Status never writes the provider file.",
+      "const": false
+    }
+  }
+}
