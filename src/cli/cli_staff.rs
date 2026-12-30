@@ -196,11 +196,14 @@ fn input_refusal(signal: &str, noun: &str, verb: &str, walked: &[&str], step: &s
     refusal(signal, noun, verb, walked, stopped_at, step, json!({"stdin": "one JSON object, the request payload"}))
 }
 /// Speak the universal door's request without altering the legacy clients.
-pub(crate) fn one_name(namespace: &str, path: &str, declaration: &Value, exousia: bool) -> i32 {
+pub(super) fn one_name(namespace: &str, path: &str, declaration: &Value, exousia: bool, binding: Option<(&str, &str)>) -> i32 {
     use std::io::IsTerminal;
     let (noun, verb) = namespace.rsplit_once('/').unwrap_or((namespace, ""));
     let walked: Vec<&str> = namespace.split('/').collect();
     let no_body = matches!(declaration.get("body").and_then(Value::as_str), Some("none" | "forbidden"));
+    if no_body && binding.is_some() {
+        return refusal("caduceus-cli-arguments-invalid", noun, verb, &walked, "input", "positional-needs-body", Value::Null);
+    }
     if exousia && pin_required() && no_body {
         return refusal("caduceus-cli-pin-needs-body", noun, verb, &walked, "pin", "pin-prompt", Value::Null);
     }
@@ -220,12 +223,29 @@ pub(crate) fn one_name(namespace: &str, path: &str, declaration: &Value, exousia
                 _ => return input_refusal("caduceus-cli-envelope-invalid", noun, verb, &walked, "envelope-parse"),
             }
         };
+        if let Some((field, word)) = binding {
+            // Positional input is the payload; piped JSON may supply only
+            // the Exousia carrier, never a second payload or dry-run flag.
+            let Some(object) = value.as_object_mut() else {
+                return input_refusal("caduceus-cli-envelope-invalid", noun, verb, &walked, "envelope-parse");
+            };
+            let flags_valid = object.get("flags").is_none_or(|flags| {
+                flags.as_object().is_some_and(|flags| flags.keys().all(|key| key == "exousia"))
+            });
+            if object.keys().any(|key| key != "flags") || !flags_valid || field == "flags" {
+                return input_refusal("caduceus-cli-envelope-invalid", noun, verb, &walked, "envelope-parse");
+            }
+            object.insert(field.to_owned(), Value::String(word.to_owned()));
+        }
+        let mut serialize = binding.is_some();
         if exousia && pin_required() {
             match attend(&mut value) {
-                Ok(true) => raw = value.to_string().into_bytes(),
-                Ok(false) => {},
+                Ok(changed) => serialize |= changed,
                 Err(signal) => return refusal(signal.signal(), noun, verb, &walked, "pin", "pin-prompt", Value::Null),
             }
+        }
+        if serialize {
+            raw = value.to_string().into_bytes();
         }
     }
     let mut seconds = declaration.get("deadline_seconds").and_then(Value::as_u64).unwrap_or(30).max(30);

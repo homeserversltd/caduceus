@@ -188,37 +188,150 @@ fn pid2_cli(args: &[String]) -> i32 {
     cli_staff::pid2(args)
 }
 
+// Keep the offline hands and standing caller aliases off the generic client.
+fn preserves_field_cli(args: &[String]) -> bool {
+    let words: Vec<_> = args.iter().map(String::as_str).collect();
+    matches!(words.as_slice(),
+        ["serve" | "help" | "carapace" | "health" | "hyalos" | "schedule" | "time"
+            | "pid2-owner-sense" | "pid2-hermes-sense" | "pid2-observe-drm", ..]
+        | ["identity" | "profile", "show", ..]
+        | ["staff", "status" | "actuators", ..]
+        | ["logs", "read", ..]
+        | ["config", "path" | "show" | "get", ..]
+        | ["disk", "census", ..]
+        | ["cert", "status" | "ensure-root" | "refresh-root" | "issue-leaf"
+            | "trust-fetch" | "trust-install", ..]
+        | ["update", "now" | "status", ..])
+}
+
+fn seated_requires_serve(namespace: &str, declaration: &serde_json::Value, exousia: Option<bool>) -> bool {
+    exousia == Some(true)
+        || declaration["administrative"] == true
+        || declaration["mutation_allowed"] == true
+        || crate::protocol::schema::intent_mutation_allowed(namespace) == Some(true)
+}
+
+fn seated_refusal(args: &[String], prefix: usize, signal: &str, reason: &str) -> i32 {
+    seated_refusal_with_help(args, prefix, signal, reason, args[..prefix].join(" "))
+}
+
+fn seated_refusal_with_help(args: &[String], prefix: usize, signal: &str, reason: &str, help: String) -> i32 {
+    let walked: Vec<_> = args[..prefix].iter().map(String::as_str).collect();
+    println!("{}", cli_refusal(
+        signal, &walked[..prefix - 1].join("/"), walked[prefix - 1], args, &walked,
+        None, reason, "seated-dispatch", serde_json::json!({
+            "next_commands": [format!("caduceus {help} --help")],
+        }),
+    ));
+    2
+}
+
+fn has_secret_stdin(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(object) => {
+            object.get("stdin").is_some_and(|stdin| stdin == "secret")
+                || object.values().any(has_secret_stdin)
+        }
+        serde_json::Value::Array(items) => items.iter().any(has_secret_stdin),
+        _ => false,
+    }
+}
+
 fn dispatch_seated_door(args: &[String]) -> Option<i32> {
-    // Swap retains its standing client. Only exact seated doors take this road.
-    if args == ["storage", "nas", "role", "swap"]
-        || args.is_empty()
-        || args.iter().any(|word| word.is_empty() || word.contains('/'))
-    {
+    if preserves_field_cli(args) || args == ["storage", "nas", "role", "swap"] {
         return None;
     }
 
-    let namespace = args.join("/");
-    let source = crate::protocol::selected::selected_declaration(&namespace)?;
-    let declaration = serde_json::from_str::<serde_json::Value>(source).ok()?;
+    // Discard invalid route segments without discarding a slash in a value
+    // (for example an IANA timezone in a positional argument).
+    let segments = args.iter().take_while(|word| !word.is_empty() && !word.contains('/')).count();
+    let (prefix, namespace, source) = (1..=segments).rev().find_map(|prefix| {
+        let namespace = args[..prefix].join("/");
+        let source = crate::protocol::selected::selected_declaration(&namespace)?;
+        Some((prefix, namespace, source))
+    })?;
+    let Ok(declaration) = serde_json::from_str::<serde_json::Value>(source) else {
+        return Some(seated_refusal(args, prefix, "caduceus-cli-declaration-invalid", "declaration"));
+    };
+    if has_secret_stdin(&declaration) {
+        return Some(seated_refusal(args, prefix, "caduceus-cli-seated-door-required", "secret-stdin"));
+    }
+    let exousia = crate::protocol::schema::intent_exousia(&namespace);
+    let requires_serve = seated_requires_serve(&namespace, &declaration, exousia);
+    let unavailable = || requires_serve.then(|| {
+        seated_refusal(args, prefix, "caduceus-cli-seated-door-required", "seated-door-unavailable")
+    });
     if !crate::protocol::selected::SELECTED_UNIVERSAL_DOORS.contains(&namespace.as_str())
         && declaration.get("http_method").and_then(serde_json::Value::as_str).is_none()
     {
-        return None;
+        return unavailable();
     }
-    let exousia = crate::protocol::schema::intent_exousia(&namespace)?;
     let expected = format!("/api/v1/{namespace}");
     let path = declaration.get("http_path").and_then(serde_json::Value::as_str).unwrap_or(&expected);
     if path != expected {
-        return None;
+        return unavailable();
     }
-    let command = declaration.get("commands")?.as_array()?.first()?.as_str()?;
+    let Some(exousia) = exousia else { return unavailable() };
+    let Some(command) = declaration["commands"].as_array()
+        .and_then(|commands| commands.first()).and_then(serde_json::Value::as_str)
+    else { return unavailable() };
+    if args[prefix..].iter().any(|word| word.starts_with('-')) {
+        return Some(seated_refusal(args, prefix, "caduceus-cli-arguments-invalid", "unsupported-seated-flag"));
+    }
+    let fields;
+    let binding = match &args[prefix..] {
+        [] => None,
+        [word] if !word.is_empty() => {
+            fields = crate::protocol::schema::intent_required_payload(&namespace);
+            match fields.as_deref() {
+                Some([field]) => Some((field.as_str(), word.as_str())),
+                _ if !requires_serve => return None,
+                _ => return Some(seated_refusal(args, prefix, "caduceus-cli-arguments-invalid", "unbound-positional")),
+            }
+        }
+        _ if !requires_serve => return None,
+        _ => return Some(seated_refusal(args, prefix, "caduceus-cli-arguments-invalid", "unsupported-seated-arguments")),
+    };
     if let Err(code) = require_policy(command, &[]) {
         return Some(code);
     }
-    Some(cli_staff::one_name(&namespace, path, &declaration, exousia))
+    let exousia = exousia || declaration["administrative"] == true;
+    Some(cli_staff::one_name(&namespace, path, &declaration, exousia, binding))
+}
+
+// Namespace matching cannot see a native alias such as `config set` on
+// `appliance/household-config/...`. It must not become another mutating door.
+fn protected_native_alias(args: &[String]) -> Option<(usize, &'static str)> {
+    use crate::protocol::{schema, selected};
+    let canonical = canonical_help_prefix(args);
+    let (command, prefix) = selected::SELECTED_NATIVE_CLI_PATHS.iter().filter_map(|&command| {
+        let words = command.split(' ');
+        let prefix = words.clone().count();
+        let tokens = canonical.get(..prefix)?;
+        words.eq(tokens.iter().map(String::as_str)).then_some((command, prefix))
+    }).max_by_key(|(_, prefix)| *prefix)?;
+
+    let namespace = selected::SELECTED_LEAF_MODULES.iter().copied().find(|&namespace| {
+        let Some(declaration) = selected::selected_declaration(namespace)
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok()) else { return false };
+        let names_command = declaration["commands"].as_array().is_some_and(|commands| {
+            commands.iter().any(|entry| entry.as_str().or_else(|| entry["name"].as_str()) == Some(command))
+        });
+        names_command && seated_requires_serve(namespace, &declaration, schema::intent_exousia(namespace))
+    })?;
+    let help = selected::SELECTED_CALLABLE_CLI_DOORS.iter()
+        .find_map(|&(name, help)| (name == namespace).then_some(help))
+        .unwrap_or("help");
+    Some((prefix, help))
 }
 
 fn admit_declared_cli(args: &[String]) -> Option<i32> {
+    let preserved = preserves_field_cli(args);
+    if !preserved && args != ["storage", "nas", "role", "swap"] {
+        if let Some((prefix, help)) = protected_native_alias(args) {
+            return Some(seated_refusal_with_help(args, prefix, "caduceus-cli-seated-door-required", "local-alias-forbidden", help.to_owned()));
+        }
+    }
     let namespace = crate::protocol::selected::route_for_cli(args)?;
     let Some(declaration_source) = crate::protocol::selected::selected_declaration(namespace) else {
         eprintln!("caduceus-cli-declaration-missing: {namespace}");
@@ -231,6 +344,13 @@ fn admit_declared_cli(args: &[String]) -> Option<i32> {
             return Some(2);
         }
     };
+    let prefix_len = namespace.split('/').count();
+    let swap = namespace == "storage/nas/role/swap" && args.len() == 4;
+    if !swap && !preserved && seated_requires_serve(
+        namespace, &declaration, crate::protocol::schema::intent_exousia(namespace),
+    ) {
+        return Some(seated_refusal(args, prefix_len, "caduceus-cli-seated-door-required", "local-dispatch-forbidden"));
+    }
     let serve = match declaration
         .get("serve")
         .and_then(serde_json::Value::as_array)
@@ -241,7 +361,6 @@ fn admit_declared_cli(args: &[String]) -> Option<i32> {
             return Some(2);
         }
     };
-    let prefix_len = namespace.split('/').count();
     let raw = serde_json::json!({
         "schema": crate::protocol::SCHEMA_ID,
         "intent_id": format!("cli:{namespace}"),
@@ -258,7 +377,7 @@ fn admit_declared_cli(args: &[String]) -> Option<i32> {
         println!("{}", cli_refusal(signal.wire_message(), noun, verb, args, &walked, None, "receive", "receive", serde_json::Value::Null));
         return Some(2);
     }
-    if namespace == "storage/nas/role/swap" && args.len() == 4 {
+    if swap {
         if let Err(code) = require_policy("storage nas role swap", &[]) {
             return Some(code);
         }
@@ -456,14 +575,6 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
         [domain, object, verb] if domain == "update" && object == "service" && verb == "status" => {
             match require_policy("update service status", &[]) {
                 Ok(_) => update::service_status(),
-                Err(code) => code,
-            }
-        }
-        [domain, object, verb, state, rest @ ..]
-            if domain == "update" && object == "service" && verb == "toggle" =>
-        {
-            match require_policy("update service toggle", rest) {
-                Ok(filtered) => update::service_toggle(state, &filtered),
                 Err(code) => code,
             }
         }
@@ -827,7 +938,7 @@ fn validate_cli_args(args: &[String]) -> Result<(), i32> {
             (if words.get(1) == Some(&"service") { 3 } else { 2 }, 0, 0, 0, &[], &[]),
         ["update", "now" | "check", ..] => (2, 0, 0, 0, &["--dry-run"], &[]),
         ["update", "module", ..] => (2, 1, 1, 0, &["--apply"], &[]),
-        ["update", "service", "toggle", ..] => (3, 1, 1, 1, &["--dry-run"], &[]),
+        ["update", "service", "toggle", ..] => (3, 0, 1, 1, &[], &[]),
         ["local-ai", "runtime", "update", ..] => (3, 0, 0, 0, &["--dry-run"], &[]),
         ["profile", "module", "toggle", ..] => (3, 2, 2, 2, &[], &[]),
         ["hyalos", "reflect", ..] => (2, 3, 3, 3, &["--debug"], &["--ok", "--payload", "--body-id", "--world", "--level", "--correlation-id", "--session-id", "--work-id", "--review-id", "--strike-id"]),
@@ -884,7 +995,9 @@ fn argument_refusal(args: &[String], prefix: usize, index: usize, switches: &[&s
 
 #[cfg(leaf_portals_admit)]
 fn portal_flag_specs() -> Result<Vec<(String, bool)>, crate::error::CaduceusError> {
-    let schema: serde_json::Value = serde_json::from_str(include_str!("../schema/intents/network/cert/house-ca/portal-admit.json"))
+    let raw = crate::protocol::schema::intent_bytes("network/cert/house-ca/portal-admit")?
+        .ok_or_else(|| crate::error::CaduceusError::internal("caduceus-portal-admit-schema-missing"))?;
+    let schema: serde_json::Value = serde_json::from_str(raw)
         .map_err(|error| crate::error::CaduceusError::internal("caduceus-portal-admit-schema-invalid").caused_by(error))?;
     let fields = schema["payload"]["fields"].as_object()
         .ok_or_else(|| crate::error::CaduceusError::internal("caduceus-portal-admit-fields-missing"))?;
