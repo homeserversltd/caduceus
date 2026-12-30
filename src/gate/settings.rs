@@ -92,6 +92,7 @@ fn fields(family: &str) -> Option<&'static [&'static str]> {
             "volume",
             "input_volume",
             "muted",
+            "input_muted",
             "card_profile",
             "test_tone",
         ]),

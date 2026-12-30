@@ -35,16 +35,21 @@ const COMMON_SPINE: &str = "sway swaybg swayidle waybar dunst wofi fuzzel sddm s
 // These factory packages are shared by HomeTV and HomeSI, but not by Specula.
 // List explicitly shipped QML modules by name; required dependencies enter through spine_closure.
 const HOMETV_HOMESI_SPINE: &str = "nftables avahi-daemon fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
-    golang-go qml6-module-org-kde-coreaddons qml6-module-org-kde-desktop";
-const HOMETV_SPINE: &str = "chromium mpv moonlight-qt dolphin gwenview kate kcalc okular konsole ark \
-    libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 fonts-noto-extra \
-    fonts-font-awesome fonts-liberation fonts-cantarell vulkan-tools vainfo foot jq ripgrep fd-find \
-    fzf tmux nano less unzip zip p7zip-full zstd cryptsetup lvm2 efibootmgr dmidecode pciutils usbutils \
-    lshw ethtool iproute2 iputils-ping dnsutils net-tools wget gnupg openssh-client avahi-utils libnss-mdns \
-    chrony zram-tools \
-    fonts-dejavu fonts-noto gnome-disk-utility kio-extras okular-extra-backends pavucontrol \
-    qt6-image-formats-plugins plasma-systemmonitor";
-const HOMESI_SPINE: &str = "nginx wsdd2 smartmontools python3-yaml fontconfig";
+    golang-go qml6-module-org-kde-coreaddons qml6-module-org-kde-desktop \
+    7zip ark brightnessctl chromium cliphist cryptsetup cups cups-filters cups-pk-helper dbus-x11 \
+    dolphin efibootmgr exfatprogs ffmpegthumbs fonts-cantarell fonts-crosextra-caladea \
+    fonts-crosextra-carlito fonts-dejavu fonts-liberation fonts-liberation2 fonts-noto fonts-noto-extra \
+    fzf ghostscript gnome-disk-utility gwenview hunspell hunspell-en-us hyphen-en-us jq kate kcalc \
+    kdegraphics-thumbnailers kimageformat6-plugins kio-extras konsole libheif1 libnss-mdns \
+    libreoffice-calc libreoffice-impress libreoffice-kf6 libreoffice-style-breeze libreoffice-writer \
+    mesa-va-drivers mpv mythes-en-us ntfs-3g okular okular-extra-backends pavucontrol plasma-systemmonitor \
+    qt6-image-formats-plugins qt6-svg-plugins smartmontools swaylock system-config-printer tmux \
+    unrar-free unzip usbmuxd usbutils x11-utils x11-xserver-utils zip zstd";
+const HOMETV_SPINE: &str = "moonlight-qt libreoffice-gtk3 fonts-font-awesome vulkan-tools vainfo foot ripgrep fd-find \
+    nano less p7zip-full lvm2 dmidecode pciutils lshw ethtool iproute2 iputils-ping dnsutils net-tools wget \
+    gnupg openssh-client avahi-utils chrony zram-tools";
+const HOMESI_SPINE: &str = "nginx wsdd2 python3-yaml fontconfig \
+    sunshine build-essential cargo gcc rustc xfce4-panel xfce4-settings xfce4-terminal xfdesktop4 xfwm4";
 
 static CATALOG: OnceLock<RwLock<Option<CachedCatalog>>> = OnceLock::new();
 static CATALOG_BUILD: Mutex<CatalogBuildState> = Mutex::new(CatalogBuildState {
