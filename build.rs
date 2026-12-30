@@ -1317,6 +1317,18 @@ fn collect_secret_paths(
             }
         }
     }
+    // Standing flags such as box-sync's inlet use inline maps rather than a fields wrapper.
+    if path.first().is_some_and(|room| room == "flags")
+        && ["type", "fields", "properties"].into_iter().all(|key| !object.contains_key(key))
+    {
+        for (name, child) in object {
+            if child.is_object() && !matches!(name.as_str(), "forms" | "items" | "values" | "additionalProperties") {
+                path.push(name.clone());
+                collect_secret_paths(document, child, path, forms, active_forms, active_refs, output, label);
+                path.pop();
+            }
+        }
+    }
     for room in ["payload", "target", "flags", "routine", "returns"] {
         if let Some(node) = object.get(room).filter(|node| node.is_object()) {
             path.push(room.to_owned());
