@@ -593,13 +593,7 @@ fn profile_defaults() -> (String, String) {
     let world = profile
         .get("world")
         .and_then(Value::as_str)
-        .unwrap_or(
-            if profile.get("profile").and_then(Value::as_str) == Some("homeserver") {
-                "monad"
-            } else {
-                "appliance"
-            },
-        )
+        .unwrap_or("appliance")
         .to_string();
     (body_id, world)
 }
