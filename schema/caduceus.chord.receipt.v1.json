@@ -25,8 +25,12 @@
     "stages": {"type": "array", "description": "Ordered serve, rescue and finally outcomes, including skipped stages and each returned receipt.", "items": {"type": "object", "required": ["stage_id", "transition", "outcome", "arguments", "receipt"], "additionalProperties": true}},
     "failedStage": {"type": ["string", "null"], "description": "First required or finalizer stage that refused, or null."},
     "firstMissingSignal": {"type": "string", "description": "First failure signal, or none on success."},
+    "observed": {"type": ["object", "null"], "description": "What was observed about the routine and its stage outcomes, or null when unavailable."},
+    "could_change_to": {"type": ["object", "null"], "description": "The ordered stages declared for the routine, or null when unavailable."},
+    "attempt": {"type": ["object", "null"], "description": "Whether the routine was attempted and the outcome recorded for each stage."},
+    "final_receipt": {"type": ["object", "null"], "description": "The final verdict, first missing signal, and failed stage, if any."},
     "changed": {"type": "boolean", "description": "Present only when every mutating stage reported whether it changed."}
   },
-  "optional": ["changed"],
+  "optional": ["changed", "observed", "could_change_to", "attempt", "final_receipt"],
   "additionalProperties": true
 }
