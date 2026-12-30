@@ -167,7 +167,6 @@
     "linker/rename",
     "local-ai/query",
     "local-ai/runtime/status",
-    "log/clear",
     "log/level",
     "log/read",
     "log/reflect",

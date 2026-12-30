@@ -167,7 +167,6 @@
     "local-ai/slot/eye",
     "local-ai/slot/mouth",
     "local-ai/slot/rerank",
-    "log/clear",
     "log/level",
     "log/read",
     "log/reflect",

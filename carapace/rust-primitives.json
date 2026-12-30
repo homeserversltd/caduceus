@@ -136,7 +136,6 @@
   "appliance/exousia-attendance/read-the-pin-required-flag",
   "appliance/hyalos-appliance-log/set-the-appliance-log-level",
   "appliance/hyalos-appliance-log/clear-the-appliance-log-all-or-by-kind-and-verb",
-  "log/clear",
   "appliance/hyalos-appliance-log/read-the-appliance-log-level",
   "appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit",
   "appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok",

@@ -768,8 +768,7 @@ pub(super) fn command(name: &str) -> Option<NativeCommand> {
         "appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read" => Some(NativeCommand::GateStatus),
         "appliance/exousia-attendance/read-the-pin-required-flag" => Some(NativeCommand::PinRequiredFlag),
         "appliance/hyalos-appliance-log/set-the-appliance-log-level" => Some(NativeCommand::SetLogLevel),
-        "appliance/hyalos-appliance-log/clear-the-appliance-log-all-or-by-kind-and-verb"
-        | "log/clear" => Some(NativeCommand::LogClear),
+        "appliance/hyalos-appliance-log/clear-the-appliance-log-all-or-by-kind-and-verb" => Some(NativeCommand::LogClear),
         "appliance/hyalos-appliance-log/read-the-appliance-log-level" => Some(NativeCommand::ReadLogLevel),
         "appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit" => Some(NativeCommand::ReadLogPage),
         "appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok" => Some(NativeCommand::ReadLogTail),
