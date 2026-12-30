@@ -1,5 +1,4 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "schema": "caduceus.thyrsus.forge-token.v1",
   "schema_version": "1.0.0",
   "role": "Thyrsus forge-token HTTP request and secret-free staff receipt",

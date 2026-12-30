@@ -416,7 +416,7 @@
         "exousia": {
           "type": "object",
           "fields": {
-            "pin": {"type": ["string", "null"]}
+            "pin": {"type": ["string", "null"], "secret": true, "writeOnly": true}
           },
           "optional": ["pin"]
         }

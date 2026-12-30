@@ -4,6 +4,7 @@
   "payload": {
     "fields": {
       "token": {
+        "secret": true,
         "type": "string",
         "meaning": "Credential from stdin only. Envelope form requires this field; a legacy call accepts a raw stdin credential. UTF-8 length must be 1–511 bytes, with no NUL, CR, LF or double quote. Non-homeserver profiles also require exactly 40 hexadecimal digits.",
         "minLength": 1,

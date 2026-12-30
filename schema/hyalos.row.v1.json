@@ -50,5 +50,6 @@
         "harmonia": ["finished_at", "module_count", "updated_count", "updated", "updated_more"]
       }
     }
-  }
+  },
+  "additionalProperties": true
 }

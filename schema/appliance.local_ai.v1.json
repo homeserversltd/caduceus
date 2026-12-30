@@ -2547,7 +2547,7 @@
       "slots"
     ],
     "ROUTINE": "Fixed roles brain=text-to-text, embed=embedding, ear=speech-to-text, rerank=reranking, eye=vision, mouth=text-to-speech; a null model is an empty stopped slot.",
-    "TARGET": "/etc/appliance/config.json local_ai",
+    "TARGET": "local_ai appliance configuration block",
     "FLAGS": "Optional mmproj on ear and eye and optional EngineFlags per slot. Missing or null EngineFlags select primitive behavior; unknown fields are preserved."
   },
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF."

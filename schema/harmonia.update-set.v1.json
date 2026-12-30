@@ -207,9 +207,10 @@
           "enum": [
             "stamp",
             "seal",
-            "newest"
+            "newest",
+            "blocked"
           ],
-          "description": "stamp moves the member to the stamp's term; seal moves it to a fire seal's term; newest means no pin in developer mode or because no VALID stamp named the member, taking its own repo's newest flagged Release for a binary or the tip of its configured ref for a source shelf"
+          "description": "stamp moves the member to the stamp's term; seal moves it to a fire seal's term; newest means no pin in developer mode, taking its own repo's newest flagged Release for a binary or the tip of its configured ref for a source shelf; blocked means a safe member has no authorized Wukong target and cannot follow newest"
         }
       }
     }

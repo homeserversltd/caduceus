@@ -6,7 +6,7 @@
       "device": {"type": "string", "meaning": "Absolute /dev path. Direct unlock opens an existing block device without following links or allowing empty, dot or dot-dot components; seated-record mode accepts only a single [A-Za-z0-9._-]+ component under /dev. The stop limits its complete UTF-8 input to 131072 bytes.", "pattern": "^/dev/"},
       "mapper": {"type": "string", "meaning": "Requested mapper name, not its path.", "pattern": "^[A-Za-z0-9_.-]{1,128}$", "maxLength": 128},
       "mountpoint": {"type": "string", "meaning": "Required when seated_record is false; forbidden when true. The absolute path must be /mnt or /vault or a safe descendant, or a new single component under /. Empty, dot, dot-dot and symlink components are refused."},
-      "passphrase": {"type": ["string", "null"], "meaning": "Optional UTF-8 passphrase on stdin only. Null or absence allows the seated credential when needed. A non-null passphrase is forbidden in seated-record mode; the stop removes it before attaching the request."},
+      "passphrase": {"secret": true, "type": ["string", "null"], "meaning": "Optional UTF-8 passphrase on stdin only. Null or absence allows the seated credential when needed. A non-null passphrase is forbidden in seated-record mode; the stop removes it before attaching the request."},
       "seated_record": {"type": "boolean", "meaning": "Use only the seated Keyman record; no caller mountpoint or passphrase. If a record is present, this mode mounts at /vault.", "default": false}
     },
     "required": ["device", "mapper"]

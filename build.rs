@@ -1011,7 +1011,6 @@ fn emit_public_schemas(out_dir: &Path) {
         "harmonia.interactables.silence.receipt.v1",
         "harmonia.interactables.household_trust_renew.receipt.v1",
         "harmonia.interactables.dns_record.receipt.v1",
-        "harmonia.interactables.ruyi_perspective_seed.receipt.v1",
         "estate.release-flag.v1",
         "estate.artifact.manifest.v1",
         "harmonia.update-set.v1",

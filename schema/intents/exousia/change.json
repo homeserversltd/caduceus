@@ -4,12 +4,14 @@
   "payload": {
     "fields": {
       "oldPin": {
+        "secret": true,
         "type": "string",
         "meaning": "Current PIN to compare before changing the config. Supply on stdin, not argv. The declared flags carrier is also read.",
         "minLength": 1,
         "maxLength": 512
       },
       "newPin": {
+        "secret": true,
         "type": "string",
         "meaning": "Replacement PIN. Supply on stdin, not argv. The declared flags carrier is also read.",
         "minLength": 1,

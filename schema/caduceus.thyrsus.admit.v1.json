@@ -1,5 +1,4 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "schema": "caduceus.thyrsus.admit.v1",
   "schema_version": "1.0.0",
   "role": "Thyrsus admit HTTP request and secret-free staff receipt",

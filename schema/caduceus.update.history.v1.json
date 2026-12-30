@@ -1,5 +1,4 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "schema": "caduceus.update.history.v1",
   "schema_version": "1.0.0",
   "role": "Public Caduceus history of recent Harmonia runs",

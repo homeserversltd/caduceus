@@ -3,10 +3,10 @@
   "intent": "screen/sunshine-pair",
   "payload": {
     "fields": {
-      "pin": {"type": "string", "pattern": "^[0-9]{4}$", "meaning": "Write-only four-digit Moonlight pairing PIN; never log, echo, or return it."},
+      "pin": {"secret": true, "type": "string", "pattern": "^[0-9]{4}$", "meaning": "Write-only four-digit Moonlight pairing PIN; never log, echo, or return it."},
       "name": {"type": "string", "default": "HomeTV", "meaning": "Label for the new Moonlight client."},
       "pairing_id": {"type": "string", "meaning": "Pending pairing ID; omit to select the sole pending pairing."},
-      "password": {"type": "string", "meaning": "Write-only Sunshine password override; never log, echo, or return it."}
+      "password": {"secret": true, "type": "string", "meaning": "Write-only Sunshine password override; never log, echo, or return it."}
     },
     "required": ["pin"]
   },

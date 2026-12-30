@@ -4,6 +4,7 @@
   "payload": {
     "fields": {
       "pin": {
+        "secret": true,
         "type": "string",
         "meaning": "PIN to check against the live household PIN, global.admin.pin, supplied as payload.pin in the envelope on stdin, never argv. The front door consumes flags.exousia.pin before dispatch, so that carrier does not reach this stop.",
         "minLength": 1,

@@ -4,7 +4,7 @@
   "payload": {
     "fields": {
       "uuid": {"type": "string", "meaning": "UUID of the client to remove, taken from paired_clients."},
-      "password": {"type": "string", "meaning": "Write-only Sunshine password override; never log, echo, or return it."}
+      "password": {"secret": true, "type": "string", "meaning": "Write-only Sunshine password override; never log, echo, or return it."}
     },
     "required": ["uuid"]
   },

@@ -2893,6 +2893,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "staff_socket_health_proof": { "type": "boolean" },
         "module_id": {
           "anyOf": [
             {

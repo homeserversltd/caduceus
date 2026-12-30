@@ -6,21 +6,10 @@
       "args": {
         "type": "array",
         "items": {"type": "string"},
-        "meaning": "Argv assembled by the front door: service first, exactly one --username followed by username, and optionally --pword - and --replace, each at most once. Never put the password in argv or in this payload.",
-        "service": {"type": "string", "pattern": "^(?!service_suite$)[A-Za-z0-9_]{1,238}$", "maxLength": 238},
-        "username": {"type": "string", "minLength": 1, "maxLength": 511, "maxBytes": 511, "pattern": "^[^\u0000\r\n\"]+$"},
-        "replace": {"type": "boolean", "default": false}
+        "meaning": "Argv assembled by the front door: service first, exactly one --username followed by username, and optionally --pword - and --replace, each at most once. Never put the password in argv or in this payload. On the hand door, two matching TTY entries or, with --pword -, the raw stdin stream with one optional final LF; the latter is not a staff envelope."
       }
     },
     "required": ["args"]
-  },
-  "password_source": {
-    "meaning": "On the hand door, two matching TTY entries or, with --pword -, the raw stdin stream with one optional final LF; the latter is not a staff envelope.",
-    "type": "string",
-    "minLength": 1,
-    "maxLength": 511,
-    "maxBytes": 511,
-    "pattern": "^[^\u0000\r\n\"]+$"
   },
   "exousia": true,
   "mutation_allowed": true,

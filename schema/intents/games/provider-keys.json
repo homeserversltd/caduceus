@@ -10,8 +10,8 @@
         "type": "object",
         "meaning": "First provider map considered for save. Only the two supported names may appear; an empty string removes a configured value.",
         "fields": {
-          "THEGAMESDB_API_KEY": {"type": "string", "meaning": "TheGamesDB provider value, supplied through stdin only."},
-          "SCREENSCRAPER_API_KEY": {"type": "string", "meaning": "Screenscraper provider value, supplied through stdin only."}
+          "THEGAMESDB_API_KEY": {"secret": true, "type": "string", "meaning": "TheGamesDB provider value, supplied through stdin only."},
+          "SCREENSCRAPER_API_KEY": {"secret": true, "type": "string", "meaning": "Screenscraper provider value, supplied through stdin only."}
         }
       },
       "providers": {"type": "object", "meaning": "Alias of keys with the same allowed entries, used if keys is not an object."},

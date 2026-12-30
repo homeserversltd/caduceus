@@ -22,7 +22,7 @@
         "band": {"type": "string"}, "action": {"type": "string"}, "payload": {"type": ["object", "null"], "additionalProperties": true},
         "max_seconds": {"type": "integer", "minimum": 1, "maximum": 86400, "default": 21600}
       }, "additionalProperties": true},
-      "paused": {"type": ["object", "null"], "properties": {"reason": {"type": "string", "enum": ["drive-swap"]}, "at": {"type": "integer"}}, "additionalProperties": false, "description": "Set when a drive swap turned this row off. Absent or null: not paused."},
+      "paused": {"type": ["object", "null"], "properties": {"reason": {"type": "string", "enum": ["drive-swap"]}, "at": {"type": "integer"}}, "additionalProperties": true, "description": "Set when a drive swap turned this row off. Absent or null: not paused."},
       "needs": {"type": "array", "items": {"type": "object", "properties": {
         "routine_id": {"type": "string"}, "line": {"type": "string"}
       }, "additionalProperties": true}},

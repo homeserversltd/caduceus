@@ -1,5 +1,4 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "schema": "caduceus.notifications.v1",
   "schema_version": "1.3.0",
   "role": "Guest-readable household notifications and Admin Mode link-up receipts",

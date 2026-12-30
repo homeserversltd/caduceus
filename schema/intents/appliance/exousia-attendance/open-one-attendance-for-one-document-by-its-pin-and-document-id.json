@@ -6,7 +6,7 @@
     "fields": {
       "documentId": {"type": "string", "meaning": "Nonempty document identifier of at most 512 bytes."},
       "documentIncarnation": {"type": "string", "meaning": "Nonempty incarnation identifier of at most 512 bytes."},
-      "pin": {"type": "string", "meaning": "PIN checked against the appliance config; never logged or placed on the command line."}
+      "pin": {"secret": true, "type": "string", "meaning": "PIN checked against the appliance config; never logged or placed on the command line."}
     },
     "required": ["documentId", "documentIncarnation", "pin"]
   },

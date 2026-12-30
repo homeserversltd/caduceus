@@ -8,6 +8,7 @@
         "meaning": "The Matrix homeserver URL to connect to."
       },
       "access_token": {
+        "secret": true,
         "type": "string",
         "meaning": "Write-only Matrix access token; omit to use the token in Keyman."
       },
@@ -16,6 +17,7 @@
         "meaning": "Optional Matrix bot username (localpart or full Matrix ID) used with bot_password to mint a dedicated device access token."
       },
       "bot_password": {
+        "secret": true,
         "type": "string",
         "meaning": "Write-only Matrix bot account password used once with bot_username to mint a dedicated device access token; never logged, stored, echoed, or returned."
       },

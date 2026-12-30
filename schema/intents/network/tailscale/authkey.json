@@ -3,7 +3,7 @@
   "intent": "network/tailscale/authkey",
   "payload": {
     "fields": {
-      "key": {"type": "string", "meaning": "Tailscale auth or client key. The stop sends it only on the tool's stdin and redacts it from its reply.", "pattern": "^tskey-(auth|client)-[A-Za-z0-9-]+$(?![\\s\\S])", "maxLength": 1024}
+      "key": {"secret": true, "type": "string", "meaning": "Tailscale auth or client key. The stop sends it only on the tool's stdin and redacts it from its reply.", "pattern": "^tskey-(auth|client)-[A-Za-z0-9-]+$(?![\\s\\S])", "maxLength": 1024}
     },
     "required": ["key"]
   },

@@ -1,5 +1,4 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "schema": "caduceus.transmission.keys.v1",
   "schema_version": "1.0.0",
   "role": "Caduceus Transmission keys receipt",
@@ -29,7 +28,7 @@
         "username": {"type": ["integer", "null"], "minimum": 0, "maximum": 2097152},
         "password": {"type": ["integer", "null"], "minimum": 0, "maximum": 2097152}
       },
-      "additionalProperties": false
+      "additionalProperties": true
     }
   },
   "optional": ["ok", "firstMissingSignal", "keys", "lengths"],

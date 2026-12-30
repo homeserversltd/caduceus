@@ -3,7 +3,7 @@
   "intent": "screen/sunshine-status",
   "payload": {
     "fields": {
-      "password": {"type": "string", "meaning": "Write-only Sunshine password override; never log, echo, or return it."}
+      "password": {"secret": true, "type": "string", "meaning": "Write-only Sunshine password override; never log, echo, or return it."}
     },
     "required": []
   },

@@ -15,58 +15,61 @@
     "schema": {"type": "string", "const": "caduceus.appliance.stats.admin.v1"},
     "ok": {"type": "boolean"},
     "ts": {"type": "integer"},
-    "power": {"type": "object"},
-    "tailscale": {"type": "object"},
-    "internet": {"type": "object"},
-    "services": {"type": "object"},
-    "vpn": {"type": "object"}
-  },
-  "blocks": {
     "power": {
+      "type": "object",
       "fields": {
-        "watts": "number|null",
-        "sources": "array",
-        "ts": "integer",
-        "firstMissingSignal": "string|null"
+        "watts": {"type": ["number", "null"]},
+        "sources": {"type": "array"},
+        "ts": {"type": "integer"},
+        "firstMissingSignal": {"type": ["string", "null"]}
       }
     },
     "tailscale": {
+      "type": "object",
       "fields": {
-        "ip": "string|null",
-        "tailnet": "string|null",
-        "loginUrl": "string|null",
-        "isEnabled": "boolean|null",
-        "enabledFirstMissingSignal": "string|null",
-        "ts": "integer",
-        "firstMissingSignal": "string|null"
+        "ip": {"type": ["string", "null"]},
+        "tailnet": {"type": ["string", "null"]},
+        "loginUrl": {"type": ["string", "null"]},
+        "isEnabled": {"type": ["boolean", "null"]},
+        "enabledFirstMissingSignal": {"type": ["string", "null"]},
+        "ts": {"type": "integer"},
+        "firstMissingSignal": {"type": ["string", "null"]}
       }
     },
     "internet": {
+      "type": "object",
       "description": "Before a readable perspective has been seen, publicIp is null with firstMissingSignal caduceus-stats-public-ip-awaiting-the-house for at most 15 minutes. A non-gateway body with a house seat reports null publicIp with firstMissingSignal caduceus-stats-public-ip-held-by-the-house.",
       "fields": {
-        "publicIp": "string|null",
-        "ts": "integer",
-        "firstMissingSignal": "string|null"
+        "publicIp": {"type": ["string", "null"]},
+        "ts": {"type": "integer"},
+        "firstMissingSignal": {"type": ["string", "null"]}
       }
     },
     "services": {
+      "type": "object",
       "fields": {
-        "units": "array",
-        "ts": "integer",
-        "firstMissingSignal": "string|null"
-      },
-      "unit_fields": {
-        "unit": "string",
-        "enabled": "boolean|null",
-        "firstMissingSignal": "string|null"
+        "units": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "fields": {
+              "unit": {"type": "string"},
+              "enabled": {"type": ["boolean", "null"]},
+              "firstMissingSignal": {"type": ["string", "null"]}
+            }
+          }
+        },
+        "ts": {"type": "integer"},
+        "firstMissingSignal": {"type": ["string", "null"]}
       }
     },
     "vpn": {
+      "type": "object",
       "fields": {
-        "transmissionUnit": "string|null",
-        "enabled": "boolean|null",
-        "ts": "integer",
-        "firstMissingSignal": "string|null"
+        "transmissionUnit": {"type": ["string", "null"]},
+        "enabled": {"type": ["boolean", "null"]},
+        "ts": {"type": "integer"},
+        "firstMissingSignal": {"type": ["string", "null"]}
       }
     }
   },

@@ -5,8 +5,8 @@
     "attendance": {"type": "string", "meaning": "Current attendance identifier; nonempty, at most 512 UTF-8 bytes."},
     "documentId": {"type": "string", "meaning": "Document identifier; nonempty, at most 512 UTF-8 bytes."},
     "documentIncarnation": {"type": "string", "meaning": "Document incarnation; nonempty, at most 512 UTF-8 bytes."},
-    "currentPin": {"type": "string", "meaning": "Current PIN; nonempty, at most 512 UTF-8 bytes; never logged or placed on argv."},
-    "newPin": {"type": "string", "meaning": "New PIN; nonempty, at most 512 UTF-8 bytes; never logged or placed on argv."}
+    "currentPin": {"secret": true, "type": "string", "meaning": "Current PIN; nonempty, at most 512 UTF-8 bytes; never logged or placed on argv."},
+    "newPin": {"secret": true, "type": "string", "meaning": "New PIN; nonempty, at most 512 UTF-8 bytes; never logged or placed on argv."}
   }, "required": ["attendance", "documentId", "documentIncarnation", "currentPin", "newPin"]},
   "exousia": false,
   "mutation_allowed": true,
