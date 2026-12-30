@@ -22,9 +22,9 @@ Caduceus is the local CLI and HTTP API behind [HOMESERVER LLC](https://arpaserve
 ## Build profiles and protocol
 
 The Sovereign Three carapace profiles are `homeserver`, `homesi`, and `hometv`.
-`homeconsole` is a protected field-compatibility profile.
 
-[`schema/caduceus.staff.v1.json`](schema/caduceus.staff.v1.json) defines the staff envelope;
+[`schema/caduceus.staff.v1.json`](schema/caduceus.staff.v1.json) defines the request envelope;
+[`schema/caduceus.staff.receipt.v1.json`](schema/caduceus.staff.receipt.v1.json) defines the staff receipt.
 [`schema/intents/`](schema/intents/) holds the intent schemas. `build.rs` generates typed
 metadata in `OUT_DIR`, which [`src/protocol/mod.rs`](src/protocol/mod.rs) includes.
 Flags are presence-gated; the protocol retains the raw envelope so unknown fields
@@ -32,20 +32,24 @@ survive round trips, including when the gate appends declared receipt stamps.
 
 ## Command & HTTP highlights
 
-```bash
-# Discover every command compiled into this device
-caduceus help
+- `caduceus --version` (or `-V`) prints the version, active profile, and build SHA.
+- `caduceus --help` groups commands into Core & Local Utilities, Service Control (PID 2), and Appliance Domains. Use `caduceus help <keyword>` to search compiled commands offline or `caduceus <command> --help` for command-specific help.
+- `caduceus config set <key> <value>` sets one key. It accepts plain strings and valid JSON, but rejects malformed values starting with `{`, `[`, or `"`. `caduceus config patch <json>` merges multiple values and requires a valid JSON object.
+- `GET /api/v1/doors` returns the `routes` list and `doors` descriptors. `GET /api/v1/schema` lists `schemas` and the active profile's `intents`.
 
-# Inspect device identity, carapace, and doors on HomeServer.
-# Use port 8787 instead on HomeSI or HomeTV.
+```bash
+# Inspect the HomeServer gateway. Use port 8787 on HomeSI or HomeTV.
 curl http://127.0.0.1:3014/health
 curl http://127.0.0.1:3014/api/v1/carapace
 curl http://127.0.0.1:3014/api/v1/doors
+curl http://127.0.0.1:3014/api/v1/schema
 ```
+
+**PIN and access:** When a CLI call requires an Exousia PIN, `CliGate` handles it for that call only, with no persistent CLI session cache. Supply the PIN through the interactive `/dev/tty` prompt or as `flags.exousia.pin` in JSON on stdin, never as a command-line argument. Customers and AI agents use only `caduceus` (CLI or HTTP), not its `agathodaimon` backend. Direct calls to PIN-protected stops as the unprivileged `owner` account are refused with `exousia-root-or-caduceus-required`; use the corresponding `caduceus` command instead.
 
 ### Household TLS (Hestia Anchor)
 
-HomeServer issues TLS certificates under a household root CA; clients trust that CA with one command:
+HomeServer issues TLS certificates under a household root CA. Use `caduceus cert status` to check certificate status. On HomeSI and HomeTV, use `cert trust-install` to trust the household CA:
 
 ```bash
 caduceus cert status
