@@ -2,10 +2,7 @@ use crate::protocol::schema;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 use std::{process::Stdio, time::Duration};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    process::Command,
-};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const STOP: &str = "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note";
 const VALUE_LIMIT: usize = 511;
@@ -168,14 +165,7 @@ fn checked_reply(bytes: &[u8], value: &Secret, exited_ok: bool) -> Result<(Statu
 }
 
 async fn invoke(value: Secret, input: Secret) -> Result<(StatusCode, Value), &'static str> {
-    let cli = crate::gate::snake::cli_path();
-    let mut command = if std::env::var_os("CADUCEUS_AGATHODAIMON_CLI").is_some() {
-        Command::new(&cli)
-    } else {
-        let mut command = Command::new("/usr/bin/sudo");
-        command.arg("-n").arg(&cli);
-        command
-    };
+    let mut command = crate::gate::snake::staff_tokio_command(None);
     let mut child = command
         .arg(STOP)
         .stdin(Stdio::piped())

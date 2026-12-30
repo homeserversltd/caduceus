@@ -5,10 +5,7 @@ use axum::{
     Json,
 };
 use serde_json::{json, Value};
-use std::{
-    process::Command,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 const LIMIT: usize = 64 * 1024;
 const TOKEN_LIMIT: usize = 256;
@@ -96,14 +93,7 @@ fn project(value: Value, exited_ok: bool, secret: &Secret) -> Result<Value, &'st
 }
 
 async fn invoke(secret: Secret, input: Secret) -> Result<Value, &'static str> {
-    let cli = crate::gate::snake::cli_path();
-    let mut command = if std::env::var_os("CADUCEUS_AGATHODAIMON_CLI").is_some() {
-        Command::new(&cli)
-    } else {
-        let mut command = Command::new("/usr/bin/sudo");
-        command.arg("-n").arg(&cli);
-        command
-    };
+    let mut command = crate::gate::snake::staff_command();
     use crate::shared::command::{run_async, RunError, Stream};
     command.args(["woodpecker", "agent-token"]);
     let output = run_async(command, Some(&input.0), Instant::now() + Duration::from_secs(60),

@@ -46,11 +46,19 @@ pub fn cli_path() -> PathBuf {
         .unwrap_or_else(|| shelf_root().join("cli.py"))
 }
 
-fn command_argv(executable: &Path, args: &[String], privileged: bool) -> Vec<std::ffi::OsString> {
-    let mut argv = Vec::with_capacity(args.len() + 3);
+fn command_argv(
+    executable: &Path,
+    args: &[String],
+    privileged: bool,
+    preserve_env: Option<&str>,
+) -> Vec<std::ffi::OsString> {
+    let mut argv = Vec::with_capacity(args.len() + if preserve_env.is_some() { 4 } else { 3 });
     if privileged {
         argv.push("/usr/bin/sudo".into());
         argv.push("-n".into());
+        if let Some(var) = preserve_env {
+            argv.push(format!("--preserve-env={var}").into());
+        }
     }
     argv.push(executable.as_os_str().to_owned());
     argv.extend(
@@ -66,9 +74,17 @@ fn command_from_argv(argv: &[std::ffi::OsString]) -> Command {
     command
 }
 
-fn cli_argv(path: &Path, args: &[String]) -> Vec<std::ffi::OsString> {
+fn cli_argv(path: &Path, args: &[String], preserve_env: Option<&str>) -> Vec<std::ffi::OsString> {
     let privileged = std::env::var_os("CADUCEUS_AGATHODAIMON_CLI").is_none();
-    command_argv(path, args, privileged)
+    command_argv(path, args, privileged, preserve_env)
+}
+
+pub fn staff_command() -> Command {
+    command_from_argv(&cli_argv(&cli_path(), &[], None))
+}
+
+pub fn staff_tokio_command(preserve_env: Option<&str>) -> tokio::process::Command {
+    command_from_argv(&cli_argv(&cli_path(), &[], preserve_env)).into()
 }
 
 pub(crate) fn complete_kernel(fields: &mut serde_json::Map<String, Value>) {
@@ -517,7 +533,7 @@ fn band_invocation(band: &str) -> Result<(Vec<std::ffi::OsString>, Value), Caduc
             .cloned()
             .ok_or_else(|| CaduceusError::forbidden("caduceus-snake-band-not-profile-lit"))?
     };
-    let argv = cli_argv(&cli, &[band.to_string()]);
+    let argv = cli_argv(&cli, &[band.to_string()], None);
     Ok((
         argv,
         entry.get("facePath").cloned().unwrap_or(Value::Null),
@@ -584,7 +600,7 @@ pub fn probe_cli() -> Value {
             "stderr":format!("agathodaimon cli unavailable: {}", requested.display())
         });
     };
-    let argv = cli_argv(&cli, &[CROSSING_SENTINEL.to_string()]);
+    let argv = cli_argv(&cli, &[CROSSING_SENTINEL.to_string()], None);
     let output = match command_from_argv(&argv).output() {
         Ok(output) => output,
         Err(error) => {
@@ -618,7 +634,7 @@ pub fn run_launcher(argv: &[String], envelope: &Value, timeout: Duration) -> Res
     {
         return Err(CaduceusError::unavailable("xenos-launcher-absent"));
     }
-    let command_argv = command_argv(Path::new(XENOS_LAUNCHER_PATH), &argv[1..], true);
+    let command_argv = command_argv(Path::new(XENOS_LAUNCHER_PATH), &argv[1..], true, None);
     execute_command(
         argv.get(3).map(String::as_str).unwrap_or("xenia/run"),
         envelope,

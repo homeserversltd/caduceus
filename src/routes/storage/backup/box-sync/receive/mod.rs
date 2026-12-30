@@ -17,7 +17,7 @@ use std::{
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWrite, BufReader},
-    process::{Child, ChildStderr, ChildStdin, ChildStdout, Command},
+    process::{Child, ChildStderr, ChildStdin, ChildStdout},
     task::JoinSet,
 };
 
@@ -188,15 +188,8 @@ async fn route(mut request: Request<Body>) -> Response {
     let started = Instant::now();
     let mac = mac.to_owned();
     let upgrade = hyper::upgrade::on(&mut request);
-    let path = crate::gate::snake::cli_path();
-    let mut command = if std::env::var_os("CADUCEUS_AGATHODAIMON_CLI").is_some() {
-        Command::new(path)
-    } else {
-        let mut sudo = Command::new("/usr/bin/sudo");
-        // env_reset must not silently discard the authenticated box identity.
-        sudo.args(["-n", "--preserve-env=CADUCEUS_BOX_SYNC_MAC"]).arg(path);
-        sudo
-    };
+    // env_reset must not silently discard the authenticated box identity.
+    let mut command = crate::gate::snake::staff_tokio_command(Some(MAC_ENV));
     command.arg("storage/backup/box-sync/receive").env(MAC_ENV, &mac)
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     let mut child = match command.spawn() {

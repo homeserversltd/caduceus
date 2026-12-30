@@ -6,10 +6,7 @@ use axum::{
     Json,
 };
 use serde_json::{json, Map, Value};
-use std::{
-    process::Command,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 const OUTPUT_LIMIT: u64 = 64 * 1024;
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -270,14 +267,7 @@ fn staff_input(
 
 async fn invoke(verb: Verb, payload: Map<String, Value>, secret: Secret) -> Result<Value, &'static str> {
     let input = staff_input(verb, payload, &secret)?;
-    let cli = crate::gate::snake::cli_path();
-    let mut command = if std::env::var_os("CADUCEUS_AGATHODAIMON_CLI").is_some() {
-        Command::new(&cli)
-    } else {
-        let mut command = Command::new("/usr/bin/sudo");
-        command.arg("-n").arg(&cli);
-        command
-    };
+    let mut command = crate::gate::snake::staff_command();
     use crate::shared::command::{run_async, RunError, Stream};
     command.args(["thyrsus", verb.name()]);
     let output = run_async(command, Some(&input.0), Instant::now() + DEADLINE,

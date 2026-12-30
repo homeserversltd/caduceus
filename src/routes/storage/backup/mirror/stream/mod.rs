@@ -1,7 +1,7 @@
 use axum::{body::Body, http::Request, response::{IntoResponse, Response}, routing::post, Json, Router};
 use axum::http::StatusCode;
 use std::{io, pin::Pin, process::Stdio, sync::{Arc, atomic::{AtomicBool, AtomicU64, Ordering}}, task::{Context, Poll}, time::{Duration, Instant}};
-use tokio::{io::{AsyncReadExt, AsyncWrite}, process::Command};
+use tokio::io::{AsyncReadExt, AsyncWrite};
 
 static STREAM_ACTIVE: AtomicBool = AtomicBool::new(false);
 struct Lease;
@@ -43,12 +43,7 @@ async fn route(mut request: Request<Body>) -> Response {
     if STREAM_ACTIVE.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() { return refusal(StatusCode::CONFLICT, "backup-mirror-busy"); }
     let lease = Lease;
     let started = Instant::now();
-    let path = crate::gate::snake::cli_path();
-    let mut command = if std::env::var_os("CADUCEUS_AGATHODAIMON_CLI").is_some() {
-        Command::new(path)
-    } else {
-        let mut c = Command::new("/usr/bin/sudo"); c.arg("-n").arg(path); c
-    };
+    let mut command = crate::gate::snake::staff_tokio_command(None);
     command.arg("storage/backup/mirror/serve").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     let mut child = match command.spawn() {
         Ok(child) => child,

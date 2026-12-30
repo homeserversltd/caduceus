@@ -12,14 +12,7 @@ const LIMIT: usize = 1024 * 1024;
 
 fn forgejo_credentials() -> Result<(String, String)> {
     let missing = || observation("F", "forge.credential", "forge-credential-unavailable");
-    let cli = crate::gate::snake::cli_path();
-    let mut command = if std::env::var_os("CADUCEUS_AGATHODAIMON_CLI").is_some() {
-        Command::new(&cli)
-    } else {
-        let mut command = Command::new("/usr/bin/sudo");
-        command.arg("-n").arg(&cli);
-        command
-    };
+    let mut command = crate::gate::snake::staff_command();
     let mut child = command
         .args(["storage", "backup", "forgejo", "credential"])
         .stdin(Stdio::null())
