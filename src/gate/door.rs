@@ -983,7 +983,8 @@ fn stamp_door_execution(receipt: &mut Value, band: &str, explicit_envelope: bool
 
 fn scrub_door_receipt(declaration: &Value, namespace: &str, receipt: &mut Value) {
     let intent = declaration.get("intent_seat").and_then(Value::as_str).unwrap_or(namespace);
-    crate::shared::secret_fields::scrub(receipt, Some(intent));
+    use crate::shared::secret_fields::{scrub_scoped, ScrubScope};
+    scrub_scoped(receipt, ScrubScope::Intent(intent));
 }
 
 // Only a boolean declared by the expected public seat can establish a no-op.

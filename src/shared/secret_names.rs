@@ -5,6 +5,10 @@ fn normalized(name: &str) -> String {
         .collect()
 }
 
+fn sshd_directive(name: &str) -> bool {
+    matches!(name, "passwordauthentication" | "pubkeyauthentication")
+}
+
 fn keyman_name(name: &str) -> bool {
     name.contains("password")
         || name.ends_with("pin")
@@ -27,6 +31,9 @@ fn keyman_name(name: &str) -> bool {
 
 pub(crate) fn chord_secret_field(name: &str) -> bool {
     let name = normalized(name);
+    if sshd_directive(&name) {
+        return false;
+    }
     keyman_name(&name)
         || matches!(
             name.as_str(),

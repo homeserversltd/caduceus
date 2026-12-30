@@ -289,7 +289,8 @@ pub fn show_json() -> Result<Value, CaduceusError> {
 
 pub fn public_document(document: &Value) -> Value {
     let mut projected = document.clone();
-    crate::shared::secret_fields::scrub(&mut projected, None);
+    use crate::shared::secret_fields::{scrub_scoped, ScrubScope};
+    scrub_scoped(&mut projected, ScrubScope::HouseholdPublicConfig);
     projected
 }
 
