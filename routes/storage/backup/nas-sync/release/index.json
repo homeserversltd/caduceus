@@ -4,11 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "storage/backup/nas-sync/release",
-      "verb": [
-        "nas-sync",
-        "release"
-      ]
+      "snake": "storage/backup/nas-sync/release"
     }
   ],
   "commands": [

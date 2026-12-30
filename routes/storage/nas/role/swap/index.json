@@ -6,7 +6,7 @@
     {"stage_id":"hold-nas", "native":"pid2/hold", "arguments":{"routine_id":"nas"}, "required":true},
     {"stage_id":"hold-nas-backup", "native":"pid2/hold", "arguments":{"routine_id":"nas-backup"}, "required":true},
     {"stage_id":"schedule-off", "native":"pid2/schedule-disable", "arguments":{"schedule_id":"nas-sync"}, "required":true},
-    {"stage_id":"snake-swap", "snake":"storage/nas/role/swap", "verb":["role", "swap"], "required":true, "deadline_seconds":1500, "receipt":"caduceus.chord.receipt.v1"}
+    {"stage_id":"snake-swap", "snake":"storage/nas/role/swap", "required":true, "deadline_seconds":1500, "receipt":"caduceus.chord.receipt.v1"}
   ],
   "finally": [
     {"stage_id":"release-nas", "native":"pid2/release", "arguments":{"routine_id":"nas","acquired":{"$ref":"stages.hold-nas.receipt.acquired"}}, "required":true, "depends_on":["hold-nas"]},

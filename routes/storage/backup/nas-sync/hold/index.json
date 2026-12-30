@@ -4,11 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "storage/backup/nas-sync/hold",
-      "verb": [
-        "nas-sync",
-        "hold"
-      ]
+      "snake": "storage/backup/nas-sync/hold"
     }
   ],
   "commands": [

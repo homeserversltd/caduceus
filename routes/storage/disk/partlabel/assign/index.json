@@ -4,11 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "storage/disk/partlabel/assign",
-      "verb": [
-        "partlabel",
-        "assign"
-      ]
+      "snake": "storage/disk/partlabel/assign"
     }
   ],
   "commands": [

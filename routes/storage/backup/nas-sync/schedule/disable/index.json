@@ -4,11 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "storage/backup/nas-sync/schedule/disable",
-      "verb": [
-        "schedule",
-        "disable"
-      ]
+      "snake": "storage/backup/nas-sync/schedule/disable"
     }
   ],
   "commands": [

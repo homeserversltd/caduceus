@@ -3,7 +3,7 @@
   "admittance": "open",
   "flags": {},
   "deadline_seconds": 600,
-  "serve": [{"snake": "storage/nas/key/rekey", "verb": ["key", "rekey"]}],
+  "serve": [{"snake": "storage/nas/key/rekey"}],
   "commands": ["storage nas key rekey"],
   "needs": ["nas"],
   "http_method": "POST",

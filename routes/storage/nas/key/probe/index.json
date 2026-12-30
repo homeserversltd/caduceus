@@ -4,11 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "storage/nas/key/probe",
-      "verb": [
-        "key",
-        "probe"
-      ]
+      "snake": "storage/nas/key/probe"
     }
   ],
   "commands": [

@@ -4,11 +4,7 @@
   "flags": {},
   "serve": [
     {
-      "snake": "storage/nas/role/observe",
-      "verb": [
-        "role",
-        "observe"
-      ]
+      "snake": "storage/nas/role/observe"
     }
   ],
   "commands": [
