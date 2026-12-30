@@ -5,7 +5,6 @@
   "authority": {"owner": "caduceus", "path": "schema/caduceus.staff.receipt.v1.json"},
   "evolution": {"law": "additive-only", "missing_field_semantics": "Absent optional fields mean null", "unknown_fields_preserved": true},
   "required": ["schema", "ok"],
-  "optional": ["stop", "observed", "could_change_to", "attempt", "final_receipt", "changed", "firstMissingSignal", "mutationPerformed", "values", "readback", "commands", "receipt", "error", "envelope", "seat"],
   "fields": {
     "schema": {"type": "string", "const": "caduceus.staff.receipt.v1"},
     "ok": {"type": "boolean"},
@@ -17,6 +16,9 @@
     "changed": {"type": ["boolean", "null"]},
     "firstMissingSignal": {"type": ["string", "null"], "description": "The first missing signal, including common one-door refusals: caduceus-one-name-required-field-missing, caduceus-local-only, exousia-pin-required, exousia-pin-wrong, and exousia-pin-not-yet-provisioned."},
     "mutationPerformed": {"type": ["boolean", "null"]},
+    "first_missing_signal": {"type": ["string", "null"], "description": "Canonical snake_case first missing signal (null when unblocked; supersedes firstMissingSignal and the \"none\" sentinel)."},
+    "mutation_performed": {"type": ["boolean", "null"], "description": "Canonical snake_case mutation indicator (supersedes mutationPerformed)."},
+    "door_signal": {"type": ["string", "null"], "description": "Canonical snake_case door-level refusal signal (supersedes doorSignal)."},
     "values": {"type": "object"},
     "readback": {"type": "object"},
     "commands": {"type": "array"},

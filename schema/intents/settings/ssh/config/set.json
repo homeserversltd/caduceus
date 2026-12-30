@@ -28,8 +28,15 @@
       "meaning": "Whether a change was made or compensation could not prove restoration, used by the rescue stage."
     },
     "changed": {
+      "type": "boolean",
+      "meaning": "Whether the stop made a PubkeyAuthentication configuration transition."
+    },
+    "changed_directives": {
       "type": "array",
-      "meaning": "Zero or one PubkeyAuthentication transition with directive, from, to and operation (inserted or replaced)."
+      "meaning": "Zero or one PubkeyAuthentication transition with directive, from, to and operation (inserted or replaced).",
+      "items": {
+        "type": "object"
+      }
     },
     "unchanged": {
       "type": "array",
