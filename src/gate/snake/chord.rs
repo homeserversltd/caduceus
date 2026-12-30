@@ -75,6 +75,32 @@ fn stage_id(step: &Value, ordinal: usize) -> String {
         .map(ToOwned::to_owned).unwrap_or_else(|| format!("step-{ordinal}"))
 }
 
+fn attach_chord_receipt_parts(receipt: &mut Value, declared_stage_ids: &[String]) {
+    if receipt["schema"] != crate::gate::door::CHORD_RECEIPT_SCHEMA {
+        return;
+    }
+    let stages: Vec<_> = receipt["stages"].as_array().into_iter().flatten().map(|stage| {
+        json!({"stage_id": stage["stage_id"], "outcome": stage["outcome"]})
+    }).collect();
+    let attempted = !stages.is_empty();
+    receipt["observed"] = if attempted {
+        json!({"routine_id": receipt["routine_id"], "stageCount": stages.len()})
+    } else {
+        Value::Null
+    };
+    receipt["could_change_to"] = if declared_stage_ids.is_empty() {
+        Value::Null
+    } else {
+        json!({"stages": declared_stage_ids})
+    };
+    receipt["attempt"] = json!({"attempted": attempted, "stages": stages});
+    receipt["final_receipt"] = json!({
+        "ok": receipt["ok"],
+        "firstMissingSignal": receipt["firstMissingSignal"],
+        "failedStage": receipt["failedStage"],
+    });
+}
+
 fn stage_supports_dry_run(step: &Value) -> bool {
     // PID 2 coordination currently performs the act directly; it has no
     // rehearsal mode. A declarative marker cannot make that implementation safe.
@@ -765,6 +791,14 @@ async fn execute_owned_chord(
               json!({"stage_id":"reobserve", "snake":path, "arguments":reobserve_args, "deadline_seconds":reobserve_deadline}),
               reobserve_deadline))
     } else { None };
+    // Generated observations consume runtime ordinals but are not declared
+    // serve, rescue, or finally stages.
+    let ring_offset = usize::from(ring_steps.is_some());
+    let finally_offset = serve.len() + rescue.len() + 2 * ring_offset;
+    let declared_stage_ids: Vec<_> = serve.iter().chain(&rescue).enumerate()
+        .map(|(ordinal, step)| stage_id(step, ordinal + ring_offset))
+        .chain(finally.iter().enumerate().map(|(ordinal, step)| stage_id(step, ordinal + finally_offset)))
+        .collect();
     let empty_payload = Value::Object(serde_json::Map::new());
     let request_payload = base_envelope.get("payload").unwrap_or(&empty_payload);
     if request_payload.get("dry-run").and_then(Value::as_bool) == Some(true) {
@@ -774,12 +808,14 @@ async fn execute_owned_chord(
             .chain(finally);
         if let Some((ordinal, step)) = stages.enumerate().find(|(_, step)| !stage_supports_dry_run(step)) {
             let missing = stage_id(step, ordinal);
+            let mut receipt = json!({
+                "schema": receipt_schema, "routine_id": routine_id,
+                "ok": false, "stages": [], "changed": false, "failedStage": missing,
+                "firstMissingSignal": "chord-dry-run-undeclared-stage", "firstMissingField": missing
+            });
+            attach_chord_receipt_parts(&mut receipt, &declared_stage_ids);
             return Ok(ChordExecution {
-                receipt: json!({
-                    "schema": receipt_schema, "routine_id": routine_id,
-                    "ok": false, "stages": [], "changed": false, "failedStage": missing,
-                    "firstMissingSignal": "chord-dry-run-undeclared-stage", "firstMissingField": missing
-                }),
+                receipt,
                 preflight_input_refused: false,
                 stop_owned_only: false,
                 orchestration_failure: false,
@@ -880,5 +916,6 @@ async fn execute_owned_chord(
     });
     if let Some(changed) = state.changed { aggregate["changed"] = json!(changed); }
     if let Some(stage) = state.settled_by { aggregate["settledBy"] = json!(stage); }
+    attach_chord_receipt_parts(&mut aggregate, &declared_stage_ids);
     Ok(ChordExecution { receipt: aggregate, preflight_input_refused, stop_owned_only, orchestration_failure, uncovered_mutator: state.uncovered_mutator })
 }

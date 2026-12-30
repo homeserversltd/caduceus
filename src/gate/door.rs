@@ -39,7 +39,7 @@ const DEFAULT_GATE_DEADLINE: Duration = Duration::from_secs(30);
 pub(crate) use crate::protocol::{
     ARPEGGIO_FINALLY, ARPEGGIO_OUROBOROS, ARPEGGIO_PARTS, ARPEGGIO_RESCUE, ARPEGGIO_SERVE,
 };
-const CHORD_RECEIPT_SCHEMA: &str = "caduceus.chord.receipt.v1";
+pub(super) const CHORD_RECEIPT_SCHEMA: &str = "caduceus.chord.receipt.v1";
 const MAX_CROSSING_DEADLINE: Duration = Duration::from_secs(600);
 const MAX_REQUEST_BODY_BYTES: usize = 2 * 1024 * 1024;
 
@@ -916,6 +916,22 @@ async fn dispatch(
     }) {
         crate::gate::snake::attach_door_signal(&mut receipt, "caduceus-schema-desync");
         return Err(DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync").with_witness(receipt, None).after_attempt());
+    }
+    if !is_chord {
+        let ok = receipt.get("ok").and_then(Value::as_bool).unwrap_or(false);
+        // Only extend the envelope already returned by the stop; the outbound
+        // envelope and internal crossing wrapper are not safe return sources.
+        if let Some(envelope) = receipt.get_mut("envelope").and_then(Value::as_object_mut) {
+            let stamps = envelope.entry("stamps").or_insert_with(|| json!([]));
+            if let Some(stamps) = stamps.as_array_mut() {
+                stamps.push(json!({
+                    "hop": "caduceus",
+                    "bandPath": crossed_stop.unwrap_or(namespace),
+                    "ok": ok,
+                    "timestamp": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                }));
+            }
+        }
     }
     let changed = declared_receipt_change(validation_schema, bound_stop, is_arpeggio.then_some(namespace), &receipt);
     // Bind the HTTP answer to its own intent only after checking the crossing's stop.
