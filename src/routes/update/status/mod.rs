@@ -31,15 +31,17 @@ pub fn toggle_staff(module_id: &str, enabled: bool) -> Result<Value, String> {
     crate::gate::snake::crossing_path_receipt("update/module-toggle", &json!({"args": [module_id, if enabled { "on" } else { "off" }]})).map_err(String::from)
 }
 
+pub(crate) fn toggle_usage(module_id: &str, state: &str) -> Option<i32> {
+    let reason = if !matches!(state, "on" | "off") { "invalid-state" }
+        else if !valid_module_id(module_id) { "invalid-module-id" }
+        else { return None };
+    Some(crate::cli::usage_refusal("caduceus-cli-arguments-invalid", &["profile", "module", "toggle"], &[],
+        reason, json!({"valid_states": ["on", "off"]})))
+}
+
 pub fn toggle(module_id: &str, state: &str) -> i32 {
-    let enabled = match state {
-        "on" => true,
-        "off" => false,
-        _ => {
-            eprintln!("caduceus-public-action-not-allowed");
-            return 2;
-        }
-    };
+    if let Some(code) = toggle_usage(module_id, state) { return code; }
+    let enabled = state == "on";
     match toggle_staff(module_id, enabled) {
         Ok(receipt) if crate::gate::receipt_succeeded(&receipt) => {
             println!("schema=caduceus.profile.module.toggle.v1");

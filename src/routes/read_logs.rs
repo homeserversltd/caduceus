@@ -62,6 +62,7 @@ pub fn is_failure(value: &Value) -> bool {
 }
 
 pub fn show(offset: usize, limit: usize) -> i32 {
-    println!("{}", read_json(offset, limit));
-    0
+    let value = read_json(offset, limit);
+    println!("{value}");
+    i32::from(is_failure(&value))
 }

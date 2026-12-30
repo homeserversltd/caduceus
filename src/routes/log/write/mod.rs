@@ -1,102 +1,106 @@
 use crate::shared::hyalos::TailFilters;
-use crate::error::CaduceusError;
+use crate::cli::{usage_refusal, walk_flags, CliWord};
 use crate::shared::{hyalos, policy};
 use crate::routes::log_support::{hand, LOG_CLEAR_PATH, LOG_LEVEL_READ_PATH, LOG_LEVEL_SET_PATH};
 use serde_json::{json, Value};
 
+const REFLECT_FLAGS: &[(&str, &str)] = &[
+    ("--body-id", "body_id"), ("--world", "world"), ("--level", "level"),
+    ("--correlation-id", "correlation_id"), ("--session-id", "session_id"),
+    ("--work-id", "work_id"), ("--review-id", "review_id"), ("--strike-id", "strike_id"),
+];
+const TAIL_FLAGS: &[&str] = &["--kind", "--organ", "--world", "--correlation-id", "--level", "--ok"];
+const CLEAR_FLAGS: &[&str] = &["--kind", "--verb"];
+
 pub fn command(args: &[String]) -> i32 {
-    let command = match args {
-        [verb, ..] => format!("hyalos {verb}"),
-        [] => "hyalos".to_string(),
+    let Some((verb, rest)) = args.split_first().filter(|(verb, _)| {
+        matches!(verb.as_str(), "clear" | "level" | "reflect" | "append" | "tail")
+    }) else {
+        return usage_refusal("caduceus-hyalos-command-invalid", &["hyalos"], &[], "unknown-command", json!({}));
     };
-    match policy::allows_command(&command) {
-        Ok(true) => {}
-        Ok(false) => {
-            eprintln!("caduceus-public-action-not-allowed");
-            return 2;
+    let refuse = |signal, reason, flags: &[&str]| {
+        usage_refusal(signal, &["hyalos", verb], &[], reason, json!({"declared_flags": flags}))
+    };
+    // Parse the hand before either the policy check or a backend crossing.
+    let rest_no_options = if rest.first().is_some_and(|word| word == "--") { &rest[1..] } else { rest };
+    let authorize = || match policy::allows_command(&format!("hyalos {verb}")) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(refuse("caduceus-public-action-not-allowed", "not-callable", &[])),
+        Err(err) => { eprintln!("{err}"); Err(1) }
+    };
+    let result = match verb.as_str() {
+        "clear" => {
+            let body = match clear_args(rest) {
+                Ok(body) => body,
+                Err(reason) => return refuse(hyalos::CLEAR_INVALID, reason, CLEAR_FLAGS),
+            };
+            if let Err(code) = authorize() { return code; }
+            return hand::command("clear", "POST", LOG_CLEAR_PATH, Ok(body), true);
         }
-        Err(err) => {
-            eprintln!("{err}");
-            return 1;
+        "level" => {
+            if rest_no_options.is_empty() {
+                if let Err(code) = authorize() { return code; }
+                return hand::command("level", "POST", LOG_LEVEL_READ_PATH, Ok(json!({})), false);
+            }
+            let [level] = rest_no_options else { return refuse(hyalos::LEVEL_INVALID, "extra-argument", &[]); };
+            let Ok(level) = level.parse::<i64>() else { return refuse(hyalos::LEVEL_INVALID, "invalid-number", &[]); };
+            if let Err(code) = authorize() { return code; }
+            return hand::command("level", "POST", LOG_LEVEL_SET_PATH, Ok(json!({"level": level})), true);
         }
-    }
-
-    match args {
-        [verb, rest @ ..] if verb == "clear" => {
-            return hand::command("clear", "POST", LOG_CLEAR_PATH, clear_args(rest), true);
-        }
-        [verb] if verb == "level" => {
-            return hand::command("level", "POST", LOG_LEVEL_READ_PATH, Ok(json!({})), false);
-        }
-        [verb, rest @ ..] if verb == "level" => {
-            return hand::command("level", "POST", LOG_LEVEL_SET_PATH, level_args(rest), true);
-        }
-        _ => {}
-    }
-
-    let result = match args {
-        [verb, organ, kind, message, rest @ ..] if verb == "reflect" => {
+        "reflect" => {
+            let valued: Vec<_> = ["--ok", "--payload"].into_iter().chain(REFLECT_FLAGS.iter().map(|(flag, _)| *flag)).collect();
+            let words = match walk_flags(rest, &["--debug"], &valued) {
+                Ok(words) => words,
+                Err((_, reason)) => return refuse("caduceus-cli-arguments-invalid", reason, &valued),
+            };
+            let [(_, CliWord::Positional(organ)), (_, CliWord::Positional(kind)),
+                (_, CliWord::Positional(message)), options @ ..] = words.as_slice() else {
+                return refuse("caduceus-cli-arguments-invalid", "missing-argument", &valued);
+            };
             let mut value = json!({
-                "organ": organ,
-                "kind": kind,
-                "message": message,
-                "ok": option_value(rest, "--ok").map(|value| value != "false").unwrap_or(true),
-                "attributes_redacted": option_json(rest, "--payload").unwrap_or_else(|| json!({}))
+                "organ": organ, "kind": kind, "message": message,
+                "ok": flag_value(options, "--ok") != Some("false"),
+                "attributes_redacted": flag_value(options, "--payload")
+                    .and_then(|text| serde_json::from_str::<Value>(text).ok()).unwrap_or_else(|| json!({})),
             });
-            let fields = [
-                ("--body-id", "body_id"),
-                ("--world", "world"),
-                ("--level", "level"),
-                ("--correlation-id", "correlation_id"),
-                ("--session-id", "session_id"),
-                ("--work-id", "work_id"),
-                ("--review-id", "review_id"),
-                ("--strike-id", "strike_id"),
-            ];
-            for (flag, field) in fields {
-                if let Some(item) = option_value(rest, flag) {
-                    value[field] = json!(item);
-                }
+            for (flag, field) in REFLECT_FLAGS {
+                if let Some(item) = flag_value(options, flag) { value[field] = json!(item); }
             }
-            // A string supplied to a valued option is not the debug switch.
-            let mut args = rest.iter();
-            while let Some(arg) = args.next() {
-                if arg == "--debug" {
-                    value["debug"] = json!(true);
-                    break;
-                }
-                if matches!(arg.as_str(), "--ok" | "--payload") || fields.iter().any(|(flag, _)| arg == flag) {
-                    args.next();
-                }
+            if options.iter().any(|(_, word)| matches!(word, CliWord::Flag("--debug", None))) {
+                value["debug"] = json!(true);
             }
+            if let Err(code) = authorize() { return code; }
             hyalos::reflect_json(value)
         }
-        [verb, event] if verb == "append" => serde_json::from_str::<Value>(event)
-            .map_err(|err| CaduceusError::bad_request("hyalos-channel-event-invalid")
-                .with_wire_message(format!("hyalos-channel-event-invalid: {err}")))
-            .and_then(hyalos::append_json),
-        [verb, rest @ ..] if verb == "tail" => parse_tail_filters(rest)
-            .map_err(legacy_hyalos_error)
-            .and_then(hyalos::tail_json),
-        _ => Err(CaduceusError::bad_request("caduceus-hyalos-command-invalid")),
+        "append" => {
+            let [event] = rest_no_options else {
+                return refuse("hyalos-channel-event-invalid", "invalid-arguments", &[]);
+            };
+            let Ok(value @ Value::Object(_)) = serde_json::from_str::<Value>(event) else {
+                return refuse("hyalos-channel-event-invalid", "invalid-json-object", &[]);
+            };
+            if let Err(code) = authorize() { return code; }
+            hyalos::append_json(value)
+        }
+        "tail" => {
+            let filters = match parse_tail_filters(rest) {
+                Ok(filters) => filters,
+                Err(reason) => return refuse("hyalos-tail-count-invalid", reason, TAIL_FLAGS),
+            };
+            if let Err(code) = authorize() { return code; }
+            hyalos::tail_json(filters)
+        }
+        _ => unreachable!(),
     };
-
     match result {
         Ok(value) => {
-            let output = match serde_json::to_string_pretty(&value) {
-                Ok(output) => output,
-                Err(_) => {
-                    eprintln!("caduceus-hyalos-receipt-serialization-failed");
-                    return 1;
-                }
-            };
-            println!("{output}");
-            0
+            let failed = verb == "reflect" && (value["ok"] == false || value["stored"] == "failed");
+            match serde_json::to_string_pretty(&value) {
+                Ok(output) => { println!("{output}"); i32::from(failed) }
+                Err(_) => { eprintln!("caduceus-hyalos-receipt-serialization-failed"); 1 }
+            }
         }
-        Err(err) => {
-            eprintln!("caduceus-hyalos-failed: {err}");
-            1
-        }
+        Err(err) => { eprintln!("caduceus-hyalos-failed: {err}"); 1 }
     }
 }
 
@@ -112,58 +116,33 @@ pub fn tail_json(filters: TailFilters) -> Result<Value, String> {
     hyalos::tail_json(filters).map_err(String::from)
 }
 
-fn legacy_hyalos_error(message: String) -> CaduceusError {
-    let signal = message.split_once(": ").map_or(message.as_str(), |(signal, _)| signal);
-    CaduceusError::refusal(axum::http::StatusCode::BAD_REQUEST, signal.to_owned())
-        .with_wire_message(message)
-}
-
 fn clear_args(args: &[String]) -> Result<Value, &'static str> {
-    match args {
-        [] => Ok(json!({})),
-        [first, a, second, b] if first == "--kind" && second == "--verb" => {
-            Ok(json!({"kind": a, "verb": b}))
-        }
-        [first, a, second, b] if first == "--verb" && second == "--kind" => {
-            Ok(json!({"kind": b, "verb": a}))
-        }
-        _ => Err(hyalos::CLEAR_INVALID),
+    let words = walk_flags(args, &[], CLEAR_FLAGS).map_err(|(_, reason)| reason)?;
+    if words.is_empty() { return Ok(json!({})); }
+    match (words.len(), flag_value(&words, "--kind"), flag_value(&words, "--verb")) {
+        (2, Some(kind), Some(verb)) => Ok(json!({"kind": kind, "verb": verb})),
+        _ => Err("invalid-clear-filter"),
     }
 }
 
-fn level_args(args: &[String]) -> Result<Value, &'static str> {
-    match args {
-        [level] => {
-            let level = level.parse::<i64>().map_err(|_| hyalos::LEVEL_INVALID)?;
-            Ok(json!({"level": level}))
-        }
-        _ => Err(hyalos::LEVEL_INVALID),
-    }
-}
-
-fn parse_tail_filters(args: &[String]) -> Result<TailFilters, String> {
-    let count = args.first().filter(|value| !value.starts_with("--"))
-        .map(|value| value.parse::<usize>()).transpose()
-        .map_err(|err| format!("hyalos-tail-count-invalid: {err}"))?
-        .unwrap_or(20);
+fn parse_tail_filters(args: &[String]) -> Result<TailFilters, &'static str> {
+    let words = walk_flags(args, &[], TAIL_FLAGS).map_err(|(_, reason)| reason)?;
+    let count = words.first().and_then(|(_, word)| word.positional()).map(str::parse::<usize>)
+        .transpose().map_err(|_| "invalid-number")?.unwrap_or(20);
     Ok(TailFilters {
         count,
-        kind: option_value(args, "--kind").map(str::to_string),
-        organ: option_value(args, "--organ").map(str::to_string),
-        world: option_value(args, "--world").map(str::to_string),
-        correlation_id: option_value(args, "--correlation-id").map(str::to_string),
-        level: option_value(args, "--level").map(str::to_string),
-        ok: option_value(args, "--ok").map(|value| value != "false"),
+        kind: flag_value(&words, "--kind").map(str::to_string),
+        organ: flag_value(&words, "--organ").map(str::to_string),
+        world: flag_value(&words, "--world").map(str::to_string),
+        correlation_id: flag_value(&words, "--correlation-id").map(str::to_string),
+        level: flag_value(&words, "--level").map(str::to_string),
+        ok: flag_value(&words, "--ok").map(|value| value != "false"),
     })
 }
 
-fn option_value<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
-    args.iter()
-        .position(|value| value == name)
-        .and_then(|index| args.get(index + 1))
-        .map(String::as_str)
-}
-
-fn option_json(args: &[String], name: &str) -> Option<Value> {
-    option_value(args, name).and_then(|value| serde_json::from_str(value).ok())
+fn flag_value<'a>(words: &[(usize, CliWord<'a>)], flag: &str) -> Option<&'a str> {
+    words.iter().find_map(|(_, word)| match word {
+        CliWord::Flag(name, value) if *name == flag => *value,
+        _ => None,
+    })
 }

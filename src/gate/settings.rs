@@ -606,14 +606,34 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
     Ok(MutationReply::Answer(receipt))
 }
 
-pub fn command(family: &str, args: &[String]) -> i32 {
-    let result = match args {
-        [verb] if verb == "read" => read_json(family),
-        [verb, json] if verb == "mutate" => match serde_json::from_str(json) {
-            Ok(body) => mutate_json(family, body),
-            Err(_) => Ok(mutation_refusal(family, &Value::Null, "parse-json", "caduceus-settings-json-invalid".to_string())),
+fn command_input(family: &str, args: &[String]) -> Result<Option<Value>, i32> {
+    let rest = args.first().map(String::as_str).unwrap_or("read");
+    let words = ["settings", family, if rest == "mutate" { "mutate" } else { "read" }];
+    let refuse = |signal, why| crate::cli::usage_refusal(signal, &words, &[], why, json!({}));
+    let args = match args {
+        [verb, end, rest @ ..] if end == "--" => (Some(verb.as_str()), rest),
+        [verb, rest @ ..] => (Some(verb.as_str()), rest),
+        [] => (None, &[][..]),
+    };
+    match args {
+        (Some("read"), []) => Ok(None),
+        (Some("mutate"), [body]) => match serde_json::from_str(body) {
+            Ok(value @ Value::Object(_)) => Ok(Some(value)),
+            _ => Err(refuse("caduceus-settings-json-invalid", "invalid-json-object")),
         },
-        _ => Err(CaduceusError::bad_request("caduceus-settings-command-invalid")),
+        _ => Err(refuse("caduceus-settings-command-invalid", "invalid-arguments")),
+    }
+}
+
+pub(crate) fn validate_command(family: &str, args: &[String]) -> Result<(), i32> {
+    command_input(family, args).map(|_| ())
+}
+
+pub fn command(family: &str, args: &[String]) -> i32 {
+    let result = match command_input(family, args) {
+        Ok(None) => read_json(family),
+        Ok(Some(body)) => mutate_json(family, body),
+        Err(code) => return code,
     };
     match result {
         Ok(value) => {

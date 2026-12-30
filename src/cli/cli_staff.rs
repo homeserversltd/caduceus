@@ -20,10 +20,14 @@ const INVALIDATE_ATTENDANCE: &str = "/api/v1/appliance/exousia-attendance/reset-
 const ATTENDANCE_DEADLINE: Duration = Duration::from_secs(10);
 
 fn input(required: bool) -> Result<Option<Vec<u8>>, CaduceusError> {
+    bounded_input(required, INPUT_LIMIT)
+}
+
+fn bounded_input(required: bool, limit: u64) -> Result<Option<Vec<u8>>, CaduceusError> {
     let mut bytes = Vec::new();
-    io::stdin().take(INPUT_LIMIT + 1).read_to_end(&mut bytes)
+    io::stdin().take(limit.saturating_add(1)).read_to_end(&mut bytes)
         .map_err(|error| CaduceusError::unavailable("caduceus-cli-stdin-unreadable").caused_by(error))?;
-    if bytes.len() as u64 > INPUT_LIMIT { return Err(CaduceusError::refusal(hyper::StatusCode::PAYLOAD_TOO_LARGE, INPUT_TOO_LARGE)); }
+    if bytes.len() as u64 > limit { return Err(CaduceusError::refusal(hyper::StatusCode::PAYLOAD_TOO_LARGE, INPUT_TOO_LARGE)); }
     if bytes.is_empty() && !required { return Ok(None); }
     Ok(Some(bytes))
 }
@@ -113,18 +117,22 @@ pub(crate) fn parse_input(bytes: Option<&[u8]>) -> Result<Value, CaduceusError> 
 }
 
 fn exchange(method: &str, path: &str, body: &[u8], timeout: Duration, attendance: Option<(&str, &str)>) -> Result<(u16, Bytes), CaduceusError> {
+    exchange_as(method, path, body, "application/json", timeout, attendance)
+}
+
+fn exchange_as(method: &str, path: &str, body: &[u8], content_type: &str, timeout: Duration, attendance: Option<(&str, &str)>) -> Result<(u16, Bytes), CaduceusError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?;
     runtime.block_on(async {
-        tokio::time::timeout(timeout, exchange_http1(method, path, body, attendance))
+        tokio::time::timeout(timeout, exchange_http1(method, path, body, content_type, attendance))
             .await
             .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?
     })
 }
 
-async fn exchange_http1(method: &str, path: &str, body: &[u8], attendance: Option<(&str, &str)>) -> Result<(u16, Bytes), CaduceusError> {
+async fn exchange_http1(method: &str, path: &str, body: &[u8], content_type: &str, attendance: Option<(&str, &str)>) -> Result<(u16, Bytes), CaduceusError> {
     let path_socket = std::env::var_os("CADUCEUS_STAFF_SOCKET")
         .unwrap_or_else(|| paths::STAFF_SOCKET.into());
     let stream = UnixStream::connect(path_socket)
@@ -134,7 +142,7 @@ async fn exchange_http1(method: &str, path: &str, body: &[u8], attendance: Optio
         .method(method)
         .uri(path)
         .header(header::HOST, "localhost")
-        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CONTENT_TYPE, content_type)
         .header(header::CONTENT_LENGTH, body.len())
         .header(header::CONNECTION, "close");
     if let Some((document, token)) = attendance {
@@ -193,14 +201,20 @@ fn output(result: Result<(u16, Bytes), CaduceusError>, noun: &str, verb: &str, w
         }
         Ok((status, body)) => {
             let receipt: Option<Value> = serde_json::from_slice(&body).ok();
-            let ok = receipt.as_ref().map(|value| {
-                value.get("ok").and_then(Value::as_bool)
-                    .or_else(|| value.pointer("/receiptPayload/ok").and_then(Value::as_bool))
-                    .unwrap_or(true)
-                    && value.get("converged").and_then(Value::as_bool) != Some(false)
-                    && value.pointer("/receiptPayload/converged").and_then(Value::as_bool) != Some(false)
-            }).unwrap_or(false);
-            if io::stdout().write_all(&body).is_err() { return 1; }
+            let ok = receipt.as_ref().is_some_and(|value| {
+                let envelope = matches!(value["schema"].as_str(),
+                    Some("caduceus.staff.receipt.v1" | "caduceus.chord.receipt.v1"));
+                (!envelope || value["ok"] == true)
+                    && !["/ok", "/success", "/converged", "/receiptPayload/ok",
+                         "/receiptPayload/success", "/receiptPayload/converged"]
+                        .iter().any(|pointer| value.pointer(pointer) == Some(&Value::Bool(false)))
+            });
+            let mut stdout = io::stdout().lock();
+            if stdout.write_all(&body).is_err()
+                || (receipt.is_some() && !body.ends_with(b"\n") && stdout.write_all(b"\n").is_err())
+            {
+                return 1;
+            }
             if (200..300).contains(&status) && ok { 0 } else { 1 }
         }
     }
@@ -236,6 +250,10 @@ fn attendance_only(body: &Value) -> bool {
 }
 
 fn bodyless_exchange(method: &str, path: &str, pin: &str, timeout: Duration) -> Result<(u16, Bytes), CaduceusError> {
+    ephemeral_exchange(pin, |attendance| exchange(method, path, &[], timeout, Some(attendance)))
+}
+
+fn ephemeral_exchange(pin: &str, request: impl FnOnce((&str, &str)) -> Result<(u16, Bytes), CaduceusError>) -> Result<(u16, Bytes), CaduceusError> {
     let document = format!("cli-ephemeral-{}", uuid::Uuid::new_v4());
     let open = json!({"documentId": document, "documentIncarnation": document, "pin": pin}).to_string();
     let reply = exchange("POST", OPEN_ATTENDANCE, open.as_bytes(), ATTENDANCE_DEADLINE, None);
@@ -257,7 +275,7 @@ fn bodyless_exchange(method: &str, path: &str, pin: &str, timeout: Duration) -> 
     // A recoverable token must be invalidated even if the open verdict is
     // inconsistent or the target fails. Never return a token-bearing reply.
     let result = if accepted {
-        exchange(method, path, &[], timeout, Some((&document, token)))
+        request((&document, token))
     } else {
         Err(invalid())
     };
@@ -292,10 +310,20 @@ fn hyalos_read_waived(namespace: &str) -> bool {
 
 /// Speak the universal door's request without altering the legacy clients.
 pub(super) fn one_name(namespace: &str, path: &str, declaration: &Value, exousia: bool, binding: Option<(&str, &str)>) -> i32 {
+    let payload = binding.map(|(field, word)| [(field.to_owned(), json!(word))].into_iter().collect());
+    seated_request(namespace, path, declaration, exousia, payload)
+}
+
+pub(super) fn config_write(namespace: &str, path: &str, declaration: &Value, payload: serde_json::Map<String, Value>) -> i32 {
+    seated_request(namespace, path, declaration, true, Some(payload))
+}
+
+fn seated_request(namespace: &str, path: &str, declaration: &Value, exousia: bool, payload: Option<serde_json::Map<String, Value>>) -> i32 {
     let (noun, verb) = namespace.rsplit_once('/').unwrap_or((namespace, ""));
     let walked: Vec<&str> = namespace.split('/').collect();
     let no_body = matches!(declaration.get("body").and_then(Value::as_str), Some("none" | "forbidden"));
-    if no_body && binding.is_some() {
+    let raw_body = declaration["body"] == "raw";
+    if (no_body || raw_body) && payload.is_some() {
         return refusal("caduceus-cli-arguments-invalid", noun, verb, &walked, "input", "positional-needs-body", Value::Null);
     }
     let required = if exousia && !hyalos_read_waived(namespace) {
@@ -304,10 +332,6 @@ pub(super) fn one_name(namespace: &str, path: &str, declaration: &Value, exousia
             Err(error) => return refusal(error.signal(), noun, verb, &walked, "pin", "pin-posture", Value::Null),
         }
     } else { false };
-    let raw = match attendance_input() {
-        Ok(raw) => raw,
-        Err(error) => return input_refusal(error.signal(), noun, verb, &walked, "input-read"),
-    };
     let envelope_refused = || input_refusal("caduceus-cli-envelope-invalid", noun, verb, &walked, "envelope-parse");
     let mut seconds = declaration.get("deadline_seconds").and_then(Value::as_u64).unwrap_or(30).max(30);
     if let Some(stages) = declaration.get("serve").and_then(Value::as_array) {
@@ -317,16 +341,39 @@ pub(super) fn one_name(namespace: &str, path: &str, declaration: &Value, exousia
     let timeout = Duration::from_secs(seconds.saturating_add(30));
     let pin_refused = |error: CaduceusError| refusal(error.signal(), noun, verb, &walked, "pin", "pin-prompt", Value::Null);
 
-    if no_body && exousia {
+    if no_body && !required {
+        return output(exchange(&method, path, &[], timeout, None), noun, verb, &walked);
+    }
+    if raw_body {
+        // Raw stdin belongs solely to the body. A PIN, if required by a raw
+        // door, must come from the terminal and use header attendance.
+        let pin = if required {
+            match pin_for(&Value::Null) { Ok(pin) => Some(pin), Err(error) => return pin_refused(error) }
+        } else { None };
+        let limit = declaration["raw_body_limit"].as_u64().unwrap_or(INPUT_LIMIT);
+        let bytes = match bounded_input(false, limit) {
+            Ok(bytes) => bytes.unwrap_or_default(),
+            Err(error) => return refusal(error.signal(), noun, verb, &walked, "input", "input-read", json!({"raw_body_limit": limit})),
+        };
+        let reply = match pin {
+            Some(pin) => ephemeral_exchange(&pin, |attendance| {
+                exchange_as(&method, path, &bytes, "application/octet-stream", timeout, Some(attendance))
+            }),
+            None => exchange_as(&method, path, &bytes, "application/octet-stream", timeout, None),
+        };
+        return output(reply, noun, verb, &walked);
+    }
+    let raw = match attendance_input() {
+        Ok(raw) => raw,
+        Err(error) => return input_refusal(error.signal(), noun, verb, &walked, "input-read"),
+    };
+    if no_body {
         let value = match parse_input(raw.as_deref()) {
             Ok(value) if attendance_only(&value) => value,
             _ => return envelope_refused(),
         };
-        if required {
-            let pin = match pin_for(&value) { Ok(pin) => pin, Err(error) => return pin_refused(error) };
-            return output(bodyless_exchange(&method, path, &pin, timeout), noun, verb, &walked);
-        }
-        return output(exchange(&method, path, &[], timeout, None), noun, verb, &walked);
+        let pin = match pin_for(&value) { Ok(pin) => pin, Err(error) => return pin_refused(error) };
+        return output(bodyless_exchange(&method, path, &pin, timeout), noun, verb, &walked);
     }
     let mut raw = raw.unwrap_or_default();
     if !no_body {
@@ -334,7 +381,8 @@ pub(super) fn one_name(namespace: &str, path: &str, declaration: &Value, exousia
             Ok(value) => value,
             Err(_) => return envelope_refused(),
         };
-        if let Some((field, word)) = binding {
+        let bound = payload.is_some();
+        if let Some(payload) = payload {
             // Positional input is the payload; piped JSON may supply only
             // the Exousia carrier, never a second payload or dry-run flag.
             let Some(object) = value.as_object_mut() else {
@@ -343,15 +391,15 @@ pub(super) fn one_name(namespace: &str, path: &str, declaration: &Value, exousia
             let flags_valid = object.get("flags").is_none_or(|flags| {
                 flags.as_object().is_some_and(|flags| flags.keys().all(|key| key == "exousia"))
             });
-            if object.keys().any(|key| key != "flags") || !flags_valid || field == "flags" {
+            if object.keys().any(|key| key != "flags") || !flags_valid || payload.contains_key("flags") {
                 return input_refusal("caduceus-cli-envelope-invalid", noun, verb, &walked, "envelope-parse");
             }
-            object.insert(field.to_owned(), Value::String(word.to_owned()));
+            object.extend(payload);
         }
         if required {
             if let Err(error) = attend(&mut value) { return pin_refused(error); }
         }
-        if binding.is_some() || required {
+        if bound || required {
             raw = value.to_string().into_bytes();
         }
     }
