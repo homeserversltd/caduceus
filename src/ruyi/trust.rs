@@ -1,19 +1,18 @@
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::roster::RuyiStaff;
+use super::roster::{RuyiRow, RuyiStaff};
 
 pub(super) fn derive(
     staves: &[RuyiStaff],
+    announced: &[RuyiRow],
     perspectives: &BTreeMap<String, Value>,
     received: &BTreeMap<String, u64>,
 ) -> Vec<Value> {
-    let discovered_macs: BTreeSet<_> = staves
+    // Keep the persisted announcement separate from the live response row.
+    let announced: BTreeMap<_, _> = announced
         .iter()
-        .filter_map(|staff| match staff {
-            RuyiStaff::Discovered(row) => Some(row.mac.clone()),
-            _ => None,
-        })
+        .map(|row| (row.mac.as_str(), row))
         .collect();
     let trust_rows: Vec<_> = staves
         .iter()
@@ -25,6 +24,14 @@ pub(super) fn derive(
                 syzygy_sha: row.syzygy_sha.clone(),
                 stamp_sha: row.stamp_sha.clone(),
                 last_seen: row.last_seen,
+                beam_self_agrees: announced.get(row.mac.as_str()).is_some_and(|stored| {
+                    stored.syzygy_sha == row.syzygy_sha
+                        && stored.caduceus_sha == row.caduceus_sha
+                        && stored.env_sha == row.env_sha
+                }),
+                stamp_self_agrees: announced
+                    .get(row.mac.as_str())
+                    .is_some_and(|stored| stored.stamp_sha == row.stamp_sha),
             },
             RuyiStaff::Discovered(row) => TrustRow {
                 mac: row.mac.clone(),
@@ -33,16 +40,13 @@ pub(super) fn derive(
                 syzygy_sha: row.syzygy_sha.clone(),
                 stamp_sha: row.stamp_sha.clone(),
                 last_seen: row.last_seen,
+                beam_self_agrees: false,
+                stamp_self_agrees: false,
             },
         })
         .collect();
-    let mut trust = derive_trust(&trust_rows, perspectives, received, &discovered_macs);
-    trust.extend(derive_stamp_trust(
-        &trust_rows,
-        perspectives,
-        received,
-        &discovered_macs,
-    ));
+    let mut trust = derive_trust(&trust_rows, perspectives, received);
+    trust.extend(derive_stamp_trust(&trust_rows, perspectives, received));
     trust
 }
 
@@ -53,15 +57,24 @@ struct TrustRow {
     syzygy_sha: Option<String>,
     stamp_sha: Option<String>,
     last_seen: u64,
+    beam_self_agrees: bool,
+    stamp_self_agrees: bool,
+}
+
+fn beam_pair_agrees(target: &TrustRow, evidence: &Value) -> bool {
+    evidence.get("beam_pair").is_some_and(|pair| {
+        pair.get("caduceus_sha").and_then(Value::as_str) == Some(target.caduceus_sha.as_str())
+            && pair.get("env_sha").and_then(Value::as_str) == Some(target.env_sha.as_str())
+    })
 }
 
 fn agrees(target: &TrustRow, evidence: &Value) -> bool {
     match target.syzygy_sha.as_deref() {
-        Some(sha) => evidence.get("syzygy_sha").and_then(Value::as_str) == Some(sha),
-        None => evidence.get("beam_pair").is_some_and(|pair| {
-            pair.get("caduceus_sha").and_then(Value::as_str) == Some(target.caduceus_sha.as_str())
-                && pair.get("env_sha").and_then(Value::as_str) == Some(target.env_sha.as_str())
-        }),
+        Some(sha) => {
+            evidence.get("syzygy_sha").and_then(Value::as_str) == Some(sha)
+                && (evidence.get("beam_pair").is_none() || beam_pair_agrees(target, evidence))
+        }
+        None => beam_pair_agrees(target, evidence),
     }
 }
 
@@ -70,25 +83,26 @@ fn stamp_agrees(stamp_sha: &str, evidence: &Value) -> bool {
 }
 
 /// Trust is a projection of the registered roster, never a second stored roster.
-/// A body's own row attests itself; seen[target] supplies its peer attestations.
+/// Self-attestation requires a perspective and an announcement matching the live row.
 fn derive_trust(
     staves: &[TrustRow],
     perspectives: &BTreeMap<String, Value>,
     received: &BTreeMap<String, u64>,
-    discovered: &BTreeSet<String>,
 ) -> Vec<Value> {
     staves
         .iter()
         .map(|target| {
-            let mut witnesses = if discovered.contains(&target.mac) {
-                BTreeSet::new()
-            } else {
-                BTreeSet::from([target.mac.clone()])
-            };
+            let mut witnesses = BTreeSet::new();
+            if target.beam_self_agrees && perspectives.contains_key(&target.mac) {
+                witnesses.insert(target.mac.clone());
+            }
             let mut first_seen = target.last_seen;
             let mut last_seen = target.last_seen;
             let mut last_event = target.last_seen;
             for witness in staves {
+                if witness.mac == target.mac {
+                    continue;
+                }
                 let Some(perspective) = perspectives.get(&witness.mac) else {
                     continue;
                 };
@@ -130,21 +144,22 @@ fn derive_stamp_trust(
     staves: &[TrustRow],
     perspectives: &BTreeMap<String, Value>,
     received: &BTreeMap<String, u64>,
-    discovered: &BTreeSet<String>,
 ) -> Vec<Value> {
     staves
         .iter()
         .filter_map(|target| {
             let stamp_sha = target.stamp_sha.as_deref()?;
-            let mut witnesses = if discovered.contains(&target.mac) {
-                BTreeSet::new()
-            } else {
-                BTreeSet::from([target.mac.clone()])
-            };
+            let mut witnesses = BTreeSet::new();
+            if target.stamp_self_agrees && perspectives.contains_key(&target.mac) {
+                witnesses.insert(target.mac.clone());
+            }
             let mut first_seen = target.last_seen;
             let mut last_seen = target.last_seen;
             let mut last_event = target.last_seen;
             for witness in staves {
+                if witness.mac == target.mac {
+                    continue;
+                }
                 let Some(perspective) = perspectives.get(&witness.mac) else {
                     continue;
                 };

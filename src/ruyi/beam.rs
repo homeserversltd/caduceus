@@ -20,6 +20,23 @@ pub(crate) struct BeamBody {
     seats: &'static serde_json::Value,
 }
 
+impl BeamBody {
+    pub(super) fn into_roster_parts(self) -> (Option<String>, super::peers::BeamOverlay) {
+        (
+            self.hostname,
+            super::peers::BeamOverlay {
+                caduceus_sha: Some(self.caduceus_sha.to_owned()),
+                env_sha: Some(self.env_sha.to_owned()),
+                rustc_version: Some(self.rustc_version.to_owned()),
+                profile: Some(self.profile),
+                gui_face: self.gui_face.map(str::to_owned),
+                syzygy_sha: self.syzygy_sha,
+                stamp_sha: self.stamp_sha,
+            },
+        )
+    }
+}
+
 pub(crate) async fn beam_body() -> Result<BeamBody, (StatusCode, Json<crate::gate::ApiErrorBody>)> {
     let failure = |signal: &str| {
         (

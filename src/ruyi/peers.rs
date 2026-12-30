@@ -51,9 +51,35 @@ pub(super) struct DiscoveredRuyiRow {
     stats_signal: Option<String>,
 }
 
+pub(super) struct BeamOverlay {
+    pub(super) caduceus_sha: Option<String>,
+    pub(super) env_sha: Option<String>,
+    pub(super) rustc_version: Option<String>,
+    pub(super) profile: Option<String>,
+    pub(super) gui_face: Option<String>,
+    pub(super) syzygy_sha: Option<String>,
+    pub(super) stamp_sha: Option<String>,
+}
+
+impl BeamOverlay {
+    fn from_json(beam: &Value) -> Self {
+        let text = |key: &str| beam.get(key).and_then(Value::as_str).map(str::to_owned);
+        Self {
+            caduceus_sha: text("caduceus_sha"),
+            env_sha: text("env_sha"),
+            rustc_version: text("rustc_version"),
+            profile: text("profile"),
+            gui_face: text("gui_face"),
+            syzygy_sha: text("syzygy_sha"),
+            stamp_sha: text("stamp_sha"),
+        }
+    }
+}
+
 pub(super) struct PeerReadback {
     pub(super) hostname: String,
     pub(super) canonical_name: String,
+    pub(super) beam: BeamOverlay,
     pub(super) stats: Option<Value>,
     pub(super) stats_signal: Option<String>,
 }
@@ -252,7 +278,7 @@ pub(crate) fn valid_peer_beam(response: &[u8]) -> bool {
 pub(super) async fn probe_peer(
     row: RuyiRow,
     include_stats: bool,
-) -> Option<(String, PeerReadback)> {
+) -> Option<(RuyiRow, PeerReadback)> {
     let host = if row.ipv4.parse::<Ipv4Addr>().is_ok() {
         row.ipv4.as_str()
     } else {
@@ -300,10 +326,11 @@ pub(super) async fn probe_peer(
         (None, None)
     };
     Some((
-        row.mac,
+        row,
         PeerReadback {
             hostname,
             canonical_name,
+            beam: BeamOverlay::from_json(&beam),
             stats,
             stats_signal,
         },

@@ -12,7 +12,7 @@ use tokio::{task::JoinSet, time::Instant};
 
 use super::peers::{
     discovery_sources, local_stats_on_worker, peer_probe_port, probe_candidate, probe_peer,
-    unbound_dns_view, unbound_ipv4_for_hostname, DiscoveredRuyiRow,
+    unbound_dns_view, unbound_ipv4_for_hostname, BeamOverlay, DiscoveredRuyiRow, PeerReadback,
 };
 use super::perspectives::{load_snapshot, validated_perspective};
 use super::trust::derive;
@@ -69,6 +69,77 @@ pub(crate) struct RuyiRow {
     pub(super) stats: Option<Option<Value>>,
     #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub(super) stats_signal: Option<String>,
+}
+
+impl RuyiRow {
+    pub(super) fn apply_live_beam(&mut self, overlay: &BeamOverlay) {
+        if let Some(sha) = overlay
+            .caduceus_sha
+            .as_ref()
+            .filter(|sha| valid_hex(sha, 40))
+        {
+            self.caduceus_sha.clone_from(sha);
+        }
+        if let Some(sha) = overlay.env_sha.as_ref().filter(|sha| valid_hex(sha, 64)) {
+            self.env_sha.clone_from(sha);
+        }
+        if let Some(version) = overlay
+            .rustc_version
+            .as_ref()
+            .filter(|version| !version.is_empty() && version.as_str() != "unset")
+        {
+            self.rustc_version = Some(version.clone());
+        }
+        if let Some(profile) = overlay
+            .profile
+            .as_ref()
+            .filter(|profile| valid_hostname(profile))
+        {
+            self.profile.clone_from(profile);
+        }
+        if let Some(face) = overlay
+            .gui_face
+            .as_ref()
+            .filter(|face| crate::protocol::profile_routes::RUYI_GUI_FACES.contains(&face.as_str()))
+        {
+            self.gui_face = Some(face.clone());
+        }
+        // A satellite may have announced to the gateway but not to its own store.
+        if let Some(sha) = overlay.syzygy_sha.as_ref().filter(|sha| valid_hex(sha, 64)) {
+            self.syzygy_sha = Some(sha.clone());
+        }
+        if let Some(sha) = overlay.stamp_sha.as_ref().filter(|sha| valid_hex(sha, 64)) {
+            self.stamp_sha = Some(sha.clone());
+        }
+    }
+
+    pub(super) fn observe_peer(mut self, peer: PeerReadback, include_stats: bool) -> Self {
+        self.hostname = peer.hostname;
+        self.canonical_name = peer.canonical_name;
+        self.apply_live_beam(&peer.beam);
+        if include_stats {
+            self.stats = Some(peer.stats);
+            self.stats_signal = peer.stats_signal;
+        }
+        self
+    }
+
+    pub(super) fn observe_local(
+        &self,
+        hostname: &str,
+        beam: &BeamOverlay,
+        stats: Option<Option<Value>>,
+        stats_signal: Option<String>,
+    ) -> Option<Self> {
+        let canonical_name = crate::shared::seat_identity::resolver_target(hostname)?;
+        let mut row = self.clone();
+        row.hostname = hostname.to_owned();
+        row.canonical_name = canonical_name;
+        row.apply_live_beam(beam);
+        row.stats = stats;
+        row.stats_signal = stats_signal;
+        Some(row)
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -424,10 +495,7 @@ pub(crate) async fn list_roster(seat: bool, include_stats: bool) -> Result<RuyiL
     }
     let (announced, mut perspectives, mut received, identity) = load_snapshot().await?;
     let self_mac = identity.mac.clone();
-    let self_beam = crate::ruyi::beam::beam_body().await?;
-    let self_beam_hostname = self_beam
-        .hostname
-        .filter(|hostname| !hostname.trim().is_empty());
+    let (self_beam_hostname, self_beam) = super::beam::beam_body().await?.into_roster_parts();
     let (dns, mut candidates) = discovery_sources(None).await?;
     let dns = Arc::new(dns);
     let stored_macs: BTreeSet<_> = announced
@@ -436,22 +504,27 @@ pub(crate) async fn list_roster(seat: bool, include_stats: bool) -> Result<RuyiL
         .collect();
     candidates
         .retain(|mac, _| !stored_macs.contains(mac) && self_mac.as_deref() != Some(mac.as_str()));
-    let mut staves: Vec<RuyiStaff> = announced
-        .iter()
-        .cloned()
-        .map(RuyiStaff::Announced)
-        .collect();
     let local_row = self_mac
         .as_ref()
         .and_then(|mac| announced.iter().find(|row| &row.mac == mac));
-    let local_seat_hostname =
-        self_beam_hostname.or_else(|| local_row.map(|row| row.hostname.clone()));
-    let mut live_names = BTreeMap::<String, (String, String)>::new();
-    let mut answered = BTreeSet::new();
+    let local_seat_hostname = self_beam_hostname
+        .filter(|hostname| !hostname.trim().is_empty())
+        .or_else(|| local_row.map(|row| row.hostname.clone()));
+    let (seat_stats, seat_stats_signal) = if include_stats {
+        local_stats_on_worker().await
+    } else {
+        (None, None)
+    };
+    let seat_stats = include_stats.then_some(seat_stats);
+    let mut observed = BTreeMap::new();
     if let (Some(row), Some(hostname)) = (local_row, local_seat_hostname.as_ref()) {
-        if let Some(canonical_name) = crate::shared::seat_identity::resolver_target(hostname) {
-            answered.insert(row.mac.clone());
-            live_names.insert(row.mac.clone(), (hostname.clone(), canonical_name));
+        if let Some(row) = row.observe_local(
+            hostname,
+            &self_beam,
+            seat_stats.clone(),
+            seat_stats_signal.clone(),
+        ) {
+            observed.insert(row.mac.clone(), row);
         }
     }
     let mut probes = JoinSet::new();
@@ -472,42 +545,26 @@ pub(crate) async fn list_roster(seat: bool, include_stats: bool) -> Result<RuyiL
             )
         });
     }
-    let mut peer_stats = BTreeMap::<String, (Option<Value>, Option<String>)>::new();
+    let mut discovered = Vec::new();
     while let Some(result) = probes.join_next().await {
         if let Ok((stored_result, discovered_result)) = result {
-            if let Some((mac, peer)) = stored_result {
-                answered.insert(mac.clone());
-                live_names.insert(mac.clone(), (peer.hostname, peer.canonical_name));
-                peer_stats.insert(mac, (peer.stats, peer.stats_signal));
+            if let Some((row, peer)) = stored_result {
+                observed.insert(row.mac.clone(), row.observe_peer(peer, include_stats));
             }
             if let Some(row) = discovered_result {
-                answered.insert(row.mac.clone());
-                staves.push(RuyiStaff::Discovered(row));
+                discovered.push(row);
             }
         }
     }
-    for staff in &mut staves {
-        if let RuyiStaff::Announced(row) = staff {
-            if let Some((hostname, canonical_name)) = live_names.remove(&row.mac) {
-                row.hostname = hostname;
-                row.canonical_name = canonical_name;
-            }
-        }
-    }
-    if include_stats {
-        for staff in &mut staves {
-            if let RuyiStaff::Announced(row) = staff {
-                if let Some((stats, stats_signal)) = peer_stats.remove(&row.mac) {
-                    row.stats = Some(stats);
-                    row.stats_signal = stats_signal;
-                }
-            }
-        }
-    }
-    staves.retain(|row| matches!(row, RuyiStaff::Discovered(_)) || answered.contains(row.mac()));
-    perspectives.retain(|mac, _| answered.contains(mac));
-    received.retain(|mac, _| answered.contains(mac));
-    let trust = derive(&staves, &perspectives, &received);
+    let staves: Vec<_> = announced
+        .iter()
+        .filter_map(|row| observed.remove(&row.mac).map(RuyiStaff::Announced))
+        .chain(discovered.into_iter().map(RuyiStaff::Discovered))
+        .collect();
+    let answered: BTreeSet<_> = staves.iter().map(RuyiStaff::mac).collect();
+    perspectives.retain(|mac, _| answered.contains(mac.as_str()));
+    received.retain(|mac, _| answered.contains(mac.as_str()));
+    let trust = derive(&staves, &announced, &perspectives, &received);
     let dns_unresolved = if !dns.is_empty() {
         staves.iter().filter_map(|staff| {
         let value = match staff { RuyiStaff::Announced(row) => (row.mac.as_str(), row.hostname.as_str(), row.canonical_name.as_str(), row.ipv4.as_str(), row.ipv4_source.as_deref()), RuyiStaff::Discovered(row) => (row.mac.as_str(), row.hostname.as_str(), row.canonical_name.as_str(), row.ipv4.as_str(), Some(row.ipv4_source.as_str())) };
@@ -515,11 +572,6 @@ pub(crate) async fn list_roster(seat: bool, include_stats: bool) -> Result<RuyiL
     }).collect()
     } else {
         Vec::new()
-    };
-    let (seat_stats, seat_stats_signal) = if include_stats {
-        local_stats_on_worker().await
-    } else {
-        (None, None)
     };
     Ok(RuyiListBody {
         schema: row_schema(),
@@ -533,7 +585,7 @@ pub(crate) async fn list_roster(seat: bool, include_stats: bool) -> Result<RuyiL
                 .map(|ipv4| ipv4.to_string())
                 .unwrap_or_else(|| "unknown".to_owned()),
             ipv4_source: identity.ipv4_source.map(str::to_owned),
-            stats: include_stats.then_some(seat_stats),
+            stats: seat_stats,
             stats_signal: seat_stats_signal,
         },
         staves,

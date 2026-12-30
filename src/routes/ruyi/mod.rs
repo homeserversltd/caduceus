@@ -46,7 +46,7 @@ async fn list(OriginalUri(uri): OriginalUri) -> Result<Response, Failure> {
         .query()
         .is_some_and(|query| query.split('&').any(|part| part == "seat=1"));
     let include_stats = stats_requested(&uri);
-    if !seat && include_stats && stream_requested(&uri) {
+    if !seat && stream_requested(&uri) {
         return stream_list(include_stats, Instant::now() + RUYI_STREAM_SWEEP_TIMEOUT).await;
     }
     list_roster(seat, include_stats)
