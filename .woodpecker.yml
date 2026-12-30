@@ -13,17 +13,14 @@ steps:
       - event: push
         branch: main
     environment:
-      KETHER_URL:
-        from_secret: KETHER_URL
+      CI_CONTROL_URL:
+        from_secret: CI_CONTROL_URL
     commands:
       - |
         set -eu
-        KETHER_ENDPOINT="$${KETHER_URL:-}"
-        KETHER_ENDPOINT="$${KETHER_ENDPOINT%/}"
-        if [ -z "$KETHER_ENDPOINT" ]; then
-          KETHER_ENDPOINT="http://192.168.123.1:7100"
-        fi
-        export KETHER_ENDPOINT
+        : "$${CI_CONTROL_URL:?CI_CONTROL_URL is required}"
+        export CI_CONTROL_ENDPOINT="$${CI_CONTROL_URL%/}"
+        : "$${CI_CONTROL_ENDPOINT:?CI_CONTROL_URL is required}"
         python3 - <<'PY'
         import http.client
         import json
@@ -75,7 +72,7 @@ steps:
             return last_status if last_status is not None else 0, last_raw
 
         child_repo = "caduceus"
-        endpoint = os.environ["KETHER_ENDPOINT"].rstrip("/")
+        endpoint = os.environ["CI_CONTROL_ENDPOINT"].rstrip("/")
         payload = {
             "child_repo": child_repo,
             "new_head": os.environ.get("CI_COMMIT_SHA", ""),
@@ -89,8 +86,8 @@ steps:
             sys.stdout.write(raw[:4096].decode("utf-8", errors="replace"))
             print()
         if status < 200 or status >= 300:
-            raise SystemExit(f"{child_repo} registry-pen: Kether stamp failed with HTTP {status}")
-        print(f"{child_repo} registry-pen: stamped by Kether/Azoth blood lane")
+            raise SystemExit(f"{child_repo} registry-pen: stamp failed with HTTP {status}")
+        print(f"{child_repo} registry-pen: stamp accepted")
         PY
 
   - name: build-caduceus-release
@@ -99,19 +96,29 @@ steps:
       - event: push
         branch: main
     environment:
+      CI_CONTROL_URL:
+        from_secret: CI_CONTROL_URL
+      CI_FORGE_ORIGIN:
+        from_secret: CI_FORGE_ORIGIN
+      CI_FIRE_SEAL_URL_TEMPLATE:
+        from_secret: CI_FIRE_SEAL_URL_TEMPLATE
       FORGEJO_TOKEN:
         from_secret: FORGEJO_TOKEN
     commands:
       - |
         set -eu
+        : "$${CI_CONTROL_URL:?CI_CONTROL_URL is required}"
+        : "$${CI_FORGE_ORIGIN:?CI_FORGE_ORIGIN is required}"
+        : "$${CI_FIRE_SEAL_URL_TEMPLATE:?CI_FIRE_SEAL_URL_TEMPLATE is required}"
         if [ -z "$${FORGEJO_TOKEN:-}" ]; then
           echo "build-caduceus-release: FORGEJO_TOKEN secret is empty" >&2
           exit 1
         fi
         python3 - <<'PY'
+        import os
         import pathlib
         import urllib.request
-        with urllib.request.urlopen("http://192.168.123.1:7100/v1/trust/ca-bundle", timeout=30) as response:
+        with urllib.request.urlopen(os.environ["CI_CONTROL_URL"].rstrip("/") + "/v1/trust/ca-bundle", timeout=30) as response:
             bundle = response.read()
         if not bundle:
             raise SystemExit("build-caduceus-release: house CA bundle is empty")
@@ -139,12 +146,29 @@ steps:
         import os
         import ssl
         import sys
+        import urllib.error
+        import urllib.parse
         import urllib.request
         profile = sys.argv[1]
-        url = f"https://git.home.arpa/api/v1/repos/HOMESERVERSLTD/wukong-staff/raw/fire/{profile}/latest.mgla?ref=main"
+        template = os.environ["CI_FIRE_SEAL_URL_TEMPLATE"]
+        if "{profile}" not in template:
+            raise SystemExit("build-caduceus-release: Fire Seal URL template requires {profile}")
+        url = template.replace("{profile}", profile)
+        target = urllib.parse.urlsplit(url)
+        origin = urllib.parse.urlsplit(os.environ["CI_FORGE_ORIGIN"])
+        if (target.scheme != "https" or origin.scheme != "https"
+                or not target.hostname or target.username is not None
+                or target.netloc != origin.netloc):
+            raise SystemExit("build-caduceus-release: Fire Seal URL must use the configured HTTPS forge origin")
+
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                raise urllib.error.URLError("redirect refused")
+
         request = urllib.request.Request(url, headers={"Authorization": "token " + os.environ["FORGEJO_TOKEN"]})
         context = ssl.create_default_context(cafile="/tmp/house-ca.pem")
-        with urllib.request.urlopen(request, context=context, timeout=30) as response:
+        opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
+        with opener.open(request, timeout=30) as response:
             line = response.read().decode("utf-8").strip()
         if not line.startswith("MGLA1|") or "\n" in line or "\r" in line:
             raise SystemExit("build-caduceus-release: invalid Fire Seal line")
@@ -231,6 +255,12 @@ steps:
       - event: push
         branch: main
     environment:
+      CI_CONTROL_URL:
+        from_secret: CI_CONTROL_URL
+      CI_FORGE_ORIGIN:
+        from_secret: CI_FORGE_ORIGIN
+      CI_POOL_REPO_URL:
+        from_secret: CI_POOL_REPO_URL
       FORGEJO_TOKEN:
         from_secret: FORGEJO_TOKEN
       GITHUB_TOKEN:
@@ -238,6 +268,10 @@ steps:
     commands:
       - |
         set -eu
+        : "$${CI_CONTROL_URL:?CI_CONTROL_URL is required}"
+        : "$${CI_FORGE_ORIGIN:?CI_FORGE_ORIGIN is required}"
+        : "$${CI_POOL_REPO_URL:?CI_POOL_REPO_URL is required}"
+        export CI_POOL_REPO_URL
         if ! command -v git >/dev/null 2>&1; then
           apk add --no-cache git
         fi
@@ -247,10 +281,11 @@ steps:
         fi
 
         python3 - <<'PY'
+        import os
         import pathlib
         import urllib.request
 
-        with urllib.request.urlopen("http://192.168.123.1:7100/v1/trust/ca-bundle", timeout=30) as response:
+        with urllib.request.urlopen(os.environ["CI_CONTROL_URL"].rstrip("/") + "/v1/trust/ca-bundle", timeout=30) as response:
             ca_bundle = response.read()
         if not ca_bundle:
             raise SystemExit("pool-publish-caduceus: house CA bundle is empty")
@@ -260,7 +295,7 @@ steps:
         export SSL_CERT_FILE=/tmp/house-ca.pem
         export GIT_SSL_CAINFO=/tmp/house-ca.pem
 
-        export GIT_CONFIG_KEY_0=credential.https://git.home.arpa.helper
+        export GIT_CONFIG_KEY_0="credential.$${CI_FORGE_ORIGIN%/}.helper"
         export GIT_CONFIG_COUNT=1
         export GIT_CONFIG_VALUE_0='!f() { if [ "$${1}" = get ]; then printf "username=x-token\npassword=%s\n" "$${FORGEJO_TOKEN}"; fi; }; f'
 
@@ -275,9 +310,9 @@ steps:
             exit 1
           fi
           if bootstrap_attempt_error=$(timeout "$${bootstrap_remaining}" sh -c '
-            git clone --depth 1 https://git.home.arpa/HOMESERVERSLTD/wukong-staff.git wukong-staff >/dev/null &&
-            git -C wukong-staff fetch --depth 1 origin "$${1}" >/dev/null &&
-            git -C wukong-staff checkout --detach "$${1}" >/dev/null
+            git clone --depth 1 "$${CI_POOL_REPO_URL}" .ci-pool >/dev/null &&
+            git -C .ci-pool fetch --depth 1 origin "$${1}" >/dev/null &&
+            git -C .ci-pool checkout --detach "$${1}" >/dev/null
           ' sh "$${WUKONG_STAFF_SHA}" 2>&1); then
             break
           fi
@@ -289,7 +324,7 @@ steps:
             printf '%s\n' "$${bootstrap_error}" >&2
             exit 1
           fi
-          rm -rf wukong-staff
+          rm -rf .ci-pool
           if [ "$${bootstrap_delay}" -gt "$${bootstrap_remaining}" ]; then
             bootstrap_delay=$${bootstrap_remaining}
           fi
@@ -299,14 +334,14 @@ steps:
             bootstrap_delay=30
           fi
         done
-        actual_sha="$(git -C wukong-staff rev-parse HEAD)"
+        actual_sha="$(git -C .ci-pool rev-parse HEAD)"
         if [ "$${actual_sha}" != "$${WUKONG_STAFF_SHA}" ]; then
           printf '%s\n' "pool-publish-caduceus: checked-out staff SHA does not match pin" >&2
           exit 1
         fi
 
         export WUKONG_MEMBER_ROOT="$${PWD}"
-        exec sh wukong-staff/ci/caduceus/pipeline.sh
+        exec sh .ci-pool/ci/caduceus/pipeline.sh
   - name: ci-outcome-caduceus
     image: python:3.12-alpine
     backend_options:
@@ -317,19 +352,25 @@ steps:
         event: push
         branch: main
     environment:
-      KETHER_URL:
-        from_secret: KETHER_URL
+      CI_FORGE_ORIGIN:
+        from_secret: CI_FORGE_ORIGIN
+      CI_OUTCOME_SCHEMA_URL:
+        from_secret: CI_OUTCOME_SCHEMA_URL
+      CI_OUTCOME_SCHEMA_ID:
+        from_secret: CI_OUTCOME_SCHEMA_ID
+      CI_CONTROL_URL:
+        from_secret: CI_CONTROL_URL
       FORGEJO_TOKEN:
         from_secret: FORGEJO_TOKEN
     commands:
       - |
         set -eu
-        KETHER_ENDPOINT="$${KETHER_URL:-}"
-        KETHER_ENDPOINT="$${KETHER_ENDPOINT%/}"
-        if [ -z "$KETHER_ENDPOINT" ]; then
-          KETHER_ENDPOINT="http://192.168.123.1:7100"
-        fi
-        export KETHER_ENDPOINT
+        : "$${CI_FORGE_ORIGIN:?CI_FORGE_ORIGIN is required}"
+        : "$${CI_OUTCOME_SCHEMA_URL:?CI_OUTCOME_SCHEMA_URL is required}"
+        : "$${CI_OUTCOME_SCHEMA_ID:?CI_OUTCOME_SCHEMA_ID is required}"
+        : "$${CI_CONTROL_URL:?CI_CONTROL_URL is required}"
+        export CI_CONTROL_ENDPOINT="$${CI_CONTROL_URL%/}"
+        : "$${CI_CONTROL_ENDPOINT:?CI_CONTROL_URL is required}"
         python3 - <<'PY'
         import http.client
         import json
@@ -338,11 +379,12 @@ steps:
         import sys
         import tempfile
         import urllib.error
+        import urllib.parse
         import urllib.request
         from datetime import datetime, timezone
 
-        CA_URL = "http://192.168.123.1:7100/v1/trust/ca-bundle"
-        SEAT_URL = "https://git.home.arpa/HOMESERVERSLTD/fulcrum/raw/branch/main/schema/kether.ci_pipeline_outcome.v1.json"
+        CA_URL = os.environ["CI_CONTROL_ENDPOINT"] + "/v1/trust/ca-bundle"
+        SEAT_URL = os.environ["CI_OUTCOME_SCHEMA_URL"]
         OUTCOME_PATH = "/v1/ci/pipeline-outcome"
 
         class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -353,10 +395,16 @@ steps:
             print(f"ci-outcome-caduceus: refusal: {message}", file=sys.stderr)
 
         def load_seat():
+            target = urllib.parse.urlsplit(SEAT_URL)
+            origin = urllib.parse.urlsplit(os.environ["CI_FORGE_ORIGIN"])
+            if (target.scheme != "https" or origin.scheme != "https"
+                    or not target.hostname or target.username is not None
+                    or target.netloc != origin.netloc):
+                raise RuntimeError("schema URL must use the configured HTTPS forge origin")
             token = os.environ.get("FORGEJO_TOKEN", "")
             ca_path = None
             try:
-                with tempfile.NamedTemporaryFile(prefix="kether-ca-", suffix=".pem", delete=False) as ca_file:
+                with tempfile.NamedTemporaryFile(prefix="ci-ca-", suffix=".pem", delete=False) as ca_file:
                     ca_path = ca_file.name
                     ca_request = urllib.request.Request(CA_URL, method="GET")
                     ca_opener = urllib.request.build_opener(NoRedirect())
@@ -391,8 +439,8 @@ steps:
                     except OSError:
                         pass
 
-            if not isinstance(seat, dict) or seat.get("schema") != "kether.ci_pipeline_outcome.v1":
-                raise RuntimeError("seat schema != kether.ci_pipeline_outcome.v1")
+            if not isinstance(seat, dict) or seat.get("schema") != os.environ["CI_OUTCOME_SCHEMA_ID"]:
+                raise RuntimeError("seat schema does not match CI_OUTCOME_SCHEMA_ID")
             report = seat.get("report")
             if not isinstance(report, dict):
                 raise RuntimeError("seat report is invalid")
@@ -445,7 +493,7 @@ steps:
             return payload
 
         def post_outcome(opener, payload):
-            endpoint = os.environ["KETHER_ENDPOINT"].rstrip("/") + OUTCOME_PATH
+            endpoint = os.environ["CI_CONTROL_ENDPOINT"].rstrip("/") + OUTCOME_PATH
             request = urllib.request.Request(
                 endpoint,
                 data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
