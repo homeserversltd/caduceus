@@ -1117,6 +1117,9 @@ fn emit_build_identity() {
             "CADUCEUS_BUILD_SHA must be 40 lowercase hexadecimal characters"
         );
         println!("cargo:rustc-env=CADUCEUS_BUILD_SHA={build_sha}");
+        println!("cargo:rustc-env=CADUCEUS_LIVENESS_MARKER=caduceus.liveness.v1{build_sha}");
+    } else {
+        println!("cargo:rustc-env=CADUCEUS_LIVENESS_MARKER=caduceus.liveness.v1unknown");
     }
     match env::var("CADUCEUS_BUILD_ENV_SHA") {
         Ok(env_sha) => {

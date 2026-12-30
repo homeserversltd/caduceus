@@ -13,7 +13,13 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
             }
         }
         NativeCommand::CarapaceRead => crate::shared::config::carapace_with_build_identity(),
-        NativeCommand::FireSealReleaseIdentityRead => Ok(crate::shared::release_identity::read_release_identity()),
+        NativeCommand::FireSealReleaseIdentityRead => {
+            tokio::task::spawn_blocking(crate::shared::release_identity::read_release_identity)
+                .await
+                .map_err(|error| {
+                    CaduceusError::unavailable("caduceus-blocking-task-join-failed").caused_by(error)
+                })
+        }
         #[cfg(leaf_hermes)]
         NativeCommand::HermesAlive => match crate::routes::leaf_hermes::observation() {
             Ok(value) => Ok(value),

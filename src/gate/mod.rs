@@ -96,6 +96,8 @@ struct LivenessBody {
     build_sha: Option<&'static str>,
 }
 const CADUCEUS_BUILD_SHA: Option<&str> = option_env!("CADUCEUS_BUILD_SHA");
+#[used]
+static CADUCEUS_LIVENESS_MARKER: &str = env!("CADUCEUS_LIVENESS_MARKER");
 
 pub(crate) struct RouteRefusalProjection {
     pub(crate) status: StatusCode,
@@ -273,6 +275,7 @@ async fn self_telemetry_route(request: Request<Body>, next: middleware::Next) ->
 }
 
 async fn health_route() -> Json<LivenessBody> {
+    std::hint::black_box(CADUCEUS_LIVENESS_MARKER);
     Json(LivenessBody {
         schema: "caduceus.liveness.v1",
         ok: true,

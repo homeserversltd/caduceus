@@ -9,8 +9,10 @@ use std::io::{self, ErrorKind, Read};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::OpenOptionsExt;
 
-const ESTATE_KEY_ID: &str = "1141623189b165d8";
-const ESTATE_PUBLIC_KEY: &str = "zxFAzOGVHpkrV2k5hRWyrnBoTX--OXbvpnK5buOZZc8";
+const ESTATE_VERIFYING_KEYS: &[(&str, &str)] = &[(
+    "1141623189b165d8",
+    "zxFAzOGVHpkrV2k5hRWyrnBoTX--OXbvpnK5buOZZc8",
+)];
 const BINARIES: [(&str, &str); 6] = [
     ("caduceus", paths::CADUCEUS_BIN),
     ("harmonia", paths::HARMONIA_BIN),
@@ -33,13 +35,16 @@ fn verified_grants(seal: &Value) -> Option<BTreeMap<String, String>> {
         return None;
     }
     let mut grant = None;
+    let mut public_key = None;
     for name in ["product", "band", "licensee", "grant", "issued", "expiry", "key"] {
         let (actual, value) = fields.next()?.split_once('=')?;
         if actual != name || value.is_empty() {
             return None;
         }
-        if name == "key" && value != ESTATE_KEY_ID {
-            return None;
+        if name == "key" {
+            public_key = ESTATE_VERIFYING_KEYS
+                .iter()
+                .find_map(|&(id, key)| (id == value).then_some(key));
         }
         if name == "grant" {
             grant = Some(value);
@@ -48,7 +53,7 @@ fn verified_grants(seal: &Value) -> Option<BTreeMap<String, String>> {
     if fields.next().is_some() {
         return None;
     }
-    let key_bytes: [u8; 32] = URL_SAFE_NO_PAD.decode(ESTATE_PUBLIC_KEY).ok()?.try_into().ok()?;
+    let key_bytes: [u8; 32] = URL_SAFE_NO_PAD.decode(public_key?).ok()?.try_into().ok()?;
     let key = VerifyingKey::from_bytes(&key_bytes).ok()?;
     let signature = Signature::from_slice(&URL_SAFE_NO_PAD.decode(encoded_signature).ok()?).ok()?;
     key.verify_strict(signed.as_bytes(), &signature).ok()?;
@@ -63,22 +68,34 @@ fn verified_grants(seal: &Value) -> Option<BTreeMap<String, String>> {
     Some(grants)
 }
 
-fn marker_sha(bytes: &[u8], component: &str) -> Option<String> {
+fn marker_sha(mut reader: impl Read, component: &str) -> io::Result<Option<String>> {
     let marker = format!("{component}.liveness.v1");
     let length = marker.len() + 40;
-    bytes.windows(length).find_map(|window| {
-        let sha = &window[marker.len()..];
-        if window.starts_with(marker.as_bytes()) && sha.iter().all(u8::is_ascii_hexdigit) {
-            Some(String::from_utf8_lossy(sha).to_ascii_lowercase())
-        } else {
-            None
+    let mut buffer = [0u8; 64 * 1024];
+    let mut tail = 0;
+    loop {
+        let read = match reader.read(&mut buffer[tail..]) {
+            Ok(0) => return Ok(None),
+            Ok(read) => read,
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        let end = tail + read;
+        for window in buffer[..end].windows(length) {
+            let sha = &window[marker.len()..];
+            if window.starts_with(marker.as_bytes()) && sha.iter().all(u8::is_ascii_hexdigit) {
+                return Ok(Some(String::from_utf8_lossy(sha).to_ascii_lowercase()));
+            }
         }
-    })
+        // Only candidate starts without enough bytes to inspect can remain.
+        tail = end.min(length - 1);
+        buffer.copy_within(end - tail..end, 0);
+    }
 }
 
 // Do not follow links from an installed-binary path into another part of the
 // filesystem, especially into the vault's credential stores.
-fn read_binary(path: &str) -> io::Result<Vec<u8>> {
+fn read_binary(path: &str, component: &str) -> io::Result<Option<String>> {
     let mut parent = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
@@ -99,9 +116,7 @@ fn read_binary(path: &str) -> io::Result<Vec<u8>> {
     if !parent.metadata()?.is_file() {
         return Err(io::Error::new(ErrorKind::InvalidData, "binary is not a regular file"));
     }
-    let mut bytes = Vec::new();
-    parent.read_to_end(&mut bytes)?;
-    Ok(bytes)
+    marker_sha(parent, component)
 }
 
 fn seal_names_component(seal: &Value, component: &str) -> bool {
@@ -123,28 +138,26 @@ pub fn read_release_identity() -> Value {
     for (component, path) in BINARIES {
         let fs_path = crate::shared::config::path(path);
         let seal_sha = grants.as_ref().and_then(|values| values.get(component)).map(|sha| sha.to_ascii_lowercase());
+        let (installed_sha, missing, unreadable) = match read_binary(path, component) {
+            Ok(sha) => (sha, false, false),
+            Err(error) if error.kind() == ErrorKind::NotFound => (None, true, false),
+            Err(_) => (None, false, true),
+        };
         if matches!(component, "coronatio" | "noesis" | "rebis")
-            && !seal_names_component(&fire_seal, component) && !fs_path.exists()
+            && !seal_names_component(&fire_seal, component)
+            && missing
+            && fs_path.symlink_metadata().is_err()
         {
             continue;
         }
-        let (installed_sha, missing) = match read_binary(path) {
-            Ok(bytes) => (marker_sha(&bytes, component), false),
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                let fallback = if component == "caduceus" && std::env::var_os("CADUCEUS_ROOT").is_some() {
-                    option_env!("CADUCEUS_BUILD_SHA").map(str::to_owned)
-                } else {
-                    None
-                };
-                let missing = fallback.is_none();
-                (fallback, missing)
-            }
-            Err(_) => (None, false),
-        };
         let status = if !verified {
             "unsealed"
         } else if missing {
             "missing"
+        } else if unreadable {
+            "unreadable"
+        } else if seal_sha.is_none() {
+            "unsealed"
         } else if installed_sha.is_none() {
             "unmarked"
         } else if installed_sha == seal_sha {
@@ -153,7 +166,7 @@ pub fn read_release_identity() -> Value {
             "drifted"
         };
         let aligned = status == "aligned";
-        if seal_sha.is_some() && !aligned {
+        if !aligned {
             all_aligned = false;
         }
         binaries.push(json!({

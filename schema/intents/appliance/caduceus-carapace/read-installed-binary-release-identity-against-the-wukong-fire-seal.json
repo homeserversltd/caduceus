@@ -21,7 +21,7 @@
           "installed_sha": {"type": ["string", "null"], "meaning": "Installed binary release SHA, or null when unavailable."},
           "fire_seal_sha": {"type": ["string", "null"], "meaning": "Release SHA in the Fire Seal, or null when unavailable."},
           "aligned": {"type": "boolean", "meaning": "Whether the installed and Fire Seal release SHAs align."},
-          "status": {"type": "string", "meaning": "Release identity comparison outcome.", "enum": ["aligned", "drifted", "missing", "unmarked", "unsealed"]}
+          "status": {"type": "string", "meaning": "Release identity comparison outcome.", "enum": ["aligned", "drifted", "missing", "unmarked", "unreadable", "unsealed"]}
         }
       }
     },
