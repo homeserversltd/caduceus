@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/service/status",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "appliance/service/status"

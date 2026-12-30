@@ -20,9 +20,9 @@
         "default": null,
         "meaning": "Optional soft-expiry rules and batch cap. Omitted or null selects primitive Nap: no filtering and no batch cap.",
         "fields": {
-          "drop_patterns": {"type": "array", "meaning": "Filter memories whose text contains a case-insensitive literal substring in this list.", "items": {"type": "string"}},
-          "drop_sources": {"type": "array", "meaning": "Filter memories whose metadata.source or metadata.channel exactly matches an entry in this list.", "items": {"type": "string"}},
-          "keep_patterns": {"type": "array", "meaning": "Keep memories whose text contains a case-insensitive literal substring in this list, overriding either drop rule.", "items": {"type": "string"}},
+          "drop_patterns": {"type": "array", "meaning": "Filter memories whose text contains a case-insensitive literal substring in this list.", "items": {"type": "string", "minLength": 1}},
+          "drop_sources": {"type": "array", "meaning": "Filter memories whose metadata.source or metadata.channel exactly matches an entry in this list.", "items": {"type": "string", "minLength": 1}},
+          "keep_patterns": {"type": "array", "meaning": "Keep memories whose text contains a case-insensitive literal substring in this list, overriding either drop rule.", "items": {"type": "string", "minLength": 1}},
           "max_batch": {"type": ["integer", "null"], "minimum": 1, "meaning": "Maximum unjudged ADD rows processed in one pass; omitted or null leaves the pass uncapped."}
         }
       }

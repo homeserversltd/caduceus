@@ -1,7 +1,6 @@
 {
   "namespace": "network/networkmanager-wifi/set-the-wifi-radio-off",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/networkmanager-wifi/set-the-wifi-radio-off"

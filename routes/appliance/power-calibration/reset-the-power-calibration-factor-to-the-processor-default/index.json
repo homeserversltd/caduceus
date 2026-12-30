@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/power-calibration/reset-the-power-calibration-factor-to-the-processor-default",
   "admittance": "open",
-  "flags": {},
   "needs": ["all"],
   "commands": ["power calibration reset"],
   "serve": [{"rust": "appliance/power-calibration/reset-the-power-calibration-factor-to-the-processor-default"}],

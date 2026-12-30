@@ -1,7 +1,6 @@
 {
   "namespace": "network/cert/house-ca/portal-admit",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/house-ca/admit-one-homeserver-portal-by-its-name-and-address"

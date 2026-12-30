@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup/box-sync/last-copy",
   "admittance": "open",
-  "flags": {},
   "serve": [],
   "commands": ["storage backup box-sync last-copy"],
   "needs": ["backups"],

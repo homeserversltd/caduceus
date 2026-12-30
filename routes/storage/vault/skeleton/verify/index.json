@@ -2,7 +2,6 @@
   "namespace": "storage/vault/skeleton/verify",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["all"],
   "commands": ["storage vault skeleton verify"],
   "serve": [{"snake": "storage/vault/skeleton/verify"}],

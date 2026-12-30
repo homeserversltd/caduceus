@@ -31,7 +31,6 @@
       "additionalProperties": true
     }
   },
-  "optional": ["ok", "firstMissingSignal", "keys", "lengths"],
   "additionalProperties": true,
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."
 }

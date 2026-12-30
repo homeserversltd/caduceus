@@ -1,7 +1,6 @@
 {
   "namespace": "network/firewall/unregister",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/nftables-child-filter/remove-one-filtered-child-device-by-its-mac"

@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

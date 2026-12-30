@@ -1,1 +1,1 @@
-{"namespace":"network/dhcp/health","admittance":"open","flags":{},"http_method":"GET","serve":[],"commands":["network dhcp health"],"needs":["kea"]}
+{"namespace":"network/dhcp/health","admittance":"open","http_method":"GET","serve":[],"commands":["network dhcp health"],"needs":["kea"]}

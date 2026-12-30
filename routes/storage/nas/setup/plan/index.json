@@ -1,7 +1,6 @@
 {
   "namespace": "storage/nas/setup/plan",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "storage/nas/setup/plan"

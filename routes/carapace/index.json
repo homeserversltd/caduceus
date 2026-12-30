@@ -1,1 +1,1 @@
-{"namespace":"carapace","admittance":"open","flags":{"posture":"public-safe"},"serve":[],"commands":[],"needs":["all"]}
+{"namespace":"carapace","admittance":"open","posture": "public-safe","serve":[],"commands":[],"needs":["all"]}

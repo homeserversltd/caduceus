@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/hyalos-appliance-log/clear-the-appliance-log-all-or-by-kind-and-verb",
   "admittance": "open",
-  "flags": {},
   "serve": [{"rust": "appliance/hyalos-appliance-log/clear-the-appliance-log-all-or-by-kind-and-verb"}],
   "commands": ["hyalos clear"],
   "needs": ["all"],

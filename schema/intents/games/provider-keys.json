@@ -14,8 +14,38 @@
           "SCREENSCRAPER_API_KEY": {"secret": true, "type": "string", "meaning": "Screenscraper provider value, supplied through stdin only."}
         }
       },
-      "providers": {"type": "object", "meaning": "Alias of keys with the same allowed entries, used if keys is not an object."},
-      "metadata": {"type": "object", "meaning": "Alias of keys with the same allowed entries, used if neither keys nor providers is an object."}
+      "providers": {
+        "type": "object",
+        "meaning": "Alias of keys with the same allowed entries, used if keys is not an object.",
+        "fields": {
+          "THEGAMESDB_API_KEY": {
+            "secret": true,
+            "type": "string",
+            "meaning": "TheGamesDB provider value, supplied through stdin only."
+          },
+          "SCREENSCRAPER_API_KEY": {
+            "secret": true,
+            "type": "string",
+            "meaning": "Screenscraper provider value, supplied through stdin only."
+          }
+        }
+      },
+      "metadata": {
+        "type": "object",
+        "meaning": "Alias of keys with the same allowed entries, used if neither keys nor providers is an object.",
+        "fields": {
+          "THEGAMESDB_API_KEY": {
+            "secret": true,
+            "type": "string",
+            "meaning": "TheGamesDB provider value, supplied through stdin only."
+          },
+          "SCREENSCRAPER_API_KEY": {
+            "secret": true,
+            "type": "string",
+            "meaning": "Screenscraper provider value, supplied through stdin only."
+          }
+        }
+      }
     },
     "required": []
   },

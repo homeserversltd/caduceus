@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup/forgejo/nas-export",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "storage/backup/forgejo/nas-export"

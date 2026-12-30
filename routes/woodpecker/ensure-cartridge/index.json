@@ -1,7 +1,6 @@
 {
   "namespace": "woodpecker/ensure-cartridge",
   "admittance": "open",
-  "flags": {},
   "http_method": "POST",
   "administrative": false,
   "mutation_allowed": true,

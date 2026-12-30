@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/exousia-attendance/reset-the-exousia-attendance-posture-by-ending-the-current-attendance",
   "admittance": "open",
-  "flags": {},
   "needs": ["all"],
   "commands": ["admin admittance invalidate"],
   "serve": [{"rust": "appliance/exousia-attendance/reset-the-exousia-attendance-posture-by-ending-the-current-attendance"}],

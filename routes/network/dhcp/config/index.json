@@ -1,7 +1,6 @@
 {
   "namespace": "network/dhcp/config",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/dhcp/config"

@@ -1,7 +1,6 @@
 {
   "namespace": "network/nftables-child-filter/list-every-filtered-child-device-with-its-way-and-hostnames",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/nftables-child-filter/list-every-filtered-child-device-with-its-way-and-hostnames"

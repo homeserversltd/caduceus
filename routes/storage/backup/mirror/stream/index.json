@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup/mirror/stream",
   "admittance": "open",
-  "flags": {},
   "commands": [],
   "needs": ["nas"],
   "http_method": "POST",

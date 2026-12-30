@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup/local-folders/list",
   "admittance": "open",
-  "flags": {},
   "needs": ["backups"],
   "commands": ["storage backup local-folders list"],
   "serve": [{"snake": "storage/backup/local-folders/list"}],

@@ -1,7 +1,6 @@
 {
   "namespace": "hermes/checkin/schedule",
   "admittance": "open",
-  "flags": {},
   "http_method": "POST",
   "http_path": "/api/v1/hermes/checkin/schedule",
   "body": "optional",

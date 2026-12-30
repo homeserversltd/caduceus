@@ -1,7 +1,6 @@
 {
   "namespace": "storage/nas/list-the-public-nas-folders-under-one-path-with-whether-each-holds-more-and-without-the-blacklisted",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "storage/nas/list-the-public-nas-folders-under-one-path-with-whether-each-holds-more-and-without-the-blacklisted"

@@ -1,7 +1,6 @@
 {
   "namespace": "storage/disk/census",
   "admittance": "open",
-  "flags": {},
   "serve": [],
   "commands": [],
   "needs": [

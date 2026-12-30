@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity",
   "admittance": "open",
-  "flags": {},
   "needs": ["all"],
   "commands": ["carapace read", "profile show"],
   "serve": [{"rust": "appliance/caduceus-carapace/read-the-active-carapace-profile-with-its-build-identity"}],

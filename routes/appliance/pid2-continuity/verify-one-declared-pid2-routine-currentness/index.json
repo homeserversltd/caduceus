@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/pid2-continuity/verify-one-declared-pid2-routine-currentness",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "appliance/pid2-continuity/verify-one-declared-pid2-routine-currentness"

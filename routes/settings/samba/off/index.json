@@ -1,7 +1,6 @@
 {
   "namespace": "settings/samba/off",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "settings/samba/off"}],
   "commands": ["staff intent"],
   "needs": ["nas"],

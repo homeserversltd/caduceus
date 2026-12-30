@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup/box-sync/push",
   "admittance": "open",
-  "flags": {},
   "needs": ["backups"],
   "commands": ["storage backup box-sync push"],
   "serve": [{"snake": "storage/backup/box-sync/push"}],

@@ -1,7 +1,6 @@
 {
   "namespace": "network/unbound-dns-records/status-the-owned-local-dns-records-file-and-its-validation-state",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/unbound-dns-records/status-the-owned-local-dns-records-file-and-its-validation-state"

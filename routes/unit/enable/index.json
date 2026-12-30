@@ -1,7 +1,6 @@
 {
   "namespace": "unit/enable",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "unit/enable"

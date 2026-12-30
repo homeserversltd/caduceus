@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/household-config/read-the-whole-public-household-config",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

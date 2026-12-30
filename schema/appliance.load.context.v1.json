@@ -62,7 +62,6 @@
     "trace_incomplete": {"type": "string"}
   },
   "required": ["schema", "correlation_id", "stamps"],
-  "optional": ["parent_span_id", "benchmark", "next_hop_ancestry", "trace_unavailable", "trace_incomplete"],
   "budgets": {
     "encoded_context_bytes": 16384,
     "stamps": 64,

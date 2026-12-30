@@ -2,7 +2,6 @@
   "namespace": "storage/keyman-vault/status-the-keyman-vault-key-state",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": [
     "keyman"
   ],

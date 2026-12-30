@@ -1,7 +1,6 @@
 {
   "namespace": "settings/ssh/unit/resolve",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/ssh/unit/resolve"

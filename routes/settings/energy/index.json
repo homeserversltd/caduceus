@@ -1,7 +1,6 @@
 {
   "namespace": "settings/energy",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/energy/read"

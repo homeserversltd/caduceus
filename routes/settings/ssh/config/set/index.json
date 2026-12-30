@@ -1,7 +1,6 @@
 {
   "namespace": "settings/ssh/config/set",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/ssh/config/set"

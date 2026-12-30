@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

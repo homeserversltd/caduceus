@@ -1,0 +1,36 @@
+{
+  "schema": "caduceus.household-config.path.v1",
+  "schema_version": "1.0.0",
+  "role": "Household configuration path",
+  "authority": {
+    "owner": "caduceus",
+    "path": "schema/caduceus.household-config.path.v1.json"
+  },
+  "required": [
+    "schema",
+    "ok",
+    "profile",
+    "path",
+    "firstMissingSignal"
+  ],
+  "fields": {
+    "schema": {
+      "type": "string",
+      "const": "caduceus.household-config.path.v1"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "profile": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "firstMissingSignal": {
+      "const": "none",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true
+}

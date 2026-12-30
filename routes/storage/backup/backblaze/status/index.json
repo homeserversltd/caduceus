@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup/backblaze/status",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "storage/backup/backblaze/status",

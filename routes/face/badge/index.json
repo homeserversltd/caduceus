@@ -1,7 +1,6 @@
 {
   "namespace": "face/badge",
   "admittance": "open",
-  "flags": {},
   "serve": [{"rust": "face_badge_read"}],
   "commands": ["staff intent"],
   "needs": ["gtk4"],

@@ -1,7 +1,6 @@
 {
   "namespace": "network/kea-dhcp/set-the-ip-of-one-reservation-by-its-identifier",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/kea-dhcp/set-the-ip-of-one-reservation-by-its-identifier"

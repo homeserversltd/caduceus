@@ -1,7 +1,6 @@
 {
   "namespace": "settings/display/hdmi-hold/hold",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "settings/display/hdmi-hold/hold"}],
   "commands": ["staff intent"],
   "needs": ["hdmi-hold"],

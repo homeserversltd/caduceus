@@ -1,7 +1,6 @@
 {
   "namespace": "storage/nas/role/swap",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {"stage_id":"hold-nas", "native":"pid2/hold", "arguments":{"routine_id":"nas"}, "required":true},
     {"stage_id":"hold-nas-backup", "native":"pid2/hold", "arguments":{"routine_id":"nas-backup"}, "required":true},

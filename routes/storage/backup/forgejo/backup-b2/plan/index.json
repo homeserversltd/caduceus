@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup/forgejo/backup-b2/plan",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "storage/backup/forgejo/backup-b2/plan"

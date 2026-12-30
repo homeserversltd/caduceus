@@ -1,7 +1,6 @@
 {
   "namespace": "games/provider-keys",
   "admittance": "open",
-  "flags": {},
   "needs": ["console-management"],
   "commands": ["staff intent"],
   "serve": [{"snake": "games/provider-keys"}],

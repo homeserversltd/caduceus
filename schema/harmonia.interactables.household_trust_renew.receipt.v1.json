@@ -3,7 +3,7 @@
   "schema_version": "1.0.0",
   "role": "Harmonia household trust renewal interactable receipt",
   "authority": {
-    "owner": "caduceus",
+    "owner": "harmonia",
     "path": "schema/harmonia.interactables.household_trust_renew.receipt.v1.json",
     "grant": "Operator-elected public seat for the Harmonia household trust renewal receipt"
   },

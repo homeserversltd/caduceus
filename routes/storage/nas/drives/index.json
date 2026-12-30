@@ -1,7 +1,6 @@
 {
   "namespace": "storage/nas/drives",
   "admittance": "open",
-  "flags": {},
   "serve": [{"rust": "storage/nas/drives"}],
   "commands": ["storage nas drives"],
   "needs": ["nas"],

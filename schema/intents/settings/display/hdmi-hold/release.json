@@ -3,9 +3,6 @@
   "intent": "settings/display/hdmi-hold/release",
   "payload": {
     "fields": {
-      "connector": {
-        "meaning": "Listed by the request reader but not used: the configured firmware reference selects the files to remove."
-      },
       "dry-run": {
         "type": "boolean",
         "meaning": "Plan file edits and rebuild commands without applying them when true.",

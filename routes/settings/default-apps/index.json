@@ -1,7 +1,6 @@
 {
   "namespace": "settings/default-apps",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/default-apps/read"

@@ -1,7 +1,7 @@
 {
   "namespace": "appliance/portal-registry/list-the-factory-portal-names-from-the-birth-config",
   "admittance": "open",
-  "flags": {"posture": "public-safe"},
+  "posture": "public-safe",
   "needs": ["portals"],
   "commands": ["staff intent"],
   "serve": [{"rust": "appliance/portal-registry/list-the-factory-portal-names-from-the-birth-config"}],

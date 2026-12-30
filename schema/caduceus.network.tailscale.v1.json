@@ -46,7 +46,6 @@
     "changedFiles": {"type": ["array", "null"], "items": {"type": "string"}},
     "subjectAltNames": {"type": ["array", "null"], "items": {"type": "string"}}
   },
-  "optional": ["ok", "action", "firstMissingSignal", "mutationPerformed", "final", "loginUrl", "priorTailnet", "newTailnet", "changedFiles", "subjectAltNames"],
   "additionalProperties": true,
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."
 }

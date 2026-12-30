@@ -1,7 +1,6 @@
 {
   "namespace": "settings/datetime/household-time/set-timezone",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/datetime/household-time/set-timezone"

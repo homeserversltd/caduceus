@@ -3,7 +3,7 @@
   "admittance": "open",
   "administrative": true,
   "ledger_deed": {"organ": "portals", "verb": "add", "target": "portals"},
-  "flags": {"posture": "public-safe"},
+  "posture": "public-safe",
   "needs": ["portals"],
   "commands": ["portal add"],
   "serve": [{"rust": "appliance/portal-registry/add-one-new-portal-entry-from-an-entry-body-refusing-an-existing-one"}],

@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/appliance-health-report/read-the-appliance-health-report-of-profile-presence",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

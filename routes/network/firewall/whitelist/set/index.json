@@ -1,7 +1,6 @@
 {
   "namespace": "network/firewall/whitelist/set",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/nftables-child-filter/set-the-hostname-whitelist-of-one-filtered-child-device-by-its-mac-at-its-revision"

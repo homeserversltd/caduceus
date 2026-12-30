@@ -1,7 +1,7 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id",
-  "meaning": "POST /api/v1/exousia/open and its /api/v1/attendance/open alias open direct PIN attendance bound to a document and incarnation; the separate agent branch is not this act. Attendance lives in memory and lapses after 15 minutes of inactivity. No administrative list covers this act, and the old door leaf resolves to exousia/bind rather than this seat.",
+  "meaning": "POST /api/v1/exousia/open (also /api/v1/attendance/open) opens in-memory attendance. The legacy request binds a document and incarnation. The agent request binds a service and action to its canonical document. Attendance lapses after 15 minutes of inactivity.",
   "payload": {
     "fields": {
       "documentId": {"type": "string", "meaning": "Nonempty document identifier of at most 512 bytes."},
@@ -19,5 +19,65 @@
     "documentId": {"type": "string", "meaning": "Document to which attendance is bound on success."},
     "documentIncarnation": {"type": "string", "meaning": "Document incarnation to which attendance is bound on success."},
     "firstMissingSignal": {"type": "string", "meaning": "The enum lists fixed literal outcomes of the direct PIN act; common gate refusals may also appear.", "enum": ["none", "caduceus-attendance-documentId-missing", "caduceus-attendance-documentIncarnation-missing", "exousia-pin-required", "exousia-config-unreadable", "exousia-pin-not-yet-provisioned", "exousia-pin-wrong", "caduceus-attendance-unavailable"]}
+  },
+  "forms": {
+    "legacy_direct_pin": {
+      "payload_ref": "#/payload"
+    },
+    "agent": {
+      "transition": {
+        "const": "exousia.open"
+      },
+      "target": {
+        "type": "object",
+        "fields": {
+          "service": {
+            "type": "string",
+            "minLength": 1
+          },
+          "action": {
+            "type": "string",
+            "minLength": 1
+          },
+          "document": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "service",
+          "action",
+          "document"
+        ]
+      },
+      "flags": {
+        "type": "object",
+        "fields": {
+          "exousia": {
+            "type": "object",
+            "fields": {
+              "pin": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "secret": true
+              }
+            },
+            "required": [
+              "pin"
+            ]
+          }
+        },
+        "required": [
+          "exousia"
+        ]
+      },
+      "required": [
+        "transition",
+        "target",
+        "flags"
+      ],
+      "meaning": "Attested form for the Coronatio agent; this seat does not change runtime admission. The runtime transition discriminator is a separate Lane 2 change."
+    }
   }
 }

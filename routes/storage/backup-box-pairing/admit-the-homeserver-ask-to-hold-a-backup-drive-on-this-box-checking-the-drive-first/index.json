@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup-box-pairing/admit-the-homeserver-ask-to-hold-a-backup-drive-on-this-box-checking-the-drive-first",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "storage/backup-box-pairing/admit-the-homeserver-ask-to-hold-a-backup-drive-on-this-box-checking-the-drive-first"

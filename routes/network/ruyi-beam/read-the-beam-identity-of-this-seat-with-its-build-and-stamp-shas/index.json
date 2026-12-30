@@ -1,7 +1,6 @@
 {
   "namespace": "network/ruyi-beam/read-the-beam-identity-of-this-seat-with-its-build-and-stamp-shas",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

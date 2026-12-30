@@ -1,1 +1,1 @@
-{"namespace":"update/now","admittance":"open","flags":{},"serve":[{"snake":"appliance/harmonia-press"}],"commands":["update now"],"needs":["all"], "http_door": false}
+{"namespace":"update/now","admittance":"open","serve":[{"snake":"appliance/harmonia-press"}],"commands":["update now"],"needs":["all"], "http_door": false}

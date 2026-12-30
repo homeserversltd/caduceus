@@ -1,1 +1,1 @@
-{"namespace":"network/device/wifi/saved","admittance":"open","flags":{},"serve":[],"commands":["network device wifi saved"],"needs":["nmcli"], "http_door": false}
+{"namespace":"network/device/wifi/saved","admittance":"open","serve":[],"commands":["network device wifi saved"],"needs":["nmcli"], "http_door": false}

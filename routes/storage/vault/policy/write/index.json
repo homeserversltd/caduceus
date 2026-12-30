@@ -1,7 +1,6 @@
 {
   "namespace": "storage/vault/policy/write",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "storage/vault/policy/write"

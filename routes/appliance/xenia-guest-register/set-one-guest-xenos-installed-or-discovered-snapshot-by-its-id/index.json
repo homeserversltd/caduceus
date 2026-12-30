@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/xenia-guest-register/set-one-guest-xenos-installed-or-discovered-snapshot-by-its-id",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "nas"
   ],

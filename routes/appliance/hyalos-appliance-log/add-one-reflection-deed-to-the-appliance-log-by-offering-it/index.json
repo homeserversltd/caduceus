@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

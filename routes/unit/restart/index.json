@@ -1,7 +1,6 @@
 {
   "namespace": "unit/restart",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "unit/restart"

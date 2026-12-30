@@ -2,7 +2,6 @@
   "http_door": false,
   "namespace": "settings/shortcuts",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/shortcuts/read"

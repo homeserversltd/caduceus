@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup-box-pairing/ask-one-lan-box-by-its-mac-to-hold-a-backup-drive-checking-its-pin",
   "admittance": "open",
-  "flags": {},
   "needs": ["nas"],
   "commands": ["staff intent"],
   "serve": [{"rust": "storage/backup-box-pairing/ask-one-lan-box-by-its-mac-to-hold-a-backup-drive-checking-its-pin"}],

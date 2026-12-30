@@ -1,7 +1,6 @@
 {
   "namespace": "network/tailscaled/off-the-tailscaled-link",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/tailscaled/off-the-tailscaled-link"

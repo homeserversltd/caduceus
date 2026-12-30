@@ -1,7 +1,6 @@
 {
   "namespace": "network/wifi/radio/set",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/wifi/radio/set"

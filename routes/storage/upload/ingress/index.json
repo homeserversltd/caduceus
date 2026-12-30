@@ -1,7 +1,6 @@
 {
   "namespace": "storage/upload/ingress",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "storage/upload/ingress"

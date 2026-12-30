@@ -1,7 +1,6 @@
 {
   "namespace": "network/networkmanager-device/set-the-ipv4-method-of-one-network-device-by-its-interface-name",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/networkmanager-device/set-the-ipv4-method-of-one-network-device-by-its-interface-name"

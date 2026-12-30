@@ -33,12 +33,6 @@
         "type": "boolean",
         "meaning": "Whether to enable conservation mode on hardware that exposes it."
       },
-      "battery_level": {
-        "meaning": "Recognized but always refused on write: this field is owned by the system."
-      },
-      "battery_state": {
-        "meaning": "Recognized but always refused on write: this field is owned by the system."
-      },
       "lid_action": {
         "type": "string",
         "meaning": "The owner's pick is written alike to logind's HandleLidSwitch, HandleLidSwitchExternalPower and HandleLidSwitchDocked, so it applies on battery, external power and with a second display. A body without a battery or a lid switch refuses this field.",

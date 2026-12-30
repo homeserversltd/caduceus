@@ -1,1 +1,1 @@
-{"namespace":"appliance/service/:service/status","admittance":"admitted","flags":{},"serve":[{"snake":"appliance/service/status"}],"commands":[],"needs":["nas"]}
+{"namespace":"appliance/service/:service/status","admittance":"admitted","serve":[{"snake":"appliance/service/status"}],"commands":[],"needs":["nas"]}

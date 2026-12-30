@@ -1,7 +1,6 @@
 {
   "namespace": "network/networkmanager-wifi/set-the-ipv4-method-of-one-saved-wifi-connection-by-its-uuid",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/networkmanager-wifi/set-the-ipv4-method-of-one-saved-wifi-connection-by-its-uuid"

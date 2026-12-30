@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/pid2-continuity/converge-one-declared-pid2-routine-now",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "appliance/pid2-continuity/converge-one-declared-pid2-routine-now"

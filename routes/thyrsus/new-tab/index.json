@@ -4,7 +4,6 @@
   "administrative": false,
   "local_only": true,
   "mutation_allowed": true,
-  "flags": {},
   "serve": [
     {
       "snake": "thyrsus/new-tab"

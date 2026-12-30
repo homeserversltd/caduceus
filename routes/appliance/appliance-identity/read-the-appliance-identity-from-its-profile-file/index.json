@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/appliance-identity/read-the-appliance-identity-from-its-profile-file",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

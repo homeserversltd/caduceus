@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/appliance-config/read-the-caduceus-seat-port-from-the-appliance-config-file",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "appliance/appliance-config/read-the-caduceus-seat-port-from-the-appliance-config-file"

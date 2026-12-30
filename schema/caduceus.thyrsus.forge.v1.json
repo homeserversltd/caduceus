@@ -51,13 +51,6 @@
       ]
     }
   },
-  "optional": [
-    "ok",
-    "firstMissingSignal",
-    "forge",
-    "token_present",
-    "reachable"
-  ],
   "forms": {
     "request": {
       "required": [],

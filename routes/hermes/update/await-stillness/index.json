@@ -1,7 +1,6 @@
 {
   "namespace": "hermes/update/await-stillness",
   "admittance": "open",
-  "flags": {},
   "http_method": "POST",
   "http_path": "/api/v1/hermes/update/await-stillness",
   "body": "optional",

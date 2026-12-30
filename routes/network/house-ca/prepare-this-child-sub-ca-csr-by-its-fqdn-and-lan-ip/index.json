@@ -1,7 +1,6 @@
 {
   "namespace": "network/house-ca/prepare-this-child-sub-ca-csr-by-its-fqdn-and-lan-ip",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/house-ca/prepare-this-child-sub-ca-csr-by-its-fqdn-and-lan-ip"

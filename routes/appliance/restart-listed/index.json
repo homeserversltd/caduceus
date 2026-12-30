@@ -2,7 +2,6 @@
   "namespace": "appliance/restart-listed",
   "intent_seat": "appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name"}],
   "commands": ["staff intent"],
   "needs": ["pid2-unit"],

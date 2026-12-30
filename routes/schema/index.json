@@ -1,9 +1,7 @@
 {
   "namespace": "schema",
   "admittance": "open",
-  "flags": {
-    "posture": "public-safe"
-  },
+  "posture": "public-safe",
   "serve": [],
   "commands": [],
   "needs": [

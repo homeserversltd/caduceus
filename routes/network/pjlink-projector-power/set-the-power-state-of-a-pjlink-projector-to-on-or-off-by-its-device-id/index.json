@@ -1,7 +1,6 @@
 {
   "namespace": "network/pjlink-projector-power/set-the-power-state-of-a-pjlink-projector-to-on-or-off-by-its-device-id",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

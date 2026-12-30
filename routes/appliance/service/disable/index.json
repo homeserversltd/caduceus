@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/service/disable",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "appliance/service/disable"

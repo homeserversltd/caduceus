@@ -1,7 +1,6 @@
 {
   "namespace": "settings/packages/refresh-debian-package-catalog-index",
   "admittance": "open",
-  "flags": {},
   "needs": ["gtk4"],
   "commands": ["staff intent"],
   "serve": [{"snake": "settings/packages/refresh-debian-package-catalog-index"}],

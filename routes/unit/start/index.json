@@ -1,7 +1,6 @@
 {
   "namespace": "unit/start",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "unit/start"

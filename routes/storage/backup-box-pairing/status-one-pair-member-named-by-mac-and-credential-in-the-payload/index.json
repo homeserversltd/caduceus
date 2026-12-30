@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup-box-pairing/status-one-pair-member-named-by-mac-and-credential-in-the-payload",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "nas"
   ],

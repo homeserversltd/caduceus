@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup/pair/copy-now",
   "admittance": "open",
-  "flags": {},
   "needs": ["nas"],
   "commands": ["staff intent"],
   "serve": [{"rust": "storage/backup/pair/copy-now"}],

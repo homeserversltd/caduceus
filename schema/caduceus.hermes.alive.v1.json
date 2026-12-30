@@ -11,6 +11,5 @@
     "observed_at": {"type": "string", "format": "date-time", "description": "UTC time of the /proc observation, unchanged during the three-second monotonic TTL"}
   },
   "required": ["schema", "ok", "alive", "observed_at"],
-  "optional": [],
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."
 }

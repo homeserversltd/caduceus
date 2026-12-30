@@ -1,7 +1,6 @@
 {
   "namespace": "network/house-ca/status-the-house-ca-root-and-leaf-certificates-and-their-validity",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/house-ca/status-the-house-ca-root-and-leaf-certificates-and-their-validity"

@@ -1,7 +1,6 @@
 {
   "namespace": "network/kea-dhcp/read-the-pool-boundary-of-the-kea-dhcp4-subnet",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/kea-dhcp/read-the-pool-boundary-of-the-kea-dhcp4-subnet"

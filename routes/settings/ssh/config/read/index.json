@@ -1,7 +1,6 @@
 {
   "namespace": "settings/ssh/config/read",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/ssh/config/read"

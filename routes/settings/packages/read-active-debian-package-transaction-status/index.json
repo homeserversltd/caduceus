@@ -1,7 +1,6 @@
 {
   "namespace": "settings/packages/read-active-debian-package-transaction-status",
   "admittance": "open",
-  "flags": {},
   "needs": ["gtk4"],
   "commands": ["staff intent"],
   "serve": [{"snake": "settings/packages/read-active-debian-package-transaction-status"}],

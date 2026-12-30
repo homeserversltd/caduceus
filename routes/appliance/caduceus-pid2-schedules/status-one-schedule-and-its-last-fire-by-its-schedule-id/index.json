@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/caduceus-pid2-schedules/status-one-schedule-and-its-last-fire-by-its-schedule-id",
   "admittance": "open",
-  "flags": {},
   "needs": ["backups"],
   "commands": [
     "status"

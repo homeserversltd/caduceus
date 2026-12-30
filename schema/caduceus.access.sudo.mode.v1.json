@@ -1,0 +1,32 @@
+{
+  "schema": "caduceus.access.sudo.mode.v1",
+  "schema_version": "1.0.0",
+  "role": "Passwordless sudo posture readback",
+  "authority": {
+    "owner": "caduceus",
+    "path": "schema/caduceus.access.sudo.mode.v1.json"
+  },
+  "required": [
+    "schema",
+    "ok",
+    "passwordless_sudo",
+    "firstMissingSignal"
+  ],
+  "fields": {
+    "schema": {
+      "type": "string",
+      "const": "caduceus.access.sudo.mode.v1"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "passwordless_sudo": {
+      "type": "boolean"
+    },
+    "firstMissingSignal": {
+      "const": "none",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,7 +1,6 @@
 {
   "namespace": "storage/nas/prefire",
   "admittance": "open",
-  "flags": {},
   "serve": [{"rust": "storage/nas/prefire"}],
   "commands": ["storage nas prefire"],
   "needs": ["nas"],

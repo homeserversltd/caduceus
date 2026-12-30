@@ -1,7 +1,6 @@
 {
   "namespace": "network/house-ca/hold-the-house-ca-constituent-lock-for-one-portal-by-its-name-and-lan-ip",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/house-ca/hold-the-house-ca-constituent-lock-for-one-portal-by-its-name-and-lan-ip"

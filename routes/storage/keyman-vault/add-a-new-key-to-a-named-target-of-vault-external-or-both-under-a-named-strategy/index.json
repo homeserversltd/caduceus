@@ -2,7 +2,6 @@
   "namespace": "storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": [
     "keyman"
   ],

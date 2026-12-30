@@ -1,7 +1,6 @@
 {
   "namespace": "network/tailscaled/disable-the-tailscaled-unit",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/tailscaled/disable-the-tailscaled-unit"

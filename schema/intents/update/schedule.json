@@ -4,7 +4,7 @@
   "payload": {
     "fields": {
       "calendar": {
-        "type": "string",
+        "type": ["string", "null"],
         "meaning": "Systemd calendar expression for harmonia.update_interval (for example hourly, daily, *-*-* 03:00:00, Sun *-*-* 03:00:00, *-*-01 03:00:00). Omitted or null observes the current schedule without mutating."
       }
     },

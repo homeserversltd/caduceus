@@ -1,7 +1,6 @@
 {
   "namespace": "network/dns/resolver/status",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/unbound-resolver/status-the-unbound-resolver-upstreams-dot-adblock-and-unit-state"

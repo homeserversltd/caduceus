@@ -1,7 +1,6 @@
 {
   "namespace": "screen/sunshine-pair",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "screen/sunshine-pair"

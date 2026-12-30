@@ -2,7 +2,6 @@
   "namespace": "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["backups"],
   "commands": [
     "keyman admin-password"

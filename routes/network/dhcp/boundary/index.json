@@ -1,1 +1,1 @@
-{"http_door":false,"namespace":"network/dhcp/boundary","admittance":"open","flags":{},"serve":[],"commands":["network dhcp boundary show"],"needs":["kea"]}
+{"http_door":false,"namespace":"network/dhcp/boundary","admittance":"open","serve":[],"commands":["network dhcp boundary show"],"needs":["kea"]}

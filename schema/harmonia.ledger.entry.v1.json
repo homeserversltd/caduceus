@@ -3,7 +3,7 @@
   "schema_version": "1.1.0",
   "role": "Harmonia module outcome row for one update run",
   "authority": {
-    "owner": "caduceus",
+    "owner": "harmonia",
     "path": "schema/harmonia.ledger.entry.v1.json",
     "grant": "Public seat for the Harmonia per-run module ledger row"
   },

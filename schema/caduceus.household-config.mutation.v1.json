@@ -1,0 +1,51 @@
+{
+  "schema": "caduceus.household-config.mutation.v1",
+  "schema_version": "1.0.0",
+  "role": "Household configuration mutation",
+  "authority": {
+    "owner": "caduceus",
+    "path": "schema/caduceus.household-config.mutation.v1.json"
+  },
+  "required": [
+    "schema",
+    "ok",
+    "profile",
+    "path",
+    "op",
+    "changed",
+    "keysTouched",
+    "firstMissingSignal"
+  ],
+  "fields": {
+    "schema": {
+      "type": "string",
+      "const": "caduceus.household-config.mutation.v1"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "profile": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "op": {
+      "type": "string"
+    },
+    "changed": {
+      "type": "boolean"
+    },
+    "keysTouched": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "firstMissingSignal": {
+      "const": "none",
+      "type": "string"
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,7 +1,6 @@
 {
   "namespace": "network/identity/device/add",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {"stage_id":"add", "snake":"network/identity/device/add", "verb":["device", "add"], "receipt":"caduceus.chord.receipt.v1", "required":true, "deadline_seconds":90}
   ],

@@ -1,7 +1,6 @@
 {
   "namespace": "storage/nas/locked-in/list",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "storage/nas/setup/prefire"}],
   "commands": ["storage nas locked-in list"],
   "needs": ["nas"],

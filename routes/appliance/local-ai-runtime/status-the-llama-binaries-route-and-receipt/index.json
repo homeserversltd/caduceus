@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/local-ai-runtime/status-the-llama-binaries-route-and-receipt",
   "admittance": "open",
-  "flags": {},
   "needs": [],
   "commands": [
     "local-ai runtime status"

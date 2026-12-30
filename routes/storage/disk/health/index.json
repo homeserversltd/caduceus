@@ -1,7 +1,6 @@
 {
   "namespace": "storage/disk/health",
   "admittance": "open",
-  "flags": {},
   "serve": [{"rust": "storage_disk_health_cached"}],
   "commands": ["storage disk health"],
   "needs": ["pid2-unit"],

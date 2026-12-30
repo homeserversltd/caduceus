@@ -32,8 +32,7 @@ pub(crate) fn staff_route(
     object.insert("route".into(), Value::String(namespace.into()));
     object.insert("mutationPerformed".into(), Value::Bool(false));
     object.insert("planned".into(), Value::Bool(true));
-    let signal = declaration.get("flags").and_then(Value::as_object)
-        .and_then(|flags| flags.get("firstMissingSignal")).and_then(Value::as_str)
+    let signal = declaration.get("planned_signal").and_then(Value::as_str)
         .unwrap_or("caduceus-staff-debt");
     stamp(object, Some(namespace), &observed, &required, "planned", signal);
     Ok((StatusCode::SERVICE_UNAVAILABLE, Json(receipt)))

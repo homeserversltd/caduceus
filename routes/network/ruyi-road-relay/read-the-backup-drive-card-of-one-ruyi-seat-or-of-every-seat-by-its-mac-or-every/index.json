@@ -1,7 +1,6 @@
 {
   "namespace": "network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every",
   "admittance": "open",
-  "flags": {},
   "needs": ["all"],
   "commands": ["staff intent"],
   "serve": [{"rust": "network/ruyi-road-relay/read-the-backup-drive-card-of-one-ruyi-seat-or-of-every-seat-by-its-mac-or-every"}],

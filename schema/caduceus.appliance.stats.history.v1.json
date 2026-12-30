@@ -79,7 +79,6 @@
     "load_context": {"type": "object", "schema_ref": "appliance.load.context.v1"}
   },
   "required": ["schema"],
-  "optional": ["retention", "consolidation", "window", "tiers", "load_context"],
   "error_responses": {
     "400": {"content_type": "text/plain", "description": "Axum's query extraction rejection for malformed query parameters, not a history reply."},
     "403": {"schema_ref": "caduceus.staff.receipt.v1", "description": "The command gate refused or its carapace was not readable."},

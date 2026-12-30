@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/power/reboot",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "appliance/power/reboot"}],
   "commands": ["staff intent"],
   "needs": ["backups"],

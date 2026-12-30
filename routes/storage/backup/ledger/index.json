@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup/ledger",
   "admittance": "open",
-  "flags": {},
   "serve": [{"rust": "storage/backup/ledger"}],
   "commands": ["storage backup ledger"],
   "needs": ["backups"],

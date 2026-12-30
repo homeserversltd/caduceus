@@ -1,7 +1,6 @@
 {
   "namespace": "hermes/matrix/connect-hermes-to-matrix-homeserver",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "hermes/matrix/connect-hermes-to-matrix-homeserver"

@@ -964,6 +964,20 @@ fn validate_local_ai_schema(path: &Path) {
             .get("parameters")
             .and_then(serde_json::Value::as_array)
             .unwrap_or_else(|| panic!("local-ai-schema-role-parameters-missing:{role}"));
+        let expected_ref = format!("#/model_types/{role}/parameters");
+        assert_eq!(
+            slot_entry.get("parameters_ref").and_then(Json::as_str),
+            Some(expected_ref.as_str()),
+            "local-ai-schema-slot-parameters-ref-mismatch:{slot_name}"
+        );
+        let slot_fields = slot_entry["fields"].as_object()
+            .unwrap_or_else(|| panic!("local-ai-schema-slot-fields-missing:{slot_name}"));
+        for key in slot_fields.keys() {
+            assert!(
+                matches!(key.as_str(), "role" | "model" | "port" | "lan" | "mmproj"),
+                "local-ai-schema-slot-nonintrinsic-field:{slot_name}:{key}"
+            );
+        }
         for param_id in role_params {
             let id = param_id
                 .as_str()
@@ -996,7 +1010,18 @@ fn emit_public_schemas(out_dir: &Path) {
     validate_local_ai_schema(Path::new("schema/appliance.local_ai.v1.json"));
     // Expose the contracted public seats, including release and update-set.
     let seat_ids = [
-        "caduceus.agathodaimon.crossings.v1",
+        "caduceus.access.sudo.mode.v1",
+        "caduceus.harmonia.invoke.v1",
+        "caduceus.health.v1",
+        "caduceus.household-config.get.v1",
+        "caduceus.household-config.mutation.v1",
+        "caduceus.household-config.path.v1",
+        "caduceus.household-config.show.v1",
+        "caduceus.hyalos.append.v1",
+        "caduceus.hyalos.reflect.v1",
+        "caduceus.hyalos.tail.v1",
+        "harmonia.command.v1",
+        "harmonia.receipt.v1",
         "caduceus.beam.v1",
         "caduceus.carapace.v1",
         "caduceus.carapace.resolved.v1",
@@ -1378,6 +1403,10 @@ fn validate_intent_seats(leaf_entries: &[Json], http_registration: impl Fn(&str)
             .get("namespace")
             .and_then(Json::as_str)
             .expect("every route leaf declares namespace");
+        assert!(
+            entry.get("exousia").is_none(),
+            "route-exousia-forbidden:{namespace}: use administrative on the route leaf"
+        );
         let reg = http_registration(namespace);
         let seat = match entry.get("intent_seat") {
             Some(value) => value

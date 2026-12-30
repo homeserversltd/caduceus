@@ -1,7 +1,6 @@
 {
   "namespace": "settings/datetime/zone-mode/read",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/datetime/zone-mode/read"

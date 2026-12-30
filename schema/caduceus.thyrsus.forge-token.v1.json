@@ -33,10 +33,6 @@
       "description": "Named staff refusal is preserved unchanged"
     }
   },
-  "optional": [
-    "ok",
-    "firstMissingSignal"
-  ],
   "forms": {
     "request": {
       "required": [

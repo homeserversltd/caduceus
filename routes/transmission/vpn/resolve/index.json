@@ -1,7 +1,6 @@
 {
   "namespace": "transmission/vpn/resolve",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "transmission/vpn/resolve"

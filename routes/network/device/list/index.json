@@ -2,7 +2,6 @@
   "http_door": false,
   "namespace": "network/device/list",
   "admittance": "open",
-  "flags": {},
   "serve": [],
   "commands": [],
   "needs": [

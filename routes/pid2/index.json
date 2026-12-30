@@ -1,9 +1,7 @@
 {
   "namespace": "pid2",
   "admittance": "open",
-  "flags": {
-    "posture": "public-safe"
-  },
+  "posture": "public-safe",
   "needs": ["backups"],
   "commands": [],
   "serve": [

@@ -1,7 +1,6 @@
 {
   "namespace": "storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off",
   "admittance": "open",
-  "flags": {},
   "needs": ["all"],
   "commands": ["vault auto-unlock"],
   "serve": [{"rust": "storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off"}],

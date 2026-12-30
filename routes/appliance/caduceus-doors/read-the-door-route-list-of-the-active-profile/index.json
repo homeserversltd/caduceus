@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

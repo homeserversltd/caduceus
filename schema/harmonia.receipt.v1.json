@@ -1,0 +1,130 @@
+{
+  "schema": "harmonia.receipt.v1",
+  "schema_version": "1.0.0",
+  "role": "Harmonia command answered receipt",
+  "authority": {
+    "owner": "harmonia",
+    "path": "schema/harmonia.receipt.v1.json"
+  },
+  "evolution": {
+    "law": "additive-only",
+    "missing_field_semantics": "missing field = null = primitive layer",
+    "unknown_fields": "skipped and preserved"
+  },
+  "additionalProperties": true,
+  "required": [
+    "schema",
+    "ok",
+    "command",
+    "envelope",
+    "observed",
+    "could_change_to",
+    "attempt",
+    "final_receipt"
+  ],
+  "optional": [
+    "schema_version",
+    "first_missing_signal",
+    "payload",
+    "touch",
+    "intent_id",
+    "run_id"
+  ],
+  "fields": {
+    "schema": {
+      "type": "string",
+      "const": "harmonia.receipt.v1"
+    },
+    "schema_version": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "command": {
+      "type": "string",
+      "description": "Command answered"
+    },
+    "envelope": {
+      "type": "object",
+      "description": "Whole input envelope including unknown fields and accumulated stamps"
+    },
+    "observed": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "What was observed"
+    },
+    "could_change_to": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Proposed state"
+    },
+    "attempt": {
+      "type": [
+        "object",
+        "array",
+        "null"
+      ],
+      "description": "Whether and how each step was attempted"
+    },
+    "final_receipt": {
+      "additionalProperties": true,
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "ok": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "converged": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "stamps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "first_missing_signal": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "payload": {
+      "description": "Command-specific returned payload; null when absent"
+    },
+    "touch": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "intent_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "run_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

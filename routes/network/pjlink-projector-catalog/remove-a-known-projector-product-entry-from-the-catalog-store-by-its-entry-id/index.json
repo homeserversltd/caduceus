@@ -1,7 +1,6 @@
 {
   "namespace": "network/pjlink-projector-catalog/remove-a-known-projector-product-entry-from-the-catalog-store-by-its-entry-id",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

@@ -31,7 +31,6 @@
     "staff_reports": {"type": "array", "items": {"type": "object", "additionalProperties": true}}
   },
   "required": ["schema", "timings"],
-  "optional": ["total_elapsed_ms", "detail_requested", "staff_reports"],
   "additionalProperties": true,
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."
 }

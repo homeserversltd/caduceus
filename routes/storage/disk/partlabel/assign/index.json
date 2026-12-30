@@ -1,7 +1,6 @@
 {
   "namespace": "storage/disk/partlabel/assign",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "storage/disk/partlabel/assign"

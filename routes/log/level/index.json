@@ -2,7 +2,6 @@
   "namespace": "log/level",
   "http_door": false,
   "admittance": "open",
-  "flags": {},
   "serve": [],
   "commands": ["hyalos level"],
   "needs": ["all"],

@@ -1,7 +1,6 @@
 {
   "namespace": "settings/keyboard",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/keyboard/read"

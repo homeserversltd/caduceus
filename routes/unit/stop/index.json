@@ -1,7 +1,6 @@
 {
   "namespace": "unit/stop",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "unit/stop"

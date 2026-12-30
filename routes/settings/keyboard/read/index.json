@@ -1,7 +1,6 @@
 {
   "namespace": "settings/keyboard/read",
   "admittance": "open",
-  "flags": {},
   "deadline_seconds": 180,
   "serve": [
     {

@@ -1,7 +1,6 @@
 {
   "namespace": "network/dhcp/validate",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/dhcp/validate"

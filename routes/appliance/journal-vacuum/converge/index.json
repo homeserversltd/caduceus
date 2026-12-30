@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/journal-vacuum/converge",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "appliance/journal-vacuum/converge"

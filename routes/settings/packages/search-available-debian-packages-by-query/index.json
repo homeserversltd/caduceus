@@ -1,7 +1,6 @@
 {
   "namespace": "settings/packages/search-available-debian-packages-by-query",
   "admittance": "open",
-  "flags": {},
   "needs": ["gtk4"],
   "commands": ["staff intent"],
   "serve": [{"rust": "settings/packages/search-available-debian-packages-by-query"}],

@@ -45,12 +45,6 @@
       ]
     }
   },
-  "optional": [
-    "ok",
-    "firstMissingSignal",
-    "branch",
-    "pr_url"
-  ],
   "forms": {
     "request": {
       "required": [

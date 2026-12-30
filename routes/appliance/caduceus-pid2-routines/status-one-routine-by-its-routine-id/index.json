@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/caduceus-pid2-routines/status-one-routine-by-its-routine-id",
   "admittance": "open",
-  "flags": {},
   "needs": ["backups"],
   "commands": [
     "status"

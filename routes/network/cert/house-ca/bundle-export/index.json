@@ -1,7 +1,6 @@
 {
   "namespace": "network/cert/house-ca/bundle-export",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/house-ca/export-the-house-ca-trust-bundle-for-one-platform-by-its-platform"

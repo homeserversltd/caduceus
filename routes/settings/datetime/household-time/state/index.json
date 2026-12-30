@@ -1,7 +1,6 @@
 {
   "namespace": "settings/datetime/household-time/state",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/datetime/household-time/state"

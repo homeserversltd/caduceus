@@ -1,1 +1,1 @@
-{"namespace":"log/read","admittance":"open","flags":{},"serve":[],"commands":["logs read"],"needs":["all"],"administrative":true, "http_door": false}
+{"namespace":"log/read","admittance":"open","serve":[],"commands":["logs read"],"needs":["all"],"administrative":true, "http_door": false}

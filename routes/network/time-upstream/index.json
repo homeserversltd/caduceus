@@ -1,7 +1,6 @@
 {
   "namespace": "network/time-upstream",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/time-upstream"

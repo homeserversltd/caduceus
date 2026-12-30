@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/exousia-attendance/read-the-pin-required-flag",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

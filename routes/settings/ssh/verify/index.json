@@ -1,7 +1,6 @@
 {
   "namespace": "settings/ssh/verify",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/ssh/verify"

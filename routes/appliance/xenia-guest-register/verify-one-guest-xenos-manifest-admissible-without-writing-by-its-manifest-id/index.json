@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/xenia-guest-register/verify-one-guest-xenos-manifest-admissible-without-writing-by-its-manifest-id",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "nas"
   ],

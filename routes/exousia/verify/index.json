@@ -1,7 +1,6 @@
 {
   "namespace": "exousia/verify",
   "admittance": "open",
-  "flags": {},
   "serve": [{"rust": "exousia/verify"}],
   "commands": ["exousia verify"],
   "needs": ["all"],

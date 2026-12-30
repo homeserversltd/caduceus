@@ -2,7 +2,6 @@
   "namespace": "network/transmission-service-keys/rotate-the-transmission-daemon-login-password-to-a-newly-generated-one",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["transmission"],
   "commands": ["transmission keys rotate"],
   "serve": [{"rust": "network/transmission-service-keys/rotate-the-transmission-daemon-login-password-to-a-newly-generated-one"}],

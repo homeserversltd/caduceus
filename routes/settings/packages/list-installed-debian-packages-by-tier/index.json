@@ -1,7 +1,6 @@
 {
   "namespace": "settings/packages/list-installed-debian-packages-by-tier",
   "admittance": "open",
-  "flags": {},
   "needs": ["gtk4"],
   "commands": ["staff intent"],
   "serve": [{"rust": "settings/packages/list-installed-debian-packages-by-tier"}],

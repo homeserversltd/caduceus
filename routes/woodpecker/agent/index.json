@@ -1,7 +1,6 @@
 {
   "namespace": "woodpecker/agent",
   "admittance": "open",
-  "flags": {},
   "http_method": "GET",
   "administrative": false,
   "mutation_allowed": false,

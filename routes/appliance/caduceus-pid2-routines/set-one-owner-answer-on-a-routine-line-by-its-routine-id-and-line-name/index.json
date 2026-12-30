@@ -2,7 +2,6 @@
   "namespace": "appliance/caduceus-pid2-routines/set-one-owner-answer-on-a-routine-line-by-its-routine-id-and-line-name",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["backups"],
   "commands": [
     "enable"

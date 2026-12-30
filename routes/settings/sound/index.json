@@ -1,7 +1,6 @@
 {
   "namespace": "settings/sound",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/sound/read"

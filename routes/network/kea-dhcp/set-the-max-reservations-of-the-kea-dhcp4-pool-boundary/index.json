@@ -1,7 +1,6 @@
 {
   "namespace": "network/kea-dhcp/set-the-max-reservations-of-the-kea-dhcp4-pool-boundary",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/kea-dhcp/set-the-max-reservations-of-the-kea-dhcp4-pool-boundary"

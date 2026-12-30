@@ -40,7 +40,8 @@
           "null"
         ],
         "meaning": "Map of mounted NAS device path (/dev/...) to its current passphrase; required when target is external or both. Verified before any key change.",
-        "secret": true
+        "secret": true,
+        "additionalProperties": {"type": "string"}
       },
       "planned": {
         "type": [

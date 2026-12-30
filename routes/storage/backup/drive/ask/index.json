@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup/drive/ask",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "storage/backup/drive/ask"

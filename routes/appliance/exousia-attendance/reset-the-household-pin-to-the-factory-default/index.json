@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/exousia-attendance/reset-the-household-pin-to-the-factory-default",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

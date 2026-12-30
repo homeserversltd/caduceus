@@ -3,7 +3,7 @@
   "schema_version": "1.0.0",
   "role": "Harmonia DNS record interactable receipt",
   "authority": {
-    "owner": "caduceus",
+    "owner": "harmonia",
     "path": "schema/harmonia.interactables.dns_record.receipt.v1.json",
     "grant": "Operator-elected public seat for the Harmonia DNS record receipt"
   },

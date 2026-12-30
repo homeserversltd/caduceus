@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/appliance-stats-sampler/ask-the-stats-sampler-to-verify-model-lanes-on-its-next-tick",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

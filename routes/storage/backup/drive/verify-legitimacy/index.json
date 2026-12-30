@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup/drive/verify-legitimacy",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "storage/backup/drive/verify-legitimacy"}],
   "commands": ["storage backup drive verify-legitimacy"],
   "needs": ["all"],

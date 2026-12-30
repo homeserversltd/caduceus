@@ -1,7 +1,6 @@
 {
   "namespace": "storage/vault/open/unlock",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "storage/vault/open/unlock"

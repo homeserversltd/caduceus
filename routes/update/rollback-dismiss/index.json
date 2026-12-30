@@ -1,7 +1,6 @@
 {
   "namespace": "update/rollback-dismiss",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "update/rollback-dismiss"}],
   "commands": ["update rollback-dismiss"],
   "needs": ["all"],

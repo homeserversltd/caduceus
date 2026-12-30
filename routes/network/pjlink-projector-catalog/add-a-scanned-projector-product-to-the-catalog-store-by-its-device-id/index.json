@@ -1,7 +1,6 @@
 {
   "namespace": "network/pjlink-projector-catalog/add-a-scanned-projector-product-to-the-catalog-store-by-its-device-id",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

@@ -11,11 +11,7 @@
     "unknown_fields_preserved": true,
     "missing_field_semantics": "Absent optional fields select null primitive behavior."
   },
-  "required": [
-    "schema",
-    "shelf",
-    "slots"
-  ],
+  "required": ["schema", "shelf", "slots"],
   "change_costs": {
     "restart": "Changing this restarts this model slot."
   },
@@ -32,16 +28,8 @@
       "recommendation_eligible": true
     },
     "flash_attn": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "enum": [
-        "on",
-        "off",
-        "auto",
-        null
-      ],
+      "type": ["string", "null"],
+      "enum": ["on", "off", "auto", null],
       "label": "Flash attention",
       "description": "Enables the faster, lower-memory attention kernel inside the SI engine. Required on or auto whenever Value cache precision is quantized.",
       "primitive_meaning": "When left at the default, the engine chooses whether to use flash attention automatically.",
@@ -50,22 +38,8 @@
       "recommendation_eligible": true
     },
     "cache_type_k": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "enum": [
-        "f32",
-        "f16",
-        "bf16",
-        "q8_0",
-        "q5_1",
-        "q5_0",
-        "q4_1",
-        "q4_0",
-        "iq4_nl",
-        null
-      ],
+      "type": ["string", "null"],
+      "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null],
       "label": "KV cache — Key",
       "description": "Numeric precision used to store Key memory entries for the active context window. Lower precision saves graphics memory with some quality tradeoff.",
       "primitive_meaning": "When left at the default, the engine stores Key memory entries at standard half precision (f16).",
@@ -74,22 +48,8 @@
       "recommendation_eligible": true
     },
     "cache_type_v": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "enum": [
-        "f32",
-        "f16",
-        "bf16",
-        "q8_0",
-        "q5_1",
-        "q5_0",
-        "q4_1",
-        "q4_0",
-        "iq4_nl",
-        null
-      ],
+      "type": ["string", "null"],
+      "enum": ["f32", "f16", "bf16", "q8_0", "q5_1", "q5_0", "q4_1", "q4_0", "iq4_nl", null],
       "label": "KV cache — Value",
       "description": "Numeric precision used to store Value memory entries for the active context window. Quantized Value types require flash attention on or auto.",
       "primitive_meaning": "When left at the default, the engine stores Value memory entries at standard half precision (f16).",
@@ -98,10 +58,7 @@
       "recommendation_eligible": true
     },
     "batch": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": 1,
       "label": "Batch size",
       "description": "Maximum number of input tokens the SI engine groups together when reading prompts. Higher values can improve throughput while using more scratch memory.",
@@ -111,10 +68,7 @@
       "recommendation_eligible": true
     },
     "ubatch": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": 1,
       "label": "Micro-batch size",
       "description": "Maximum number of tokens processed in a single physical compute pass inside the SI engine. Lower values reduce temporary compute memory.",
@@ -124,10 +78,7 @@
       "recommendation_eligible": true
     },
     "parallel": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": 1,
       "label": "Parallel requests",
       "description": "How many simultaneous requests the SI slot prepares to decode in parallel. Raising this divides the context pool across concurrent callers.",
@@ -137,31 +88,30 @@
       "recommendation_eligible": true
     },
     "alias": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": ["string", "null"],
       "maxLength": 128,
       "label": "Model alias",
       "description": "Optional short identifier advertised by this SI slot to callers. Letters, digits, hyphens, underscores, and dots only; cannot start with a hyphen.",
       "primitive_meaning": "When left at the default, the slot advertises the model file name.",
       "change_cost": "restart",
       "ui_hint": "text",
-      "recommendation_eligible": false
+      "recommendation_eligible": false,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9._-]{1,128}$",
+      "not": {
+        "anyOf": [
+          {
+            "pattern": "^-"
+          },
+          {
+            "enum": [".", ".."]
+          }
+        ]
+      }
     },
     "pooling": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "enum": [
-        "none",
-        "mean",
-        "cls",
-        "last",
-        "rank",
-        null
-      ],
+      "type": ["string", "null"],
+      "enum": ["none", "mean", "cls", "last", "rank", null],
       "label": "Pooling",
       "description": "How the SI model condenses token representations into one vector or relevance score.",
       "primitive_meaning": "When left at the default, the engine uses the pooling mode declared inside the model file.",
@@ -170,16 +120,8 @@
       "recommendation_eligible": true
     },
     "reasoning": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "enum": [
-        "on",
-        "off",
-        "auto",
-        null
-      ],
+      "type": ["string", "null"],
+      "enum": ["on", "off", "auto", null],
       "label": "Reasoning",
       "description": "Controls whether a thinking-capable SI model emits step-by-step internal reasoning before answering.",
       "primitive_meaning": "When left at the default, the engine follows the model's built-in reasoning behavior.",
@@ -188,10 +130,7 @@
       "recommendation_eligible": true
     },
     "reasoning_budget": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": -1,
       "label": "Reasoning budget",
       "description": "Maximum tokens allowed for internal reasoning per reply. Use -1 for unlimited or 0 to disable thinking tokens.",
@@ -201,10 +140,7 @@
       "recommendation_eligible": true
     },
     "cache_ram": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": 0,
       "label": "RAM cache limit (MiB)",
       "description": "Upper limit in MiB for keeping reusable prompt prefixes in system memory for faster repeat SI requests. Zero disables the RAM cache.",
@@ -214,10 +150,7 @@
       "recommendation_eligible": true
     },
     "ui": {
-      "type": [
-        "boolean",
-        "null"
-      ],
+      "type": ["boolean", "null"],
       "label": "Server web interface",
       "description": "Shows or hides the engine's built-in diagnostic web page on this SI slot's port.",
       "primitive_meaning": "When left at the default, the engine uses its built-in diagnostic web page setting.",
@@ -226,10 +159,7 @@
       "recommendation_eligible": false
     },
     "host": {
-      "type": [
-        "string",
-        "null"
-      ],
+      "type": ["string", "null"],
       "maxLength": 45,
       "format": "ipv4",
       "label": "Bind address (IPv4)",
@@ -240,10 +170,7 @@
       "recommendation_eligible": false
     },
     "gpu_layers": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": 0,
       "maximum": 65535,
       "label": "GPU layers",
@@ -254,10 +181,7 @@
       "recommendation_eligible": false
     },
     "kv_offload": {
-      "type": [
-        "boolean",
-        "null"
-      ],
+      "type": ["boolean", "null"],
       "label": "Keep context cache on GPU",
       "description": "Controls whether the active conversation memory cache is stored on the graphics card or in system memory.",
       "primitive_meaning": "When left at the default, the engine follows its built-in placement and keeps the context cache on the graphics card.",
@@ -266,10 +190,7 @@
       "recommendation_eligible": false
     },
     "mmap": {
-      "type": [
-        "boolean",
-        "null"
-      ],
+      "type": ["boolean", "null"],
       "label": "Memory-map model file",
       "description": "Controls whether the model file is mapped directly from disk into memory for faster startup and shared OS paging.",
       "primitive_meaning": "When left at the default, the engine uses its built-in file mapping behavior.",
@@ -278,10 +199,7 @@
       "recommendation_eligible": false
     },
     "threads": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": 1,
       "maximum": 256,
       "label": "CPU threads",
@@ -292,10 +210,7 @@
       "recommendation_eligible": false
     },
     "threads_batch": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": 1,
       "maximum": 256,
       "label": "CPU batch threads",
@@ -306,10 +221,7 @@
       "recommendation_eligible": false
     },
     "cpu_moe": {
-      "type": [
-        "boolean",
-        "null"
-      ],
+      "type": ["boolean", "null"],
       "label": "Run expert weights on CPU",
       "description": "Moves all mixture-of-experts weight layers onto system memory to save graphics memory. Cannot be combined with a positive expert layer count.",
       "primitive_meaning": "When left at the default, expert weight layers stay on the graphics card.",
@@ -318,10 +230,7 @@
       "recommendation_eligible": false
     },
     "n_cpu_moe": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": 0,
       "maximum": 65535,
       "label": "Expert layers on CPU",
@@ -332,10 +241,7 @@
       "recommendation_eligible": false
     },
     "swa_full": {
-      "type": [
-        "boolean",
-        "null"
-      ],
+      "type": ["boolean", "null"],
       "label": "Full sliding-window cache",
       "description": "Keeps the full sliding-window attention cache allocated across the entire context window instead of trimming older tokens.",
       "primitive_meaning": "When left at the default, the engine uses its built-in sliding-window cache sizing.",
@@ -344,10 +250,7 @@
       "recommendation_eligible": true
     },
     "temp": {
-      "type": [
-        "number",
-        "null"
-      ],
+      "type": ["number", "null"],
       "minimum": 0.0,
       "label": "Default temperature",
       "description": "Baseline randomness for word choice when a caller does not send its own setting. Lower values are more predictable; zero picks the top choice.",
@@ -357,10 +260,7 @@
       "recommendation_eligible": true
     },
     "top_p": {
-      "type": [
-        "number",
-        "null"
-      ],
+      "type": ["number", "null"],
       "minimum": 0.0,
       "maximum": 1.0,
       "label": "Default top-p",
@@ -371,10 +271,7 @@
       "recommendation_eligible": true
     },
     "top_k": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": 0,
       "label": "Default top-k",
       "description": "Limits next-word choices to the highest-scoring candidates. Zero disables the candidate cap.",
@@ -384,10 +281,7 @@
       "recommendation_eligible": true
     },
     "min_p": {
-      "type": [
-        "number",
-        "null"
-      ],
+      "type": ["number", "null"],
       "minimum": 0.0,
       "maximum": 1.0,
       "label": "Default min-p",
@@ -398,10 +292,7 @@
       "recommendation_eligible": true
     },
     "repeat_penalty": {
-      "type": [
-        "number",
-        "null"
-      ],
+      "type": ["number", "null"],
       "exclusiveMinimum": 0.0,
       "label": "Default repeat penalty",
       "description": "Discourages repeating words that appeared recently. Values above 1.0 penalize repetition; 1.0 leaves scores unchanged.",
@@ -411,10 +302,7 @@
       "recommendation_eligible": true
     },
     "repeat_last_n": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": -1,
       "label": "Repeat penalty window",
       "description": "How many recent tokens are checked when penalizing repeats. Use 0 to disable or -1 to scan the full context window.",
@@ -424,10 +312,7 @@
       "recommendation_eligible": true
     },
     "presence_penalty": {
-      "type": [
-        "number",
-        "null"
-      ],
+      "type": ["number", "null"],
       "minimum": -2.0,
       "maximum": 2.0,
       "label": "Default presence penalty",
@@ -438,10 +323,7 @@
       "recommendation_eligible": true
     },
     "frequency_penalty": {
-      "type": [
-        "number",
-        "null"
-      ],
+      "type": ["number", "null"],
       "minimum": -2.0,
       "maximum": 2.0,
       "label": "Default frequency penalty",
@@ -452,10 +334,7 @@
       "recommendation_eligible": true
     },
     "seed": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": -1,
       "maximum": 4294967294,
       "label": "Default random seed",
@@ -466,10 +345,7 @@
       "recommendation_eligible": false
     },
     "n_predict": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": -1,
       "label": "Default reply token limit",
       "description": "Default cap on generated tokens per reply when a caller omits its own limit. Use -1 for unlimited.",
@@ -479,10 +355,7 @@
       "recommendation_eligible": false
     },
     "jinja": {
-      "type": [
-        "boolean",
-        "null"
-      ],
+      "type": ["boolean", "null"],
       "label": "Use Jinja chat templates",
       "description": "Enables the engine's Jinja template formatter for structured chat messages and tool definitions.",
       "primitive_meaning": "When left at the default, the engine uses its built-in template engine setting.",
@@ -491,67 +364,8 @@
       "recommendation_eligible": false
     },
     "chat_template": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "enum": [
-        "bailing",
-        "bailing-think",
-        "bailing2",
-        "chatglm3",
-        "chatglm4",
-        "chatml",
-        "command-r",
-        "deepseek",
-        "deepseek-ocr",
-        "deepseek2",
-        "deepseek3",
-        "exaone-moe",
-        "exaone3",
-        "exaone4",
-        "falcon3",
-        "gemma",
-        "gigachat",
-        "glmedge",
-        "gpt-oss",
-        "granite",
-        "granite-4.0",
-        "granite-4.1",
-        "grok-2",
-        "hunyuan-dense",
-        "hunyuan-moe",
-        "hunyuan-vl",
-        "kimi-k2",
-        "llama2",
-        "llama2-sys",
-        "llama2-sys-bos",
-        "llama2-sys-strip",
-        "llama3",
-        "llama4",
-        "megrez",
-        "minicpm",
-        "mistral-v1",
-        "mistral-v3",
-        "mistral-v3-tekken",
-        "mistral-v7",
-        "mistral-v7-tekken",
-        "monarch",
-        "openchat",
-        "orion",
-        "pangu-embedded",
-        "phi3",
-        "phi4",
-        "rwkv-world",
-        "seed_oss",
-        "smolvlm",
-        "solar-open",
-        "vicuna",
-        "vicuna-orca",
-        "yandex",
-        "zephyr",
-        null
-      ],
+      "type": ["string", "null"],
+      "enum": ["bailing", "bailing-think", "bailing2", "chatglm3", "chatglm4", "chatml", "command-r", "deepseek", "deepseek-ocr", "deepseek2", "deepseek3", "exaone-moe", "exaone3", "exaone4", "falcon3", "gemma", "gigachat", "glmedge", "gpt-oss", "granite", "granite-4.0", "granite-4.1", "grok-2", "hunyuan-dense", "hunyuan-moe", "hunyuan-vl", "kimi-k2", "llama2", "llama2-sys", "llama2-sys-bos", "llama2-sys-strip", "llama3", "llama4", "megrez", "minicpm", "mistral-v1", "mistral-v3", "mistral-v3-tekken", "mistral-v7", "mistral-v7-tekken", "monarch", "openchat", "orion", "pangu-embedded", "phi3", "phi4", "rwkv-world", "seed_oss", "smolvlm", "solar-open", "vicuna", "vicuna-orca", "yandex", "zephyr", null],
       "label": "Built-in chat template",
       "description": "Selects one of the built-in conversation formatting templates when the model file's embedded template needs an override.",
       "primitive_meaning": "When left at the default, the engine uses the chat template stored inside the model file.",
@@ -560,16 +374,8 @@
       "recommendation_eligible": false
     },
     "reasoning_format": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "enum": [
-        "none",
-        "deepseek",
-        "deepseek-legacy",
-        null
-      ],
+      "type": ["string", "null"],
+      "enum": ["none", "deepseek", "deepseek-legacy", null],
       "label": "Reasoning output format",
       "description": "Controls how internal thinking steps are separated from the final reply text for compatible callers.",
       "primitive_meaning": "When left at the default, the engine uses its built-in reasoning format.",
@@ -578,16 +384,8 @@
       "recommendation_eligible": false
     },
     "rope_scaling": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "enum": [
-        "none",
-        "linear",
-        "yarn",
-        null
-      ],
+      "type": ["string", "null"],
+      "enum": ["none", "linear", "yarn", null],
       "label": "Context scaling method",
       "description": "Method used to extend a model's position handling past its trained context window length.",
       "primitive_meaning": "When left at the default, the engine uses the context scaling declared inside the model file.",
@@ -596,10 +394,7 @@
       "recommendation_eligible": true
     },
     "rope_scale": {
-      "type": [
-        "number",
-        "null"
-      ],
+      "type": ["number", "null"],
       "exclusiveMinimum": 0.0,
       "label": "Context scale factor",
       "description": "Multiplier that stretches the model's trained context range. Cannot be combined with the frequency scale factor.",
@@ -609,10 +404,7 @@
       "recommendation_eligible": true
     },
     "rope_freq_base": {
-      "type": [
-        "number",
-        "null"
-      ],
+      "type": ["number", "null"],
       "exclusiveMinimum": 0.0,
       "label": "Position frequency base",
       "description": "Base frequency for rotary position encoding. Larger values help spread attention across longer contexts.",
@@ -622,10 +414,7 @@
       "recommendation_eligible": true
     },
     "rope_freq_scale": {
-      "type": [
-        "number",
-        "null"
-      ],
+      "type": ["number", "null"],
       "exclusiveMinimum": 0.0,
       "label": "Position frequency scale",
       "description": "Direct multiplier applied to rotary position frequencies. Cannot be combined with the context scale factor.",
@@ -635,10 +424,7 @@
       "recommendation_eligible": true
     },
     "yarn_orig_ctx": {
-      "type": [
-        "integer",
-        "null"
-      ],
+      "type": ["integer", "null"],
       "minimum": 0,
       "label": "YaRN original context",
       "description": "Original trained context length reported to YaRN scaling. Zero lets the model file supply its own value.",
@@ -648,57 +434,89 @@
       "recommendation_eligible": true
     },
     "yarn_ext_factor": {
-      "type": [
-        "number",
-        "null"
-      ],
-      "minimum": -1.0,
-      "maximum": 1.0,
+      "type": ["number", "null"],
       "label": "YaRN extrapolation factor",
       "description": "Mixes extrapolation with interpolation for YaRN scaling (0.0 to 1.0). Use -1.0 to let the engine decide automatically.",
       "primitive_meaning": "When left at the default, the engine uses its built-in YaRN extrapolation factor.",
       "change_cost": "restart",
       "ui_hint": "number",
-      "recommendation_eligible": true
+      "recommendation_eligible": true,
+      "oneOf": [
+        {
+          "const": -1
+        },
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1.0
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "yarn_attn_factor": {
-      "type": [
-        "number",
-        "null"
-      ],
-      "minimum": -1.0,
+      "type": ["number", "null"],
       "label": "YaRN attention factor",
       "description": "Positive scaling multiplier for attention magnitude under YaRN. Use -1.0 to let the engine calculate it automatically.",
       "primitive_meaning": "When left at the default, the engine uses its built-in YaRN attention factor.",
       "change_cost": "restart",
       "ui_hint": "number",
-      "recommendation_eligible": true
+      "recommendation_eligible": true,
+      "oneOf": [
+        {
+          "const": -1
+        },
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "yarn_beta_fast": {
-      "type": [
-        "number",
-        "null"
-      ],
-      "minimum": -1.0,
+      "type": ["number", "null"],
       "label": "YaRN fast beta",
       "description": "Positive high-frequency boundary for YaRN scaling. Use -1.0 to keep the engine's automatic value.",
       "primitive_meaning": "When left at the default, the engine uses its built-in YaRN high-frequency boundary.",
       "change_cost": "restart",
       "ui_hint": "number",
-      "recommendation_eligible": true
+      "recommendation_eligible": true,
+      "oneOf": [
+        {
+          "const": -1
+        },
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "yarn_beta_slow": {
-      "type": [
-        "number",
-        "null"
-      ],
-      "minimum": -1.0,
+      "type": ["number", "null"],
       "label": "YaRN slow beta",
       "description": "Positive low-frequency boundary for YaRN scaling. Use -1.0 to keep the engine's automatic value.",
       "primitive_meaning": "When left at the default, the engine uses its built-in YaRN low-frequency boundary.",
       "change_cost": "restart",
       "ui_hint": "number",
-      "recommendation_eligible": true
+      "recommendation_eligible": true,
+      "oneOf": [
+        {
+          "const": -1
+        },
+        {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "model_types": {
@@ -706,76 +524,14 @@
       "slot": "brain",
       "required_slot": true,
       "requires_mmproj": false,
-      "parameters": [
-        "ctx",
-        "flash_attn",
-        "cache_type_k",
-        "cache_type_v",
-        "batch",
-        "ubatch",
-        "parallel",
-        "alias",
-        "reasoning",
-        "reasoning_budget",
-        "cache_ram",
-        "ui",
-        "host",
-        "gpu_layers",
-        "kv_offload",
-        "mmap",
-        "threads",
-        "threads_batch",
-        "cpu_moe",
-        "n_cpu_moe",
-        "swa_full",
-        "temp",
-        "top_p",
-        "top_k",
-        "min_p",
-        "repeat_penalty",
-        "repeat_last_n",
-        "presence_penalty",
-        "frequency_penalty",
-        "seed",
-        "n_predict",
-        "jinja",
-        "chat_template",
-        "reasoning_format",
-        "rope_scaling",
-        "rope_scale",
-        "rope_freq_base",
-        "rope_freq_scale",
-        "yarn_orig_ctx",
-        "yarn_ext_factor",
-        "yarn_attn_factor",
-        "yarn_beta_fast",
-        "yarn_beta_slow"
-      ],
+      "parameters": ["ctx", "flash_attn", "cache_type_k", "cache_type_v", "batch", "ubatch", "parallel", "alias", "reasoning", "reasoning_budget", "cache_ram", "ui", "host", "gpu_layers", "kv_offload", "mmap", "threads", "threads_batch", "cpu_moe", "n_cpu_moe", "swa_full", "temp", "top_p", "top_k", "min_p", "repeat_penalty", "repeat_last_n", "presence_penalty", "frequency_penalty", "seed", "n_predict", "jinja", "chat_template", "reasoning_format", "rope_scaling", "rope_scale", "rope_freq_base", "rope_freq_scale", "yarn_orig_ctx", "yarn_ext_factor", "yarn_attn_factor", "yarn_beta_fast", "yarn_beta_slow"],
       "parameter_overrides": {}
     },
     "embedding": {
       "slot": "embed",
       "required_slot": true,
       "requires_mmproj": false,
-      "parameters": [
-        "ctx",
-        "flash_attn",
-        "cache_type_k",
-        "cache_type_v",
-        "batch",
-        "ubatch",
-        "parallel",
-        "alias",
-        "pooling",
-        "cache_ram",
-        "ui",
-        "host",
-        "gpu_layers",
-        "kv_offload",
-        "mmap",
-        "threads",
-        "threads_batch"
-      ],
+      "parameters": ["ctx", "flash_attn", "cache_type_k", "cache_type_v", "batch", "ubatch", "parallel", "alias", "pooling", "cache_ram", "ui", "host", "gpu_layers", "kv_offload", "mmap", "threads", "threads_batch"],
       "parameter_overrides": {
         "pooling": {
           "stales_vectors": true,
@@ -794,49 +550,14 @@
       "slot": "ear",
       "required_slot": true,
       "requires_mmproj": true,
-      "parameters": [
-        "ctx",
-        "flash_attn",
-        "cache_type_k",
-        "cache_type_v",
-        "batch",
-        "ubatch",
-        "parallel",
-        "alias",
-        "cache_ram",
-        "ui",
-        "host",
-        "gpu_layers",
-        "kv_offload",
-        "mmap",
-        "threads",
-        "threads_batch"
-      ],
+      "parameters": ["ctx", "flash_attn", "cache_type_k", "cache_type_v", "batch", "ubatch", "parallel", "alias", "cache_ram", "ui", "host", "gpu_layers", "kv_offload", "mmap", "threads", "threads_batch"],
       "parameter_overrides": {}
     },
     "reranking": {
       "slot": "rerank",
       "required_slot": false,
       "requires_mmproj": false,
-      "parameters": [
-        "ctx",
-        "flash_attn",
-        "cache_type_k",
-        "cache_type_v",
-        "batch",
-        "ubatch",
-        "parallel",
-        "alias",
-        "pooling",
-        "cache_ram",
-        "ui",
-        "host",
-        "gpu_layers",
-        "kv_offload",
-        "mmap",
-        "threads",
-        "threads_batch"
-      ],
+      "parameters": ["ctx", "flash_attn", "cache_type_k", "cache_type_v", "batch", "ubatch", "parallel", "alias", "pooling", "cache_ram", "ui", "host", "gpu_layers", "kv_offload", "mmap", "threads", "threads_batch"],
       "parameter_overrides": {
         "pooling": {
           "stales_vectors": false,
@@ -854,110 +575,26 @@
       "slot": "eye",
       "required_slot": false,
       "requires_mmproj": true,
-      "parameters": [
-        "ctx",
-        "flash_attn",
-        "cache_type_k",
-        "cache_type_v",
-        "batch",
-        "ubatch",
-        "parallel",
-        "alias",
-        "cache_ram",
-        "ui",
-        "host",
-        "gpu_layers",
-        "kv_offload",
-        "mmap",
-        "threads",
-        "threads_batch",
-        "cpu_moe",
-        "n_cpu_moe",
-        "swa_full",
-        "temp",
-        "top_p",
-        "top_k",
-        "min_p",
-        "repeat_penalty",
-        "repeat_last_n",
-        "presence_penalty",
-        "frequency_penalty",
-        "seed",
-        "n_predict",
-        "jinja",
-        "chat_template",
-        "rope_scaling",
-        "rope_scale",
-        "rope_freq_base",
-        "rope_freq_scale",
-        "yarn_orig_ctx",
-        "yarn_ext_factor",
-        "yarn_attn_factor",
-        "yarn_beta_fast",
-        "yarn_beta_slow"
-      ],
+      "parameters": ["ctx", "flash_attn", "cache_type_k", "cache_type_v", "batch", "ubatch", "parallel", "alias", "cache_ram", "ui", "host", "gpu_layers", "kv_offload", "mmap", "threads", "threads_batch", "cpu_moe", "n_cpu_moe", "swa_full", "temp", "top_p", "top_k", "min_p", "repeat_penalty", "repeat_last_n", "presence_penalty", "frequency_penalty", "seed", "n_predict", "jinja", "chat_template", "rope_scaling", "rope_scale", "rope_freq_base", "rope_freq_scale", "yarn_orig_ctx", "yarn_ext_factor", "yarn_attn_factor", "yarn_beta_fast", "yarn_beta_slow"],
       "parameter_overrides": {}
     },
     "text-to-speech": {
       "slot": "mouth",
       "required_slot": false,
       "requires_mmproj": false,
-      "parameters": [
-        "ctx",
-        "flash_attn",
-        "cache_type_k",
-        "cache_type_v",
-        "batch",
-        "ubatch",
-        "parallel",
-        "alias",
-        "cache_ram",
-        "ui",
-        "host",
-        "gpu_layers",
-        "kv_offload",
-        "mmap",
-        "threads",
-        "threads_batch"
-      ],
+      "parameters": ["ctx", "flash_attn", "cache_type_k", "cache_type_v", "batch", "ubatch", "parallel", "alias", "cache_ram", "ui", "host", "gpu_layers", "kv_offload", "mmap", "threads", "threads_batch"],
       "parameter_overrides": {}
     }
   },
   "fields": {
-    "schema": {
-      "type": "string",
-      "const": "appliance.local_ai.v1"
-    },
-    "shelf": {
-      "type": "string",
-      "description": "Absolute model shelf directory, born as /home/owner/Models."
-    },
-    "edition": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "enum": [
-        "memory",
-        null
-      ],
-      "description": "Optional owner-selected memory edition."
-    },
+    "schema": {"type": "string", "const": "appliance.local_ai.v1"},
+    "shelf": {"type": "string", "description": "Configured model shelf directory."},
+    "edition": {"type": ["string", "null"], "enum": ["memory", null], "description": "Optional owner-selected memory edition."},
     "card": {
       "type": "object",
       "fields": {
-        "vram_gib": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "tier": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
+        "vram_gib": {"type": ["integer", "null"]},
+        "tier": {"type": ["string", "null"]}
       },
       "unknown_fields_preserved": true
     },
@@ -967,1588 +604,164 @@
         "brain": {
           "type": "object",
           "fields": {
-            "role": {
-              "type": "string",
-              "const": "text-to-text"
-            },
-            "model": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 255,
-              "description": "One file name on shelf; null empties the slot and stops its process."
-            },
-            "port": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 65535
-            },
-            "ctx": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 16777216
-            },
-            "lan": {
-              "type": "boolean"
-            },
-            "flash_attn": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "on",
-                "off",
-                "auto",
-                null
-              ]
-            },
-            "cache_type_k": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "f32",
-                "f16",
-                "bf16",
-                "q8_0",
-                "q5_1",
-                "q5_0",
-                "q4_1",
-                "q4_0",
-                "iq4_nl",
-                null
-              ]
-            },
-            "cache_type_v": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "f32",
-                "f16",
-                "bf16",
-                "q8_0",
-                "q5_1",
-                "q5_0",
-                "q4_1",
-                "q4_0",
-                "iq4_nl",
-                null
-              ]
-            },
-            "batch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "ubatch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "parallel": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "alias": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 128
-            },
-            "reasoning": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "on",
-                "off",
-                "auto",
-                null
-              ]
-            },
-            "reasoning_budget": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": -1
-            },
-            "cache_ram": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "ui": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "host": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 45,
-              "format": "ipv4"
-            },
-            "gpu_layers": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0,
-              "maximum": 65535
-            },
-            "kv_offload": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "mmap": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "threads": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "maximum": 256
-            },
-            "threads_batch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "maximum": 256
-            },
-            "cpu_moe": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "n_cpu_moe": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0,
-              "maximum": 65535
-            },
-            "swa_full": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "temp": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0
-            },
-            "top_p": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
-              "maximum": 1.0
-            },
-            "top_k": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "min_p": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
-              "maximum": 1.0
-            },
-            "repeat_penalty": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "exclusiveMinimum": 0.0
-            },
-            "repeat_last_n": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": -1
-            },
-            "presence_penalty": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": -2.0,
-              "maximum": 2.0
-            },
-            "frequency_penalty": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": -2.0,
-              "maximum": 2.0
-            },
-            "seed": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": -1,
-              "maximum": 4294967294
-            },
-            "n_predict": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": -1
-            },
-            "jinja": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "chat_template": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "bailing",
-                "bailing-think",
-                "bailing2",
-                "chatglm3",
-                "chatglm4",
-                "chatml",
-                "command-r",
-                "deepseek",
-                "deepseek-ocr",
-                "deepseek2",
-                "deepseek3",
-                "exaone-moe",
-                "exaone3",
-                "exaone4",
-                "falcon3",
-                "gemma",
-                "gigachat",
-                "glmedge",
-                "gpt-oss",
-                "granite",
-                "granite-4.0",
-                "granite-4.1",
-                "grok-2",
-                "hunyuan-dense",
-                "hunyuan-moe",
-                "hunyuan-vl",
-                "kimi-k2",
-                "llama2",
-                "llama2-sys",
-                "llama2-sys-bos",
-                "llama2-sys-strip",
-                "llama3",
-                "llama4",
-                "megrez",
-                "minicpm",
-                "mistral-v1",
-                "mistral-v3",
-                "mistral-v3-tekken",
-                "mistral-v7",
-                "mistral-v7-tekken",
-                "monarch",
-                "openchat",
-                "orion",
-                "pangu-embedded",
-                "phi3",
-                "phi4",
-                "rwkv-world",
-                "seed_oss",
-                "smolvlm",
-                "solar-open",
-                "vicuna",
-                "vicuna-orca",
-                "yandex",
-                "zephyr",
-                null
-              ]
-            },
-            "reasoning_format": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "none",
-                "deepseek",
-                "deepseek-legacy",
-                null
-              ]
-            },
-            "rope_scaling": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "none",
-                "linear",
-                "yarn",
-                null
-              ]
-            },
-            "rope_scale": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "exclusiveMinimum": 0.0
-            },
-            "rope_freq_base": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "exclusiveMinimum": 0.0
-            },
-            "rope_freq_scale": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "exclusiveMinimum": 0.0
-            },
-            "yarn_orig_ctx": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "yarn_ext_factor": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": -1.0,
-              "maximum": 1.0
-            },
-            "yarn_attn_factor": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": -1.0
-            },
-            "yarn_beta_fast": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": -1.0
-            },
-            "yarn_beta_slow": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": -1.0
-            }
+            "role": {"type": "string", "const": "text-to-text"},
+            "model": {"type": ["string", "null"], "maxLength": 255, "description": "One file name on shelf; null empties the slot and stops its process."},
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+            "lan": {"type": "boolean"}
           },
-          "required": [
-            "role",
-            "model",
-            "port",
-            "ctx",
-            "lan"
-          ],
-          "unknown_fields_preserved": true
+          "required": ["role", "model", "port", "ctx", "lan"],
+          "unknown_fields_preserved": true,
+          "parameters_ref": "#/model_types/text-to-text/parameters"
         },
         "embed": {
           "type": "object",
           "fields": {
-            "role": {
-              "type": "string",
-              "const": "embedding"
-            },
-            "model": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 255,
-              "description": "One file name on shelf; null empties the slot and stops its process."
-            },
-            "port": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 65535
-            },
-            "ctx": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 16777216
-            },
-            "lan": {
-              "type": "boolean"
-            },
-            "flash_attn": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "on",
-                "off",
-                "auto",
-                null
-              ]
-            },
-            "cache_type_k": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "f32",
-                "f16",
-                "bf16",
-                "q8_0",
-                "q5_1",
-                "q5_0",
-                "q4_1",
-                "q4_0",
-                "iq4_nl",
-                null
-              ]
-            },
-            "cache_type_v": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "f32",
-                "f16",
-                "bf16",
-                "q8_0",
-                "q5_1",
-                "q5_0",
-                "q4_1",
-                "q4_0",
-                "iq4_nl",
-                null
-              ]
-            },
-            "batch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "ubatch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "parallel": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "alias": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 128
-            },
-            "pooling": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "none",
-                "mean",
-                "cls",
-                "last",
-                "rank",
-                null
-              ]
-            },
-            "cache_ram": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "ui": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "host": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 45,
-              "format": "ipv4"
-            },
-            "gpu_layers": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0,
-              "maximum": 65535
-            },
-            "kv_offload": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "mmap": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "threads": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "maximum": 256
-            },
-            "threads_batch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "maximum": 256
-            }
+            "role": {"type": "string", "const": "embedding"},
+            "model": {"type": ["string", "null"], "maxLength": 255, "description": "One file name on shelf; null empties the slot and stops its process."},
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+            "lan": {"type": "boolean"}
           },
-          "required": [
-            "role",
-            "model",
-            "port",
-            "ctx",
-            "lan"
-          ],
-          "unknown_fields_preserved": true
+          "required": ["role", "model", "port", "ctx", "lan"],
+          "unknown_fields_preserved": true,
+          "parameters_ref": "#/model_types/embedding/parameters"
         },
         "ear": {
           "type": "object",
           "fields": {
-            "role": {
-              "type": "string",
-              "const": "speech-to-text"
-            },
-            "model": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 255,
-              "description": "One file name on shelf; null empties the slot and stops its process."
-            },
-            "port": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 65535
-            },
-            "ctx": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 16777216
-            },
-            "lan": {
-              "type": "boolean"
-            },
-            "mmproj": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 255,
-              "description": "Paired projector file on shelf, or null when empty."
-            },
-            "flash_attn": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "on",
-                "off",
-                "auto",
-                null
-              ]
-            },
-            "cache_type_k": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "f32",
-                "f16",
-                "bf16",
-                "q8_0",
-                "q5_1",
-                "q5_0",
-                "q4_1",
-                "q4_0",
-                "iq4_nl",
-                null
-              ]
-            },
-            "cache_type_v": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "f32",
-                "f16",
-                "bf16",
-                "q8_0",
-                "q5_1",
-                "q5_0",
-                "q4_1",
-                "q4_0",
-                "iq4_nl",
-                null
-              ]
-            },
-            "batch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "ubatch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "parallel": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "alias": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 128
-            },
-            "cache_ram": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "ui": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "host": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 45,
-              "format": "ipv4"
-            },
-            "gpu_layers": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0,
-              "maximum": 65535
-            },
-            "kv_offload": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "mmap": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "threads": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "maximum": 256
-            },
-            "threads_batch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "maximum": 256
-            }
+            "role": {"type": "string", "const": "speech-to-text"},
+            "model": {"type": ["string", "null"], "maxLength": 255, "description": "One file name on shelf; null empties the slot and stops its process."},
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+            "lan": {"type": "boolean"},
+            "mmproj": {"type": ["string", "null"], "maxLength": 255, "description": "Paired projector file on shelf, or null when empty."}
           },
-          "required": [
-            "role",
-            "model",
-            "port",
-            "ctx",
-            "lan"
-          ],
-          "unknown_fields_preserved": true
+          "required": ["role", "model", "port", "ctx", "lan"],
+          "unknown_fields_preserved": true,
+          "parameters_ref": "#/model_types/speech-to-text/parameters"
         },
         "rerank": {
           "type": "object",
           "fields": {
-            "role": {
-              "type": "string",
-              "const": "reranking"
-            },
-            "model": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 255,
-              "description": "One file name on shelf; null empties the slot and stops its process."
-            },
-            "port": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 65535
-            },
-            "ctx": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 16777216
-            },
-            "lan": {
-              "type": "boolean"
-            },
-            "flash_attn": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "on",
-                "off",
-                "auto",
-                null
-              ]
-            },
-            "cache_type_k": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "f32",
-                "f16",
-                "bf16",
-                "q8_0",
-                "q5_1",
-                "q5_0",
-                "q4_1",
-                "q4_0",
-                "iq4_nl",
-                null
-              ]
-            },
-            "cache_type_v": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "f32",
-                "f16",
-                "bf16",
-                "q8_0",
-                "q5_1",
-                "q5_0",
-                "q4_1",
-                "q4_0",
-                "iq4_nl",
-                null
-              ]
-            },
-            "batch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "ubatch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "parallel": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "alias": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 128
-            },
-            "pooling": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "none",
-                "mean",
-                "cls",
-                "last",
-                "rank",
-                null
-              ]
-            },
-            "cache_ram": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "ui": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "host": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 45,
-              "format": "ipv4"
-            },
-            "gpu_layers": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0,
-              "maximum": 65535
-            },
-            "kv_offload": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "mmap": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "threads": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "maximum": 256
-            },
-            "threads_batch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "maximum": 256
-            }
+            "role": {"type": "string", "const": "reranking"},
+            "model": {"type": ["string", "null"], "maxLength": 255, "description": "One file name on shelf; null empties the slot and stops its process."},
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+            "lan": {"type": "boolean"}
           },
-          "required": [
-            "role",
-            "model",
-            "port",
-            "ctx",
-            "lan"
-          ],
-          "unknown_fields_preserved": true
+          "required": ["role", "model", "port", "ctx", "lan"],
+          "unknown_fields_preserved": true,
+          "parameters_ref": "#/model_types/reranking/parameters"
         },
         "eye": {
           "type": "object",
           "fields": {
-            "role": {
-              "type": "string",
-              "const": "vision"
-            },
-            "model": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 255,
-              "description": "One file name on shelf; null empties the slot and stops its process."
-            },
-            "port": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 65535
-            },
-            "ctx": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 16777216
-            },
-            "lan": {
-              "type": "boolean"
-            },
-            "mmproj": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 255,
-              "description": "Paired projector file on shelf, or null when empty."
-            },
-            "flash_attn": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "on",
-                "off",
-                "auto",
-                null
-              ]
-            },
-            "cache_type_k": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "f32",
-                "f16",
-                "bf16",
-                "q8_0",
-                "q5_1",
-                "q5_0",
-                "q4_1",
-                "q4_0",
-                "iq4_nl",
-                null
-              ]
-            },
-            "cache_type_v": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "f32",
-                "f16",
-                "bf16",
-                "q8_0",
-                "q5_1",
-                "q5_0",
-                "q4_1",
-                "q4_0",
-                "iq4_nl",
-                null
-              ]
-            },
-            "batch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "ubatch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "parallel": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "alias": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 128
-            },
-            "cache_ram": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "ui": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "host": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 45,
-              "format": "ipv4"
-            },
-            "gpu_layers": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0,
-              "maximum": 65535
-            },
-            "kv_offload": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "mmap": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "threads": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "maximum": 256
-            },
-            "threads_batch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "maximum": 256
-            },
-            "cpu_moe": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "n_cpu_moe": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0,
-              "maximum": 65535
-            },
-            "swa_full": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "temp": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0
-            },
-            "top_p": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
-              "maximum": 1.0
-            },
-            "top_k": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "min_p": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": 0.0,
-              "maximum": 1.0
-            },
-            "repeat_penalty": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "exclusiveMinimum": 0.0
-            },
-            "repeat_last_n": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": -1
-            },
-            "presence_penalty": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": -2.0,
-              "maximum": 2.0
-            },
-            "frequency_penalty": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": -2.0,
-              "maximum": 2.0
-            },
-            "seed": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": -1,
-              "maximum": 4294967294
-            },
-            "n_predict": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": -1
-            },
-            "jinja": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "chat_template": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "bailing",
-                "bailing-think",
-                "bailing2",
-                "chatglm3",
-                "chatglm4",
-                "chatml",
-                "command-r",
-                "deepseek",
-                "deepseek-ocr",
-                "deepseek2",
-                "deepseek3",
-                "exaone-moe",
-                "exaone3",
-                "exaone4",
-                "falcon3",
-                "gemma",
-                "gigachat",
-                "glmedge",
-                "gpt-oss",
-                "granite",
-                "granite-4.0",
-                "granite-4.1",
-                "grok-2",
-                "hunyuan-dense",
-                "hunyuan-moe",
-                "hunyuan-vl",
-                "kimi-k2",
-                "llama2",
-                "llama2-sys",
-                "llama2-sys-bos",
-                "llama2-sys-strip",
-                "llama3",
-                "llama4",
-                "megrez",
-                "minicpm",
-                "mistral-v1",
-                "mistral-v3",
-                "mistral-v3-tekken",
-                "mistral-v7",
-                "mistral-v7-tekken",
-                "monarch",
-                "openchat",
-                "orion",
-                "pangu-embedded",
-                "phi3",
-                "phi4",
-                "rwkv-world",
-                "seed_oss",
-                "smolvlm",
-                "solar-open",
-                "vicuna",
-                "vicuna-orca",
-                "yandex",
-                "zephyr",
-                null
-              ]
-            },
-            "rope_scaling": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "none",
-                "linear",
-                "yarn",
-                null
-              ]
-            },
-            "rope_scale": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "exclusiveMinimum": 0.0
-            },
-            "rope_freq_base": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "exclusiveMinimum": 0.0
-            },
-            "rope_freq_scale": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "exclusiveMinimum": 0.0
-            },
-            "yarn_orig_ctx": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "yarn_ext_factor": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": -1.0,
-              "maximum": 1.0
-            },
-            "yarn_attn_factor": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": -1.0
-            },
-            "yarn_beta_fast": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": -1.0
-            },
-            "yarn_beta_slow": {
-              "type": [
-                "number",
-                "null"
-              ],
-              "minimum": -1.0
-            }
+            "role": {"type": "string", "const": "vision"},
+            "model": {"type": ["string", "null"], "maxLength": 255, "description": "One file name on shelf; null empties the slot and stops its process."},
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+            "lan": {"type": "boolean"},
+            "mmproj": {"type": ["string", "null"], "maxLength": 255, "description": "Paired projector file on shelf, or null when empty."}
           },
-          "required": [
-            "role",
-            "model",
-            "port",
-            "ctx",
-            "lan"
-          ],
-          "unknown_fields_preserved": true
+          "required": ["role", "model", "port", "ctx", "lan"],
+          "unknown_fields_preserved": true,
+          "parameters_ref": "#/model_types/vision/parameters"
         },
         "mouth": {
           "type": "object",
           "fields": {
-            "role": {
-              "type": "string",
-              "const": "text-to-speech"
-            },
-            "model": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 255,
-              "description": "One file name on shelf; null empties the slot and stops its process."
-            },
-            "port": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 65535
-            },
-            "ctx": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 16777216
-            },
-            "lan": {
-              "type": "boolean"
-            },
-            "flash_attn": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "on",
-                "off",
-                "auto",
-                null
-              ]
-            },
-            "cache_type_k": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "f32",
-                "f16",
-                "bf16",
-                "q8_0",
-                "q5_1",
-                "q5_0",
-                "q4_1",
-                "q4_0",
-                "iq4_nl",
-                null
-              ]
-            },
-            "cache_type_v": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "enum": [
-                "f32",
-                "f16",
-                "bf16",
-                "q8_0",
-                "q5_1",
-                "q5_0",
-                "q4_1",
-                "q4_0",
-                "iq4_nl",
-                null
-              ]
-            },
-            "batch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "ubatch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "parallel": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1
-            },
-            "alias": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 128
-            },
-            "cache_ram": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0
-            },
-            "ui": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "host": {
-              "type": [
-                "string",
-                "null"
-              ],
-              "maxLength": 45,
-              "format": "ipv4"
-            },
-            "gpu_layers": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 0,
-              "maximum": 65535
-            },
-            "kv_offload": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "mmap": {
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "threads": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "maximum": 256
-            },
-            "threads_batch": {
-              "type": [
-                "integer",
-                "null"
-              ],
-              "minimum": 1,
-              "maximum": 256
-            }
+            "role": {"type": "string", "const": "text-to-speech"},
+            "model": {"type": ["string", "null"], "maxLength": 255, "description": "One file name on shelf; null empties the slot and stops its process."},
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+            "lan": {"type": "boolean"}
           },
-          "required": [
-            "role",
-            "model",
-            "port",
-            "ctx",
-            "lan"
-          ],
-          "unknown_fields_preserved": true
+          "required": ["role", "model", "port", "ctx", "lan"],
+          "unknown_fields_preserved": true,
+          "parameters_ref": "#/model_types/text-to-speech/parameters"
         }
       },
-      "required": [
-        "brain",
-        "embed",
-        "ear"
-      ],
+      "required": ["brain", "embed", "ear"],
       "unknown_fields_preserved": true
     }
   },
-  "rooms": {
-    "KERNEL": [
-      "schema",
-      "shelf",
-      "slots"
-    ],
-    "ROUTINE": "Fixed roles brain=text-to-text, embed=embedding, ear=speech-to-text, rerank=reranking, eye=vision, mouth=text-to-speech; a null model is an empty stopped slot.",
-    "TARGET": "local_ai appliance configuration block",
-    "FLAGS": "Optional mmproj on ear and eye and optional EngineFlags per slot. Missing or null EngineFlags select primitive behavior; unknown fields are preserved."
-  },
-  "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF."
+  "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF.",
+  "requires": [
+    {
+      "when": {
+        "cache_type_v": {"enum": ["q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1"]}
+      },
+      "then": {
+        "flash_attn": {"enum": ["on", "auto", null]}
+      },
+      "meaning": "Unset flash attention selects the primitive; an explicit off is incompatible with quantized V cache."
+    }
+  ],
+  "conflicts": [
+    {
+      "when": {
+        "cpu_moe": {"const": true}
+      },
+      "any_of": {
+        "n_cpu_moe": {"type": "integer", "exclusiveMinimum": 0}
+      }
+    },
+    {
+      "when": {
+        "rope_scale": {
+          "not": {"type": "null"}
+        }
+      },
+      "any_of": {
+        "rope_freq_scale": {
+          "not": {"type": "null"}
+        }
+      }
+    },
+    {
+      "when": {
+        "rope_scaling": {"const": "none"}
+      },
+      "any_of": {
+        "rope_scale": {
+          "not": {"type": "null"}
+        },
+        "rope_freq_scale": {
+          "not": {"type": "null"}
+        },
+        "yarn_orig_ctx": {
+          "not": {"type": "null"}
+        },
+        "yarn_ext_factor": {
+          "not": {"type": "null"}
+        },
+        "yarn_attn_factor": {
+          "not": {"type": "null"}
+        },
+        "yarn_beta_fast": {
+          "not": {"type": "null"}
+        },
+        "yarn_beta_slow": {
+          "not": {"type": "null"}
+        }
+      }
+    },
+    {
+      "when": {
+        "rope_scaling": {"const": "linear"}
+      },
+      "any_of": {
+        "yarn_orig_ctx": {
+          "not": {"type": "null"}
+        },
+        "yarn_ext_factor": {
+          "not": {"type": "null"}
+        },
+        "yarn_attn_factor": {
+          "not": {"type": "null"}
+        },
+        "yarn_beta_fast": {
+          "not": {"type": "null"}
+        },
+        "yarn_beta_slow": {
+          "not": {"type": "null"}
+        }
+      }
+    }
+  ]
 }

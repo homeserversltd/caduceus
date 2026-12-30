@@ -1,9 +1,7 @@
 {
   "namespace": "notifications",
   "admittance": "open",
-  "flags": {
-    "posture": "guest-aggregate"
-  },
+  "posture": "guest-aggregate",
   "needs": [
     "all"
   ],

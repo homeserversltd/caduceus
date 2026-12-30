@@ -3,7 +3,7 @@
   "schema_version": "1.2.0",
   "role": "Harmonia's appliance update-set and member release evidence",
   "authority": {
-    "owner": "caduceus",
+    "owner": "harmonia",
     "path": "schema/harmonia.update-set.v1.json",
     "grant": "Operator-elected public seat for the Harmonia update-set"
   },

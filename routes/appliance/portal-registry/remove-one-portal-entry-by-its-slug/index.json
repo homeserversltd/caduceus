@@ -3,7 +3,7 @@
   "admittance": "open",
   "administrative": true,
   "ledger_deed": {"organ": "portals", "verb": "delete", "target": "portals"},
-  "flags": {"posture": "public-safe"},
+  "posture": "public-safe",
   "needs": ["portals"],
   "commands": ["staff intent"],
   "serve": [{"rust": "appliance/portal-registry/remove-one-portal-entry-by-its-slug"}],

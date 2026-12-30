@@ -1,7 +1,6 @@
 {
   "namespace": "settings/installed-fonts/read-the-installed-font-families-with-their-styles-and-folders-by-fontconfig",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/installed-fonts/read-the-installed-font-families-with-their-styles-and-folders-by-fontconfig"

@@ -1,7 +1,6 @@
 {
   "namespace": "network/unbound-dns-device-name/add-one-device-name-by-its-hostname-and-ip",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/unbound-dns-device-name/add-one-device-name-by-its-hostname-and-ip"

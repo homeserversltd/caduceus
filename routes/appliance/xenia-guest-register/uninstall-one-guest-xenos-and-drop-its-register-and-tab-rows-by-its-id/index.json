@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/xenia-guest-register/uninstall-one-guest-xenos-and-drop-its-register-and-tab-rows-by-its-id",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "nas"
   ],

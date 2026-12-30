@@ -1,7 +1,6 @@
 {
   "namespace": "games/sync",
   "admittance": "open",
-  "flags": {},
   "needs": ["console-management"],
   "commands": ["staff intent"],
   "serve": [{"snake": "games/sync"}],

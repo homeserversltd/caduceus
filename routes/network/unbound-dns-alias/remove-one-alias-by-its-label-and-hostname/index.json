@@ -1,7 +1,6 @@
 {
   "namespace": "network/unbound-dns-alias/remove-one-alias-by-its-label-and-hostname",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/unbound-dns-alias/remove-one-alias-by-its-label-and-hostname"

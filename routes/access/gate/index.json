@@ -1,1 +1,1 @@
-{"namespace":"access/gate","admittance":"open","flags":{},"serve":[],"commands":[],"needs":["all"]}
+{"namespace":"access/gate","admittance":"open","serve":[],"commands":[],"needs":["all"]}

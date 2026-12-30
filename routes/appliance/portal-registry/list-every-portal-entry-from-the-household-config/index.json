@@ -1,7 +1,7 @@
 {
   "namespace": "appliance/portal-registry/list-every-portal-entry-from-the-household-config",
   "admittance": "open",
-  "flags": {"posture": "public-safe"},
+  "posture": "public-safe",
   "needs": ["portals"],
   "commands": ["staff intent"],
   "serve": [{"rust": "appliance/portal-registry/list-every-portal-entry-from-the-household-config"}],

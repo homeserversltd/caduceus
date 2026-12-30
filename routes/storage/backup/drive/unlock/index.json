@@ -2,7 +2,6 @@
   "namespace": "storage/backup/drive/unlock",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["desktop"],
   "commands": ["storage backup drive unlock"],
   "serve": [{"snake": "storage/backup/drive/unlock"}],

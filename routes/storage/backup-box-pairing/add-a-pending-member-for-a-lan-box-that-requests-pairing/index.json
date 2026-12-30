@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup-box-pairing/add-a-pending-member-for-a-lan-box-that-requests-pairing",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "nas"
   ],

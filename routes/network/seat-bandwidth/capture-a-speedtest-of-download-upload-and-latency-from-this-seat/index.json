@@ -1,7 +1,6 @@
 {
   "namespace": "network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

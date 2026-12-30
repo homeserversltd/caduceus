@@ -1,7 +1,6 @@
 {
   "namespace": "network/tailscaled/on-the-tailscaled-link-and-offer-the-home-network-route",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/tailscaled/on-the-tailscaled-link-and-offer-the-home-network-route"

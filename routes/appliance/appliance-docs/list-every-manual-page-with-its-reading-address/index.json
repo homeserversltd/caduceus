@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/appliance-docs/list-every-manual-page-with-its-reading-address",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "appliance/appliance-docs/list-every-manual-page-with-its-reading-address"

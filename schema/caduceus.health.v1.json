@@ -1,0 +1,32 @@
+{
+  "schema": "caduceus.health.v1",
+  "schema_version": "1.0.0",
+  "role": "Appliance health report",
+  "authority": {
+    "owner": "caduceus",
+    "path": "schema/caduceus.health.v1.json"
+  },
+  "required": [
+    "schema",
+    "profilePresent",
+    "privateLandOrgansExposed",
+    "ok"
+  ],
+  "fields": {
+    "schema": {
+      "type": "string",
+      "const": "caduceus.health.v1"
+    },
+    "profilePresent": {
+      "type": "boolean"
+    },
+    "privateLandOrgansExposed": {
+      "type": "boolean",
+      "const": false
+    },
+    "ok": {
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": true
+}

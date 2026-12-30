@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/xenia-guest-register/list-all-guest-xenoi-with-runtime-status",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "nas"
   ],

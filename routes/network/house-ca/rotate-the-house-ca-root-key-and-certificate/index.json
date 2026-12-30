@@ -1,7 +1,6 @@
 {
   "namespace": "network/house-ca/rotate-the-house-ca-root-key-and-certificate",
   "admittance": "admitted",
-  "flags": {},
   "serve": [
     {
       "snake": "network/house-ca/rotate-the-house-ca-root-key-and-certificate"

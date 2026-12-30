@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/harmonia-module-profile/set-one-module-enabled-state-by-its-id",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "appliance/harmonia-module-profile/set-one-module-enabled-state-by-its-id"

@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "console-management"
   ],

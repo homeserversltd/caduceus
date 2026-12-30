@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "nas"
   ],

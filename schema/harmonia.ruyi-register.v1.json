@@ -3,7 +3,7 @@
   "schema_version": "1.0.0",
   "role": "Harmonia Ruyi registration observation",
   "authority": {
-    "owner": "caduceus",
+    "owner": "harmonia",
     "path": "schema/harmonia.ruyi-register.v1.json",
     "grant": "Operator-elected public seat for the Harmonia Ruyi register"
   },

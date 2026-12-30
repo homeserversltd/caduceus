@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup/pair",
   "admittance": "open",
-  "flags": {},
   "needs": ["nas"],
   "commands": [],
   "serve": [],

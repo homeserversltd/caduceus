@@ -3,7 +3,7 @@
   "schema_version": "1.0.0",
   "role": "Harmonia update-module receipt",
   "authority": {
-    "owner": "caduceus",
+    "owner": "harmonia",
     "path": "schema/harmonia.update_module.v1.json",
     "grant": "Public seat for the Harmonia update-module child receipt"
   },

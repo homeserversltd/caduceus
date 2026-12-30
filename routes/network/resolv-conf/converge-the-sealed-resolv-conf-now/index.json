@@ -1,7 +1,6 @@
 {
   "namespace": "network/resolv-conf/converge-the-sealed-resolv-conf-now",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/resolv-conf/converge-the-sealed-resolv-conf-now"

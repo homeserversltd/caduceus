@@ -3,7 +3,7 @@
   "schema_version": "1.1.0",
   "role": "A registered body's raw perspective of the Ruyi staff",
   "authority": {
-    "owner": "caduceus",
+    "owner": "harmonia",
     "path": "schema/harmonia.ruyi-perspective.v1.json",
     "grant": "Operator-elected public seat for the Harmonia Ruyi perspective"
   },

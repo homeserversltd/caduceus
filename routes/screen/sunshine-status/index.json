@@ -1,7 +1,6 @@
 {
   "namespace": "screen/sunshine-status",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "screen/sunshine-status"

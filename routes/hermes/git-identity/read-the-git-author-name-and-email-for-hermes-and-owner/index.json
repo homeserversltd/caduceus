@@ -1,7 +1,6 @@
 {
   "namespace": "hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner"

@@ -39,11 +39,6 @@
       ]
     }
   },
-  "optional": [
-    "ok",
-    "firstMissingSignal",
-    "merged_sha"
-  ],
   "forms": {
     "request": {
       "required": [

@@ -1,7 +1,6 @@
 {
   "namespace": "network/tailscaled/status-the-tailscale-backend-state-live-tailnet-and-declared-tailnet",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/tailscaled/status-the-tailscale-backend-state-live-tailnet-and-declared-tailnet"

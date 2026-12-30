@@ -2,7 +2,6 @@
   "namespace": "appliance/caduceus-pid2-schedules/run-one-schedule-by-queuing-one-fire-by-its-schedule-id",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["backups"],
   "commands": [
     "start"

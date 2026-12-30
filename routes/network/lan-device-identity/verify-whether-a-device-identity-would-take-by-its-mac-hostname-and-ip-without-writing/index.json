@@ -1,7 +1,6 @@
 {
   "namespace": "network/lan-device-identity/verify-whether-a-device-identity-would-take-by-its-mac-hostname-and-ip-without-writing",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "network/lan-device-identity/verify-whether-a-device-identity-would-take-by-its-mac-hostname-and-ip-without-writing", "verb": ["device", "plan"]}],
   "commands": ["network identity device plan"],
   "needs": ["kea", "unbound"],

@@ -1,7 +1,6 @@
 {
   "namespace": "storage/nas-ingress-upload-session/complete-an-upload-session-by-its-upload-id-and-install-its-spool-file-at-its-target",
   "admittance": "open",
-  "flags": {},
   "needs": ["nas"],
   "commands": [
     "staff intent"

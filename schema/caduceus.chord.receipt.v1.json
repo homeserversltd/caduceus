@@ -31,6 +31,5 @@
     "final_receipt": {"type": ["object", "null"], "description": "The final verdict, first missing signal, and failed stage, if any."},
     "changed": {"type": "boolean", "description": "Present only when every mutating stage reported whether it changed."}
   },
-  "optional": ["changed", "observed", "could_change_to", "attempt", "final_receipt"],
   "additionalProperties": true
 }

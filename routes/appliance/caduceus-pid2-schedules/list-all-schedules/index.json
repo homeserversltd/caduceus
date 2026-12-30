@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/caduceus-pid2-schedules/list-all-schedules",
   "admittance": "open",
-  "flags": {},
   "needs": ["backups"],
   "commands": [
     "list"

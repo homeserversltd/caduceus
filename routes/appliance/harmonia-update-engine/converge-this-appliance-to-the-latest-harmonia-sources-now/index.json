@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now",
   "admittance": "open",
-  "flags": {},
   "needs": ["all"],
   "commands": ["update now"],
   "serve": [{"rust": "appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now"}],

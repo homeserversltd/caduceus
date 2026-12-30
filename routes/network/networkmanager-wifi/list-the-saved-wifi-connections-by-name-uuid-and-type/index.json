@@ -1,7 +1,6 @@
 {
   "namespace": "network/networkmanager-wifi/list-the-saved-wifi-connections-by-name-uuid-and-type",
   "admittance": "open",
-  "flags": {},
   "needs": ["nmcli"],
   "commands": ["network device wifi saved"],
   "serve": [{"rust": "network/networkmanager-wifi/list-the-saved-wifi-connections-by-name-uuid-and-type"}],

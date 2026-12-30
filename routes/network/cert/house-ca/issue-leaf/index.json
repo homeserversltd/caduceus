@@ -1,7 +1,6 @@
 {
   "namespace": "network/cert/house-ca/issue-leaf",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/house-ca/issue-one-leaf-certificate-for-named-subject-alternative-names"

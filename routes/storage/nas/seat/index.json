@@ -1,7 +1,6 @@
 {
   "namespace": "storage/nas/seat",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "storage/nas/seat", "verb": ["nas", "seat"]}],
   "commands": ["storage nas seat"],
   "needs": ["nas"],

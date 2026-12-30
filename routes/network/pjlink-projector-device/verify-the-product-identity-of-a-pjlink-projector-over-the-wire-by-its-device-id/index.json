@@ -1,7 +1,6 @@
 {
   "namespace": "network/pjlink-projector-device/verify-the-product-identity-of-a-pjlink-projector-over-the-wire-by-its-device-id",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

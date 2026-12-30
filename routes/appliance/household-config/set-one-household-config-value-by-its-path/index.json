@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/household-config/set-one-household-config-value-by-its-path",
   "admittance": "open",
-  "flags": {},
   "needs": ["all"],
   "commands": ["config set"],
   "serve": [{"rust": "appliance/household-config/set-one-household-config-value-by-its-path"}],

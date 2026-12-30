@@ -2,7 +2,6 @@
   "namespace": "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": [
     "keyman"
   ],

@@ -36,8 +36,8 @@
     },
     "perspective": {
       "schema_ref": "harmonia.ruyi-perspective.v1",
-      "nullable": true,
-      "description": "A stored raw published perspective, or null on member events when none is stored"
+      "description": "A stored raw published perspective, or null on member events when none is stored",
+      "type": ["object", "null"]
     },
     "member": {
       "schema_ref": "caduceus.ruyi.v1",
@@ -62,14 +62,6 @@
     "schema",
     "event",
     "sequence"
-  ],
-  "optional": [
-    "snapshot_at",
-    "seat",
-    "perspective",
-    "member",
-    "roster",
-    "signal"
   ],
   "forms": {
     "begin": {

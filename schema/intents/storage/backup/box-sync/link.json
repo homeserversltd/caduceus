@@ -21,5 +21,6 @@
       "box-sync-credential-unavailable",
       "box-sync-link-failed"
     ], "meaning": "The first missing condition, without credentials or raw errors; none indicates success."}
-  }
+  },
+  "flags": {"inlet": {"pin": {"type": "string", "secret": true}}}
 }

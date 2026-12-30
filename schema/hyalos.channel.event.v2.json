@@ -34,7 +34,6 @@
     }
   },
   "required": ["schema", "timestamp", "body_id", "level", "organ", "kind", "world", "ok", "message", "attributes_redacted"],
-  "optional": ["correlation_id", "session_id", "work_id", "review_id", "strike_id"],
   "additionalProperties": true,
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."
 }

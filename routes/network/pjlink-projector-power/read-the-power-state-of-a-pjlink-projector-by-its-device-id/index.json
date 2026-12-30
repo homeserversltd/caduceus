@@ -1,7 +1,6 @@
 {
   "namespace": "network/pjlink-projector-power/read-the-power-state-of-a-pjlink-projector-by-its-device-id",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/xenia-guest-register/status-one-guest-xenos-runtime-census-by-its-id",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "nas"
   ],

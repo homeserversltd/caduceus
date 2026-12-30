@@ -1,7 +1,6 @@
 {
   "namespace": "network/dns/resolver/upstream",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/unbound-resolver/set-the-unbound-upstream-resolvers-by-preset-or-custom-list-and-dns-over-tls"

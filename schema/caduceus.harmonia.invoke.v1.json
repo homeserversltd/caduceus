@@ -1,0 +1,81 @@
+{
+  "schema": "caduceus.harmonia.invoke.v1",
+  "schema_version": "1.0.0",
+  "role": "Caduceus Harmonia invocation and update dispatch receipt",
+  "authority": {
+    "owner": "caduceus",
+    "path": "schema/caduceus.harmonia.invoke.v1.json"
+  },
+  "required": [
+    "schema",
+    "route",
+    "ok",
+    "firstMissingSignal"
+  ],
+  "fields": {
+    "schema": {
+      "type": "string",
+      "const": "caduceus.harmonia.invoke.v1"
+    },
+    "route": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "firstMissingSignal": {
+      "type": "string"
+    },
+    "exitCode": {
+      "type": "integer"
+    },
+    "body": {
+      "type": "string"
+    },
+    "intent_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "receiptPayload": {},
+    "harmoniaReceipt": {
+      "schema_ref": "harmonia.receipt.v1",
+      "type": "object"
+    },
+    "envelope": {},
+    "observed": {},
+    "could_change_to": {},
+    "attempt": {},
+    "final_receipt": {},
+    "stamps": {},
+    "state": {
+      "type": "string"
+    },
+    "coalesced": {
+      "type": "boolean"
+    },
+    "invocationId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "outcome": {
+      "type": "null"
+    },
+    "startedAt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "runId": {
+      "type": "null"
+    },
+    "history": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": true
+}

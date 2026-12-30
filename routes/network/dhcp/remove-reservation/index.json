@@ -1,7 +1,6 @@
 {
   "namespace": "network/dhcp/remove-reservation",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/kea-dhcp/remove-one-reservation-by-its-identifier"

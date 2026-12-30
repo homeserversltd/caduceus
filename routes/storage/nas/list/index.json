@@ -1,7 +1,6 @@
 {
   "namespace": "storage/nas/list",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "storage/nas/list", "verb": ["nas", "list"]}],
   "commands": ["storage nas list"],
   "needs": ["nas"],

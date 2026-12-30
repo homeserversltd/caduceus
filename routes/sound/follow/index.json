@@ -1,7 +1,6 @@
 {
   "namespace": "sound/follow",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "sound/follow"}],
   "commands": ["staff intent"],
   "needs": ["pactl", "gtk4"],

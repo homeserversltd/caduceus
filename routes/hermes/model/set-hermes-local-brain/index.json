@@ -1,7 +1,6 @@
 {
   "namespace": "hermes/model/set-hermes-local-brain",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "hermes/model/set-hermes-local-brain"

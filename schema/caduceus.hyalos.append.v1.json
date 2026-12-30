@@ -1,0 +1,46 @@
+{
+  "schema": "caduceus.hyalos.append.v1",
+  "schema_version": "1.0.0",
+  "role": "Hyalos append disposition",
+  "authority": {
+    "owner": "caduceus",
+    "path": "schema/caduceus.hyalos.append.v1.json"
+  },
+  "required": [
+    "schema",
+    "ok",
+    "channelPath",
+    "firstMissingSignal",
+    "stored",
+    "event"
+  ],
+  "fields": {
+    "schema": {
+      "type": "string",
+      "const": "caduceus.hyalos.append.v1"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "channelPath": {
+      "type": "string"
+    },
+    "firstMissingSignal": {
+      "const": "none",
+      "type": "string"
+    },
+    "stored": {
+      "type": "string",
+      "enum": [
+        "written",
+        "dropped",
+        "failed"
+      ]
+    },
+    "event": {
+      "schema_ref": "hyalos.channel.event.v2",
+      "type": "object"
+    }
+  },
+  "additionalProperties": true
+}

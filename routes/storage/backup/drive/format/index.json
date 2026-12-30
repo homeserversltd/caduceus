@@ -2,7 +2,6 @@
   "namespace": "storage/backup/drive/format",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["desktop"],
   "commands": ["storage backup drive format"],
   "serve": [{"snake": "storage/backup/drive/format"}],

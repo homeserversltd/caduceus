@@ -1,7 +1,6 @@
 {
   "namespace": "network/identity/claim",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/identity/claim"

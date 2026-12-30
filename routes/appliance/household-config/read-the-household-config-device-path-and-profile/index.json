@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/household-config/read-the-household-config-device-path-and-profile",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

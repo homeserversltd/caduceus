@@ -1,0 +1,33 @@
+{
+  "schema": "caduceus.household-config.get.v1",
+  "schema_version": "1.0.0",
+  "role": "Household configuration get",
+  "authority": {
+    "owner": "caduceus",
+    "path": "schema/caduceus.household-config.get.v1.json"
+  },
+  "required": [
+    "schema",
+    "ok",
+    "profile",
+    "path",
+    "value"
+  ],
+  "fields": {
+    "schema": {
+      "type": "string",
+      "const": "caduceus.household-config.get.v1"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "profile": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "value": {}
+  },
+  "additionalProperties": true
+}

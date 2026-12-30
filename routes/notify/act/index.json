@@ -1,7 +1,6 @@
 {
   "namespace": "notify/act",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "notify/act"

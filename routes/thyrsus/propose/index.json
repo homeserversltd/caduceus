@@ -1,7 +1,6 @@
 {
   "namespace": "thyrsus/propose",
   "admittance": "open",
-  "flags": {},
   "http_method": "POST",
   "administrative": false,
   "local_only": true,

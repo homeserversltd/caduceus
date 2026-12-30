@@ -1,7 +1,6 @@
 {
   "namespace": "network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin",
   "admittance": "open",
-  "flags": {},
   "needs": ["all"],
   "commands": ["staff intent"],
   "serve": [{"rust": "network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin"}],

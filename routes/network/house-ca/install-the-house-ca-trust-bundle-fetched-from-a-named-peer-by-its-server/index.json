@@ -2,7 +2,6 @@
   "namespace": "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["all"],
   "commands": ["cert trust-fetch"],
   "serve": [{"rust": "network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server"}],

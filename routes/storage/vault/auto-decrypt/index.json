@@ -2,7 +2,6 @@
   "http_door": false,
   "namespace": "storage/vault/auto-decrypt",
   "admittance": "open",
-  "flags": {},
   "serve": [],
   "commands": [],
   "needs": []

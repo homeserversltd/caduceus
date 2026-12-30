@@ -1,7 +1,6 @@
 {
   "namespace": "network/networkmanager-wifi/read-the-wifi-radio-posture-present-and-enabled",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/networkmanager-wifi/read-the-wifi-radio-posture-present-and-enabled"

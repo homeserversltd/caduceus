@@ -1,7 +1,6 @@
 {
   "namespace": "settings/packages/simulate-one-debian-package-transaction-plan",
   "admittance": "open",
-  "flags": {},
   "needs": ["gtk4"],
   "commands": ["staff intent"],
   "serve": [{"snake": "settings/packages/simulate-one-debian-package-transaction-plan"}],

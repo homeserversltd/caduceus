@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/agathodaimon-staff-library/list-every-staff-library-band-for-the-active-profile",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

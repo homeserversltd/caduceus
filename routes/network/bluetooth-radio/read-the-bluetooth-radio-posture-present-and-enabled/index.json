@@ -1,7 +1,6 @@
 {
   "namespace": "network/bluetooth-radio/read-the-bluetooth-radio-posture-present-and-enabled",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/bluetooth-radio/read-the-bluetooth-radio-posture-present-and-enabled"

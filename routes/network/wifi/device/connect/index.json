@@ -1,7 +1,6 @@
 {
   "namespace": "network/wifi/device/connect",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/networkmanager-device/connect-one-network-device-by-its-interface-name"

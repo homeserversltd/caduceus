@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup/box-sync/receive",
   "admittance": "open",
-  "flags": {},
   "commands": [],
   "needs": ["nas"],
   "http_method": "POST",

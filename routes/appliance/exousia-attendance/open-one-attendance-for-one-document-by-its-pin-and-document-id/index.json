@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id",
   "admittance": "open",
-  "flags": {},
   "needs": ["all"],
   "commands": ["admin admittance open"],
   "serve": [{"rust": "appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id"}],

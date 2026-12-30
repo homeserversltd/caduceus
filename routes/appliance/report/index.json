@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/report",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "appliance/journal-vacuum"

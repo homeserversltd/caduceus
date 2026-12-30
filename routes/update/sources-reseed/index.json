@@ -1,7 +1,6 @@
 {
   "namespace": "update/sources-reseed",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "update/sources-reseed"

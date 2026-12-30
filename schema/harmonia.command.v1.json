@@ -1,0 +1,88 @@
+{
+  "schema": "harmonia.command.v1",
+  "schema_version": "1.0.0",
+  "role": "Harmonia command Alkahest envelope",
+  "authority": {
+    "owner": "harmonia",
+    "path": "schema/harmonia.command.v1.json"
+  },
+  "evolution": {
+    "law": "additive-only",
+    "missing_field_semantics": "missing field = null = primitive layer",
+    "unknown_fields": "skipped and preserved"
+  },
+  "additionalProperties": true,
+  "kernel": {
+    "required": [
+      "schema",
+      "intent_id",
+      "transition",
+      "version",
+      "timestamp"
+    ],
+    "fields": {
+      "schema": {
+        "type": "string",
+        "const": "harmonia.command.v1"
+      },
+      "intent_id": {
+        "type": "string",
+        "description": "Caller-minted identity of this sending"
+      },
+      "transition": {
+        "type": "string",
+        "description": "Command transition"
+      },
+      "version": {
+        "type": "string",
+        "description": "Diagnostic history; never a refusal gate"
+      },
+      "timestamp": {
+        "type": "string",
+        "description": "Diagnostic history; never a refusal gate"
+      }
+    }
+  },
+  "rooms": {
+    "kernel": {
+      "description": "Frozen five-field kernel",
+      "required": [
+        "schema",
+        "intent_id",
+        "transition",
+        "version",
+        "timestamp"
+      ]
+    },
+    "routine": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Missing or null means a single command, the primitive"
+    },
+    "target": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Missing or null selects the local body profile at /etc/appliance/profile.json"
+    },
+    "flags": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Missing or null selects primitive flags; missing or null apply is dry-run",
+      "fields": {
+        "apply": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "null": "dry-run"
+        }
+      }
+    }
+  }
+}

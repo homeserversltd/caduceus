@@ -1,7 +1,6 @@
 {
   "namespace": "network/kea-dhcp/read-the-pool-usage-statistics-of-kea-dhcp4",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/kea-dhcp/read-the-pool-usage-statistics-of-kea-dhcp4"

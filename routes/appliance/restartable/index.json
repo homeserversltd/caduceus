@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/restartable",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "appliance/restartable"}],
   "commands": ["staff intent"],
   "needs": ["pid2-unit"],

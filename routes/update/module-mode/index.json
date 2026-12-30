@@ -1,7 +1,6 @@
 {
   "namespace": "update/module-mode",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "update/module-mode"}],
   "commands": ["update module-mode"],
   "needs": ["all"],

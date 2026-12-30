@@ -1,7 +1,6 @@
 {
   "namespace": "settings/ssh/password/on",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "settings/ssh/password/on"}],
   "commands": ["staff intent"],
   "needs": ["gateway"],

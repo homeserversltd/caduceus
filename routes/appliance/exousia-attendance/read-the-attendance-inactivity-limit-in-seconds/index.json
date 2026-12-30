@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds",
   "admittance": "open",
-  "flags": {},
   "needs": ["all"],
   "commands": ["attendance limit read"],
   "serve": [{"rust": "appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds"}],

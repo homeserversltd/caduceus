@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required",
   "admittance": "open",
-  "flags": {},
   "needs": ["all"],
   "commands": ["access pin mode"],
   "serve": [{"rust": "appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required"}],

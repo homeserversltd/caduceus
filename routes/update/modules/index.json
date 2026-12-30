@@ -1,1 +1,1 @@
-{"namespace":"update/modules","admittance":"open","flags":{},"serve":[],"commands":["update modules list","profile module toggle","update modules toggle"],"needs":["all"], "http_door": false}
+{"namespace":"update/modules","admittance":"open","serve":[],"commands":["update modules list","profile module toggle","update modules toggle"],"needs":["all"], "http_door": false}

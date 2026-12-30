@@ -3,7 +3,7 @@
   "schema_version": "1.0.2",
   "role": "Harmonia configuration proposals feed and interactable receipts",
   "authority": {
-    "owner": "caduceus",
+    "owner": "harmonia",
     "path": "schema/harmonia.config_proposals.feed.v1.json",
     "grant": "Operator-elected public seat for the Harmonia configuration proposals feed"
   },

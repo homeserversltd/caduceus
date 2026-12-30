@@ -1,7 +1,6 @@
 {
   "namespace": "network/unbound-dns-blocklist/verify-the-unbound-blocklist-currentness",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/unbound-dns-blocklist/verify-the-unbound-blocklist-currentness"

@@ -2,7 +2,6 @@
   "namespace": "appliance/caduceus-pid2-schedules/set-one-schedule-calendar-and-enabled-state-from-a-patch-by-its-schedule-id",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["backups"],
   "commands": [
     "enable"

@@ -1,7 +1,6 @@
 {
   "namespace": "network/dhcp/add-reservation",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/kea-dhcp/add-one-reservation-by-its-mac-with-its-ip-and-hostname"

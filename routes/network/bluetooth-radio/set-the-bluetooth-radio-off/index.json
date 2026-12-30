@@ -1,7 +1,6 @@
 {
   "namespace": "network/bluetooth-radio/set-the-bluetooth-radio-off",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/bluetooth-radio/set-the-bluetooth-radio-off"

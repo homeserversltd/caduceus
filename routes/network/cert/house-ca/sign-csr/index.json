@@ -1,7 +1,6 @@
 {
   "namespace": "network/cert/house-ca/sign-csr",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/house-ca/sign-one-certificate-signing-request-by-its-pem"

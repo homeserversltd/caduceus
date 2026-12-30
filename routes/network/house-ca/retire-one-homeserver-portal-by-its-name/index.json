@@ -1,7 +1,6 @@
 {
   "namespace": "network/house-ca/retire-one-homeserver-portal-by-its-name",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/house-ca/retire-one-homeserver-portal-by-its-name"

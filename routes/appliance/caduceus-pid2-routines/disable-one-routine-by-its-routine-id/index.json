@@ -2,7 +2,6 @@
   "namespace": "appliance/caduceus-pid2-routines/disable-one-routine-by-its-routine-id",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["backups"],
   "commands": [
     "disable"

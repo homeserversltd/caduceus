@@ -1,7 +1,6 @@
 {
   "namespace": "network/tailscaled/sync-the-appliance-config-and-nginx-sources-to-the-live-tailnet-name",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/tailscaled/sync-the-appliance-config-and-nginx-sources-to-the-live-tailnet-name"

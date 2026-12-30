@@ -2,7 +2,6 @@
   "namespace": "appliance/caduceus-pid2-schedules/disable-one-schedule-by-its-schedule-id",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["backups"],
   "commands": [
     "disable"

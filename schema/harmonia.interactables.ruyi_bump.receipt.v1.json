@@ -3,7 +3,7 @@
   "schema_version": "1.0.0",
   "role": "Harmonia Ruyi bump interactable receipt",
   "authority": {
-    "owner": "caduceus",
+    "owner": "harmonia",
     "path": "schema/harmonia.interactables.ruyi_bump.receipt.v1.json",
     "grant": "Operator-elected public seat for the Harmonia Ruyi bump receipt"
   },

@@ -2,7 +2,6 @@
   "namespace": "appliance/caduceus-pid2-schedules/enable-one-schedule-by-its-schedule-id",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["backups"],
   "commands": [
     "enable"

@@ -1,7 +1,6 @@
 {
   "namespace": "face/meter",
   "admittance": "open",
-  "flags": {},
   "serve": [{"rust": "face_meter_read"}],
   "commands": ["staff intent"],
   "needs": ["gtk4"],

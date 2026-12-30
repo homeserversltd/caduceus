@@ -1,7 +1,6 @@
 {
   "namespace": "settings/region",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/region/read"

@@ -1,7 +1,6 @@
 {
   "namespace": "network/pjlink-projector-device/list-the-pjlink-projectors-declared-in-the-carapace-profile",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

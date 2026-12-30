@@ -3,7 +3,7 @@
   "admittance": "open",
   "administrative": true,
   "ledger_deed": {"organ": "portals", "verb": "put", "target": "portals"},
-  "flags": {"posture": "public-safe"},
+  "posture": "public-safe",
   "needs": ["portals"],
   "commands": ["staff intent"],
   "serve": [{"rust": "appliance/portal-registry/set-one-portal-entry-by-its-slug-from-an-entry-body"}],

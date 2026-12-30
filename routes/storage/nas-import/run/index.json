@@ -1,7 +1,6 @@
 {
   "namespace": "storage/nas-import/run",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "storage/nas-import/run"}],
   "commands": ["staff intent"],
   "needs": ["nas"],

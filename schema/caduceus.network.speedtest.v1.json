@@ -22,7 +22,6 @@
     "load_context": {"type": "object", "schema_ref": "appliance.load.context.v1"}
   },
   "required": ["schema"],
-  "optional": ["ok", "download", "upload", "latency", "mutationPerformed", "firstMissingSignal", "load_context"],
   "error_responses": {
     "schema_ref": "caduceus.staff.receipt.v1",
     "403": "The administrative or command gate refused the request; the receipt names the gate signal.",

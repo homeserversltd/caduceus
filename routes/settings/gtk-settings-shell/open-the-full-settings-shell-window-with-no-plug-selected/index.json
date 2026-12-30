@@ -1,7 +1,6 @@
 {
   "namespace": "settings/gtk-settings-shell/open-the-full-settings-shell-window-with-no-plug-selected",
   "admittance": "open",
-  "flags": {},
   "deadline_seconds": 30,
   "serve": [
     {

@@ -1,7 +1,7 @@
 {
   "namespace": "portals",
   "admittance": "open",
-  "flags": {"posture": "public-safe"},
+  "posture": "public-safe",
   "needs": ["portals"],
   "commands": [],
   "serve": [],

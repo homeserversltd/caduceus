@@ -1,1 +1,1 @@
-{"namespace":"update/status","admittance":"open","flags":{},"serve":[],"commands":["update status"],"needs":["all"], "http_door": false}
+{"namespace":"update/status","admittance":"open","serve":[],"commands":["update status"],"needs":["all"], "http_door": false}

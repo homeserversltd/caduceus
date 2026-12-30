@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/caduceus-pid2-routines/list-all-routine-registrations-and-unit-programs",
   "admittance": "open",
-  "flags": {},
   "needs": ["backups"],
   "commands": [
     "list"

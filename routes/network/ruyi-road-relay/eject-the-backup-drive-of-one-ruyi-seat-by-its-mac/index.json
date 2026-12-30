@@ -2,8 +2,6 @@
   "namespace": "network/ruyi-road-relay/eject-the-backup-drive-of-one-ruyi-seat-by-its-mac",
   "admittance": "open",
   "administrative": true,
-  "exousia": true,
-  "flags": {},
   "needs": ["gateway"],
   "commands": ["staff intent"],
   "serve": [{"rust": "network/ruyi-road-relay/eject-the-backup-drive-of-one-ruyi-seat-by-its-mac"}],

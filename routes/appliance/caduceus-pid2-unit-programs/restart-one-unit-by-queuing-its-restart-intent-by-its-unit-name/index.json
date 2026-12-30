@@ -2,7 +2,6 @@
   "namespace": "appliance/caduceus-pid2-unit-programs/restart-one-unit-by-queuing-its-restart-intent-by-its-unit-name",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["pid2-unit"],
   "commands": [
     "restart"

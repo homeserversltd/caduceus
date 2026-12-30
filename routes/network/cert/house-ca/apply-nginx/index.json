@@ -1,7 +1,6 @@
 {
   "namespace": "network/cert/house-ca/apply-nginx",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/house-ca/install-the-house-ca-leaf-into-the-nginx-tls-sites-and-reload-nginx"

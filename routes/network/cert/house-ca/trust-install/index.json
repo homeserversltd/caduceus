@@ -1,7 +1,6 @@
 {
   "namespace": "network/cert/house-ca/trust-install",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/house-ca/install-the-house-ca-trust-bundle-into-this-seats-trust-store-by-its-platform"

@@ -3,7 +3,6 @@
   "intent": "settings/input/set",
   "payload": {
     "fields": {
-      "pointer_sensitivity": {"meaning": "Recognized by request intake, but the Sway setter rejects it for every value. Use pointer_speed instead."},
       "scroll_factor": {
         "type": "number",
         "meaning": "Set the Sway pointer scroll multiplier. Supply at least one supported setting.",

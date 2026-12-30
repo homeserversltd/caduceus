@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup-box-pairing/link-one-lan-box-for-folder-backup",
   "admittance": "open",
-  "flags": {},
   "needs": ["nas"],
   "commands": ["staff intent"],
   "serve": [{"rust": "storage/backup-box-pairing/link-one-lan-box-for-folder-backup"}],

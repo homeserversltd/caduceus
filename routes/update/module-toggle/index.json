@@ -1,7 +1,6 @@
 {
   "namespace": "update/module-toggle",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "update/module-toggle"

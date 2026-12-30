@@ -2,7 +2,6 @@
   "namespace": "storage/backup/drive/sync",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["desktop"],
   "commands": ["storage backup drive sync"],
   "serve": [{"snake": "storage/backup/drive/sync"}],

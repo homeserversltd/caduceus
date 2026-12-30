@@ -1,7 +1,6 @@
 {
   "namespace": "network/dns/resolver/blocklist-update",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/unbound-dns-blocklist/converge-the-unbound-blocklist-from-its-declared-sources-now"

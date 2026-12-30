@@ -1,1 +1,1 @@
-{"namespace":"network/devices","admittance":"open","flags":{},"serve":[],"commands":["network devices"],"needs":["kea"],"body":"none","receipt":"caduceus.staff.receipt.v1","administrative":false,"mutation_allowed":false, "http_door": false}
+{"namespace":"network/devices","admittance":"open","serve":[],"commands":["network devices"],"needs":["kea"],"body":"none","receipt":"caduceus.staff.receipt.v1","administrative":false,"mutation_allowed":false, "http_door": false}

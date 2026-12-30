@@ -1,7 +1,6 @@
 {
   "namespace": "network/cert/refresh",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/cert/refresh"

@@ -1,9 +1,7 @@
 {
   "namespace": "appliance/tab-visibility-lkg/read-the-last-known-good-visible-elements-of-one-tab",
   "admittance": "open",
-  "flags": {
-    "posture": "public-safe"
-  },
+  "posture": "public-safe",
   "needs": [
     "portals"
   ],

@@ -1,7 +1,6 @@
 {
   "namespace": "thyrsus/admit",
   "admittance": "open",
-  "flags": {},
   "http_method": "POST",
   "administrative": false,
   "local_only": true,

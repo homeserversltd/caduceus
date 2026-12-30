@@ -1,7 +1,6 @@
 {
   "namespace": "settings/transmission-vpn-settings/set-the-transmission-vpn-settings-in-the-appliance-config-atomically",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "transmission"
   ],

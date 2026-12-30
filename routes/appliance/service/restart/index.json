@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/service/restart",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "appliance/service/restart"

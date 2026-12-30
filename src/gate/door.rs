@@ -449,7 +449,7 @@ pub(crate) fn execute_local_drive_eject(
         // The attendance token is scoped to this one declared snake act.
         if declaration.get("http_method").and_then(Value::as_str) != Some("POST")
             || declaration.get(ARPEGGIO_SERVE) != Some(&json!([{"snake": namespace}]))
-            || declaration.get("exousia").and_then(Value::as_bool) != Some(true)
+            || declaration.get("administrative").and_then(Value::as_bool) != Some(true)
             || receipt_schema(declaration) != Some("caduceus.staff.receipt.v1")
         {
             return (StatusCode::SERVICE_UNAVAILABLE, error_body(
@@ -988,11 +988,7 @@ pub(crate) fn declared_receipt_change(schema: Option<&str>, stop: Option<&str>, 
     };
     let seat = crate::protocol::schema::declaration(seat_id)?;
     ["changed", "mutationPerformed", "mutation_performed"].iter().find_map(|name| {
-        let declared = ["required", "optional"].iter().any(|key| {
-            seat.get(*key).and_then(Value::as_array)
-                .is_some_and(|fields| fields.iter().any(|field| field.as_str() == Some(*name)))
-        });
-        if declared && seat.get("fields").and_then(|fields| fields.get(*name))
+        if seat.get("fields").and_then(|fields| fields.get(*name))
             .and_then(|field| field.get("type")).is_some_and(|kind| {
                 kind.as_str() == Some("boolean") || kind.as_array().is_some_and(|types| {
                     types.iter().any(|entry| entry.as_str() == Some("boolean"))

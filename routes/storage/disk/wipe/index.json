@@ -1,7 +1,6 @@
 {
   "namespace": "storage/disk/wipe",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "storage/disk/wipe"}],
   "commands": ["staff intent", "storage disk wipe"],
   "needs": ["pid2-unit"],

@@ -1,7 +1,6 @@
 {
   "namespace": "network/pjlink-projector-catalog/ingest-the-legacy-known-products-file-into-the-catalog-store-and-unlink-it",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

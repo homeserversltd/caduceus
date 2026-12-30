@@ -1,7 +1,6 @@
 {
   "namespace": "network/networkmanager-device/disconnect-one-network-device-by-its-interface-name",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/networkmanager-device/disconnect-one-network-device-by-its-interface-name"

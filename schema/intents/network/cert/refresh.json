@@ -3,9 +3,6 @@
   "intent": "network/cert/refresh",
   "payload": {
     "fields": {
-      "action": {"meaning": "Recognized by the request reader but not used; this stop always refreshes."},
-      "operation": {"meaning": "Recognized by the request reader but not used to select the operation."},
-      "state": {"meaning": "Recognized by the request reader but not used to set the target state."},
       "argv": {"type": "array", "meaning": "The raw request guard permits an empty argv only; it does not dispatch any argument supplied here.", "enum": [[]]}
     },
     "required": []

@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata",
   "admittance": "open",
-  "flags": {},
   "needs": ["all"],
   "commands": ["update modules list"],
   "serve": [{"rust": "appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata"}],

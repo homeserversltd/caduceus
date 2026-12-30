@@ -1,7 +1,6 @@
 {
   "namespace": "hermes/kanban/beat",
   "admittance": "open",
-  "flags": {},
   "http_method": "POST",
   "http_path": "/api/v1/hermes/kanban/beat",
   "body": "optional",

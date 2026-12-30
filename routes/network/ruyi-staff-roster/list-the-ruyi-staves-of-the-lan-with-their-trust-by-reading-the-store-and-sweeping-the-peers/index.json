@@ -1,7 +1,6 @@
 {
   "namespace": "network/ruyi-staff-roster/list-the-ruyi-staves-of-the-lan-with-their-trust-by-reading-the-store-and-sweeping-the-peers",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

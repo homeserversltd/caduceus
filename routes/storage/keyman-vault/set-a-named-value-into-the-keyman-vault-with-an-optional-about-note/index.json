@@ -2,7 +2,6 @@
   "namespace": "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["backups"],
   "commands": ["staff intent"],
   "serve": [

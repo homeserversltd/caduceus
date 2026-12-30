@@ -3,7 +3,7 @@
   "schema_version": "1.0.0",
   "role": "Harmonia Hermes appearance interactable receipt",
   "authority": {
-    "owner": "caduceus",
+    "owner": "harmonia",
     "path": "schema/harmonia.interactables.hermes_appearance.receipt.v1.json",
     "grant": "Operator-elected public seat for the Harmonia Hermes appearance receipt"
   },

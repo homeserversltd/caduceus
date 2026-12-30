@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-on-by-its-id",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "all"
   ],

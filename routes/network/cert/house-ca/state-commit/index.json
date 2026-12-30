@@ -1,7 +1,6 @@
 {
   "namespace": "network/cert/house-ca/state-commit",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/house-ca/converge-the-house-ca-state-to-one-named-transition"

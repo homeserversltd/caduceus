@@ -1,7 +1,7 @@
 {
   "namespace": "hermes",
   "admittance": "open",
-  "flags": {"posture": "guest-aggregate"},
+  "posture": "guest-aggregate",
   "needs": ["hermes"],
   "commands": [],
   "serve": [],

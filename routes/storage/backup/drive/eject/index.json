@@ -2,8 +2,6 @@
   "namespace": "storage/backup/drive/eject",
   "admittance": "open",
   "administrative": true,
-  "exousia": true,
-  "flags": {},
   "needs": ["desktop"],
   "commands": ["storage backup drive eject"],
   "serve": [{"snake": "storage/backup/drive/eject"}],

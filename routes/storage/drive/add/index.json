@@ -1,7 +1,6 @@
 {
   "namespace": "storage/drive/add",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "storage/drive/add"}],
   "commands": ["staff intent"],
   "needs": ["pid2-unit"],

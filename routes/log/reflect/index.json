@@ -1,1 +1,1 @@
-{"http_door":false,"namespace":"log/reflect","admittance":"open","flags":{},"serve":[],"commands":["hyalos reflect"],"needs":["all"]}
+{"http_door":false,"namespace":"log/reflect","admittance":"open","serve":[],"commands":["hyalos reflect"],"needs":["all"]}

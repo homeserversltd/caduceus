@@ -1,7 +1,6 @@
 {
   "namespace": "woodpecker/agent-token",
   "admittance": "open",
-  "flags": {},
   "http_method": "POST",
   "administrative": true,
   "mutation_allowed": true,

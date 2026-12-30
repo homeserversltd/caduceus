@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/xenia-guest-register/admit-one-guest-xenos-by-its-manifest-id",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "nas"
   ],

@@ -1,7 +1,6 @@
 {
   "namespace": "storage/disk/partlabel/unassign",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "storage/disk/partlabel/unassign"}],
   "commands": ["storage disk partlabel unassign"],
   "needs": ["nas"],

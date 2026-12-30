@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/appliance-stats-sampler/read-the-attended-appliance-stats-admin-sample",
   "admittance": "open",
-  "flags": {},
   "needs": [
     "nas"
   ],

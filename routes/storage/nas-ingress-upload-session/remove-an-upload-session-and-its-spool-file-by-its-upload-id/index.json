@@ -1,7 +1,6 @@
 {
   "namespace": "storage/nas-ingress-upload-session/remove-an-upload-session-and-its-spool-file-by-its-upload-id",
   "admittance": "open",
-  "flags": {},
   "needs": ["nas"],
   "commands": [
     "staff intent"

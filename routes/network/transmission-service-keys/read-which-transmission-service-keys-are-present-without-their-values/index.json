@@ -2,7 +2,6 @@
   "namespace": "network/transmission-service-keys/read-which-transmission-service-keys-are-present-without-their-values",
   "admittance": "open",
   "administrative": false,
-  "flags": {},
   "needs": ["transmission"],
   "commands": ["transmission keys status"],
   "serve": [{"rust": "network/transmission-service-keys/read-which-transmission-service-keys-are-present-without-their-values"}],

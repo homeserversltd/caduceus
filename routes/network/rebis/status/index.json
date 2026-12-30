@@ -1,7 +1,6 @@
 {
   "namespace": "network/rebis/status",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/rebis/status"

@@ -1,7 +1,6 @@
 {
   "namespace": "network/kea-dhcp/verify-the-health-of-the-kea-dhcp4-service-and-its-configuration",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/kea-dhcp/verify-the-health-of-the-kea-dhcp4-service-and-its-configuration"

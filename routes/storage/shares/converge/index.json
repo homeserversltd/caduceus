@@ -1,7 +1,6 @@
 {
   "namespace": "storage/shares/converge",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "storage/shares/converge"}],
   "commands": ["staff intent"],
   "needs": ["gateway"],

@@ -1,7 +1,6 @@
 {
   "namespace": "network/rebis/toggle",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/rebis/toggle"

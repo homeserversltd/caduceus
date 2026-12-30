@@ -1,1 +1,1 @@
-{"namespace":"keyman/key-status","http_door":false,"admittance":"admitted","flags":{},"commands":["keyman key-status"],"serve":[],"needs":["keyman"]}
+{"namespace":"keyman/key-status","http_door":false,"admittance":"admitted","commands":["keyman key-status"],"serve":[],"needs":["keyman"]}

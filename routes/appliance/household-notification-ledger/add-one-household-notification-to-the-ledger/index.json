@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/household-notification-ledger/add-one-household-notification-to-the-ledger",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "appliance/household-notification-ledger/add-one-household-notification-to-the-ledger"

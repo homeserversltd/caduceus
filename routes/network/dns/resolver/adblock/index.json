@@ -1,7 +1,6 @@
 {
   "namespace": "network/dns/resolver/adblock",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/dns/resolver/adblock"

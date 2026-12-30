@@ -2,14 +2,7 @@
   "schema": "caduceus.staff.v1",
   "intent": "settings/display/hdmi-hold/read",
   "payload": {
-    "fields": {
-      "connector": {
-        "meaning": "Listed by the request reader but not used: the stop reads all HDMI connectors."
-      },
-      "dry-run": {
-        "meaning": "Listed by the request reader but not used by this read; the front door does not admit a dry-run field here."
-      }
-    },
+    "fields": {},
     "required": []
   },
   "exousia": false,

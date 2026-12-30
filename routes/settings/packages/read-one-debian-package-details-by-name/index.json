@@ -1,7 +1,6 @@
 {
   "namespace": "settings/packages/read-one-debian-package-details-by-name",
   "admittance": "open",
-  "flags": {},
   "needs": ["gtk4"],
   "commands": ["staff intent"],
   "serve": [{"rust": "settings/packages/read-one-debian-package-details-by-name"}],

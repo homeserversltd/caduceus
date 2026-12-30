@@ -1,7 +1,6 @@
 {
   "namespace": "settings/display/apply",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/display/apply"

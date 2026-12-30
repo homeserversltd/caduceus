@@ -13,6 +13,10 @@
   "returns": {
     "success": {"type": "boolean"},
     "message": {"type": "string"},
-    "auto_unlock": {"type": "boolean"}
+    "auto_unlock": {"type": "boolean"},
+    "ok": {"type": "boolean"},
+    "converged": {"type": "boolean"},
+    "auto_decrypt_enabled": {"type": "boolean"},
+    "doorSignal": {"type": "string"}
   }
 }

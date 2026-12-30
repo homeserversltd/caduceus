@@ -1,1 +1,1 @@
-{"namespace":"network/bandwidth/measure","admittance":"open","flags":{},"serve":[],"commands":[{"name":"network speedtest","needs":["all"]}],"needs":["all"], "http_door": false}
+{"namespace":"network/bandwidth/measure","admittance":"open","serve":[],"commands":[{"name":"network speedtest","needs":["all"]}],"needs":["all"], "http_door": false}

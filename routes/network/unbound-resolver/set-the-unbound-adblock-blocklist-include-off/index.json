@@ -1,7 +1,6 @@
 {
   "namespace": "network/unbound-resolver/set-the-unbound-adblock-blocklist-include-off",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/unbound-resolver/set-the-unbound-adblock-blocklist-include-off"

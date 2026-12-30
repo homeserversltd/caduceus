@@ -1,1 +1,1 @@
-{"namespace":"xenia/status/:id","admittance":"open","flags":{},"serve":[],"commands":[],"needs":["nas"]}
+{"namespace":"xenia/status/:id","admittance":"open","serve":[],"commands":[],"needs":["nas"]}

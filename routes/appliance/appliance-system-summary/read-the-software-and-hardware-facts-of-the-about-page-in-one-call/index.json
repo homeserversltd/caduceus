@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/appliance-system-summary/read-the-software-and-hardware-facts-of-the-about-page-in-one-call",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "appliance/appliance-system-summary/read-the-software-and-hardware-facts-of-the-about-page-in-one-call"

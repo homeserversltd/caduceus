@@ -1,7 +1,6 @@
 {
   "namespace": "storage/vault/policy/read",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "storage/vault/policy/read"

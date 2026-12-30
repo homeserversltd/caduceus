@@ -1,7 +1,6 @@
 {
   "namespace": "storage/backup/nas-sync/plan",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "storage/backup/nas-sync/plan"

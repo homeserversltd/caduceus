@@ -1,7 +1,6 @@
 {
   "namespace": "hermes/matrix/read-hermes-matrix-connection",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "hermes/matrix/read-hermes-matrix-connection"

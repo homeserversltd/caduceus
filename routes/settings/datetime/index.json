@@ -1,7 +1,6 @@
 {
   "namespace": "settings/datetime",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/datetime/read"

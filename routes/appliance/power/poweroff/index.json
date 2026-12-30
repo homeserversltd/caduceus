@@ -1,7 +1,6 @@
 {
   "namespace": "appliance/power/poweroff",
   "admittance": "open",
-  "flags": {},
   "serve": [{"snake": "appliance/power/poweroff"}],
   "commands": ["staff intent"],
   "needs": ["backups"],

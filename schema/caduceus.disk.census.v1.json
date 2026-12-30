@@ -55,9 +55,13 @@
         "additionalProperties": true
       }
     },
-    "firstMissingSignal": {"type": ["string", "null"]}
+    "firstMissingSignal": {"type": ["string", "null"]},
+    "stale": {"type": "boolean"},
+    "blockDevices": {"type": "array", "items": {"type": "object"}},
+    "relationships": {"type": "array", "items": {"type": "object"}},
+    "mounts": {"type": "array", "items": {"type": "object"}},
+    "observedAt": {"type": "string", "format": "date-time"}
   },
-  "optional": ["ok", "readOnly", "devices", "firstMissingSignal"],
   "additionalProperties": true,
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."
 }

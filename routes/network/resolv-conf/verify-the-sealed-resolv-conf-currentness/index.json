@@ -1,7 +1,6 @@
 {
   "namespace": "network/resolv-conf/verify-the-sealed-resolv-conf-currentness",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "network/resolv-conf/verify-the-sealed-resolv-conf-currentness"

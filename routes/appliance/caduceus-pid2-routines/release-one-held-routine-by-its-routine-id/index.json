@@ -2,7 +2,6 @@
   "namespace": "appliance/caduceus-pid2-routines/release-one-held-routine-by-its-routine-id",
   "admittance": "open",
   "administrative": true,
-  "flags": {},
   "needs": ["backups"],
   "commands": [
     "release"

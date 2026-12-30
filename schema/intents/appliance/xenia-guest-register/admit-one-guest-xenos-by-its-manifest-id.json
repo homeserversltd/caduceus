@@ -10,7 +10,8 @@
       "tabs": {"type": "object", "meaning": "Optional proposed tab row; absent selects a default derived from the manifest."},
       "choices": {"type": "object", "meaning": "Optional choices envelope; enabled and priority here take precedence over the corresponding top-level fields."},
       "enabled": {"type": "boolean", "meaning": "Fallback enabled choice."},
-      "priority": {"type": "integer", "minimum": 0, "meaning": "Fallback nonnegative priority choice."}
+      "priority": {"type": "integer", "minimum": 0, "meaning": "Fallback nonnegative priority choice."},
+      "admin_only": {"type": "boolean", "meaning": "Fallback tab admission policy when no explicit tab row is supplied."}
     },
     "required": [],
     "anyOf": [

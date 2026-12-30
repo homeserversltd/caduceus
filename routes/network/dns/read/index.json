@@ -1,1 +1,1 @@
-{"namespace":"network/dns/read","admittance":"open","flags":{},"http_method":"GET","serve":[],"commands":["network dns read"],"needs":["unbound"]}
+{"namespace":"network/dns/read","admittance":"open","http_method":"GET","serve":[],"commands":["network dns read"],"needs":["unbound"]}

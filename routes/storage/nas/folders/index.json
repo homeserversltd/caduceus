@@ -1,7 +1,6 @@
 {
   "namespace": "storage/nas/folders",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "storage/nas/folders"

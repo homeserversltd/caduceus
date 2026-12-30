@@ -40,6 +40,5 @@
     "owner_mac": {"type": "string"},
     "origin": {"type": "string"},
     "fallback": {"type": "string", "description": "page path under root, shown when the application is down"}
-  },
-  "optional": ["aliases", "upstream", "template", "root", "fpm", "cors", "cache_static", "upload_stream", "alias", "locations", "tailnet_port", "max_body_size", "read_timeout", "owner_mac", "origin", "fallback"]
+  }
 }

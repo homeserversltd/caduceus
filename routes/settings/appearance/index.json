@@ -1,7 +1,6 @@
 {
   "namespace": "settings/appearance",
   "admittance": "open",
-  "flags": {},
   "serve": [
     {
       "snake": "settings/appearance/read"

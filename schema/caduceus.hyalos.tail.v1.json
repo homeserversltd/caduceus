@@ -1,0 +1,174 @@
+{
+  "schema": "caduceus.hyalos.tail.v1",
+  "schema_version": "1.0.0",
+  "role": "Hyalos tail window",
+  "authority": {
+    "owner": "caduceus",
+    "path": "schema/caduceus.hyalos.tail.v1.json"
+  },
+  "required": [
+    "schema",
+    "ok",
+    "channelPath",
+    "firstMissingSignal",
+    "count",
+    "filters",
+    "events",
+    "has_more",
+    "scan"
+  ],
+  "fields": {
+    "schema": {
+      "type": "string",
+      "const": "caduceus.hyalos.tail.v1"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "channelPath": {
+      "type": "string"
+    },
+    "firstMissingSignal": {
+      "const": "none",
+      "type": "string"
+    },
+    "count": {
+      "type": "integer"
+    },
+    "filters": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "organ": {
+          "type": "string"
+        },
+        "world": {
+          "type": "string"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "count"
+      ]
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "schema_ref": "hyalos.row.v1",
+        "type": "object"
+      }
+    },
+    "has_more": {
+      "type": "boolean"
+    },
+    "scan": {
+      "type": "object",
+      "properties": {
+        "bytes_available": {
+          "type": "integer"
+        },
+        "bytes_scanned": {
+          "type": "integer"
+        },
+        "scan_start": {
+          "type": "integer"
+        },
+        "scan_end": {
+          "type": "integer"
+        },
+        "lines_scanned": {
+          "type": "integer"
+        },
+        "blocks_read": {
+          "type": "integer"
+        },
+        "invalid_lines_skipped": {
+          "type": "integer"
+        },
+        "oversized_lines_skipped": {
+          "type": "integer"
+        },
+        "torn_trailing_rows_skipped": {
+          "type": "integer"
+        },
+        "blank_lines_skipped": {
+          "type": "integer"
+        },
+        "filtered_lines": {
+          "type": "integer"
+        },
+        "result_bytes": {
+          "type": "integer"
+        },
+        "result_limit_bytes": {
+          "type": "integer"
+        },
+        "line_limit": {
+          "type": "integer"
+        },
+        "line_bytes_limit_including_lf": {
+          "type": "integer"
+        },
+        "scan_limit_bytes": {
+          "type": "integer"
+        },
+        "scan_limit_reached": {
+          "type": "boolean"
+        },
+        "line_limit_reached": {
+          "type": "boolean"
+        },
+        "output_limit_reached": {
+          "type": "boolean"
+        },
+        "count_limit_reached": {
+          "type": "boolean"
+        },
+        "truncated_prefix_line_skipped": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bytes_available",
+        "bytes_scanned",
+        "scan_start",
+        "scan_end",
+        "lines_scanned",
+        "blocks_read",
+        "invalid_lines_skipped",
+        "oversized_lines_skipped",
+        "torn_trailing_rows_skipped",
+        "blank_lines_skipped",
+        "filtered_lines",
+        "result_bytes",
+        "result_limit_bytes",
+        "line_limit",
+        "line_bytes_limit_including_lf",
+        "scan_limit_bytes",
+        "scan_limit_reached",
+        "line_limit_reached",
+        "output_limit_reached",
+        "count_limit_reached",
+        "truncated_prefix_line_skipped",
+        "truncated"
+      ]
+    }
+  },
+  "additionalProperties": true
+}
