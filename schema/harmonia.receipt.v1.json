@@ -22,14 +22,6 @@
     "attempt",
     "final_receipt"
   ],
-  "optional": [
-    "schema_version",
-    "first_missing_signal",
-    "payload",
-    "touch",
-    "intent_id",
-    "run_id"
-  ],
   "fields": {
     "schema": {
       "type": "string",
@@ -46,7 +38,10 @@
       "description": "Command answered"
     },
     "envelope": {
-      "type": "object",
+      "type": [
+        "object",
+        "null"
+      ],
       "description": "Whole input envelope including unknown fields and accumulated stamps"
     },
     "observed": {
@@ -106,6 +101,10 @@
       ]
     },
     "payload": {
+      "type": [
+        "object",
+        "null"
+      ],
       "description": "Command-specific returned payload; null when absent"
     },
     "touch": {

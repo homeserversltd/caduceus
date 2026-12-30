@@ -35,11 +35,11 @@
       },
       "version": {
         "type": "string",
-        "description": "Diagnostic history; never a refusal gate"
+        "description": "Non-empty presence is required. The version value is diagnostic history, not an admission gate."
       },
       "timestamp": {
         "type": "string",
-        "description": "Diagnostic history; never a refusal gate"
+        "description": "Required: a non-empty timestamp string. The value is diagnostic history, not an admission gate."
       }
     }
   },
@@ -66,7 +66,7 @@
         "object",
         "null"
       ],
-      "description": "Missing or null selects the local body profile at /etc/appliance/profile.json"
+      "description": "Missing or null selects the local appliance profile."
     },
     "flags": {
       "type": [
@@ -80,7 +80,8 @@
             "boolean",
             "null"
           ],
-          "null": "dry-run"
+          "default": false,
+          "description": "Only true requests application; false, null, or absence selects dry-run."
         }
       }
     }
