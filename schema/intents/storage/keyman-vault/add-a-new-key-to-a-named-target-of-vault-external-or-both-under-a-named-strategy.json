@@ -93,13 +93,13 @@
     "observed": {
       "meaning": "Scrubbed backend observation, or null."
     },
-    "could-change": {
+    "could_change_to": {
       "meaning": "Backend affordance or a default array containing the operation."
     },
     "attempt": {
       "meaning": "Backend attempt or the adapter default."
     },
-    "final": {
+    "final_receipt": {
       "meaning": "Backend final result or the adapter default."
     },
     "attempted-operation": {

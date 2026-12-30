@@ -136,8 +136,6 @@ fn plan(verb: &str, payload: &Value) -> Result<(Vec<String>, Option<Value>, bool
     }
 }
 fn finish(verb: &str, mut result: Value, envelope: &Value, backend: Option<&Value>) -> Result<Value, CaduceusError> {
-    result["could-change"] = result["could_change_to"].clone();
-    result["final"] = result["final_receipt"].clone();
     result["first_missing_signal"] = result["firstMissingSignal"].clone();
     let mut secret_set = HashSet::new();
     collect_secrets(envelope, &mut secret_set);
@@ -153,18 +151,12 @@ fn finish(verb: &str, mut result: Value, envelope: &Value, backend: Option<&Valu
     if stamps.is_null() { *stamps = json!([]); }
     stamps.as_array_mut()
         .ok_or_else(|| CaduceusError::bad_request("keyman-envelope-stamps-invalid"))?
-        .push(stamp.clone());
+        .push(stamp);
 
     let safe_envelope = scrub(&stamped, &secrets);
-    let raw = serde_json::to_string(&safe_envelope)
-        .map_err(|_| CaduceusError::internal("keyman-envelope-serialization-failed"))?;
     let mut result = scrub(&result, &secrets);
-    let stamp = scrub(&stamp, &secrets);
     result["intent_id"] = safe_envelope["intent_id"].clone();
-    result["raw_envelope"] = json!(raw);
     result["envelope"] = safe_envelope;
-    result["stamps"] = json!([stamp.clone()]);
-    result["staff"] = stamp;
     Ok(result)
 }
 fn valid_signal(s: &str) -> bool { !s.is_empty() && s.len() <= 128 && s.as_bytes()[0].is_ascii_lowercase_or_digit() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_.:-".contains(&b)) }

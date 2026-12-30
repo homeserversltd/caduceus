@@ -242,7 +242,8 @@ fn safe_receipt(crossing: &Value, action: &str, secret: Option<&str>) -> Option<
         .filter(|value| value.is_boolean() || value.is_null())
         .cloned()
         .unwrap_or(Value::Null);
-    let final_value = project_final(receipt.get("final"), secret);
+    let final_receipt = receipt.get("final_receipt").or_else(|| receipt.get("final"));
+    let final_value = project_final(final_receipt, secret);
     let mut projected = json!({
         "schema": SCHEMA,
         "ok": ok,
@@ -257,7 +258,7 @@ fn safe_receipt(crossing: &Value, action: &str, secret: Option<&str>) -> Option<
     if action == "up" {
         let login_url = receipt
             .get("loginUrl")
-            .or_else(|| receipt.get("final").and_then(|final_value| final_value.get("loginUrl")));
+            .or_else(|| final_receipt.and_then(|final_value| final_value.get("loginUrl")));
         if let Some(value) = login_url.and_then(|value| safe_text(value, 4096, secret)) {
             fields.insert("loginUrl".to_string(), value);
         }

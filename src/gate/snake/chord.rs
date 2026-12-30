@@ -766,7 +766,7 @@ async fn execute_owned_chord(
             let missing = stage_id(step, ordinal);
             return Ok(ChordExecution {
                 receipt: json!({
-                    "schema": receipt_schema, "namespace": namespace, "routine_id": routine_id,
+                    "schema": receipt_schema, "routine_id": routine_id,
                     "ok": false, "stages": [], "changed": false, "failedStage": missing,
                     "firstMissingSignal": "chord-dry-run-undeclared-stage", "firstMissingField": missing
                 }),
@@ -857,7 +857,6 @@ async fn execute_owned_chord(
         || state.stages.iter().filter(|stage| stage["outcome"] == "stage-refused").count() != state.stop_owned_refusals;
     let mut aggregate = json!({
         "schema": receipt_schema,
-        "namespace": namespace,
         "ok": ok,
         "routine_id": routine_id,
         "stages": state.stages,

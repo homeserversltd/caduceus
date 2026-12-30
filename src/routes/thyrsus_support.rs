@@ -163,7 +163,8 @@ fn receipt(
     // that the stop reached the finalization that owns the write deed.
     if verb.writes() && !(crate::protocol::schema::bound(&value, &format!("thyrsus/{}", verb.name()))
         && object.get("ok").and_then(Value::as_bool).is_some_and(|ok| {
-            value.pointer("/final/ok").and_then(Value::as_bool) == Some(ok)
+            object.get("final_receipt").or_else(|| object.get("final"))
+                .and_then(|receipt| receipt.get("ok")).and_then(Value::as_bool) == Some(ok)
         }))
     {
         return Err("thyrsus-staff-receipt-invalid");
