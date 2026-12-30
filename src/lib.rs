@@ -36,6 +36,11 @@ where
             "hermes_assistant" => stats::hermes_assistant::refresh_now(),
             "stats_tailscale" => { let _ = stats::poke(stats::IndicatorBlock::Tailscale); }
             "stats_services" => { let _ = stats::poke(stats::IndicatorBlock::Services); }
+            "disk_census" => {
+                #[cfg(leaf_storage_disk_census)]
+                stats::disk_census::request_refresh();
+            }
+            "nas_drives" => stats::nas_drives::request_refresh(),
             _ => {}
         },
         #[cfg(leaf_storage_disk_census)]

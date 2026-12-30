@@ -79,7 +79,6 @@ pub(super) fn start() {
 }
 
 /// Mutation and stale-read signals preserve the last typed observation.
-#[cfg(any(leaf_storage_drive_add, leaf_storage_drive_remove, leaf_storage_nas_attach, leaf_storage_nas_setup, leaf_storage_nas_detach))]
 pub(crate) fn request_refresh() {
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if state.enabled {

@@ -1,1 +1,17 @@
-{"namespace":"storage/nas/detach","http_method":"POST","administrative":true,"admittance":"open","serve":[{"snake":"storage/nas/detach","verb":["nas","detach"]}],"commands":["storage nas detach"],"needs":["nas"]}
+{
+  "namespace": "storage/nas/detach",
+  "http_method": "POST",
+  "administrative": true,
+  "admittance": "open",
+  "serve": [{"snake": "storage/nas/detach", "verb": ["nas", "detach"]}],
+  "commands": ["storage nas detach"],
+  "needs": ["nas"],
+  "deadline_seconds": 180,
+  "body": "required",
+  "receipt": "caduceus.staff.receipt.v1",
+  "mutation_allowed": true,
+  "post_refresh": [
+    {"target": "disk_census", "when": "ok"},
+    {"target": "nas_drives", "when": "ok"}
+  ]
+}

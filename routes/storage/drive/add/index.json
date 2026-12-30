@@ -8,5 +8,11 @@
   "http_path": "/api/v1/storage/drive/add",
   "body": "required",
   "receipt": "caduceus.staff.receipt.v1",
-  "administrative": true
+  "administrative": true,
+  "deadline_seconds": 600,
+  "mutation_allowed": true,
+  "post_refresh": [
+    {"target": "disk_census", "when": "ok"},
+    {"target": "nas_drives", "when": "ok"}
+  ]
 }

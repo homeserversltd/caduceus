@@ -1,1 +1,17 @@
-{"namespace":"storage/nas/attach","http_method":"POST","administrative":true,"admittance":"open","serve":[{"snake":"storage/nas/attach","verb":["nas","attach"]}],"commands":["storage nas attach"],"needs":["nas"]}
+{
+  "namespace": "storage/nas/attach",
+  "http_method": "POST",
+  "administrative": true,
+  "admittance": "open",
+  "serve": [{"snake": "storage/nas/attach", "verb": ["nas", "attach"]}],
+  "commands": ["storage nas attach"],
+  "needs": ["nas"],
+  "deadline_seconds": 180,
+  "body": "required",
+  "receipt": "caduceus.staff.receipt.v1",
+  "mutation_allowed": true,
+  "post_refresh": [
+    {"target": "disk_census", "when": "ok"},
+    {"target": "nas_drives", "when": "ok"}
+  ]
+}
