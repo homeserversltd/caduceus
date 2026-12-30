@@ -1,4 +1,4 @@
-{"namespace":"gaming/provider-keys","admittance":"open","receipt":"caduceus.staff.receipt.v1","serve":[{"snake":"games/provider-keys"}],"commands":["gaming provider-keys read","gaming provider-keys save"],"needs":["console-management"],"operations":[
+{"namespace":"gaming/provider-keys","admittance":"open","receipt":"caduceus.staff.receipt.v1","serve":[{"snake":"games/provider-keys/status"},{"snake":"games/provider-keys/set"}],"commands":["gaming provider-keys read","gaming provider-keys save"],"needs":["console-management"],"operations":[
   {"http_method":"GET","http_path":"/api/v1/gaming/provider-keys","administrative":false,"mutation_allowed":false,"needs":["console-management"],"commands":[]},
   {"http_method":"POST","http_path":"/api/v1/gaming/provider-keys","administrative":true,"mutation_allowed":true,"needs":["console-management"],"commands":[]}
 ]}

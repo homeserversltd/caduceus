@@ -1,4 +1,4 @@
-{"namespace":"access/sudo/mode","admittance":"open","serve":[{"snake":"appliance/sudo-passwordless"}],"operations":[
+{"namespace":"access/sudo/mode","admittance":"open","serve":[{"snake":"appliance/sudo-passwordless/set"}],"operations":[
   {"http_method":"GET","http_path":"/api/v1/access/sudo/mode","administrative":false,"mutation_allowed":false,"needs":["all"],"commands":[]},
   {"http_method":"POST","http_path":"/api/v1/access/sudo/mode","administrative":true,"mutation_allowed":true,"needs":["all"],"commands":[]}
 ],"commands":[],"needs":["all"]}

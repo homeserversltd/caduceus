@@ -356,12 +356,13 @@ fn candidate_blocks(
 // Shared executor bounds output and deadline. Parsed staff refusal bytes ride home;
 // The library read holds one row in stats.sqlite3; other reads keep no inventory cache.
 fn staff(verb: &str, args: Value) -> Result<Value, Failure> {
-    let crossing = crate::gate::snake::crossing_path_with_timeout(
-        &format!("local-ai/{verb}"),
-        &json!({"args":args}),
-        Duration::from_secs(30),
-    )
-    .map_err(|signal| unavailable(signal.wire_message()))?;
+    staff_cross(&format!("local-ai/{verb}"), &json!({"args":args}))
+}
+
+fn staff_cross(band: &str, payload: &Value) -> Result<Value, Failure> {
+    let crossing =
+        crate::gate::snake::crossing_path_with_timeout(band, payload, Duration::from_secs(30))
+            .map_err(|signal| unavailable(signal.wire_message()))?;
     let payload = crossing
         .get("receiptPayload")
         .cloned()
@@ -398,7 +399,7 @@ pub async fn read_http(verb: &'static str) -> Response {
 fn restore(
     tokens: Vec<config::JsonSetRollback>,
     original: Failure,
-    reapply: Option<&str>,
+    reapply: Option<(&str, &str)>,
 ) -> Failure {
     let mut failures = Vec::new();
     for token in tokens.into_iter().rev() {
@@ -415,8 +416,8 @@ fn restore(
             }),
         );
     }
-    if let Some(slot) = reapply {
-        if let Err(refusal) = staff("slot", json!(["apply", slot])) {
+    if let Some((band, slot)) = reapply {
+        if let Err(refusal) = staff_cross(band, &json!({"slot": slot})) {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 json!({
@@ -430,7 +431,7 @@ fn restore(
     original
 }
 
-fn swap(slot: &str, body: &Value, skipped: &mut usize) -> Result<Value, Failure> {
+fn swap(slot: &str, band: &str, body: &Value, skipped: &mut usize) -> Result<Value, Failure> {
     let seat = crate::protocol::schema::declaration(LOCAL_AI_SCHEMA)
         .ok_or_else(|| unavailable("local-ai-declaration-schema-desync"))?;
     let wanted_role = slot_role(seat, slot)
@@ -581,7 +582,7 @@ fn swap(slot: &str, body: &Value, skipped: &mut usize) -> Result<Value, Failure>
             tokens.push(token);
         }
     }
-    if let Err(refusal) = staff("slot", json!(["apply", slot])) {
+    if let Err(refusal) = staff_cross(band, &json!({"slot": slot})) {
         return Err(restore(tokens, refusal, None));
     }
     match staff("card", json!([])) {
@@ -589,7 +590,7 @@ fn swap(slot: &str, body: &Value, skipped: &mut usize) -> Result<Value, Failure>
         Err(refusal) => {
             // A swap is not accepted without its new card. Restore the narrow
             // config leaves and re-apply the old slot before returning refusal.
-            Err(restore(tokens, refusal, Some(slot)))
+            Err(restore(tokens, refusal, Some((band, slot))))
         }
     }
 }
@@ -599,11 +600,19 @@ pub async fn slot_http(slot: &'static str, mut body: Value) -> Response {
     if !crate::gate::roster_allows("PUT", &namespace).unwrap_or(false) {
         return crate::gate::api_error(&namespace).into_response();
     }
+    let Some(declaration) = crate::protocol::selected::selected_declaration(&namespace)
+        .and_then(|source| serde_json::from_str::<Value>(source).ok())
+    else {
+        return crate::gate::api_error_signal(&namespace, "caduceus-carapace-desync").into_response();
+    };
+    let Some(band) = declaration["serve"][0]["snake"].as_str().map(str::to_owned) else {
+        return crate::gate::api_error_signal(&namespace, "caduceus-carapace-desync").into_response();
+    };
     crate::gate::strip_administrative_flags(&mut body);
     match crate::gate::blocking_task(&namespace, move || {
         let started = Instant::now();
         let mut skipped = 0usize;
-        let result = swap(slot, &body, &mut skipped);
+        let result = swap(slot, &band, &body, &mut skipped);
         // One bounded Canonical Log Line: filename is an identifier, never model
         // content or the request/response body. Invalid input is not echoed.
         let model = body.get("model").filter(|value| valid_file(value));

@@ -43,12 +43,22 @@ fn public_keys(value: &Value) -> Value {
     Value::Object(keys)
 }
 
+// The route leaf lists the GET status step first and the POST set step second.
+fn cross(serve_index: usize, payload: &Value) -> Result<Value, CaduceusError> {
+    let invalid = || CaduceusError::internal("caduceus-gaming-provider-keys-serve-invalid");
+    let source = crate::protocol::selected::selected_declaration(NAMESPACE).ok_or_else(invalid)?;
+    let declaration: Value = serde_json::from_str(source).map_err(|_| invalid())?;
+    let band = declaration["serve"][serve_index]["snake"]
+        .as_str()
+        .ok_or_else(invalid)?;
+    crate::gate::snake::crossing_path_receipt(band, payload)
+}
+
 pub(super) async fn status() -> Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)> {
     match crate::shared::policy::allows_command("gaming provider-keys read") {
         Ok(true) => {
-            let payload = json!({"verb":"status","args":["status"]});
-            let result = crate::gate::blocking_task("gaming provider-keys read", move || {
-                crate::gate::snake::crossing_path_receipt("games/provider-keys", &payload)
+            let result = crate::gate::blocking_task("gaming provider-keys read", || {
+                cross(0, &json!({}))
             })
             .await?;
             result
@@ -106,11 +116,10 @@ pub(super) async fn save(
             CaduceusError::bad_request("caduceus-games-provider-keys-empty"),
         ));
     }
-    let payload = json!({"verb":"save","args":["save"],"keys":keys});
     match crate::shared::policy::allows_command("gaming provider-keys save") {
         Ok(true) => {
             let result = crate::gate::blocking_task("gaming provider-keys save", move || {
-                crate::gate::snake::crossing_path_receipt("games/provider-keys", &payload)
+                cross(1, &json!({"keys": keys}))
             })
             .await?;
             result

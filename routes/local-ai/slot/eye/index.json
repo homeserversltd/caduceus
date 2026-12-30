@@ -1,1 +1,1 @@
-{"namespace":"local-ai/slot/eye","admittance":"open","http_method":"PUT","administrative":true,"mutation_allowed":true,"serve":[{"snake":"local-ai/slot","verb":["local-ai","slot"]}],"commands":[],"needs":["local-ai-memory-card"],"ledger_deed":{"organ":"local-ai","verb":"slot","target":"eye"}}
+{"namespace":"local-ai/slot/eye","admittance":"open","http_method":"PUT","administrative":true,"mutation_allowed":true,"serve":[{"snake":"local-ai/slot/apply"}],"commands":[],"needs":["local-ai-memory-card"],"ledger_deed":{"organ":"local-ai","verb":"slot","target":"eye"}}
