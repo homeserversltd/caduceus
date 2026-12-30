@@ -922,8 +922,7 @@ pub(super) fn staff_invocation_failed(receipt: &Value) -> bool {
 }
 
 pub(super) fn staff_client_input_refused(receipt: &Value) -> bool {
-    if receipt.get("schema").and_then(Value::as_str) != Some("caduceus.staff.receipt.v1")
-        || receipt.get("ok").and_then(Value::as_bool) != Some(false)
+    if receipt.get("ok").and_then(Value::as_bool) != Some(false)
         || receipt.get("doorSignal").is_some()
         || staff_invocation_failed(receipt)
     {
@@ -931,6 +930,17 @@ pub(super) fn staff_client_input_refused(receipt: &Value) -> bool {
     }
 
     let signal = receipt.get("firstMissingSignal").and_then(Value::as_str).unwrap_or("");
+    match receipt.get("schema").and_then(Value::as_str) {
+        Some("caduceus.chord.receipt.v1") => {
+            // Chord signals also carry declaration and stage faults. Only the
+            // known input preflight refusal is eligible, before any stage runs.
+            return signal == "caduceus-one-name-required-field-missing"
+                && receipt.get("failedStage").is_some_and(Value::is_null)
+                && receipt.get("stages").and_then(Value::as_array).is_some_and(Vec::is_empty);
+        }
+        Some("caduceus.staff.receipt.v1") => {}
+        _ => return false,
+    }
     let kind = signal.split_once(':').map_or(signal, |(kind, _)| kind);
     // A declared input class must not mask an independently named crossing fault.
     if matches!(kind, "admit-refused" | "caduceus-http-route-not-found" | "chord-ref-unresolved"

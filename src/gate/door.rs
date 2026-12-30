@@ -850,14 +850,14 @@ async fn dispatch(
     }
     deed.attempted = true;
     let dry_run = payload.get("dry-run").and_then(Value::as_bool) == Some(true);
-    let (mut receipt, crossed_stop, crossing_refused, stop_owned_only, orchestration_failure, uncovered_mutator) = if is_chord {
+    let (mut receipt, crossed_stop, crossing_refused, stop_owned_only, orchestration_failure, uncovered_mutator, preflight_input_refused) = if is_chord {
         let result = crate::gate::snake::execute_native_chord(
             namespace, serve, finally, &envelope, chord_receipt_schema.ok_or_else(||
                 DoorFailure::new(StatusCode::SERVICE_UNAVAILABLE, "caduceus-schema-desync"))?, deadline,
         ).await;
         run_post_refresh_after_dispatch(declaration, &payload, dry_run);
         let chord = result.map_err(|error| DoorFailure::dispatch(error).after_attempt())?;
-        (chord.receipt, None, false, chord.stop_owned_only, chord.orchestration_failure, chord.uncovered_mutator)
+        (chord.receipt, None, false, chord.stop_owned_only, chord.orchestration_failure, chord.uncovered_mutator, chord.preflight_input_refused)
     } else {
         let bounded_timeout = deadline.min(MAX_CROSSING_DEADLINE);
         let result = crate::gate::snake::execute_ordered_serve_observed(
@@ -878,8 +878,9 @@ async fn dispatch(
         let business_refusal = verdict == Some(false) && !invocation_failed && receipt.get("doorSignal").is_none()
             && crossed_stop.as_deref().is_some_and(|stop| {
                 if is_arpeggio {
-                    crossing.pointer("/stepReceipts/0/ok").and_then(Value::as_bool) == Some(true)
-                        && crate::protocol::schema::aggregate_bound(&receipt, stop)
+                    crate::protocol::schema::aggregate_bound(&receipt, stop)
+                        && (crossing.pointer("/stepReceipts/0/ok").and_then(Value::as_bool) == Some(true)
+                            || (stop_exited && crate::gate::snake::staff_client_input_refused(&receipt)))
                 } else {
                     stop_exited && crate::protocol::schema::bound(&receipt, stop)
                 }
@@ -897,7 +898,7 @@ async fn dispatch(
             }));
         let orchestration_failure = is_arpeggio && receipt.get("stages").and_then(Value::as_array)
             .is_some_and(|stages| stages.iter().any(|stage| stage["outcome"] != "stage-completed"));
-        (receipt, crossed_stop, crossing_refused, all_stop_owned, orchestration_failure, false)
+        (receipt, crossed_stop, crossing_refused, all_stop_owned, orchestration_failure, false, false)
     };
 
     let crossed_stop = crossed_stop.as_deref();
@@ -946,7 +947,11 @@ async fn dispatch(
     }
     let body = receipt.clone();
     let status = status_from_declaration(declaration, &receipt)
-        .unwrap_or_else(|| crate::gate::mutation_status(&receipt));
+        .unwrap_or_else(|| if preflight_input_refused {
+            StatusCode::BAD_REQUEST
+        } else {
+            crate::gate::mutation_status(&receipt)
+        });
     let dry_run_no_effect = dry_run && changed == Some(false);
     let record_gate_deed = is_arpeggio && (orchestration_failure || (!stop_owned_only && !dry_run_no_effect
         && (uncovered_mutator || receipt.get("ok").and_then(Value::as_bool) != Some(true) || changed == Some(true))));

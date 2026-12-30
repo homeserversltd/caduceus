@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 struct NativeChordState {
     stages: Vec<Value>,
+    snake_preflight_input_refused: bool,
     stop_owned_stages: usize,
     stop_owned_refusals: usize,
     uncovered_mutator: bool,
@@ -26,6 +27,7 @@ struct NativeChordState {
 
 pub(crate) struct ChordExecution {
     pub(crate) receipt: Value,
+    pub(crate) preflight_input_refused: bool,
     pub(crate) stop_owned_only: bool,
     pub(crate) orchestration_failure: bool,
     pub(crate) uncovered_mutator: bool,
@@ -578,6 +580,14 @@ async fn native_chord_run_steps(
                     if !is_ring && state.changed != Some(true) { state.changed = None; }
                     ("stage-refused", receipt, Some("caduceus-schema-desync".to_owned()))
                 } else {
+                    // Retain crossing provenance that the aggregate stage row
+                    // cannot show: a bound child chord exited after preflight.
+                    if !is_ring && !is_finally && !is_rescue && required
+                        && schema_ok && expected_schema.as_deref() == Some("caduceus.chord.receipt.v1")
+                        && super::stop_exited(&result) && super::staff_client_input_refused(&receipt)
+                    {
+                        state.snake_preflight_input_refused = true;
+                    }
                     stop_replied = schema_ok && super::stop_exited(&result)
                         && !super::staff_invocation_failed(&receipt)
                         && receipt.get("doorSignal").is_none()
@@ -770,6 +780,7 @@ async fn execute_owned_chord(
                     "ok": false, "stages": [], "changed": false, "failedStage": missing,
                     "firstMissingSignal": "chord-dry-run-undeclared-stage", "firstMissingField": missing
                 }),
+                preflight_input_refused: false,
                 stop_owned_only: false,
                 orchestration_failure: false,
                 uncovered_mutator: false,
@@ -783,6 +794,7 @@ async fn execute_owned_chord(
     let total_started = Instant::now();
     let mut state = NativeChordState {
         stages: Vec::with_capacity(serve.len() + rescue.len() + finally.len()),
+        snake_preflight_input_refused: false,
         stop_owned_stages: 0,
         stop_owned_refusals: 0,
         uncovered_mutator: false,
@@ -851,6 +863,9 @@ async fn execute_owned_chord(
     .await;
 
     let ok = state.failed_stage.is_none() && !state.finally_skipped;
+    // Only a sole wrapper step can report the child's preflight as the
+    // entire door outcome; a native sequence may already have done work.
+    let preflight_input_refused = !ok && state.stages.len() == 1 && state.snake_preflight_input_refused;
     let stop_owned_only = !state.stages.is_empty() && state.stop_owned_stages == state.stages.len();
     let orchestration_failure = state.finally_skipped
         || state.stages.iter().any(|stage| stage["outcome"] == "stage-skipped")
@@ -865,5 +880,5 @@ async fn execute_owned_chord(
     });
     if let Some(changed) = state.changed { aggregate["changed"] = json!(changed); }
     if let Some(stage) = state.settled_by { aggregate["settledBy"] = json!(stage); }
-    Ok(ChordExecution { receipt: aggregate, stop_owned_only, orchestration_failure, uncovered_mutator: state.uncovered_mutator })
+    Ok(ChordExecution { receipt: aggregate, preflight_input_refused, stop_owned_only, orchestration_failure, uncovered_mutator: state.uncovered_mutator })
 }
