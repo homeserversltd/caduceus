@@ -32,6 +32,11 @@ pub(crate) fn read_filtered(offset: usize, limit: usize, filters: LogFilters) ->
                 "firstMissingSignal": "none",
             })
         }
+        Err(signal @ "caduceus-hyalos-read-level-invalid") => json!({
+            "ok": false,
+            "firstMissingSignal": signal,
+            "outcome": "request-invalid",
+        }),
         Err(signal) => json!({
             "schema": SCHEMA,
             "status": "error",

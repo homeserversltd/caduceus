@@ -15,7 +15,7 @@
   "held",
   "error"
  ],
- "note": "First matching rule wins. A rule matches when every field it names matches: organ and verb exactly; kind exactly or one of a list; outcome exactly (lower-cased); signal exactly; bad true when the event's ok is false or its outcome, lower-cased, is in bad_outcomes, bad false when not; updated true when attributes_redacted.updated_count is a u64 greater than zero, updated false otherwise. A rule gives the row's kind and level.",
+ "note": "First matching rule wins. A rule matches when every field it names matches: organ and verb exactly; kind exactly or one of a list; outcome exactly (lower-cased); signal exactly; bad true when the event's ok is false or its outcome, lower-cased, is in bad_outcomes, bad false when not; updated true when attributes_redacted has a positive u64 updated_count, a non-empty updated array or a positive u64 updated_more; clean_noop true when ok and not bad, the projected outcome is ok or success (case-insensitive), updated_count is integer zero, updated is absent, null or an empty array, and updated_more is absent, null or integer zero. Both metadata matchers are false otherwise. A rule gives the row's kind and level.",
  "rules": [
   {
    "organ": "harmonia",
@@ -37,6 +37,18 @@
     "harmonia.run_profile.v1"
    ],
    "updated": true,
+   "row": {
+    "kind": "run",
+    "level": 1
+   }
+  },
+  {
+   "organ": "harmonia",
+   "kind": [
+    "harmonia.run_profile",
+    "harmonia.run_profile.v1"
+   ],
+   "clean_noop": true,
    "row": {
     "kind": "run",
     "level": 1
@@ -446,6 +458,21 @@
    "row": {
     "kind": "change",
     "level": 1
+   }
+  },
+  {
+   "organ": "noesis",
+   "bad": true,
+   "row": {
+    "kind": "fault",
+    "level": 1
+   }
+  },
+  {
+   "organ": "noesis",
+   "row": {
+    "kind": "step",
+    "level": 5
    }
   },
   {

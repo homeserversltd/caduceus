@@ -230,6 +230,8 @@ struct Rule {
     bad: Option<bool>,
     #[serde(default)]
     updated: Option<bool>,
+    #[serde(default)]
+    clean_noop: Option<bool>,
     row: Class,
 }
 
@@ -289,7 +291,7 @@ impl Policy {
         &'a self,
         event: &ChannelEvent,
         projected: &ChannelEvent,
-    ) -> StoreResult<(&'a Class, bool)> {
+    ) -> StoreResult<(&'a Class, bool, bool)> {
         let fields = &projected.attributes_redacted;
         let verb = fields["verb"].as_str();
         let signal = fields["signal"].as_str();
@@ -300,11 +302,21 @@ impl Policy {
             .or_else(|| fields["outcome"].as_str());
         let outcome_is = |name: &str| outcome.is_some_and(|value| value.eq_ignore_ascii_case(name));
         let bad = !event.ok || self.table.bad_outcomes.iter().any(|name| outcome_is(name));
-        let updated = event
-            .attributes_redacted
-            .get("updated_count")
-            .and_then(Value::as_u64)
-            .is_some_and(|count| count > 0);
+        let source = &event.attributes_redacted;
+        let updated_count = source.get("updated_count").and_then(Value::as_u64);
+        let updated_names = source.get("updated");
+        let updated_more = source.get("updated_more");
+        let updated = updated_count.is_some_and(|count| count > 0)
+            || updated_names.and_then(Value::as_array).is_some_and(|names| !names.is_empty())
+            || updated_more.and_then(Value::as_u64).is_some_and(|more| more > 0);
+        let clean_noop = event.ok
+            && !bad
+            && fields["outcome"].as_str().is_some_and(|value| {
+                value.eq_ignore_ascii_case("ok") || value.eq_ignore_ascii_case("success")
+            })
+            && updated_count == Some(0)
+            && updated_names.is_none_or(|v| v.is_null() || v.as_array().is_some_and(Vec::is_empty))
+            && updated_more.is_none_or(|v| v.is_null() || v.as_u64() == Some(0));
         self.table
             .rules
             .iter()
@@ -322,8 +334,9 @@ impl Policy {
                         .is_none_or(|name| signal == Some(name))
                     && rule.bad.is_none_or(|expected| expected == bad)
                     && rule.updated.is_none_or(|expected| expected == updated)
+                    && rule.clean_noop.is_none_or(|expected| expected == clean_noop)
             })
-            .map(|rule| (&rule.row, bad))
+            .map(|rule| (&rule.row, bad, clean_noop))
             .ok_or("seat-no-match")
     }
 
@@ -475,7 +488,7 @@ fn indexes_installed(connection: &Connection) -> StoreResult<bool> {
     // The last index is installed in the same transaction as all the others.
     connection
         .query_row(
-            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'deeds_profile_history' LIMIT 1)",
+            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'index' AND name = 'deeds_by_activity' LIMIT 1)",
             [],
             |row| row.get(0),
         )
@@ -487,6 +500,8 @@ fn indexes_installed(connection: &Connection) -> StoreResult<bool> {
 const AGE_KEY: &str = "julianday(CASE WHEN substr(at, 5, 1) = '-' THEN at END)";
 const PROFILE_DEEDS: &str = "organ = 'harmonia' AND routine IS NOT NULL
                            AND verb IN ('harmonia.run_profile', 'harmonia.run_profile.v1')";
+
+const ACTIVITY_DEEDS: &str = "kind <> 'step' OR trouble = 1";
 
 // The sender's ok flag is not the seated trouble predicate. March 1 rows
 // lack that bit, so use inverse trouble only for those rows. This storage
@@ -529,7 +544,8 @@ fn install_read_indexes(connection: &mut Connection, deadline: Instant) -> Store
          CREATE INDEX IF NOT EXISTS deeds_harmonia_runs ON deeds (organ, kind, id DESC)
              WHERE organ = 'harmonia' AND kind = 'run';
          CREATE INDEX IF NOT EXISTS deeds_by_ok ON deeds ({OK_KEY}, id DESC);
-         CREATE INDEX IF NOT EXISTS deeds_profile_history ON deeds (id DESC) WHERE {PROFILE_DEEDS};",
+         CREATE INDEX IF NOT EXISTS deeds_profile_history ON deeds (id DESC) WHERE {PROFILE_DEEDS};
+         CREATE INDEX IF NOT EXISTS deeds_by_activity ON deeds (id DESC) WHERE {ACTIVITY_DEEDS};",
     ))
     .map_err(|_| "sqlite-index-install-failed")?;
     limit_busy(&tx, deadline)?;
@@ -598,26 +614,13 @@ pub(super) fn offer(
     mode: OfferMode,
 ) -> StoreResult<Disposition> {
     let policy = policy()?;
-    let (class, trouble) = policy.classify(event, projected)?;
-    let normal_profile_success = matches!(mode, OfferMode::Normal)
-        && event.organ == "harmonia"
-        && matches!(event.kind.as_str(), "harmonia.run_profile" | "harmonia.run_profile.v1")
-        && event.ok && !trouble
-        && projected.attributes_redacted["outcome"].as_str().is_some_and(|outcome|
-            outcome.eq_ignore_ascii_case("ok") || outcome.eq_ignore_ascii_case("success"));
-    let fields = &event.attributes_redacted;
-    let changed_metadata = fields.get("updated").and_then(Value::as_array).is_some_and(|names| !names.is_empty())
-        || fields.get("updated_more").and_then(Value::as_u64).is_some_and(|more| more > 0);
-    let clean_noop = normal_profile_success
-        && fields.get("updated_count").and_then(Value::as_u64) == Some(0)
-        && fields.get("updated").is_none_or(|v| v.is_null() || v.as_array().is_some_and(Vec::is_empty))
-        && fields.get("updated_more").is_none_or(|v| v.is_null() || v.as_u64() == Some(0));
-    let known_changed = normal_profile_success && changed_metadata;
-    let allowed = clean_noop || known_changed || !matches!(mode, OfferMode::Normal) || class.level <= policy.body_level();
+    let (class, trouble, clean_noop) = policy.classify(event, projected)?;
+    let body_level = policy.body_level();
+    let allowed = !matches!(mode, OfferMode::Normal) || class.level <= body_level;
     if !allowed && trouble {
         return Ok(Disposition::Dropped); // A high-level trouble cannot be a recovery.
     }
-    let level = if matches!(mode, OfferMode::Debug) { policy.highest } else if clean_noop || known_changed { 1 } else { class.level };
+    let level = if matches!(mode, OfferMode::Debug) { policy.highest } else { class.level };
 
     let fields = &projected.attributes_redacted;
     let field = |name: &str| fields[name].as_str();
@@ -702,21 +705,37 @@ pub(super) fn offer(
             return Ok(Disposition::Dropped);
         }
     }
-    if clean_noop && routine.is_some() {
+    if body_level < 3
+        && matches!(mode, OfferMode::Normal)
+        && event.organ == "harmonia"
+        && matches!(event.kind.as_str(), "harmonia.run_profile" | "harmonia.run_profile.v1")
+        && clean_noop
+        && routine.is_some()
+    {
         limit_busy(&tx, deadline)?;
         let recovering = tx.query_row(
             "SELECT coalesce((SELECT trouble FROM deeds WHERE organ = ?1 AND verb IS ?2 AND target IS ?3 ORDER BY id DESC LIMIT 1), 0)",
             params![organ, verb, target], |row| row.get::<_, bool>(0),
         ).map_err(|_| "sqlite-trouble-check-failed")?;
         if !recovering {
+            // Inspect the newest profile row's own key, not the incoming key.
+            // Projection can erase malformed metadata; only coalesce rows
+            // already classified at this level, and never a recovery.
             let newest = tx.query_row(
-                &format!("SELECT id, trouble = 0 AND coalesce(lower(outcome) IN ('ok', 'success'), 0) AND CASE WHEN json_valid(families) THEN coalesce(json_type(families, '$.harmonia.updated_count') = 'integer' AND coalesce(json_extract(families, '$.harmonia.updated_count'), 0) = 0 AND coalesce(json_type(families, '$.harmonia.updated') IN ('null', 'array'), 1) AND coalesce(json_array_length(families, '$.harmonia.updated'), 0) = 0 AND coalesce(json_type(families, '$.harmonia.updated_more') IN ('null', 'integer'), 1) AND coalesce(json_extract(families, '$.harmonia.updated_more'), 0) = 0, 0) ELSE 0 END FROM deeds WHERE {PROFILE_DEEDS} ORDER BY id DESC LIMIT 1"),
-                [], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
+                &format!("SELECT id,
+                    level = ?1 AND trouble = 0 AND coalesce(lower(outcome) IN ('ok', 'success'), 0)
+                    AND CASE WHEN json_valid(families) THEN coalesce(json_type(families, '$.harmonia.updated_count') = 'integer' AND coalesce(json_extract(families, '$.harmonia.updated_count'), 0) = 0 AND coalesce(json_type(families, '$.harmonia.updated') IN ('null', 'array'), 1) AND coalesce(json_array_length(families, '$.harmonia.updated'), 0) = 0 AND coalesce(json_type(families, '$.harmonia.updated_more') IN ('null', 'integer'), 1) AND coalesce(json_extract(families, '$.harmonia.updated_more'), 0) = 0, 0) ELSE 0 END
+                    AND NOT coalesce((SELECT prior.trouble FROM deeds AS prior
+                        WHERE prior.organ = newest.organ AND prior.verb IS newest.verb
+                            AND prior.target IS newest.target AND prior.id < newest.id
+                        ORDER BY prior.id DESC LIMIT 1), 0)
+                    FROM deeds AS newest WHERE {PROFILE_DEEDS} ORDER BY id DESC LIMIT 1"),
+                [level], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?)),
             ).optional().map_err(|_| "sqlite-noop-check-failed")?;
             if let Some((id, true)) = newest {
                 limit_busy(&tx, deadline)?;
                 tx.execute(
-                    "UPDATE deeds SET at = CASE WHEN julianday(CASE WHEN substr(?1, 5, 1) = '-' THEN ?1 END) <= julianday('now', '+1 day') THEN ?1 ELSE strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END, routine = ?2, duration_ms = ?3, families = ?4, level = 1 WHERE id = ?5",
+                    "UPDATE deeds SET at = CASE WHEN julianday(CASE WHEN substr(?1, 5, 1) = '-' THEN ?1 END) <= julianday('now', '+1 day') THEN ?1 ELSE strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END, routine = ?2, duration_ms = ?3, families = ?4 WHERE id = ?5",
                     params![projected.timestamp, routine, duration_ms, families, id],
                 ).map_err(|_| "sqlite-noop-update-failed")?;
                 limit_busy(&tx, deadline)?;
@@ -1210,13 +1229,26 @@ pub(super) async fn clear(filter: Option<(String, String)>) -> StoreResult<Delet
     }
 }
 
-#[derive(Default)]
 pub(crate) struct LogFilters {
     pub kind: Option<String>,
     pub organ: Option<String>,
     pub verb: Option<String>,
     pub level: Option<i64>,
     pub since: Option<String>,
+    pub include_routine_steps: bool,
+}
+
+impl Default for LogFilters {
+    fn default() -> Self {
+        Self {
+            kind: None,
+            organ: None,
+            verb: None,
+            level: None,
+            since: None,
+            include_routine_steps: true,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -1266,6 +1298,16 @@ impl Selection {
             self.terms.push(term.into());
             self.args.push(value.into());
         }
+    }
+
+    fn filter_level(&mut self, level: Option<i64>, invalid: &'static str) -> StoreResult<()> {
+        if let Some(level) = level {
+            if !policy()?.permits_level(level) {
+                return Err(invalid);
+            }
+            self.filter("level <= ?", Some(level));
+        }
+        Ok(())
     }
 
     fn clause(&self) -> String {
@@ -1319,8 +1361,11 @@ pub(crate) fn read_page(offset: usize, limit: usize, filters: LogFilters) -> Sto
     selection.filter("kind = ?", filters.kind);
     selection.filter("organ = ?", filters.organ);
     selection.filter("verb = ?", filters.verb);
-    selection.filter("level <= ?", filters.level);
+    selection.filter_level(filters.level, "caduceus-hyalos-read-level-invalid")?;
     selection.filter(format!("{AGE_KEY} >= julianday(?)"), filters.since);
+    if !filters.include_routine_steps {
+        selection.terms.push(format!("({ACTIVITY_DEEDS})"));
+    }
     let ((rows, total), file_size) = read(|connection| {
         let total = selection.total(connection)?;
         if limit == 0 || i64::try_from(offset).unwrap_or(i64::MAX) >= total {
@@ -1482,7 +1527,7 @@ pub(super) fn read_tail(filters: &TailFilters, limit: usize) -> StoreResult<(Vec
     selection.filter("(kind = :kind OR verb = :kind)", filters.kind.clone());
     selection.filter("organ = ?", filters.organ.clone());
     selection.filter("routine = ?", filters.correlation_id.clone());
-    selection.filter("level = ?", level);
+    selection.filter_level(level, "hyalos-tail-level-invalid")?;
     read(|connection| {
         if let Some(ok) = filters.ok {
             // A read-only CLI may run before the writer upgrades an old store.

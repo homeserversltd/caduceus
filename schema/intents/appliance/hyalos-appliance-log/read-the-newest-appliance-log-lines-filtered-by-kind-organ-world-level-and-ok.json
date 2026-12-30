@@ -31,7 +31,7 @@
       },
       "level": {
         "type": "string",
-        "meaning": "Integer level encoded as query text."
+        "meaning": "Cumulative ceiling in 1..=5 (level <= requested level). Accepts an integer or integer text; out-of-range values are refused with hyalos-tail-level-invalid."
       },
       "ok": {
         "type": "boolean",

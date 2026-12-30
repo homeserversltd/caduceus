@@ -29,7 +29,14 @@
       },
       "level": {
         "type": "integer",
-        "meaning": "Maximum row level; a non-integer query is refused."
+        "meaning": "Cumulative ceiling: rows at or below this integer level. Invalid values are refused with caduceus-hyalos-read-level-invalid.",
+        "minimum": 1,
+        "maximum": 5
+      },
+      "include_routine_steps": {
+        "type": "boolean",
+        "default": true,
+        "meaning": "Omit routine step rows before counting and paging when false; failed steps remain visible. Omitted or null means true."
       },
       "since": {
         "type": "string",
@@ -100,6 +107,7 @@
         "none",
         "caduceus-blocking-task-join-failed",
         "caduceus-hyalos-read-level-invalid",
+        "caduceus-hyalos-read-filter-invalid",
         "caduceus-appliance-log-unavailable",
         "caduceus-hyalos-read-admin-required"
       ]

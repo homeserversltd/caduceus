@@ -232,14 +232,22 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                     None => return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-hyalos-read-level-invalid", "outcome": "request-invalid"})),
                 },
             };
+            let include_routine_steps = match field("include_routine_steps") {
+                None | Some(serde_json::Value::Null) => true,
+                Some(serde_json::Value::Bool(include)) => *include,
+                _ => return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-hyalos-read-filter-invalid", "outcome": "request-invalid"})),
+            };
             let filters = crate::shared::hyalos::LogFilters {
                 kind: string("kind"), organ: string("organ"), verb: string("verb"), level, since: string("since"),
+                include_routine_steps,
             };
             let offset = number("offset", 0);
             let limit = number("limit", crate::routes::read_logs::DEFAULT_LIMIT);
             let mut value = crate::gate::blocking_task(name, move || crate::routes::read_logs::read_filtered(offset, limit, filters))
                 .await.map_err(task_failed)?;
-            if crate::routes::read_logs::is_failure(&value) { value["outcome"] = serde_json::json!("failed"); }
+            if crate::routes::read_logs::is_failure(&value) && value.get("outcome").is_none() {
+                value["outcome"] = serde_json::json!("failed");
+            }
             Ok(value)
         }
         NativeCommand::ReadLogTail => {
