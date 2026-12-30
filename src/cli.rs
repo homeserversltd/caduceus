@@ -20,6 +20,7 @@ use crate::routes::{toggle_harmonia_module as profile_module, update_appliance a
 use crate::shared::config;
 use crate::shared::policy;
 mod cli_staff;
+pub(crate) use cli_staff::{attendance_input, parse_input, pin_for, pin_required};
 mod cli_vault;
 #[cfg(any(
     leaf_settings_appearance,

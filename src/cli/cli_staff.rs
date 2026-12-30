@@ -6,7 +6,7 @@ use http_body_util::{BodyExt, Full, LengthLimitError, Limited};
 use hyper::{client::conn::http1, header, Request};
 use hyper_util::rt::TokioIo;
 use serde_json::{json, Value};
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::AsRawFd;
 use std::time::Duration;
 use tokio::net::UnixStream;
@@ -14,6 +14,10 @@ use tokio::net::UnixStream;
 const INPUT_LIMIT: u64 = 1024 * 1024;
 const INPUT_TOO_LARGE: &str = "caduceus-cli-envelope-too-large";
 const RESPONSE_LIMIT: usize = 32 * 1024 * 1024;
+const GATE: &str = "/api/v1/access/gate";
+const OPEN_ATTENDANCE: &str = "/api/v1/appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id";
+const INVALIDATE_ATTENDANCE: &str = "/api/v1/appliance/exousia-attendance/reset-the-exousia-attendance-posture-by-ending-the-current-attendance";
+const ATTENDANCE_DEADLINE: Duration = Duration::from_secs(10);
 
 fn input(required: bool) -> Result<Option<Vec<u8>>, CaduceusError> {
     let mut bytes = Vec::new();
@@ -62,29 +66,42 @@ fn prompt_pin() -> Result<Option<String>, CaduceusError> {
     String::from_utf8(bytes).map(Some).map_err(|_| CaduceusError::bad_request("exousia-pin-invalid"))
 }
 
-fn pin_required() -> bool {
-    crate::shared::attendance::pin_mode_checked().unwrap_or(true)
-}
-fn attendance_input() -> Result<Option<Vec<u8>>, CaduceusError> {
-    if pin_required() && std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty").is_err() {
-        input(false)
-    } else {
-        Ok(None)
+pub(crate) fn pin_required() -> Result<bool, CaduceusError> {
+    let (status, body) = exchange("GET", GATE, &[], ATTENDANCE_DEADLINE, None)?;
+    let unreadable = || CaduceusError::unavailable("exousia-config-unreadable");
+    let value: Value = serde_json::from_slice(&body).map_err(|_| unreadable())?;
+    if !(200..300).contains(&status) || value.pointer("/pin/readable") != Some(&Value::Bool(true)) {
+        return Err(unreadable());
     }
+    value.pointer("/pin/pin_required").and_then(Value::as_bool).ok_or_else(unreadable)
 }
-fn attend(body: &mut Value) -> Result<bool, CaduceusError> {
-    if !pin_required() {
-        return Ok(false);
+
+pub(crate) fn attendance_input() -> Result<Option<Vec<u8>>, CaduceusError> {
+    if io::stdin().is_terminal() { Ok(None) } else { input(false) }
+}
+
+fn valid_pin(pin: &str) -> bool {
+    !pin.is_empty() && pin.len() <= 512 && pin != crate::protocol::ADMINISTRATIVE_PIN_REDACTED
+}
+
+pub(crate) fn pin_for(value: &Value) -> Result<String, CaduceusError> {
+    if let Some(pin) = value.pointer("/flags/exousia/pin").and_then(Value::as_str).filter(|pin| valid_pin(pin)) {
+        return Ok(pin.to_owned());
     }
-    let Some(pin) = prompt_pin()? else { return Ok(false); };
+    prompt_pin()?.filter(|pin| valid_pin(pin))
+        .ok_or_else(|| CaduceusError::bad_request("exousia-pin-required"))
+}
+
+fn attend(body: &mut Value) -> Result<(), CaduceusError> {
+    let pin = pin_for(body)?;
     let object = body.as_object_mut().ok_or_else(|| CaduceusError::bad_request("caduceus-cli-envelope-invalid"))?;
     let flags = object.entry("flags").or_insert_with(|| json!({}));
     let flags = flags.as_object_mut().ok_or_else(|| CaduceusError::bad_request("caduceus-cli-envelope-invalid"))?;
     let exousia = flags.entry("exousia").or_insert_with(|| json!({}));
     exousia.as_object_mut().ok_or_else(|| CaduceusError::bad_request("caduceus-cli-envelope-invalid"))?.insert("pin".into(), Value::String(pin));
-    Ok(true)
+    Ok(())
 }
-fn parse_input(bytes: Option<&[u8]>) -> Result<Value, CaduceusError> {
+pub(crate) fn parse_input(bytes: Option<&[u8]>) -> Result<Value, CaduceusError> {
     match bytes {
         None => Ok(json!({})),
         Some(bytes) => {
@@ -95,32 +112,36 @@ fn parse_input(bytes: Option<&[u8]>) -> Result<Value, CaduceusError> {
     }
 }
 
-fn exchange(method: &str, path: &str, body: &[u8], timeout: Duration) -> Result<(u16, Bytes), CaduceusError> {
+fn exchange(method: &str, path: &str, body: &[u8], timeout: Duration, attendance: Option<(&str, &str)>) -> Result<(u16, Bytes), CaduceusError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?;
     runtime.block_on(async {
-        tokio::time::timeout(timeout, exchange_http1(method, path, body))
+        tokio::time::timeout(timeout, exchange_http1(method, path, body, attendance))
             .await
             .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?
     })
 }
 
-async fn exchange_http1(method: &str, path: &str, body: &[u8]) -> Result<(u16, Bytes), CaduceusError> {
+async fn exchange_http1(method: &str, path: &str, body: &[u8], attendance: Option<(&str, &str)>) -> Result<(u16, Bytes), CaduceusError> {
     let path_socket = std::env::var_os("CADUCEUS_STAFF_SOCKET")
         .unwrap_or_else(|| paths::STAFF_SOCKET.into());
     let stream = UnixStream::connect(path_socket)
         .await
         .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?;
-    let request = Request::builder()
+    let mut request = Request::builder()
         .method(method)
         .uri(path)
         .header(header::HOST, "localhost")
         .header(header::CONTENT_TYPE, "application/json")
         .header(header::CONTENT_LENGTH, body.len())
-        .header(header::CONNECTION, "close")
-        .body(Full::new(Bytes::copy_from_slice(body)))
+        .header(header::CONNECTION, "close");
+    if let Some((document, token)) = attendance {
+        request = request.header("x-caduceus-document", document)
+            .header("x-caduceus-attendance", token);
+    }
+    let request = request.body(Full::new(Bytes::copy_from_slice(body)))
         .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?;
     let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
         .await
@@ -195,33 +216,123 @@ fn input_refusal(signal: &str, noun: &str, verb: &str, walked: &[&str], step: &s
     let stopped_at = if step == "envelope-parse" { "envelope-parse" } else { "input" };
     refusal(signal, noun, verb, walked, stopped_at, step, json!({"stdin": "one JSON object, the request payload"}))
 }
+
+fn attendance_only(body: &Value) -> bool {
+    fn only<'a>(value: &'a Value, key: &str) -> Option<Option<&'a Value>> {
+        let fields = value.as_object()?;
+        if fields.is_empty() { Some(None) }
+        else if fields.len() == 1 { fields.get(key).map(Some) }
+        else { None }
+    }
+    match only(body, "flags") {
+        Some(None) => true,
+        Some(Some(flags)) => match only(flags, "exousia") {
+            Some(None) => true,
+            Some(Some(exousia)) => only(exousia, "pin").is_some(),
+            None => false,
+        },
+        None => false,
+    }
+}
+
+fn bodyless_exchange(method: &str, path: &str, pin: &str, timeout: Duration) -> Result<(u16, Bytes), CaduceusError> {
+    let document = format!("cli-ephemeral-{}", uuid::Uuid::new_v4());
+    let open = json!({"documentId": document, "documentIncarnation": document, "pin": pin}).to_string();
+    let reply = exchange("POST", OPEN_ATTENDANCE, open.as_bytes(), ATTENDANCE_DEADLINE, None);
+    drop(open);
+    let (status, bytes) = reply?;
+    let invalid = || CaduceusError::bad_gateway("caduceus-serve-response-invalid");
+    let opened: Value = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+    let accepted = (200..300).contains(&status) && opened.get("ok") == Some(&Value::Bool(true));
+    let token = opened.get("attendance").and_then(Value::as_str).filter(|token| !token.is_empty());
+    let Some(token) = token else {
+        if opened.get("attendance").is_none()
+            && (!(200..300).contains(&status) || opened.get("ok") == Some(&Value::Bool(false)))
+        {
+            return Ok((status, bytes));
+        }
+        return Err(invalid());
+    };
+
+    // A recoverable token must be invalidated even if the open verdict is
+    // inconsistent or the target fails. Never return a token-bearing reply.
+    let result = if accepted {
+        exchange(method, path, &[], timeout, Some((&document, token)))
+    } else {
+        Err(invalid())
+    };
+    let invalidate = json!({"attendance": token, "documentId": document, "documentIncarnation": document}).to_string();
+    let unconfirmed = || CaduceusError::bad_gateway("caduceus-attendance-invalidation-unconfirmed");
+    let cleanup = exchange("POST", INVALIDATE_ATTENDANCE, invalidate.as_bytes(), ATTENDANCE_DEADLINE, None)
+        .map_err(|error| unconfirmed().caused_by(error))
+        .and_then(|(status, bytes)| {
+            if (200..300).contains(&status) && serde_json::from_slice::<Value>(&bytes)
+                .is_ok_and(|reply| reply.get("ok") == Some(&Value::Bool(true)))
+            {
+                Ok(())
+            } else {
+                Err(unconfirmed())
+            }
+        });
+    match (result, cleanup) {
+        (Err(error), Err(cleanup)) => Err(error.caused_by(cleanup)),
+        (_, Err(cleanup)) => Err(cleanup),
+        (result, Ok(())) => result,
+    }
+}
+
+fn hyalos_read_waived(namespace: &str) -> bool {
+    // Same three native Hyalos read seats waived by the Unix admission gate.
+    matches!(namespace,
+        "appliance/hyalos-appliance-log/read-the-appliance-log-level"
+        | "appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit"
+        | "appliance/hyalos-appliance-log/read-the-newest-appliance-log-lines-filtered-by-kind-organ-world-level-and-ok"
+    )
+}
+
 /// Speak the universal door's request without altering the legacy clients.
 pub(super) fn one_name(namespace: &str, path: &str, declaration: &Value, exousia: bool, binding: Option<(&str, &str)>) -> i32 {
-    use std::io::IsTerminal;
     let (noun, verb) = namespace.rsplit_once('/').unwrap_or((namespace, ""));
     let walked: Vec<&str> = namespace.split('/').collect();
     let no_body = matches!(declaration.get("body").and_then(Value::as_str), Some("none" | "forbidden"));
     if no_body && binding.is_some() {
         return refusal("caduceus-cli-arguments-invalid", noun, verb, &walked, "input", "positional-needs-body", Value::Null);
     }
-    if exousia && pin_required() && no_body {
-        return refusal("caduceus-cli-pin-needs-body", noun, verb, &walked, "pin", "pin-prompt", Value::Null);
-    }
-    let mut raw = Vec::new();
-    if !io::stdin().is_terminal() {
-        if io::stdin().take(INPUT_LIMIT + 1).read_to_end(&mut raw).is_err() {
-            return input_refusal("caduceus-cli-stdin-unreadable", noun, verb, &walked, "input-read");
+    let required = if exousia && !hyalos_read_waived(namespace) {
+        match pin_required() {
+            Ok(required) => required,
+            Err(error) => return refusal(error.signal(), noun, verb, &walked, "pin", "pin-posture", Value::Null),
         }
-        if raw.len() as u64 > INPUT_LIMIT {
-            return input_refusal(INPUT_TOO_LARGE, noun, verb, &walked, "input-read");
-        }
+    } else { false };
+    let raw = match attendance_input() {
+        Ok(raw) => raw,
+        Err(error) => return input_refusal(error.signal(), noun, verb, &walked, "input-read"),
+    };
+    let envelope_refused = || input_refusal("caduceus-cli-envelope-invalid", noun, verb, &walked, "envelope-parse");
+    let mut seconds = declaration.get("deadline_seconds").and_then(Value::as_u64).unwrap_or(30).max(30);
+    if let Some(stages) = declaration.get("serve").and_then(Value::as_array) {
+        for stage in stages { seconds = seconds.max(stage.get("deadline_seconds").and_then(Value::as_u64).unwrap_or(0)); }
     }
+    let method = declaration.get("http_method").and_then(Value::as_str).unwrap_or("POST").to_ascii_uppercase();
+    let timeout = Duration::from_secs(seconds.saturating_add(30));
+    let pin_refused = |error: CaduceusError| refusal(error.signal(), noun, verb, &walked, "pin", "pin-prompt", Value::Null);
+
+    if no_body && exousia {
+        let value = match parse_input(raw.as_deref()) {
+            Ok(value) if attendance_only(&value) => value,
+            _ => return envelope_refused(),
+        };
+        if required {
+            let pin = match pin_for(&value) { Ok(pin) => pin, Err(error) => return pin_refused(error) };
+            return output(bodyless_exchange(&method, path, &pin, timeout), noun, verb, &walked);
+        }
+        return output(exchange(&method, path, &[], timeout, None), noun, verb, &walked);
+    }
+    let mut raw = raw.unwrap_or_default();
     if !no_body {
-        let mut value = if raw.is_empty() { json!({}) } else {
-            match serde_json::from_slice::<Value>(&raw) {
-                Ok(value) if value.is_object() => value,
-                _ => return input_refusal("caduceus-cli-envelope-invalid", noun, verb, &walked, "envelope-parse"),
-            }
+        let mut value = match parse_input((!raw.is_empty()).then_some(raw.as_slice())) {
+            Ok(value) => value,
+            Err(_) => return envelope_refused(),
         };
         if let Some((field, word)) = binding {
             // Positional input is the payload; piped JSON may supply only
@@ -237,35 +348,30 @@ pub(super) fn one_name(namespace: &str, path: &str, declaration: &Value, exousia
             }
             object.insert(field.to_owned(), Value::String(word.to_owned()));
         }
-        let mut serialize = binding.is_some();
-        if exousia && pin_required() {
-            match attend(&mut value) {
-                Ok(changed) => serialize |= changed,
-                Err(signal) => return refusal(signal.signal(), noun, verb, &walked, "pin", "pin-prompt", Value::Null),
-            }
+        if required {
+            if let Err(error) = attend(&mut value) { return pin_refused(error); }
         }
-        if serialize {
+        if binding.is_some() || required {
             raw = value.to_string().into_bytes();
         }
     }
-    let mut seconds = declaration.get("deadline_seconds").and_then(Value::as_u64).unwrap_or(30).max(30);
-    if let Some(stages) = declaration.get("serve").and_then(Value::as_array) {
-        for stage in stages { seconds = seconds.max(stage.get("deadline_seconds").and_then(Value::as_u64).unwrap_or(0)); }
-    }
-    let method = declaration.get("http_method").and_then(Value::as_str).unwrap_or("POST").to_ascii_uppercase();
-    output(exchange(&method, path, &raw, Duration::from_secs(seconds.saturating_add(30))), noun, verb, &walked)
+    output(exchange(&method, path, &raw, timeout, None), noun, verb, &walked)
 }
 
 fn mutation(path: &str, mut value: Value, original: Option<Vec<u8>>, timeout: Duration, noun: &str, verb: &str, walked: &[&str]) -> i32 {
-    let changed = match attend(&mut value) { Ok(changed) => changed, Err(signal) => {
+    let required = match pin_required() {
+        Ok(required) => required,
+        Err(error) => return refusal(error.signal(), noun, verb, walked, "pin", "pin-posture", Value::Null),
+    };
+    if let Err(signal) = if required { attend(&mut value) } else { Ok(()) } {
         if signal.signal() == "caduceus-cli-envelope-invalid" {
             return input_refusal(signal.signal(), noun, verb, walked, "envelope-parse");
         }
         let could_change_to = if signal.signal() == "exousia-pin-invalid" { json!({"pin": "typed at the terminal prompt; UTF-8; at most 512 bytes"}) } else { Value::Null };
         return refusal(signal.signal(), noun, verb, walked, "pin", "pin-prompt", could_change_to);
-    } };
-    let body = if !changed { original.unwrap_or_else(|| value.to_string().into_bytes()) } else { value.to_string().into_bytes() };
-    output(exchange("POST", path, &body, timeout), noun, verb, walked)
+    }
+    let body = if required { value.to_string().into_bytes() } else { original.unwrap_or_else(|| value.to_string().into_bytes()) };
+    output(exchange("POST", path, &body, timeout, None), noun, verb, walked)
 }
 pub(crate) fn swap() -> i32 {
     let walked = ["storage", "nas", "role", "swap"];
@@ -301,8 +407,8 @@ pub(super) fn print_pid2_help(verb: &str) -> bool {
 #[cfg(leaf_pid2)]
 pub(crate) fn pid2(args: &[String]) -> i32 {
     match args {
-        [verb] if verb == "list" => output(exchange("POST", "/api/v1/appliance/caduceus-pid2-routines/list-all-routine-registrations-and-unit-programs", b"{}", Duration::from_secs(300)), "pid2", "list", &["list"]),
-        [verb, id] if verb == "status" => output(exchange("POST", "/api/v1/appliance/caduceus-pid2-routines/status-one-routine-by-its-routine-id", json!({"id": id}).to_string().as_bytes(), Duration::from_secs(300)), "pid2", "status", &["status"]),
+        [verb] if verb == "list" => output(exchange("POST", "/api/v1/appliance/caduceus-pid2-routines/list-all-routine-registrations-and-unit-programs", b"{}", Duration::from_secs(300), None), "pid2", "list", &["list"]),
+        [verb, id] if verb == "status" => output(exchange("POST", "/api/v1/appliance/caduceus-pid2-routines/status-one-routine-by-its-routine-id", json!({"id": id}).to_string().as_bytes(), Duration::from_secs(300), None), "pid2", "status", &["status"]),
         [verb] if verb == "enable" => {
             let walked = ["pid2", "enable"];
             let raw = match input(true) { Ok(raw) => raw, Err(signal) => return input_refusal(signal.signal(), "pid2", verb, &walked, "input-read") };

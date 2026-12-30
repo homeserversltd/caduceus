@@ -1,76 +1,23 @@
 //! Native argument verbs are clients of the same Hyalos doors as the face.
-use crate::shared::paths;
-use crate::shared::{attendance, hyalos};
+use crate::cli::{attendance_input, parse_input, pin_for, pin_required};
+use crate::shared::{hyalos, paths};
 use serde_json::{json, Value};
-use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::fd::{AsRawFd, RawFd};
+use std::io::{self, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-const PIN_LIMIT: usize = 512;
-const INPUT_LIMIT: u64 = 1024 * 1024;
 const REPLY_LIMIT: u64 = 16 * 1024;
 const SOCKET_UNAVAILABLE: &str = "caduceus-serve-unavailable";
-const TERMINAL_UNAVAILABLE: &str = "caduceus-cli-terminal-unavailable";
-
-struct HiddenInput(RawFd, libc::termios);
-impl Drop for HiddenInput {
-    fn drop(&mut self) {
-        // The file outlives the guard, so restore this terminal even on a read error.
-        unsafe { libc::tcsetattr(self.0, libc::TCSANOW, &self.1) };
-    }
-}
-
-fn terminal_pin(mut tty: std::fs::File) -> Result<String, &'static str> {
-    let mut saved = std::mem::MaybeUninit::uninit();
-    let fd = tty.as_raw_fd();
-    if unsafe { libc::tcgetattr(fd, saved.as_mut_ptr()) } != 0 {
-        return Err(TERMINAL_UNAVAILABLE);
-    }
-    let saved = unsafe { saved.assume_init() };
-    let mut hidden = saved;
-    hidden.c_lflag &= !libc::ECHO;
-    if unsafe { libc::tcsetattr(fd, libc::TCSANOW, &hidden) } != 0 {
-        return Err(TERMINAL_UNAVAILABLE);
-    }
-    let guard = HiddenInput(fd, saved);
-    tty.write_all(b"Appliance PIN: ").map_err(|_| TERMINAL_UNAVAILABLE)?;
-    let mut bytes = Vec::new();
-    BufReader::new((&tty).take((PIN_LIMIT + 2) as u64))
-        .read_until(b'\n', &mut bytes)
-        .map_err(|_| TERMINAL_UNAVAILABLE)?;
-    drop(guard);
-    let _ = tty.write_all(b"\n");
-    if bytes.last() == Some(&b'\n') { bytes.pop(); }
-    if bytes.last() == Some(&b'\r') { bytes.pop(); }
-    if bytes.len() > PIN_LIMIT { return Err("exousia-pin-invalid"); }
-    String::from_utf8(bytes).map_err(|_| "exousia-pin-invalid")
-}
-
-fn stdin_pin() -> Result<String, &'static str> {
-    let mut bytes = Vec::new();
-    io::stdin().take(INPUT_LIMIT + 1).read_to_end(&mut bytes)
-        .map_err(|_| "caduceus-cli-stdin-unreadable")?;
-    if bytes.len() as u64 > INPUT_LIMIT { return Err("caduceus-cli-envelope-too-large"); }
-    if bytes.is_empty() { return Err("exousia-pin-required"); }
-    let value: Value = serde_json::from_slice(&bytes).map_err(|_| "caduceus-cli-envelope-invalid")?;
-    if !value.is_object() { return Err("caduceus-cli-envelope-invalid"); }
-    // Never accept action fields or a transport override from stdin.
-    value.pointer("/flags/exousia/pin").and_then(Value::as_str)
-        .map(str::to_owned).ok_or("exousia-pin-required")
-}
 
 fn ask(
     method: &str, path: &str, mut body: Value, require_pin: bool, dispatch_started: &mut bool,
-) -> Result<bool, &'static str> {
+) -> Result<bool, String> {
     // This read chooses the carrier only. Serve owns admission.
-    if require_pin && attendance::pin_mode_checked().unwrap_or(true) {
-        let pin = match std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty") {
-            Ok(tty) => terminal_pin(tty)?,
-            Err(_) => stdin_pin()?,
-        };
-        if pin.is_empty() { return Err("exousia-pin-required"); }
-        if pin.len() > PIN_LIMIT { return Err("exousia-pin-invalid"); }
+    if require_pin && pin_required().map_err(|error| error.signal().to_owned())? {
+        let raw = attendance_input().map_err(|error| error.signal().to_owned())?;
+        let supplied = parse_input(raw.as_deref()).map_err(|error| error.signal().to_owned())?;
+        // Stdin provides attendance only, never arguments for the native verb.
+        let pin = pin_for(&supplied).map_err(|error| error.signal().to_owned())?;
         body["flags"]["exousia"] = json!({"pin": pin});
     }
     let body = body.to_string();
@@ -89,7 +36,7 @@ fn ask(
     drop(body);
     let mut response = Vec::new();
     stream.take(REPLY_LIMIT + 1).read_to_end(&mut response).map_err(|_| SOCKET_UNAVAILABLE)?;
-    if response.len() as u64 > REPLY_LIMIT { return Err("caduceus-serve-response-too-large"); }
+    if response.len() as u64 > REPLY_LIMIT { return Err("caduceus-serve-response-too-large".into()); }
     let invalid = "caduceus-serve-response-invalid";
     let split = response.windows(4).position(|w| w == b"\r\n\r\n").ok_or(invalid)?;
     let headers = std::str::from_utf8(&response[..split]).map_err(|_| invalid)?;
@@ -108,15 +55,15 @@ pub(crate) fn command(
     verb: &str, method: &str, path: &str, request: Result<Value, &'static str>, require_pin: bool,
 ) -> i32 {
     let mut dispatch_started = false;
-    match request.and_then(|body| ask(method, path, body, require_pin, &mut dispatch_started)) {
+    match request.map_err(str::to_owned).and_then(|body| ask(method, path, body, require_pin, &mut dispatch_started)) {
         Ok(ok) => i32::from(!ok),
         Err(signal) => {
             let attempted = (!dispatch_started).then_some(false);
             println!(
                 "{}",
-                super::stamp_refusal(verb, hyalos::door_error(signal), attempted)
+                super::stamp_refusal(verb, hyalos::door_error(&signal), attempted)
             );
-            1
+            if signal == "exousia-pin-required" { 2 } else { 1 }
         }
     }
 }

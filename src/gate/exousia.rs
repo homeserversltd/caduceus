@@ -79,6 +79,24 @@ fn inline_administrative_pin(body: &Value) -> Option<&str> {
     body.pointer("/flags/exousia/pin").and_then(Value::as_str)
 }
 
+// Raw JSON can contain a PIN in a duplicate member hidden by the parsed value.
+// If there is no parsed value to sanitize, never forward a detected carrier.
+fn redacted_body(bytes: &[u8], parsed: Option<Value>) -> Result<Option<Vec<u8>>, ()> {
+    let pin_carried = scan_raw_carrier(bytes).is_some_and(|scan| scan.pin_carried);
+    let Some(mut body) = parsed else {
+        return if pin_carried { Err(()) } else { Ok(None) };
+    };
+    let stripped = redact_administrative_pin(&mut body);
+    if pin_carried && !stripped {
+        lay_redaction_literal(&mut body);
+    }
+    if pin_carried || stripped {
+        serde_json::to_vec(&body).map(Some).map_err(|_| ())
+    } else {
+        Ok(None)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct VerifiedActor(pub(crate) &'static str);
 
@@ -225,7 +243,26 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
             .is_some_and(|value| value.eq_ignore_ascii_case("application/json")
                 || value.to_ascii_lowercase().ends_with("+json"));
         // Ruyi Road carries the PIN to its native verifier on the target.
-        if !administrative && method == "POST" && (json_body || local_only || ensure_cartridge)
+        if hyalos_read {
+            let (mut parts, body) = request.into_parts();
+            let bytes = match to_bytes(body, ADMINISTRATIVE_REQUEST_BODY_MAX_BYTES).await {
+                Ok(bytes) => bytes,
+                Err(_) => return super::api_error_from("route admission gate", CaduceusError::refusal(
+                    StatusCode::PAYLOAD_TOO_LARGE, "caduceus-administrative-request-too-large",
+                )).into_response(),
+            };
+            let body = match redacted_body(&bytes, serde_json::from_slice(&bytes).ok()) {
+                Ok(Some(redacted)) => {
+                    parts.headers.remove("content-length");
+                    Body::from(redacted)
+                }
+                Ok(None) => Body::from(bytes),
+                Err(()) => return api_error_signal(
+                    "administrative route gate", "caduceus-administrative-request-invalid",
+                ).into_response(),
+            };
+            request = Request::from_parts(parts, body);
+        } else if !administrative && method == "POST" && (json_body || local_only || ensure_cartridge)
             && path != "/api/v1/ruyi/road"
             && !declaration.as_ref().is_some_and(|route| route["body"] == "raw")
         {
@@ -289,54 +326,25 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
         }.into_response();
     }
 
-    let mut stripped_pin = false;
-    // The parsed value keeps only the last of a key held twice, so the raw
-    // bytes can carry a PIN the parsed value hides: a body that carried the
-    // PIN in any member is forwarded re-serialized with the literal in the
-    // carrier, never as the caller's bytes; one that carried it and has no
-    // parsed value to re-serialize is refused.
-    let pin_carried = scan_raw_carrier(&bytes).is_some_and(|scan| scan.pin_carried);
-    let forwarded_bytes = if let Some(mut body) = parsed_body {
-        stripped_pin = redact_administrative_pin(&mut body);
-        if pin_carried && !stripped_pin {
-            lay_redaction_literal(&mut body);
+    let forwarded = match redacted_body(&bytes, parsed_body) {
+        Ok(Some(redacted)) => {
+            parts.headers.remove("content-length");
+            Body::from(redacted)
         }
-        stripped_pin |= pin_carried;
-        if stripped_pin {
-            match serde_json::to_vec(&body) {
-                Ok(bytes) => bytes,
-                Err(_) => {
-                    record_admission_refusal(&method, &path,
-                        "caduceus-administrative-request-invalid", started, actor);
-                    return api_error_signal(
-                        "administrative route gate",
-                        "caduceus-administrative-request-invalid",
-                    )
-                    .into_response();
-                }
-            }
-        } else {
-            bytes.to_vec()
+        Ok(None) => Body::from(bytes),
+        Err(()) => {
+            record_admission_refusal(&method, &path,
+                "caduceus-administrative-request-invalid", started, actor);
+            return api_error_signal(
+                "administrative route gate", "caduceus-administrative-request-invalid",
+            ).into_response();
         }
-    } else if pin_carried {
-        record_admission_refusal(&method, &path,
-            "caduceus-administrative-request-invalid", started, actor);
-        return api_error_signal(
-            "administrative route gate",
-            "caduceus-administrative-request-invalid",
-        )
-        .into_response();
-    } else {
-        bytes.to_vec()
     };
-    if stripped_pin {
-        parts.headers.remove("content-length");
-    }
     parts.headers.insert(
         INTERNAL_ADMIN_GATE_HEADER,
         axum::http::HeaderValue::from_static("1"),
     );
-    next.run(Request::from_parts(parts, Body::from(forwarded_bytes)))
+    next.run(Request::from_parts(parts, forwarded))
         .await
 }
 
