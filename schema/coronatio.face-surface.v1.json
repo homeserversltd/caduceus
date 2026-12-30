@@ -39,6 +39,12 @@
       },
       "description": "Sorted author-face variable names sourced from author-face.json; the schema embeds no copy of that file."
     },
+    "caduceus": {
+      "type": "object"
+    },
+    "manual": {
+      "type": "object"
+    },
     "showcase": {
       "type": "object",
       "values": {

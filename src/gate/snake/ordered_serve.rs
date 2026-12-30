@@ -93,6 +93,7 @@ pub(crate) async fn execute_ordered_serve_observed(
             let stop = Some(band.clone());
             (band, stamp, payload, stop)
         } else if let Some(primitive) = step.rust {
+            crate::gate::door::validate_gate_envelope(base_envelope)?;
             stop_exited = false;
             let payload = match timeout {
                 Some(timeout) => {

@@ -48,7 +48,9 @@ pub(super) fn redact_administrative_pin(body: &mut Value) -> bool {
     else {
         return false;
     };
-    *pin = Value::String(ADMINISTRATIVE_PIN_REDACTED.to_owned());
+    if !pin.is_null() {
+        *pin = Value::String(ADMINISTRATIVE_PIN_REDACTED.to_owned());
+    }
     true
 }
 
@@ -58,13 +60,15 @@ pub(super) fn redact_administrative_pin(body: &mut Value) -> bool {
 #[derive(Default)]
 pub(super) struct RawCarrierScan {
     pub(super) pin_carried: bool,
+    pub(super) nested_pin_carried: bool,
 }
 
 #[derive(Clone, Copy)]
 enum CarrierDepth {
     Root,
-    Flags,
-    Exousia,
+    Payload,
+    Flags { nested: bool },
+    Exousia { nested: bool },
     Elsewhere,
 }
 
@@ -126,10 +130,16 @@ impl<'de> serde::de::Visitor<'de> for CarrierSeed<'_> {
     fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
         while let Some(key) = map.next_key::<String>()? {
             let depth = match (self.depth, key.as_str()) {
-                (CarrierDepth::Root, "flags") => CarrierDepth::Flags,
-                (CarrierDepth::Flags, "exousia") => CarrierDepth::Exousia,
-                (CarrierDepth::Exousia, "pin") => {
-                    self.scan.pin_carried = true;
+                (CarrierDepth::Root, "payload") => CarrierDepth::Payload,
+                (CarrierDepth::Root, "flags") => CarrierDepth::Flags { nested: false },
+                (CarrierDepth::Payload, "flags") => CarrierDepth::Flags { nested: true },
+                (CarrierDepth::Flags { nested }, "exousia") => CarrierDepth::Exousia { nested },
+                (CarrierDepth::Exousia { nested }, "pin") => {
+                    if nested {
+                        self.scan.nested_pin_carried = true;
+                    } else {
+                        self.scan.pin_carried = true;
+                    }
                     CarrierDepth::Elsewhere
                 }
                 _ => CarrierDepth::Elsewhere,
@@ -157,30 +167,4 @@ pub(super) fn scan_raw_carrier(bytes: &[u8]) -> Option<RawCarrierScan> {
     .ok()?;
     deserializer.end().ok()?;
     Some(scan)
-}
-
-/// Lays the redaction literal in the PIN carrier of the parsed body, building
-/// flags and exousia when the kept member lacks them; false when a step of the
-/// carrier path is not an object.
-pub(super) fn lay_redaction_literal(body: &mut Value) -> bool {
-    let Some(object) = body.as_object_mut() else {
-        return false;
-    };
-    let flags = object
-        .entry("flags")
-        .or_insert_with(|| Value::Object(Default::default()));
-    let Some(flags) = flags.as_object_mut() else {
-        return false;
-    };
-    let exousia = flags
-        .entry("exousia")
-        .or_insert_with(|| Value::Object(Default::default()));
-    let Some(exousia) = exousia.as_object_mut() else {
-        return false;
-    };
-    exousia.insert(
-        "pin".to_owned(),
-        Value::String(ADMINISTRATIVE_PIN_REDACTED.to_owned()),
-    );
-    true
 }

@@ -78,7 +78,7 @@ struct IncomingRequestBody {
 struct CompiledDoor {
     declaration: Arc<Value>,
     execution_class: ExecutionClass,
-    required_payload: Option<Vec<String>>,
+    payload_intent: Option<String>,
 }
 
 fn is_arpeggio_declaration(declaration: &Value, serve: &[Value], finally: &[Value]) -> bool {
@@ -223,8 +223,8 @@ pub fn register(router: Router, source: &'static str) -> Result<Router, Caduceus
     let intent_seat = declaration.get("intent_seat").and_then(Value::as_str).unwrap_or(namespace);
     let compiled = Arc::new(CompiledDoor {
         execution_class: execution_class(&declaration),
-        required_payload: (declaration.get("skip_required_payload_check").and_then(Value::as_bool) != Some(true))
-            .then(|| crate::protocol::schema::intent_required_payload(intent_seat)).flatten(),
+        payload_intent: (declaration.get("skip_required_payload_check").and_then(Value::as_bool) != Some(true))
+            .then(|| intent_seat.to_owned()),
         declaration: Arc::new(declaration),
     });
     let expected_method = method.clone();
@@ -339,16 +339,21 @@ async fn handle_request(
         raw_body,
     };
 
+    if let Some(envelope) = incoming_envelope.as_ref() {
+        if let Err(error) = validate_gate_envelope(envelope) {
+            return finish_failure(namespace, method, &command, "envelope", DoorFailure::from_error(error));
+        }
+    }
     // This landed alternate form carries its required inputs in target and
     // flags, not in the legacy payload. Its native stop validates those rooms.
     let agent_attendance = namespace == "appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id"
         && incoming_envelope.as_ref().and_then(|body| body.get("transition"))
             .and_then(Value::as_str) == Some("exousia.open");
-    if !agent_attendance {
-        for field in compiled.required_payload.as_ref().into_iter().flatten() {
-            if payload.get(field).is_none_or(Value::is_null) {
-                return missing_field_response(namespace, method, &command, field);
-            }
+    if let Some(intent) = compiled.payload_intent.as_deref().filter(|_| !agent_attendance) {
+        match crate::protocol::schema::intent_payload_violation(intent, &payload) {
+            Ok(Some(field)) => return missing_field_response(namespace, method, &command, &field),
+            Ok(None) => {},
+            Err(error) => return finish_failure(namespace, method, &command, "payload", DoorFailure::from_error(error)),
         }
     }
 
@@ -552,6 +557,12 @@ fn json_door_response(status: StatusCode, body: Value) -> Response {
     response
 }
 
+pub(super) fn validate_gate_envelope(envelope: &Value) -> Result<(), CaduceusError> {
+    crate::protocol::Envelope::parse(envelope.clone()).map(|_| ())
+        .map_err(|signal| CaduceusError::bad_request("protocol-envelope-invalid").with_wire_message(signal))
+}
+
+// Explicit HTTP envelopes have already been validated before payload handling.
 fn prepare_gate_envelope(
     namespace: &str,
     request_id: &str,
@@ -560,28 +571,6 @@ fn prepare_gate_envelope(
 ) -> Result<Value, &'static str> {
     match incoming_envelope {
         Some(mut envelope) => {
-            let Some(object) = envelope.as_object_mut() else {
-                return Err("protocol-envelope-not-object");
-            };
-            if object
-                .get("intent_id")
-                .is_none_or(|value| value.is_null() || value.as_str() == Some(""))
-            {
-                object.insert(
-                    "intent_id".into(),
-                    json!(format!("caduceus-{namespace}-{request_id}")),
-                );
-            }
-            if object
-                .get("transition")
-                .is_none_or(|value| value.is_null() || value.as_str() == Some(""))
-            {
-                object.insert("transition".into(), json!(namespace));
-            }
-            if object.get("origin_of_intent").is_none_or(Value::is_null) {
-                object.insert("origin_of_intent".into(), json!("near"));
-            }
-            crate::gate::snake::complete_kernel(object);
             if let Some(context) = crate::shared::load_trace::current() {
                 crate::shared::load_trace::attach_to_envelope(&mut envelope, &context, None);
             }
@@ -644,7 +633,7 @@ async fn execute_inline_pure_memory(
     };
 
     deed.attempted = true;
-    let receipt = match crate::gate::execute_primitive(primitive, &envelope).await {
+    let mut receipt = match crate::gate::execute_primitive(primitive, &envelope).await {
         Ok(receipt) => receipt,
         Err(error) => {
             let failure = DoorFailure::dispatch(error);
@@ -654,6 +643,7 @@ async fn execute_inline_pure_memory(
         }
     };
 
+    scrub_door_receipt(declaration, namespace, &mut receipt);
     if let Some(schema) = receipt_schema {
         let valid = if schema == CHORD_RECEIPT_SCHEMA {
             crate::protocol::schema::aggregate_bound(&receipt, namespace)
@@ -899,6 +889,7 @@ async fn dispatch(
         (receipt, crossed_stop, crossing_refused, all_stop_owned, orchestration_failure, false, false)
     };
 
+    scrub_door_receipt(declaration, namespace, &mut receipt);
     let crossed_stop = crossed_stop.as_deref();
     if crossed_stop.is_some() && !receipt.is_object() {
         // Malformed child stdout is not a receipt or a safe HTTP witness.
@@ -970,6 +961,11 @@ async fn dispatch(
     let record_gate_deed = is_arpeggio && (orchestration_failure || (!stop_owned_only && !dry_run_no_effect
         && (uncovered_mutator || receipt.get("ok").and_then(Value::as_bool) != Some(true) || changed == Some(true))));
     Ok(DoorReply { status, body, receipt, changed, record_gate_deed, crossing_refused })
+}
+
+fn scrub_door_receipt(declaration: &Value, namespace: &str, receipt: &mut Value) {
+    let intent = declaration.get("intent_seat").and_then(Value::as_str).unwrap_or(namespace);
+    crate::shared::secret_fields::scrub(receipt, Some(intent));
 }
 
 // Only a boolean declared by the expected public seat can establish a no-op.

@@ -289,13 +289,7 @@ pub fn show_json() -> Result<Value, CaduceusError> {
 
 pub fn public_document(document: &Value) -> Value {
     let mut projected = document.clone();
-    if let Some(pin) = projected
-        .get_mut("global")
-        .and_then(|global| global.get_mut("admin"))
-        .and_then(|admin| admin.get_mut("pin"))
-    {
-        *pin = Value::String("[REDACTED]".to_string());
-    }
+    crate::shared::secret_fields::scrub(&mut projected, None);
     projected
 }
 

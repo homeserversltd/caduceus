@@ -717,7 +717,7 @@ fn main() {
     emit_protocol_seat(&out_dir);
     emit_hyalos_seats(&out_dir);
     emit_hardware_tables(&out_dir, &requested);
-    emit_public_schemas(&out_dir);
+    let secrets = emit_public_schemas(&out_dir);
     emit_build_identity();
 
     let model = load_carapace_model();
@@ -727,7 +727,6 @@ fn main() {
     validate_snake_shelf(&leaf_entries);
     let disabled = http_door_opt_outs(&leaf_entries);
     let registration = |namespace: &str| http_registration(namespace, &disabled);
-    let secrets = emit_intent_secrets(&out_dir);
     validate_chords(&leaf_entries, registration, &secrets);
     validate_leaf_declarations(&leaf_entries, &feature_ids);
     validate_intent_seats(&leaf_entries, registration);
@@ -1004,136 +1003,538 @@ fn validate_local_ai_schema(path: &Path) {
     }
 }
 
-fn emit_public_schemas(out_dir: &Path) {
+fn schema_string_array<'a>(value: &'a Json, label: &str) -> Vec<&'a str> {
+    let values = value
+        .as_array()
+        .unwrap_or_else(|| panic!("{label}: expected an array of strings"));
+    let mut unique = BTreeSet::new();
+    values
+        .iter()
+        .map(|value| {
+            let value = value
+                .as_str()
+                .unwrap_or_else(|| panic!("{label}: expected an array of strings"));
+            assert!(!value.trim().is_empty(), "{label}: strings must be nonempty");
+            assert!(unique.insert(value), "{label}: duplicate string {value:?}");
+            value
+        })
+        .collect()
+}
+
+fn schema_type_declaration(node: &Json, label: &str) {
+    let Some(type_value) = node.get("type") else {
+        return;
+    };
+    let primitive = |name: &str| matches!(name, "null" | "boolean" | "object" | "array" | "number" | "integer" | "string");
+    match type_value {
+        Json::String(value) => assert!(primitive(value), "{label}: unknown primitive type {value:?}"),
+        Json::Array(values) => {
+            assert!(!values.is_empty(), "{label}: type array must be nonempty");
+            let names = schema_string_array(type_value, &format!("{label}.type"));
+            assert!(names.into_iter().all(primitive), "{label}: unknown primitive type in union");
+        }
+        _ => panic!("{label}: schema node type must be a string or an array of strings"),
+    }
+}
+
+fn schema_field_names(node: &Json) -> BTreeSet<&str> {
+    ["fields", "properties"]
+        .iter()
+        .filter_map(|key| node.get(*key).and_then(Json::as_object))
+        .flat_map(|fields| fields.keys().map(String::as_str))
+        .collect()
+}
+
+fn validate_required_membership(node: &Json, label: &str, overlay: &BTreeSet<&str>) {
+    let Some(required) = node.get("required") else {
+        return;
+    };
+    let names = schema_string_array(required, &format!("{label}.required"));
+    let fields = schema_field_names(node);
+    if fields.is_empty() && overlay.is_empty() {
+        return;
+    }
+    for name in names {
+        assert!(
+            fields.contains(name) || overlay.contains(name),
+            "{label}: required field {name:?} has no declared field"
+        );
+    }
+}
+
+fn validate_schema_nodes<'a>(document: &'a Json, node: &'a Json, inherited: &BTreeSet<&'a str>, label: &str) {
+    let Some(object) = node.as_object() else {
+        return;
+    };
+    schema_type_declaration(node, label);
+    let mut declared = inherited.clone();
+    // W42 Local AI slots inherit only the named canonical parameter definitions.
+    if let Some(reference) = node.get("parameters_ref") {
+        let pointer = reference.as_str().and_then(|reference| reference.strip_prefix('#'))
+            .unwrap_or_else(|| panic!("{label}: invalid parameters_ref"));
+        let names = document.pointer(pointer).unwrap_or_else(|| panic!("{label}: missing parameters_ref target"));
+        for name in schema_string_array(names, label) {
+            assert!(document["parameters"].get(name).is_some(), "{label}: unknown parameter {name}");
+            declared.insert(name);
+        }
+    }
+    validate_required_membership(node, label, &declared);
+
+    for key in ["fields", "properties", "returns", "definitions", "$defs"] {
+        if let Some(fields) = object.get(key).and_then(Json::as_object) {
+            for (name, child) in fields {
+                assert!(!name.trim().is_empty(), "{label}.{key}: field names must be nonempty");
+                validate_schema_nodes(document, child, &BTreeSet::new(), &format!("{label}.{key}.{name}"));
+            }
+        }
+    }
+    for key in ["items", "values", "additionalProperties", "payload", "kernel"] {
+        if let Some(child) = object.get(key).filter(|child| child.is_object()) {
+            validate_schema_nodes(document, child, &BTreeSet::new(), &format!("{label}.{key}"));
+        }
+    }
+    for key in ["allOf", "anyOf", "oneOf"] {
+        if let Some(variants) = object.get(key).and_then(Json::as_array) {
+            for (index, child) in variants.iter().enumerate() {
+                let mut overlay = declared.clone();
+                overlay.extend(schema_field_names(node));
+                validate_schema_nodes(document, child, &overlay, &format!("{label}.{key}[{index}]"));
+            }
+        }
+    }
+}
+
+fn validate_public_schema(id: &str, declaration: &Json) {
+    assert!(declaration.is_object(), "public-schema-root-not-object:{id}");
+    assert_eq!(
+        declaration.get("schema").and_then(Json::as_str),
+        Some(id),
+        "public-schema-root-constant:{id}"
+    );
+    for key in ["fields", "properties"] {
+        if let Some(schema_field) = declaration
+            .get(key)
+            .and_then(Json::as_object)
+            .and_then(|fields| fields.get("schema"))
+        {
+            if let Some(constant) = schema_field.get("const") {
+                assert_eq!(constant.as_str(), Some(id), "public-schema-field-constant:{id}");
+            }
+        }
+    }
+    let forms = declaration.get("forms").and_then(Json::as_object);
+    let root_fields = schema_field_names(declaration);
+    if let Some(required) = declaration.get("required") {
+        let names = schema_string_array(required, &format!("{id}.required"));
+        if id != "caduceus.staff.v1" {
+            for name in names {
+                assert!(root_fields.contains(name) || (root_fields.is_empty() && name == "schema"),
+                    "{id}: root required field {name:?} has no declared field");
+            }
+        }
+    }
+    if let Some(forms) = forms {
+        for (name, form) in forms {
+            let label = format!("{id}.forms.{name}");
+            assert!(form.is_object(), "{label}: form must be an object");
+            if let Some(required) = form.get("required") {
+                let names = schema_string_array(required, &format!("{label}.required"));
+                let mut overlay = root_fields.clone();
+                overlay.extend(schema_field_names(form));
+                for field in names {
+                    assert!(overlay.contains(field), "{label}: required field {field:?} has no declared field");
+                }
+            }
+            for key in ["fields", "properties"] {
+                if let Some(fields) = form.get(key).and_then(Json::as_object) {
+                    for (field, node) in fields {
+                        validate_schema_nodes(declaration, node, &BTreeSet::new(), &format!("{label}.{key}.{field}"));
+                    }
+                }
+            }
+        }
+    }
+    validate_schema_nodes(declaration, declaration, &BTreeSet::new(), id);
+
+    if id == "caduceus.staff.v1" {
+        let kernel = declaration
+            .get("kernel")
+            .and_then(Json::as_object)
+            .unwrap_or_else(|| panic!("{id}: kernel must be an object"));
+        let kernel_fields = schema_string_array(
+            kernel.get("fields").unwrap_or_else(|| panic!("{id}: kernel.fields missing")),
+            &format!("{id}.kernel.fields"),
+        );
+        let kernel_required = schema_string_array(
+            kernel.get("required").unwrap_or_else(|| panic!("{id}: kernel.required missing")),
+            &format!("{id}.kernel.required"),
+        );
+        for field in &kernel_required {
+            assert!(kernel_fields.contains(field), "{id}: kernel.required field {field:?} is not in kernel.fields");
+        }
+        let top_required = schema_string_array(
+            declaration.get("required").unwrap_or_else(|| panic!("{id}: top-level required missing")),
+            &format!("{id}.required"),
+        );
+        for field in kernel_required {
+            assert!(top_required.contains(&field), "{id}: top-level required omits kernel field {field:?}");
+        }
+        for field in top_required {
+            assert!(kernel_fields.contains(&field), "{id}: top-level required field {field:?} is not in kernel.fields");
+        }
+    }
+
+    if id == "coronatio.face-surface.v1" {
+        let fields = declaration.get("fields").and_then(Json::as_object)
+            .unwrap_or_else(|| panic!("{id}: fields missing"));
+        validate_string_constant(fields.get("schema").unwrap_or_else(|| panic!("{id}: schema field missing")), id, id);
+        validate_string_constant(fields.get("face").unwrap_or_else(|| panic!("{id}: face field missing")), id, "Coronatio");
+        for field in ["primitives", "author_face"] {
+            let node = fields.get(field).unwrap_or_else(|| panic!("{id}: {field} missing"));
+            assert_eq!(node.get("type").and_then(Json::as_str), Some("array"), "{id}.{field}: expected an array node");
+            assert_eq!(node.pointer("/items/type").and_then(Json::as_str), Some("string"), "{id}.{field}: expected string items");
+        }
+    }
+    if id == "noesis.face-surface.v1" {
+        let fields = declaration.get("fields").and_then(Json::as_object)
+            .unwrap_or_else(|| panic!("{id}: fields missing"));
+        validate_string_constant(fields.get("schema").unwrap_or_else(|| panic!("{id}: schema field missing")), id, id);
+        validate_string_constant(fields.get("face").unwrap_or_else(|| panic!("{id}: face field missing")), id, "noesis");
+        let caduceus = fields.get("caduceus").unwrap_or_else(|| panic!("{id}: caduceus missing"));
+        assert_eq!(caduceus.get("type").and_then(Json::as_str), Some("object"), "{id}: caduceus must be an object");
+        let caduceus_fields = caduceus.get("fields").and_then(Json::as_object)
+            .unwrap_or_else(|| panic!("{id}: caduceus.fields missing"));
+        for field in ["routes", "wire_paths", "secret_doors", "schema_ids"] {
+            validate_string_array_schema(caduceus_fields.get(field).unwrap_or_else(|| panic!("{id}: caduceus.{field} missing")),
+                &format!("{id}.caduceus.{field}"));
+        }
+        let manual_fields = fields.get("manual").and_then(|manual| manual.get("fields")).and_then(Json::as_object)
+            .unwrap_or_else(|| panic!("{id}: manual.fields missing"));
+        assert_eq!(fields.get("manual").and_then(|manual| manual.get("type")).and_then(Json::as_str), Some("object"),
+            "{id}: manual must be an object");
+        validate_string_array_schema(manual_fields.get("pages").unwrap_or_else(|| panic!("{id}: manual.pages missing")),
+            &format!("{id}.manual.pages"));
+    }
+}
+
+fn validate_string_constant(node: &Json, label: &str, wanted: &str) {
+    assert_eq!(node.get("type").and_then(Json::as_str), Some("string"), "{label}: expected a primitive string");
+    assert_eq!(node.get("const").and_then(Json::as_str), Some(wanted), "{label}: string constant mismatch");
+}
+
+fn validate_string_array_schema(node: &Json, label: &str) {
+    assert_eq!(node.get("type").and_then(Json::as_str), Some("array"), "{label}: expected an array node");
+    assert_eq!(node.get("items").and_then(|items| items.get("type")).and_then(Json::as_str), Some("string"),
+        "{label}: expected primitive string items");
+    assert!(node.get("uniqueItems").and_then(Json::as_bool) == Some(true), "{label}: items must be unique");
+    assert!(node.get("minItems").and_then(Json::as_u64).is_some_and(|count| count > 0), "{label}: array must be nonempty");
+    assert!(node.pointer("/items/minLength").and_then(Json::as_u64).is_some_and(|length| length > 0),
+        "{label}: primitive strings must be nonempty");
+}
+
+fn intent_id_for_path(root: &Path, path: &Path) -> String {
+    let relative = path
+        .strip_prefix(root)
+        .unwrap_or_else(|_| panic!("intent-path-outside-root:{}", path.display()))
+        .with_extension("");
+    let id = relative
+        .to_str()
+        .unwrap_or_else(|| panic!("intent-path-not-utf8:{}", path.display()));
+    assert!(
+        !id.is_empty() && id.split('/').all(|part| !part.is_empty() && part != "." && part != ".."),
+        "intent-id-invalid:{}",
+        path.display()
+    );
+    id.to_owned()
+}
+
+fn collect_intent_files(root: &Path) -> Vec<PathBuf> {
+    fn walk(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) {
+        let entries = fs::read_dir(dir)
+            .unwrap_or_else(|error| panic!("intent-schema-directory:{}:{error}", dir.display()));
+        for entry in entries {
+            let entry = entry.unwrap_or_else(|error| panic!("intent-schema-entry:{}:{error}", dir.display()));
+            let kind = entry.file_type().unwrap_or_else(|error| panic!("intent-schema-entry-type:{}:{error}", entry.path().display()));
+            let path = entry.path();
+            if kind.is_dir() {
+                walk(root, &path, files);
+            } else if kind.is_file() && path.extension().and_then(|extension| extension.to_str()) == Some("json") {
+                files.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(root, root, &mut files);
+    files.sort_by_key(|path| intent_id_for_path(root, path));
+    files
+}
+
+fn collect_secret_paths(
+    document: &Json,
+    node: &Json,
+    path: &mut Vec<String>,
+    forms: Option<&serde_json::Map<String, Json>>,
+    active_forms: &mut BTreeSet<String>,
+    active_refs: &mut BTreeSet<String>,
+    output: &mut BTreeSet<Vec<String>>,
+    label: &str,
+) {
+    let Some(object) = node.as_object() else {
+        return;
+    };
+    if object.get("secret").and_then(Json::as_bool) == Some(true)
+        || object.get("writeOnly").and_then(Json::as_bool) == Some(true)
+    {
+        assert!(
+            path.iter().all(|component| component == "*" || !component.contains('.')),
+            "{label}: secret field path contains the dotted-path separator"
+        );
+        output.insert(path.clone());
+    }
+    if let Some(reference) = object.get("$ref").and_then(Json::as_str) {
+        if reference.starts_with("#/") {
+            assert!(active_refs.insert(reference.to_owned()), "{label}: recursive local schema reference {reference}");
+            let target = document.pointer(&reference[1..])
+                .unwrap_or_else(|| panic!("{label}: unresolved local schema reference {reference}"));
+            collect_secret_paths(document, target, path, forms, active_forms, active_refs, output, label);
+            active_refs.remove(reference);
+        }
+    }
+    if let Some(reference) = object.get("form") {
+        let name = reference.as_str().unwrap_or_else(|| panic!("{label}.form: expected a string"));
+        if let Some(form) = forms.and_then(|forms| forms.get(name)) {
+            assert!(active_forms.insert(name.to_owned()), "{label}: recursive named form {name}");
+            collect_secret_paths(document, form, path, forms, active_forms, active_refs, output, label);
+            active_forms.remove(name);
+        }
+    }
+    for key in ["fields", "properties"] {
+        if let Some(fields) = object.get(key).and_then(Json::as_object) {
+            for (name, child) in fields {
+                path.push(name.clone());
+                collect_secret_paths(document, child, path, forms, active_forms, active_refs, output, label);
+                path.pop();
+            }
+        }
+    }
+    for room in ["payload", "target", "flags", "routine", "returns"] {
+        if let Some(node) = object.get(room).filter(|node| node.is_object()) {
+            path.push(room.to_owned());
+            if room == "returns" {
+                for (name, declaration) in node.as_object().expect("returns map") {
+                    path.push(name.clone());
+                    collect_secret_paths(document, declaration, path, forms, active_forms, active_refs, output, label);
+                    path.pop();
+                }
+            } else {
+                collect_secret_paths(document, node, path, forms, active_forms, active_refs, output, label);
+            }
+            path.pop();
+        }
+    }
+    if let Some(named_forms) = object.get("forms").and_then(Json::as_object) {
+        for (name, form) in named_forms {
+            assert!(active_forms.insert(name.clone()), "{label}: recursive named form {name}");
+            collect_secret_paths(
+                document,
+                form,
+                path,
+                Some(named_forms),
+                active_forms,
+                active_refs,
+                output,
+                label,
+            );
+            active_forms.remove(name);
+        }
+    }
+    for key in ["items", "values", "additionalProperties"] {
+        if let Some(child) = object.get(key).filter(|child| child.is_object()) {
+            path.push("*".to_owned());
+            collect_secret_paths(document, child, path, forms, active_forms, active_refs, output, label);
+            path.pop();
+        }
+    }
+    for key in ["allOf", "anyOf", "oneOf"] {
+        if let Some(variants) = object.get(key).and_then(Json::as_array) {
+            for child in variants {
+                collect_secret_paths(document, child, path, forms, active_forms, active_refs, output, label);
+            }
+        }
+    }
+}
+
+fn emit_public_schemas(out_dir: &Path) -> BTreeMap<String, BTreeSet<String>> {
     // Public seats have one source each. Preserve their exact bytes in the binary.
     println!("cargo:rerun-if-changed=schema");
     validate_local_ai_schema(Path::new("schema/appliance.local_ai.v1.json"));
-    // Expose the contracted public seats, including release and update-set.
-    let seat_ids = [
-        "caduceus.access.sudo.mode.v1",
-        "caduceus.harmonia.invoke.v1",
-        "caduceus.health.v1",
-        "caduceus.household-config.get.v1",
-        "caduceus.household-config.mutation.v1",
-        "caduceus.household-config.path.v1",
-        "caduceus.household-config.show.v1",
-        "caduceus.hyalos.append.v1",
-        "caduceus.hyalos.reflect.v1",
-        "caduceus.hyalos.tail.v1",
-        "harmonia.command.v1",
-        "harmonia.receipt.v1",
-        "caduceus.beam.v1",
-        "caduceus.carapace.v1",
-        "caduceus.carapace.resolved.v1",
-        "caduceus.docs.seal.v1",
-        "caduceus.docs.search.v1",
-        "caduceus.hermes.alive.v1",
-        "caduceus.portals.v2",
-        "caduceus.notifications.v1",
-        "caduceus.ruyi.v1",
-        "caduceus.ruyi.stream.v1",
-        "caduceus.appliance.stats.sample.v1",
-        "caduceus.appliance.stats.history.v1",
-        "caduceus.appliance.stats.admin.v1",
-        "caduceus.network.speedtest.v1",
-        "caduceus.doors.readback.v1",
-        "harmonia.ruyi-perspective.v1",
-        "harmonia.ruyi-register.v1",
-        "harmonia.config_proposals.feed.v1",
-        "harmonia.interactables.hermes_appearance.receipt.v1",
-        "harmonia.interactables.ruyi_bump.receipt.v1",
-        "harmonia.interactables.silence.receipt.v1",
-        "harmonia.interactables.household_trust_renew.receipt.v1",
-        "harmonia.interactables.dns_record.receipt.v1",
-        "estate.release-flag.v1",
-        "estate.artifact.manifest.v1",
-        "harmonia.update-set.v1",
-        "harmonia.update_module.v1",
-        "harmonia.module.ladder.v1",
-        "harmonia.run_profile.v1",
-        "harmonia.ledger.entry.v1",
-        "caduceus.update.status.v1",
-        "caduceus.update.history.v1",
-        "appliance.xenia.v1",
-        "appliance.xenia.install.v1",
-        "appliance.local_ai.v1",
-        "appliance.local_ai.model_sidecar.v1",
-        "coronatio.face-surface.v1",
-        "harmonia.engine.source_resolution.v1",
-        "xenia.health.v1",
-        "xenia.events.v1",
-        "caduceus.xenia.verdict.v1",
-        "appliance.load.context.v1",
-        "caduceus.benchmark.v1",
-        "hyalos.channel.event.v2",
-        "hyalos.kinds.v1",
-        "hyalos.row.v1",
-        "caduceus.exousia.posture.v1",
-        "coronatio.exousia.agent.service.v1",
-        "coronatio.exousia.agent.posture.v1",
-        "caduceus.nas.setup.v1",
-        "caduceus.transmission.status.v1",
-        "caduceus.transmission.keys.v1",
-        "caduceus.transmission.vpn.settings.v1",
-        "caduceus.thyrsus.propose.v1",
-        "caduceus.thyrsus.admit.v1",
-        "caduceus.thyrsus.forge-token.v1",
-        "caduceus.appliance.secrets.v1",
-        "caduceus.keyman.secret.v1",
-        "caduceus.thyrsus.forge.v1",
-        "caduceus.network.tailscale.v1",
-        "caduceus.disk.census.v1",
-        "caduceus.pid2.routine.v1",
-        "caduceus.pid2.schedule.v1",
-        "caduceus.pjlink.known_product.v1",
-        "appliance.crossings.v1",
-        "caduceus.staff.crossing.v1",
-        "caduceus.staff.v1",
-        "caduceus.staff.receipt.v1",
-        "caduceus.chord.v1",
-        "caduceus.chord.receipt.v1",
-        "hestia.portal.v1",
-    ];
     println!("cargo:rerun-if-changed=schema/index.json");
-    let index_bytes = fs::read_to_string("schema/index.json").expect("schema/index.json readable");
-    let index: serde_json::Value =
-        serde_json::from_str(&index_bytes).expect("schema/index.json valid JSON");
-    let index_seats: std::collections::BTreeSet<&str> = index["seats"]
+    println!("cargo:rerun-if-changed=schema/intents");
+    let index_bytes = fs::read("schema/index.json").expect("schema/index.json readable");
+    let index_source = String::from_utf8(index_bytes).expect("schema/index.json must be UTF-8");
+    let index: Json = serde_json::from_str(&index_source).expect("schema/index.json valid JSON");
+    let index_rows = index["seats"]
         .as_object()
-        .expect("schema/index.json seats must be an object")
-        .keys()
-        .map(String::as_str)
+        .expect("schema/index.json seats must be an object");
+    // The index and actual root files must agree; there is no second allowlist.
+    let indexed_files: BTreeSet<String> = index_rows
+        .values()
+        .map(|row| {
+            row.get("file")
+                .and_then(Json::as_str)
+                .unwrap_or_else(|| panic!("public-schema-index-file-missing"))
+                .to_owned()
+        })
         .collect();
-    let mut covered_seats = BTreeSet::new();
-    for id in seat_ids {
-        assert!(
-            covered_seats.insert(id),
-            "public-schema-seat-duplicate-or-shared:{id}"
+    let mut root_schema_files = BTreeSet::new();
+    for entry in fs::read_dir("schema").expect("schema directory readable") {
+        let path = entry.expect("schema directory entry readable").path();
+        let metadata = fs::symlink_metadata(&path)
+            .unwrap_or_else(|error| panic!("schema-directory-entry:{}:{error}", path.display()));
+        if metadata.file_type().is_file()
+            && path.file_name().and_then(|name| name.to_str()) != Some("index.json")
+            && path.extension().and_then(|extension| extension.to_str()) == Some("json")
+        {
+            root_schema_files.insert(
+                path.to_str()
+                    .unwrap_or_else(|| panic!("schema-root-path-not-utf8:{}", path.display()))
+                    .to_owned(),
+            );
+        }
+    }
+    assert_eq!(root_schema_files, indexed_files, "public-schema-shadow-or-unindexed-root-seat");
+    let mut embedded = String::from("const EMBEDDED_SEATS: &[(&str, &str)] = &[");
+    embedded.push(char::from(10));
+    let mut secret_rows = BTreeMap::<String, Vec<String>>::new();
+    let mut seat_files = BTreeSet::new();
+    for (id, row) in index_rows {
+        let file = row
+            .get("file")
+            .and_then(Json::as_str)
+            .unwrap_or_else(|| panic!("public-schema-index-file-missing:{id}"));
+        let expected = format!("schema/{id}.json");
+        assert_eq!(file, expected.as_str(), "public-schema-index-path-mismatch:{id}");
+        assert!(seat_files.insert(file), "public-schema-index-file-duplicate:{file}");
+        println!("cargo:rerun-if-changed={file}");
+        let raw = fs::read(file).unwrap_or_else(|error| panic!("public-schema-unreadable:{file}:{error}"));
+        let bytes = String::from_utf8(raw)
+            .unwrap_or_else(|error| panic!("public-schema-not-utf8:{file}:{error}"));
+        let declaration: Json = serde_json::from_str(&bytes)
+            .unwrap_or_else(|error| panic!("public-schema-invalid:{file}:{error}"));
+        validate_public_schema(id, &declaration);
+        let mut paths = BTreeSet::new();
+        collect_secret_paths(
+            &declaration,
+            &declaration,
+            &mut Vec::new(),
+            declaration.get("forms").and_then(Json::as_object),
+            &mut BTreeSet::new(),
+            &mut BTreeSet::new(),
+            &mut paths,
+            &format!("schema:{id}"),
         );
+        if !paths.is_empty() {
+            secret_rows.insert(id.clone(), paths.into_iter().map(|path| path.join(".")).collect());
+        }
+        embedded.push_str(&format!("({}, {}),", rust_string(id), rust_string(&bytes)));
+        embedded.push(char::from(10));
     }
-    if covered_seats != index_seats {
-        let missing: Vec<&str> = index_seats.difference(&covered_seats).copied().collect();
-        let unlisted: Vec<&str> = covered_seats.difference(&index_seats).copied().collect();
-        panic!("public-schema-catalogue-mismatch: missing={missing:?} unlisted={unlisted:?}");
-    }
-    let seats = seat_ids.map(|id| PathBuf::from(format!("schema/{id}.json")));
-    let mut embedded = String::from("const EMBEDDED_SEATS: &[(&str, &str)] = &[\n");
-    for path in seats {
+    embedded.push_str("];\nconst EMBEDDED_INTENTS: &[(&str, &str)] = &[");
+    embedded.push(char::from(10));
+
+    let intent_root = Path::new("schema/intents");
+    let intent_files = collect_intent_files(intent_root);
+    for path in intent_files {
+        let id = intent_id_for_path(intent_root, &path);
         println!("cargo:rerun-if-changed={}", path.display());
-        let bytes = fs::read_to_string(&path).expect("public seat readable");
-        let id = path
-            .file_stem()
-            .and_then(|name| name.to_str())
-            .expect("schema id filename");
-        embedded.push_str(&format!(
-            "({}, {}),\n",
-            rust_string(id),
-            rust_string(&bytes)
-        ));
+        let raw = fs::read(&path)
+            .unwrap_or_else(|error| panic!("public-intent-unreadable:{}:{error}", path.display()));
+        let bytes = String::from_utf8(raw)
+            .unwrap_or_else(|error| panic!("public-intent-not-utf8:{}:{error}", path.display()));
+        let declaration: Json = serde_json::from_str(&bytes)
+            .unwrap_or_else(|error| panic!("public-intent-invalid:{}:{error}", path.display()));
+        assert_eq!(declaration.get("schema").and_then(Json::as_str), Some("caduceus.staff.v1"),
+            "public-intent-parent:{}", path.display());
+        assert_eq!(declaration.get("intent").and_then(Json::as_str), Some(id.as_str()),
+            "public-intent-path-mismatch:{}", path.display());
+        let forms = declaration.get("forms").and_then(Json::as_object);
+        validate_schema_nodes(&declaration, &declaration, &BTreeSet::new(), &format!("intent:{id}"));
+        if let Some(forms) = forms {
+            let root_fields = schema_field_names(&declaration);
+            for (name, form) in forms {
+                let label = format!("intent:{id}.forms.{name}");
+                assert!(form.is_object(), "{label}: form must be an object");
+                if let Some(required) = form.get("required") {
+                    let required = schema_string_array(required, &format!("{label}.required"));
+                    let mut overlay = root_fields.clone();
+                    overlay.extend(schema_field_names(form));
+                    overlay.extend(["transition", "target", "flags", "routine"].into_iter()
+                        .filter(|name| form.get(*name).is_some_and(Json::is_object)));
+                    for field in required {
+                        assert!(overlay.contains(field), "{label}: required field {field:?} has no declared field");
+                    }
+                }
+                for room in ["transition", "target", "flags", "routine"] {
+                    if let Some(node) = form.get(room) {
+                        assert!(node.is_object(), "{label}.{room}: expected a declaration object");
+                        validate_schema_nodes(&declaration, node, &BTreeSet::new(), &format!("{label}.{room}"));
+                    }
+                }
+                for key in ["fields", "properties"] {
+                    if let Some(fields) = form.get(key).and_then(Json::as_object) {
+                        for (field, node) in fields {
+                            validate_schema_nodes(&declaration, node, &BTreeSet::new(), &format!("{label}.{key}.{field}"));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(payload) = declaration.get("payload") {
+            if let Some(required) = payload.get("required") {
+                let required = schema_string_array(required, &format!("intent:{id}.payload.required"));
+                let fields = payload.get("fields").and_then(Json::as_object);
+                for field in required {
+                    assert!(fields.is_some_and(|fields| fields.contains_key(field)),
+                        "intent:{id}: payload required field {field:?} has no declared payload field");
+                }
+            }
+        }
+        let mut paths = BTreeSet::new();
+        collect_secret_paths(
+            &declaration,
+            &declaration,
+            &mut Vec::new(),
+            forms,
+            &mut BTreeSet::new(),
+            &mut BTreeSet::new(),
+            &mut paths,
+            &format!("intent:{id}"),
+        );
+        if !paths.is_empty() {
+            secret_rows.insert(id.clone(), paths.into_iter().map(|path| path.join(".")).collect());
+        }
+        embedded.push_str(&format!("({}, {}),", rust_string(&id), rust_string(&bytes)));
+        embedded.push(char::from(10));
     }
     embedded.push_str("];\n");
     fs::write(out_dir.join("public_schema_seats.rs"), embedded)
-        .expect("embedded public seats writable");
+        .expect("embedded public seats and intents writable");
+
+    let mut secret_source = String::from("const SECRET_PATHS: &[(&str, &[&str])] = &[");
+    secret_source.push(char::from(10));
+    for (id, paths) in &secret_rows {
+        let paths = paths
+            .iter()
+            .map(|path| rust_string(path))
+            .collect::<Vec<_>>()
+            .join(", ");
+        secret_source.push_str(&format!("    ({}, &[{}]),", rust_string(&id), paths));
+        secret_source.push(char::from(10));
+    }
+    secret_source.push_str("];\n");
+    fs::write(out_dir.join("public_schema_secrets.rs"), secret_source)
+        .expect("embedded public secret paths writable");
+    secret_rows.into_iter().map(|(id, paths)| (id, paths.into_iter().collect())).collect()
 }
 
 fn emit_build_identity() {
@@ -1218,76 +1619,6 @@ fn http_registration(namespace: &str, disabled: &BTreeSet<&str>) -> HttpRegistra
     } else {
         HttpRegistration::Universal
     }
-}
-
-fn emit_intent_secrets(out_dir: &Path) -> BTreeMap<String, BTreeSet<String>> {
-    fn scan(value: &Json, path: &mut Vec<String>, secrets: &mut BTreeSet<String>) {
-        let Some(object) = value.as_object() else { return; };
-        if object.get("secret").and_then(Json::as_bool) == Some(true) {
-            assert!(!path.is_empty(), "secret declaration without a wire path");
-            secrets.insert(path.join("."));
-        }
-        // These keys describe schema structure, rather than wire path segments.
-        for (name, child) in object {
-            match name.as_str() {
-                "fields" => {
-                    if let Some(fields) = child.as_object() {
-                        for (field, shape) in fields {
-                            path.push(field.clone());
-                            scan(shape, path, secrets);
-                            path.pop();
-                        }
-                    }
-                }
-                "forms" => {
-                    if let Some(forms) = child.as_object() {
-                        for form in forms.values() { scan(form, path, secrets); }
-                    }
-                }
-                "items" | "additionalProperties" => {
-                    path.push("*".into());
-                    scan(child, path, secrets);
-                    path.pop();
-                }
-                "properties" => scan(&serde_json::json!({"fields": child}), path, secrets),
-                _ if child.is_object() => {
-                    path.push(name.clone());
-                    scan(child, path, secrets);
-                    path.pop();
-                }
-                _ => {}
-            }
-        }
-    }
-    fn visit(root: &Path, dir: &Path, table: &mut BTreeMap<String, BTreeSet<String>>) {
-        println!("cargo:rerun-if-changed={}", dir.display());
-        for entry in fs::read_dir(dir).expect("intent directory readable") {
-            let entry = entry.expect("intent entry readable");
-            let path = entry.path();
-            let kind = entry.file_type().expect("intent file type readable");
-            if kind.is_dir() { visit(root, &path, table); }
-            else if kind.is_file() && path.extension().is_some_and(|ext| ext == "json") {
-                println!("cargo:rerun-if-changed={}", path.display());
-                let seat: Json = serde_json::from_slice(&fs::read(&path).expect("intent readable"))
-                    .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-                let intent = path.strip_prefix(root).unwrap().with_extension("");
-                let mut secrets = BTreeSet::new();
-                scan(&seat, &mut Vec::new(), &mut secrets);
-                if !secrets.is_empty() { table.insert(intent.to_str().unwrap().to_owned(), secrets); }
-            }
-        }
-    }
-    let root = Path::new("schema/intents");
-    let mut table = BTreeMap::new();
-    visit(root, root, &mut table);
-    let mut output = String::from("const INTENT_SECRETS: &[(&str, &[&str])] = &[\n");
-    for (intent, paths) in &table {
-        let paths = paths.iter().map(|path| rust_string(path)).collect::<Vec<_>>().join(", ");
-        output.push_str(&format!("({}, &[{}]),\n", rust_string(intent), paths));
-    }
-    output.push_str("];\n");
-    fs::write(out_dir.join("intent_secrets.rs"), output).expect("intent secrets writable");
-    table
 }
 
 fn validate_chords(leaf_entries: &[Json], http_registration: impl Fn(&str) -> HttpRegistration,

@@ -49,6 +49,8 @@ fn native_chord_stage_row(
 ) -> Value {
     let mut arguments = arguments;
     let mut receipt = receipt;
+    secret_fields::scrub(&mut arguments, Some(transition));
+    secret_fields::scrub(&mut receipt, Some(transition));
     secret_fields::payload(&mut arguments, transition, redact_chord_field);
     secret_fields::receipt(&mut receipt, transition, redact_chord_field);
     json!({
@@ -222,8 +224,10 @@ fn native_chord_request_envelope(
     };
     stage.insert("stage_id".into(), json!(stage_id));
     let mut safe_arguments = arguments.clone();
+    secret_fields::scrub(&mut safe_arguments, Some(transition));
     secret_fields::payload(&mut safe_arguments, transition, redact_chord_field);
     let mut safe_request = base_envelope.clone();
+    secret_fields::scrub(&mut safe_request, Some(transition));
     secret_fields::envelope(&mut safe_request, routine_id, redact_chord_field);
     // The effective stage can give meaning to inherited payload fields.
     secret_fields::envelope(&mut safe_request, transition, redact_chord_field);
@@ -558,10 +562,13 @@ async fn native_chord_run_steps(
             }).await.map_err(|error| CaduceusError::unavailable("caduceus-blocking-task-join-failed").caused_by(error))
                 .and_then(|result| result.map_err(|message| CaduceusError::unavailable("caduceus-pid2-chord-stage-failed").with_wire_message(message)))
         } else if let Some(primitive) = step.rust.as_deref() {
-            match tokio::time::timeout(stage_timeout, crate::gate::execute_primitive(primitive, &stage_envelope)).await {
-                Ok(Ok(receipt)) => Ok(json!({"ok":receipt.get("ok").and_then(Value::as_bool)==Some(true), "receiptPayload":receipt})),
-                Ok(Err(signal)) => Err(signal),
-                Err(_) => Err(CaduceusError::unavailable("caduceus-rust-primitive-timeout")),
+            match crate::gate::door::validate_gate_envelope(&stage_envelope) {
+                Err(error) => Err(error),
+                Ok(()) => match tokio::time::timeout(stage_timeout, crate::gate::execute_primitive(primitive, &stage_envelope)).await {
+                    Ok(Ok(receipt)) => Ok(json!({"ok":receipt.get("ok").and_then(Value::as_bool)==Some(true), "receiptPayload":receipt})),
+                    Ok(Err(signal)) => Err(signal),
+                    Err(_) => Err(CaduceusError::unavailable("caduceus-rust-primitive-timeout")),
+                },
             }
         } else { Err(CaduceusError::unavailable("gate-route-step-must-name-one-band")) };
 

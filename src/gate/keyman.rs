@@ -171,7 +171,8 @@ fn plan(verb: &str, payload: &Value) -> Result<(Vec<String>, Option<Value>, bool
 }
 fn redact_with_secrets(envelope: &Value, intent: &str) -> (Value, Vec<Secret>) {
     let mut safe = envelope.clone();
-    let mut secrets = Vec::new();
+    let mut secrets: Vec<_> = secret_fields::secret_values(envelope, Some(intent))
+        .into_iter().map(|secret| Wipe(secret.into_bytes())).collect();
     secret_fields::envelope(&mut safe, intent, |field| {
         collect_strings(field, &mut secrets);
         wipe_document(field);
@@ -196,8 +197,10 @@ fn finish(verb: &str, mut result: Value, envelope: &Value) -> Result<Value, Cadu
         .ok_or_else(|| CaduceusError::bad_request("keyman-envelope-stamps-invalid"))?
         .push(stamp);
 
-    let safe_envelope = scrub(&stamped, &secrets);
+    let mut safe_envelope = scrub(&stamped, &secrets);
+    secret_fields::scrub(&mut safe_envelope, Some(intent(verb)));
     let mut result = scrub(&result, &secrets);
+    secret_fields::scrub(&mut result, Some(intent(verb)));
     result["intent_id"] = safe_envelope["intent_id"].clone();
     result["envelope"] = safe_envelope;
     Ok(result)

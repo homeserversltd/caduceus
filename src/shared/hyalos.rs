@@ -3,7 +3,7 @@ use crate::error::CaduceusError;
 use crate::shared::config;
 use chrono::{TimeZone, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::io::Write;
 use std::time::Instant;
 
@@ -513,36 +513,10 @@ fn default_ok() -> bool {
     true
 }
 
-fn redact(value: Value) -> Value {
-    match value {
-        Value::Object(values) => Value::Object(
-            values
-                .into_iter()
-                .map(|(key, value)| {
-                    let lowered = key.to_ascii_lowercase();
-                    let value = if [
-                        "password",
-                        "passwd",
-                        "token",
-                        "secret",
-                        "capability",
-                        "private_key",
-                        "privatekey",
-                    ]
-                    .iter()
-                    .any(|needle| lowered.contains(needle))
-                    {
-                        Value::String("[REDACTED]".to_string())
-                    } else {
-                        redact(value)
-                    };
-                    (key, value)
-                })
-                .collect::<Map<_, _>>(),
-        ),
-        Value::Array(values) => Value::Array(values.into_iter().map(redact).collect()),
-        other => other,
-    }
+fn scrub_input(mut input: Value) -> Value {
+    let scope = crate::shared::secret_fields::scope_from_envelope(&input);
+    crate::shared::secret_fields::scrub(&mut input, scope.as_deref());
+    input
 }
 
 fn now_timestamp() -> String {
@@ -605,6 +579,13 @@ fn reflection_event(input: Reflection) -> Result<ChannelEvent, CaduceusError> {
     {
         return Err(hyalos_error("hyalos-reflection-required-field-missing".to_string()));
     }
+    let mut content = json!({
+        "message": input.message,
+        "attributes_redacted": input.attributes_redacted,
+    });
+    crate::shared::secret_fields::scrub(&mut content, None);
+    let message = content["message"].as_str().unwrap_or("deed recorded").to_owned();
+    let attributes_redacted = content["attributes_redacted"].clone();
     let (default_body_id, default_world) = profile_defaults();
     let event = ChannelEvent {
         schema: EVENT_SCHEMA.to_string(),
@@ -620,8 +601,8 @@ fn reflection_event(input: Reflection) -> Result<ChannelEvent, CaduceusError> {
         review_id: input.review_id,
         strike_id: input.strike_id,
         ok: input.ok,
-        message: input.message,
-        attributes_redacted: redact(input.attributes_redacted),
+        message,
+        attributes_redacted,
     };
     Ok(event)
 }
@@ -639,7 +620,7 @@ fn reflect_and_offer(input: Reflection) -> Result<(ChannelEvent, Disposition), C
 
 pub fn reflect_json(input: Value) -> Result<Value, CaduceusError> {
     let reflection: Reflection =
-        serde_json::from_value(input).map_err(|_| hyalos_error("hyalos-reflection-invalid"))?;
+        serde_json::from_value(scrub_input(input)).map_err(|_| hyalos_error("hyalos-reflection-invalid"))?;
     let (event, stored) = reflect_and_offer(reflection)?;
     Ok(json!({
         "schema": "caduceus.hyalos.reflect.v1",
@@ -655,13 +636,13 @@ pub fn reflect_json(input: Value) -> Result<Value, CaduceusError> {
 /// that report a deed advisory. `record` owns the single stderr diagnostic.
 pub(crate) fn reflect_json_with_stderr_fallback(input: Value) -> Result<bool, CaduceusError> {
     let reflection: Reflection =
-        serde_json::from_value(input).map_err(|err| hyalos_error(format!("hyalos-reflection-invalid: {err}")).caused_by(err))?;
+        serde_json::from_value(scrub_input(input)).map_err(|err| hyalos_error(format!("hyalos-reflection-invalid: {err}")).caused_by(err))?;
     reflect_and_offer(reflection).map(|(_, stored)| !matches!(stored, Disposition::Failed))
 }
 
 pub fn project_json(input: Value) -> Result<Value, CaduceusError> {
     let reflection: Reflection =
-        serde_json::from_value(input).map_err(|err| hyalos_error(format!("hyalos-reflection-invalid: {err}")).caused_by(err))?;
+        serde_json::from_value(scrub_input(input)).map_err(|err| hyalos_error(format!("hyalos-reflection-invalid: {err}")).caused_by(err))?;
     let event = reflection_event(reflection)?;
     Ok(json!({
         "schema": "caduceus.hyalos.reflect.v1",
@@ -676,6 +657,7 @@ pub fn append_json(input: Value) -> Result<Value, CaduceusError> {
     if input.get("schema").and_then(Value::as_str) != Some(EVENT_SCHEMA) {
         return Err(hyalos_error("hyalos-channel-event-schema-invalid".to_string()));
     }
+    let input = scrub_input(input);
     let mode = offer_mode(input.get("debug").and_then(Value::as_bool));
     let mut event: ChannelEvent = serde_json::from_value(input)
         .map_err(|err| hyalos_error(format!("hyalos-channel-event-invalid: {err}")).caused_by(err))?;
@@ -686,7 +668,7 @@ pub fn append_json(input: Value) -> Result<Value, CaduceusError> {
         return Err(hyalos_error("hyalos-channel-event-required-field-missing".to_string()));
     }
     event.level = normalize_level(Some(event.level))?;
-    event.attributes_redacted = redact(event.attributes_redacted);
+    crate::shared::secret_fields::scrub(&mut event.attributes_redacted, None);
     let stored = record(&event, mode)?;
     Ok(json!({
         "schema": "caduceus.hyalos.append.v1",

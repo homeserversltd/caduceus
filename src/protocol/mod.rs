@@ -138,21 +138,26 @@ impl Envelope {
         let object = raw
             .as_object()
             .ok_or_else(|| "protocol-envelope-not-object".to_string())?;
-        let declaration = schema::declaration(SCHEMA_ID);
+        schema::initialize().map_err(|error| error.to_string())?;
+        let declaration = schema::declaration(SCHEMA_ID)
+            .ok_or_else(|| "protocol-kernel-definition-missing".to_string())?;
         let schema = required_string(object, "schema")?;
         if schema != SCHEMA_ID {
             return Err("protocol-schema-mismatch".into());
         }
-        if let Some(declaration) = declaration {
-            let fields = declaration["kernel"]["required"]
-                .as_array()
-                .ok_or_else(|| "protocol-kernel-definition-missing".to_string())?;
-            for field in fields {
-                let name = field
-                    .as_str()
-                    .ok_or_else(|| "protocol-kernel-definition-missing".to_string())?;
-                required_string(object, name)?;
-            }
+        let fields = declaration["kernel"]["required"]
+            .as_array()
+            .ok_or_else(|| "protocol-kernel-definition-missing".to_string())?;
+        if fields.len() != 5
+            || !fields
+                .iter()
+                .zip(["schema", "intent_id", "transition", "version", "timestamp"])
+                .all(|(field, expected)| field.as_str() == Some(expected))
+        {
+            return Err("protocol-kernel-definition-missing".to_string());
+        }
+        for field in ["schema", "intent_id", "transition", "version", "timestamp"] {
+            required_string(object, field)?;
         }
         let intent_id = kernel_string(object, "intent_id");
         let transition = kernel_string(object, "transition");

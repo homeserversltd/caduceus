@@ -1,7 +1,7 @@
 //! Exousia attendance, administrative route policy, and ingress admission.
 use super::connection::{is_local_connection, request_connection, ConnectionInfo};
 use super::declared_routes::{declared_http_route, intent_seat_administrative, record_admission_refusal};
-use super::redaction::{lay_redaction_literal, redact_administrative_pin, scan_raw_carrier};
+use super::redaction::{redact_administrative_pin, scan_raw_carrier};
 use super::{api_error_signal, ApiErrorBody, VAULT_ATTENDANCE_COMMAND};
 use super::ADMINISTRATIVE_PIN_REDACTED;
 use crate::error::CaduceusError;
@@ -87,9 +87,6 @@ fn redacted_body(bytes: &[u8], parsed: Option<Value>) -> Result<Option<Vec<u8>>,
         return if pin_carried { Err(()) } else { Ok(None) };
     };
     let stripped = redact_administrative_pin(&mut body);
-    if pin_carried && !stripped {
-        lay_redaction_literal(&mut body);
-    }
     if pin_carried || stripped {
         serde_json::to_vec(&body).map(Some).map_err(|_| ())
     } else {
@@ -130,13 +127,24 @@ async fn reject_unused_pin(request: Request<Body>) -> Result<Request<Body>, Cadu
     })?;
     // Universal doors can forward both the envelope and its payload. The raw
     // scan also sees overwritten top-level members.
-    if scan_raw_carrier(&bytes).is_some_and(|scan| scan.pin_carried)
-        || serde_json::from_slice::<Value>(&bytes).is_ok_and(|body| {
-            body.pointer("/flags/exousia/pin").is_some()
-                || body.pointer("/payload/flags/exousia/pin").is_some()
-        })
+    if scan_raw_carrier(&bytes).is_some_and(|scan| scan.pin_carried || scan.nested_pin_carried)
     {
         return Err(CaduceusError::bad_request("caduceus-unused-exousia-pin"));
+    }
+    Ok(Request::from_parts(parts, Body::from(bytes)))
+}
+
+fn nested_pin_error() -> CaduceusError {
+    CaduceusError::bad_request("caduceus-unused-exousia-pin")
+}
+
+async fn reject_nested_pin(request: Request<Body>) -> Result<Request<Body>, CaduceusError> {
+    let (parts, body) = request.into_parts();
+    let bytes = to_bytes(body, ADMINISTRATIVE_REQUEST_BODY_MAX_BYTES).await.map_err(|_| {
+        CaduceusError::refusal(StatusCode::PAYLOAD_TOO_LARGE, "caduceus-request-body-too-large")
+    })?;
+    if scan_raw_carrier(&bytes).is_some_and(|scan| scan.nested_pin_carried) {
+        return Err(nested_pin_error());
     }
     Ok(Request::from_parts(parts, Body::from(bytes)))
 }
@@ -147,10 +155,13 @@ pub(crate) fn administrative_admits(
     method: &str,
     route: &str,
 ) -> Result<(), CaduceusError> {
-    if headers.contains_key(INTERNAL_ADMIN_GATE_HEADER) {
+    if !administrative_routes_match(method, route) {
         return Ok(());
     }
-    if !administrative_routes_match(method, route) {
+    if body.pointer("/payload/flags/exousia/pin").is_some() {
+        return Err(nested_pin_error());
+    }
+    if headers.contains_key(INTERNAL_ADMIN_GATE_HEADER) {
         return Ok(());
     }
     administrative_credentials_admit(headers, inline_administrative_pin(body), false, None)
@@ -209,7 +220,10 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
                 && route.get("ouroboros").is_none()
         })
     {
-        return next.run(request).await;
+        return match reject_nested_pin(request).await {
+            Ok(request) => next.run(request).await,
+            Err(error) => super::api_error_from("administrative route gate", error).into_response(),
+        };
     }
     let hyalos_read = administrative && declaration.as_ref().is_some_and(|declaration| {
         matches!(
@@ -256,6 +270,9 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
                     StatusCode::PAYLOAD_TOO_LARGE, "caduceus-administrative-request-too-large",
                 )).into_response(),
             };
+            if scan_raw_carrier(&bytes).is_some_and(|scan| scan.nested_pin_carried) {
+                return super::api_error_from("administrative route gate", nested_pin_error()).into_response();
+            }
             let body = match redacted_body(&bytes, serde_json::from_slice(&bytes).ok()) {
                 Ok(Some(redacted)) => {
                     parts.headers.remove("content-length");
@@ -285,6 +302,13 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
     }
 
     if matches!(peer_info, Some(ConnectionInfo::Unix { uid: 0, .. })) {
+        // The raw streaming surface does not carry a JSON envelope.
+        if !declaration.as_ref().is_some_and(|route| route["body"] == "raw") {
+            request = match reject_nested_pin(request).await {
+                Ok(request) => request,
+                Err(error) => return super::api_error_from("administrative route gate", error).into_response(),
+            };
+        }
         request.headers_mut().insert(
             INTERNAL_ADMIN_GATE_HEADER,
             axum::http::HeaderValue::from_static("1"),
@@ -312,6 +336,12 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
                 .into_response();
         }
     };
+    let scan = scan_raw_carrier(&bytes);
+    if scan.as_ref().is_some_and(|scan| scan.nested_pin_carried) {
+        let error = nested_pin_error();
+        record_admission_refusal(&method, &path, error.wire_message(), started, actor);
+        return super::api_error_from("administrative route gate", error).into_response();
+    }
     let headers = parts.headers.clone();
     let admission_bytes = bytes.clone();
     let (parsed_body, admitted) = match super::blocking_task("administrative route gate", move || {

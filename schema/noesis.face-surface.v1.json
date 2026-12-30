@@ -1,0 +1,76 @@
+{
+  "schema": "noesis.face-surface.v1",
+  "schema_version": "1.0.0",
+  "role": "Public Noesis face surface for the HomeSI appliance. The declaration names Caduceus routes and wire paths, the secret-bearing doors, the schema seats it reads, and the manual pages it exposes.",
+  "authority": {
+    "owner": "caduceus",
+    "path": "schema/noesis.face-surface.v1.json"
+  },
+  "evolution": {
+    "law": "additive-only",
+    "missing_field_semantics": "All five listed arrays are required and nonempty.",
+    "unknown_fields_preserved": true
+  },
+  "fields": {
+    "schema": {
+      "type": "string",
+      "const": "noesis.face-surface.v1"
+    },
+    "face": {
+      "type": "string",
+      "const": "noesis"
+    },
+    "caduceus": {
+      "type": "object",
+      "fields": {
+        "routes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "description": "Unique Caduceus intent routes owned by this face."
+        },
+        "wire_paths": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "description": "Unique HTTP request paths used by this face."
+        },
+        "secret_doors": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "description": "Unique Caduceus wire paths that carry secrets."
+        },
+        "schema_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "description": "Unique public schema seats consumed by this face."
+        }
+      },
+      "required": ["routes", "wire_paths", "secret_doors", "schema_ids"],
+      "optional": []
+    },
+    "manual": {
+      "type": "object",
+      "fields": {
+        "pages": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "description": "Unique manual pages exposed by this face."
+        }
+      },
+      "required": ["pages"],
+      "optional": []
+    }
+  },
+  "required": ["schema", "face", "caduceus", "manual"],
+  "optional": [],
+  "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."
+}
