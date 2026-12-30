@@ -22,7 +22,7 @@ Caduceus is the local CLI and HTTP API behind [HOMESERVER LLC](https://arpaserve
 ## Build profiles and protocol
 
 The Sovereign Three carapace profiles are `homeserver`, `homesi`, and `hometv`.
-`homeconsole` is a protected field-compatibility profile; `specula` is the lab profile.
+`homeconsole` is a protected field-compatibility profile.
 
 [`schema/caduceus.staff.v1.json`](schema/caduceus.staff.v1.json) defines the staff envelope;
 [`schema/intents/`](schema/intents/) holds the intent schemas. `build.rs` generates typed

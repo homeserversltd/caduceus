@@ -5,14 +5,14 @@
   "authority": {
     "owner": "caduceus",
     "path": "schema/estate.artifact.manifest.v1.json",
-    "producer": ".woodpecker.yml step build-publish-caduceus-package (caduceus); ci/release_publish.py (harmonia and harmonia-monad)",
+    "producer": "Caduceus and Harmonia component release pipelines",
     "consumers": [
-      "Chrysalis source_artifact release_artifact",
-      "Fulcrum service-hydration artifact readers"
+      "Component release artifact readers",
+      "Component identity and checksum verifiers"
     ],
     "source_docs": [
-      "fulcrum-schema-root-folder-law",
-      "harmonia-component-release-identity-law"
+      "Public schema catalogue",
+      "Component release identity contract"
     ]
   },
   "description": "The immutable manifest.json sidecar for a built component artifact.",

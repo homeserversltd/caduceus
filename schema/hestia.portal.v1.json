@@ -2,7 +2,7 @@
   "schema": "hestia.portal.v1",
   "schema_version": "1.2.0",
   "role": "Hestia portal row grammar: templates, notes and row fields",
-  "authority": {"owner": "caduceus", "path": "schema/hestia.portal.v1.json", "law": "pali:sphragis-hestia-anchor-portal-constituent-tablet"},
+  "authority": {"owner": "caduceus", "path": "schema/hestia.portal.v1.json", "law": "Portal rows declare a hostname, LAN address, and the configuration for the selected template."},
   "evolution": {"law": "additive-only", "unknown_fields_preserved": true},
   "required": ["fqdn", "lan_ip"],
   "files_root": "/etc/nginx/hestia",

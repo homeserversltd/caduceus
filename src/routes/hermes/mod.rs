@@ -27,7 +27,7 @@ fn hermes_entry(args: &[&[u8]]) -> bool {
     // Three shapes count: the HomeSI venv entry, a hermes tools runtime
     // relaunch with its markers, or that runtime's launcher script followed
     // by exactly gateway run. Another account's home and system Python do not
-    // count (pali:si-homesi-website-portals-and-hermes-count-20261024 organ HermesIdentity).
+    // count.
     let venv = venv_python(program);
     if !venv && !relaunch_python(program) {
         return false;

@@ -1,4 +1,4 @@
 /target/
 **/*.rs.bk
-# Cibation/Fulcrum worktrees are local execution surfaces, not source dirt
+# Local worktree directories
 .worktrees/
