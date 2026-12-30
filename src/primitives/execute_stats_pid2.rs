@@ -82,6 +82,10 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
             let route = "POST /api/v1/appliance/caduceus-pid2-routines/release-one-held-routine-by-its-routine-id";
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
             let receipt = match crate::routes::leaf_pid2::command_payload("release".to_owned(), payload, envelope.clone(), noun, verb, route).await {
+                Err((axum::http::StatusCode::BAD_REQUEST, axum::Json(mut receipt))) => {
+                    receipt["outcome"] = serde_json::json!("request-invalid");
+                    receipt
+                }
                 Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
             };
             Ok(receipt)
@@ -250,6 +254,10 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
             let route = "POST /api/v1/appliance/caduceus-pid2-routines/hold-one-routine-by-its-routine-id";
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
             let receipt = match crate::routes::leaf_pid2::command_payload("hold".to_owned(), payload, envelope.clone(), noun, verb, route).await {
+                Err((axum::http::StatusCode::BAD_REQUEST, axum::Json(mut receipt))) => {
+                    receipt["outcome"] = serde_json::json!("request-invalid");
+                    receipt
+                }
                 Ok(axum::Json(receipt)) | Err((_, axum::Json(receipt))) => receipt,
             };
             Ok(receipt)

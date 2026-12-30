@@ -1,6 +1,9 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "update/sources-reseed",
+  "optional_precondition_signals": [
+    "agathodaimon-source-map-missing"
+  ],
   "payload": {
     "fields": {},
     "required": [],

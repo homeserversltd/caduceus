@@ -1,6 +1,9 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "local-ai/nap",
+  "optional_precondition_signals": [
+    "nap-account-pass-unavailable"
+  ],
   "payload": {
     "fields": {
       "args": {"type": "array", "meaning": "Optional arguments passed by the front door to the nap parser; accepts --dry-run and --user-id with a value.", "items": {"type": "string"}},

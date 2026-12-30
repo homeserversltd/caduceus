@@ -13,6 +13,7 @@
   "http_method": "POST",
   "http_path": "/api/v1/appliance/caduceus-pid2-routines/hold-one-routine-by-its-routine-id",
   "body": "optional",
+  "status_table": {"request-invalid": 400},
   "deadline_seconds": 600,
   "ledger_deed": {
     "organ": "pid2",

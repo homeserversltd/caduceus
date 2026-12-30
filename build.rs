@@ -357,6 +357,15 @@ fn check_intent_signal_keys(root: &Path, visit: &mut impl FnMut(&Json)) {
                 "intent-schema-canonical-signal:{}: use firstMissingSignal instead of first_missing_signal",
                 path.display()
             );
+            if let Some(signals) = schema.get("optional_precondition_signals") {
+                assert!(
+                    signals.as_array().is_some_and(|signals| signals.iter().all(|signal| {
+                        signal.as_str().is_some_and(|signal| !signal.trim().is_empty())
+                    })),
+                    "intent-schema-optional-precondition-signals:{}: expected an array of non-empty strings",
+                    path.display()
+                );
+            }
             visit(&schema);
         }
     }

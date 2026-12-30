@@ -1,6 +1,9 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "network/rebis/toggle",
+  "optional_precondition_signals": [
+    "rebis-tailscale-not-running"
+  ],
   "payload": {
     "fields": {
       "posture": {"type": "string", "enum": ["open-home", "armored-wild", "toggle"], "meaning": "Optional target posture; omit or pass toggle to flip between open-home and armored-wild."}

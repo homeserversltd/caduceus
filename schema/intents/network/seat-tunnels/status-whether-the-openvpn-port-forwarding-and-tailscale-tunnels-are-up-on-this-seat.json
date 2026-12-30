@@ -10,7 +10,7 @@
   "returns": {
     "ok": {
       "type": "boolean",
-      "meaning": "Whether all five tunnel conditions are present."
+      "meaning": "Whether tunnel status was successfully observed, even if one or more tunnel conditions are absent."
     },
     "openvpnPresent": {
       "type": "boolean",

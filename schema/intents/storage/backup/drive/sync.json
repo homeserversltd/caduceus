@@ -1,6 +1,10 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "storage/backup/drive/sync",
+  "optional_precondition_signals": [
+    "backup-drive-not-legit",
+    "backup-drive-absent"
+  ],
   "payload": {
     "fields": {},
     "required": []

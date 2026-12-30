@@ -1,6 +1,9 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "hermes/matrix/connect-hermes-to-matrix-homeserver",
+  "optional_precondition_signals": [
+    "hermes-matrix-token-missing"
+  ],
   "payload": {
     "fields": {
       "homeserver": {

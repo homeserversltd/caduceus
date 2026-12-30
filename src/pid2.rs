@@ -667,7 +667,7 @@ fn set_routine_program_intent(
 /// Hold and release serialize with the solver's staff actions.
 fn change_hold(id: &str, hold: bool) -> Result<Value, Pid2Error> {
     if id.is_empty() {
-        return Err(Pid2Error::hold("pid2-routine-id-unavailable"));
+        return Err(Pid2Error::bad_request("pid2-routine-id-unavailable"));
     }
     let _walk = walk_lock()?;
     let guard = ACTION_LOCK

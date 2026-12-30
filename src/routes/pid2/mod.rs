@@ -44,7 +44,12 @@ fn respond(result: Result<Value, Pid2Error>, request: Option<Value>, _transition
             }
         }
         Json(receipt)
-    }).map_err(|signal| refusal(String::from(signal), noun, verb, route, attempted))
+    }).map_err(|error| match error {
+        Pid2Error::BadRequest(signal) => refusal_with_status(
+            StatusCode::BAD_REQUEST, signal.into_owned(), noun, verb, route, Some(false),
+        ),
+        error => refusal(String::from(error), noun, verb, route, attempted),
+    })
 }
 static IN_FLIGHT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(16);
 async fn work<F>(run: F) -> Result<Value,Pid2Error>

@@ -10,7 +10,7 @@
   "returns": {
     "ok": {
       "type": "boolean",
-      "meaning": "Whether both the OpenVPN and Transmission processes are present."
+      "meaning": "Whether service status was successfully observed, even if OpenVPN or Transmission is stopped."
     },
     "vpnStatus": {
       "type": "string",

@@ -1,6 +1,9 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "storage/backup/drive/unlock",
+  "optional_precondition_signals": [
+    "backup-drive-absent"
+  ],
   "payload": {
     "fields": {
       "device": {

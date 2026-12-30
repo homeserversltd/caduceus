@@ -3,6 +3,7 @@ use std::{borrow::Cow, fmt};
 /// A PID 2 failure's disposition is independent of its historical wire text.
 #[derive(Clone, Debug)]
 pub enum Pid2Error {
+    BadRequest(Cow<'static, str>),
     QuietHold(Cow<'static, str>),
     SubscriptionReset(SubscriptionReset),
     Storage(Cow<'static, str>),
@@ -18,6 +19,10 @@ pub enum SubscriptionReset {
 }
 
 impl Pid2Error {
+    pub(crate) fn bad_request(signal: impl Into<Cow<'static, str>>) -> Self {
+        Self::BadRequest(signal.into())
+    }
+
     pub(crate) fn hold(signal: impl Into<Cow<'static, str>>) -> Self {
         Self::QuietHold(signal.into())
     }
@@ -32,7 +37,10 @@ impl Pid2Error {
 
     pub(crate) fn as_str(&self) -> &str {
         match self {
-            Self::QuietHold(signal) | Self::Storage(signal) | Self::Runtime(signal) => signal,
+            Self::BadRequest(signal)
+            | Self::QuietHold(signal)
+            | Self::Storage(signal)
+            | Self::Runtime(signal) => signal,
             Self::SubscriptionReset(reset) => match reset {
                 SubscriptionReset::StateInvalidated => "pid2-unit-state-invalidated",
                 SubscriptionReset::Reconfigured => "pid2-unit-watch-reconfigured",
@@ -54,9 +62,10 @@ impl std::error::Error for Pid2Error {}
 impl From<Pid2Error> for String {
     fn from(error: Pid2Error) -> Self {
         match error {
-            Pid2Error::QuietHold(signal) | Pid2Error::Storage(signal) | Pid2Error::Runtime(signal) => {
-                signal.into_owned()
-            }
+            Pid2Error::BadRequest(signal)
+            | Pid2Error::QuietHold(signal)
+            | Pid2Error::Storage(signal)
+            | Pid2Error::Runtime(signal) => signal.into_owned(),
             Pid2Error::SubscriptionReset(_) => error.to_string(),
         }
     }
