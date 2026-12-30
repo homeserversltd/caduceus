@@ -157,18 +157,18 @@ fn fallback_sort_key(value: &InterfaceAddress) -> (u8, u8, Reverse<u32>, u32, u3
 }
 
 fn exact<'a>(
-    interfaces: &'a [InterfaceAddress],
+    interfaces: impl Iterator<Item = &'a InterfaceAddress>,
     address: Ipv4Addr,
 ) -> Option<&'a InterfaceAddress> {
     interfaces
-        .iter()
         .filter(|value| value.address == address)
         .min_by_key(|value| interface_sort_key(value))
 }
 
-fn fallback<'a>(interfaces: &'a [InterfaceAddress]) -> Option<&'a InterfaceAddress> {
+fn fallback<'a>(
+    interfaces: impl Iterator<Item = &'a InterfaceAddress>,
+) -> Option<&'a InterfaceAddress> {
     interfaces
-        .iter()
         .filter(|value| eligible_for_fallback(value))
         .min_by_key(|value| fallback_sort_key(value))
 }
@@ -180,26 +180,52 @@ pub(crate) fn choose(
     dns_ipv4: Option<Ipv4Addr>,
     bind_ipv4: Option<Ipv4Addr>,
 ) -> SeatIdentity {
+    choose_for_gateway(interfaces, dns_ipv4, bind_ipv4, false)
+}
+
+fn choose_for_gateway(
+    interfaces: &[InterfaceAddress],
+    dns_ipv4: Option<Ipv4Addr>,
+    bind_ipv4: Option<Ipv4Addr>,
+    is_gateway: bool,
+) -> SeatIdentity {
+    let exclude_wan = is_gateway
+        && interfaces
+            .iter()
+            .any(|value| value.interface != "wan0" && eligible_for_fallback(value));
+    let candidates = || {
+        interfaces
+            .iter()
+            .filter(|value| !exclude_wan || value.interface != "wan0")
+    };
+
     if let Some(address) = dns_ipv4 {
-        return exact(interfaces, address).map_or(
-            SeatIdentity {
-                mac: None,
-                ipv4: None,
-                ipv4_source: None,
-            },
-            |value| SeatIdentity {
+        if let Some(value) = exact(candidates(), address) {
+            return SeatIdentity {
                 mac: value.mac.clone(),
                 ipv4: Some(value.address),
                 ipv4_source: Some("dns"),
-            },
-        );
+            };
+        }
+        // An unmatched DNS answer remains authoritative unless it only names excluded WAN.
+        if !exclude_wan
+            || !interfaces
+                .iter()
+                .any(|value| value.interface == "wan0" && value.address == address)
+        {
+            return SeatIdentity {
+                mac: None,
+                ipv4: None,
+                ipv4_source: None,
+            };
+        }
     }
 
     let selected = match bind_ipv4
         .filter(|address| !address.is_unspecified() && !address.is_loopback())
     {
-        Some(address) => exact(interfaces, address),
-        None => fallback(interfaces),
+        Some(address) => exact(candidates(), address),
+        None => fallback(candidates()),
     };
     selected.map_or(
         SeatIdentity {
@@ -216,5 +242,11 @@ pub(crate) fn choose(
 }
 
 pub(crate) fn current(dns_ipv4: Option<Ipv4Addr>, bind_ipv4: Option<Ipv4Addr>) -> SeatIdentity {
-    choose(&local_ipv4_interfaces(), dns_ipv4, bind_ipv4)
+    let interfaces = local_ipv4_interfaces();
+    let is_gateway = crate::routes::profile_routes::ACTIVE_PROFILE == "homeserver";
+    if is_gateway {
+        choose_for_gateway(&interfaces, dns_ipv4, bind_ipv4, is_gateway)
+    } else {
+        choose(&interfaces, dns_ipv4, bind_ipv4)
+    }
 }
