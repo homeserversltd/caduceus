@@ -30,6 +30,9 @@ fn request(mut body: Value) -> Result<(Secret, Secret), &'static str> {
         return Err("woodpecker-agent-token-request-invalid");
     };
     let secret = Secret(token.into_bytes());
+    if crate::protocol::selected::selected_declaration("woodpecker/agent-token").is_none() {
+        return Err("caduceus-public-action-not-allowed");
+    }
     if secret.0.is_empty() || secret.0.len() > TOKEN_LIMIT || secret.0.contains(&0) {
         return Err("woodpecker-agent-token-request-invalid");
     }
@@ -106,6 +109,9 @@ async fn invoke(secret: Secret, input: Secret) -> Result<Value, &'static str> {
     let bytes = output.stdout.map_err(|_| "woodpecker-agent-token-staff-output-invalid")?;
     if bytes.truncated() { return Err("woodpecker-agent-token-staff-output-too-large"); }
     let value = serde_json::from_slice(bytes.as_bytes()).map_err(|_| "woodpecker-agent-token-staff-receipt-invalid")?;
+    if !crate::protocol::schema::bound(&value, "woodpecker/agent-token") {
+        return Err("woodpecker-agent-token-staff-receipt-invalid");
+    }
     let value = project(value, status.success(), &secret)?;
     if written.is_err() && status.success() { return Err("woodpecker-agent-token-staff-stdin-failed"); }
     Ok(value)
@@ -125,6 +131,7 @@ async fn set(body: Result<Json<Value>, JsonRejection>) -> Response {
     };
     let status = if result["ok"] == true { StatusCode::OK }
         else if result["firstMissingSignal"] == "woodpecker-agent-token-request-invalid" { StatusCode::BAD_REQUEST }
+        else if result["firstMissingSignal"] == "caduceus-public-action-not-allowed" { StatusCode::FORBIDDEN }
         else { StatusCode::SERVICE_UNAVAILABLE };
     (status, Json(result)).into_response()
 }

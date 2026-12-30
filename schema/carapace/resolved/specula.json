@@ -968,6 +968,7 @@
     "vault auto-unlock",
     "vault unlock",
     "vpn status",
+    "woodpecker agent",
     "woodpecker api-token",
     "woodpecker ensure-cartridge",
     "woodpecker status",

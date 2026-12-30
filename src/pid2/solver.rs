@@ -1864,6 +1864,8 @@ fn stage_inner(
                             translated_payload = Some(json!({"unit":unit,"scope":scope}));
                         }
                     }
+                } else if crate::protocol::selected::selected_declaration(safe_band.as_str()).is_none() {
+                    return Err(Pid2Error::hold("pid2-staff-unselected"));
                 }
                 let seconds = step
                     .get("deadline_seconds")

@@ -8,7 +8,7 @@
   "needs": [
     "woodpecker-agent"
   ],
-  "commands": [],
+  "commands": ["woodpecker agent"],
   "serve": [
     {
       "snake": "woodpecker/agent",

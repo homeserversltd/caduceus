@@ -593,6 +593,7 @@
     "vault auto-unlock",
     "vault unlock",
     "vpn status",
+    "woodpecker agent",
     "woodpecker status"
   ],
   "sclerites": [
