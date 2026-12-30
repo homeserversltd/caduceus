@@ -206,10 +206,12 @@ pub fn receipt_succeeded(value: &Value) -> bool {
 }
 
 pub(crate) fn mutation_status(value: &Value) -> StatusCode {
-    if value.get("ok").and_then(Value::as_bool) == Some(true)
-        && value.get("doorSignal").is_none()
-    {
+    if snake::staff_invocation_failed(value) {
+        StatusCode::INTERNAL_SERVER_ERROR
+    } else if receipt_succeeded(value) {
         StatusCode::OK
+    } else if snake::staff_client_input_refused(value) {
+        StatusCode::BAD_REQUEST
     } else {
         StatusCode::SERVICE_UNAVAILABLE
     }

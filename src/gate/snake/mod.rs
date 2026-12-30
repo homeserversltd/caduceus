@@ -905,6 +905,36 @@ pub(super) fn staff_invocation_failed(receipt: &Value) -> bool {
             | "agathodaimon-envelope-invocation-failed"))
 }
 
+pub(super) fn staff_client_input_refused(receipt: &Value) -> bool {
+    if receipt.get("schema").and_then(Value::as_str) != Some("caduceus.staff.receipt.v1")
+        || receipt.get("ok").and_then(Value::as_bool) != Some(false)
+        || receipt.get("doorSignal").is_some()
+        || staff_invocation_failed(receipt)
+    {
+        return false;
+    }
+
+    let signal = receipt.get("firstMissingSignal").and_then(Value::as_str).unwrap_or("");
+    let kind = signal.split_once(':').map_or(signal, |(kind, _)| kind);
+    // A declared input class must not mask an independently named crossing fault.
+    if matches!(kind, "admit-refused" | "caduceus-http-route-not-found" | "chord-ref-unresolved"
+        | "chord-stage-refused" | "not-the-gateway" | "single-instance-lock-contended"
+        | "agathodaimon-band-not-published")
+        || ["-unavailable", "-missing", "-failed", "-absent", "-stopped", "-not-running"]
+            .iter().any(|suffix| kind.ends_with(suffix))
+    {
+        return false;
+    }
+    receipt.get("refusal_class").and_then(Value::as_str) == Some("client-input")
+        || matches!(kind, "no-fields-supplied" | "unsupported-operation"
+            | "agathodaimon-house-ca-refused" | "agathodaimon-portal-retire-refused")
+        || ["invalid-", "invalid:", "file_ingress.validation"]
+            .iter().any(|prefix| signal.starts_with(prefix))
+        || ["-invalid", "-required", "-malformed", "-empty", "-not-declared", "-not-listed",
+            "-not-admitted", "-unknown"].iter().any(|suffix| kind.ends_with(suffix))
+        || signal.contains("must be a ") || signal.contains("must be an ")
+}
+
 pub(super) fn attach_door_signal(receipt: &mut Value, signal: &str) {
     let Some(object) = receipt.as_object_mut() else { return; };
     let signal = object.entry("doorSignal")

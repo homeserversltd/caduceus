@@ -928,9 +928,14 @@ async fn dispatch(
         }
     }
     if crossing_refused {
+        let status = if crate::gate::snake::staff_invocation_failed(&receipt) {
+            StatusCode::INTERNAL_SERVER_ERROR
+        } else {
+            StatusCode::SERVICE_UNAVAILABLE
+        };
         crate::gate::snake::attach_door_signal(&mut receipt, "caduceus-agathodaimon-refused");
         return Ok(DoorReply {
-            status: StatusCode::SERVICE_UNAVAILABLE,
+            status,
             body: receipt.clone(), receipt, changed, record_gate_deed: true, crossing_refused,
         });
     }

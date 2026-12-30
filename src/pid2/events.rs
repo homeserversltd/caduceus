@@ -171,6 +171,7 @@ struct UnitTransitions {
     session: String,
     sequence: u64,
     rows: HashMap<(String, String), (u64, u64)>,
+    confirmed_stops: HashSet<(String, String)>,
 }
 impl Default for UnitTransitions {
     fn default() -> Self {
@@ -178,6 +179,7 @@ impl Default for UnitTransitions {
             session: uuid::Uuid::new_v4().to_string(),
             sequence: 0,
             rows: HashMap::new(),
+            confirmed_stops: HashSet::new(),
         }
     }
 }
@@ -185,6 +187,34 @@ fn transitions() -> &'static Mutex<UnitTransitions> {
     static TRANSITIONS: OnceLock<Mutex<UnitTransitions>> = OnceLock::new();
     TRANSITIONS.get_or_init(|| Mutex::new(UnitTransitions::default()))
 }
+fn terminal(active: &str) -> bool {
+    matches!(active, "inactive" | "failed")
+}
+
+fn set_stop_confirmation(scope: &str, unit: &str, confirmed: bool) -> bool {
+    transitions().lock().is_ok_and(|mut events| {
+        let key = (scope.to_owned(), unit.to_owned());
+        if confirmed {
+            events.confirmed_stops.insert(key)
+        } else {
+            events.confirmed_stops.remove(&key)
+        }
+    })
+}
+
+fn stop_confirmation(scope: &str, unit: &str) -> bool {
+    transitions().lock().is_ok_and(|events| {
+        events.confirmed_stops.contains(&(scope.to_owned(), unit.to_owned()))
+    })
+}
+
+pub(super) fn unit_stop_confirmed(scope: &str, unit: &str) -> bool {
+    unit_watch_ready(scope, unit)
+        && stop_confirmation(scope, unit)
+        && crate::stats::indicators::unit_state::observed(scope, unit)
+            .and_then(|state| state.active_state).is_some_and(|state| terminal(&state))
+}
+
 fn record_transition(scope: &str, unit: &str) {
     let Some(state) = crate::stats::indicators::unit_state::get(scope, unit) else {
         return;
@@ -417,6 +447,7 @@ fn install_scope(scope: &str, units: HashSet<String>, owner_manager: Option<Stri
         events
             .rows
             .retain(|(row_scope, unit), _| row_scope != scope || units.contains(unit));
+        events.confirmed_stops.retain(|(row_scope, unit)| row_scope != scope || units.contains(unit));
     }
     if let Ok(mut sets) = installed_units().write() {
         sets.insert(scope.to_owned(), units);
@@ -428,6 +459,7 @@ fn install_scope(scope: &str, units: HashSet<String>, owner_manager: Option<Stri
 fn clear_installed(scope: &str) {
     if let Ok(mut events) = transitions().lock() {
         events.rows.retain(|(row_scope, _), _| row_scope != scope);
+        events.confirmed_stops.retain(|(row_scope, _)| row_scope != scope);
     }
     if let Ok(mut sets) = installed_units().write() {
         sets.scopes.remove(scope);
@@ -477,6 +509,15 @@ async fn snapshot_scope(
     let rows: Vec<crate::stats::indicators::unit_state::UnitRow> =
         reply.body().deserialize().map_err(Pid2Error::from)?;
     let watched = scoped_units(scope);
+    // A missing ListUnits row yields a synthetic inactive cache entry. Only
+    // an explicit terminal row without a pending job confirms a stop.
+    if let Ok(mut events) = transitions().lock() {
+        events.confirmed_stops.retain(|(row_scope, _)| row_scope != scope);
+        events.confirmed_stops.extend(rows.iter().filter_map(|row| {
+            (watched.contains(&row.0) && row.7 == 0 && terminal(&row.3))
+                .then(|| (scope.to_owned(), row.0.clone()))
+        }));
+    }
     let settled: HashSet<String> = watched
         .iter()
         .filter(|unit| {
@@ -495,7 +536,14 @@ async fn snapshot_scope(
             )
         })
         .collect();
-    pending.retain(|message| message.recv_position() > reply.recv_position());
+    // A reload that began before the snapshot reply, but has not yet ended,
+    // still makes that snapshot provisional.
+    let reload_started = pending.iter().rev()
+        .filter(|message| message.recv_position() <= reply.recv_position())
+        .find_map(|message| reload_state(message).map(|active| (active, message.recv_position())))
+        .and_then(|(active, position)| active.then_some(position));
+    pending.retain(|message| message.recv_position() > reply.recv_position()
+        || Some(message.recv_position()) == reload_started);
     let changed = crate::stats::indicators::unit_state::snapshot(scope, &watched, rows);
     for unit in settled {
         let active =
@@ -566,12 +614,14 @@ fn update_scope(scope: &str, message: &Message) -> Result<bool, Pid2Error> {
                 .remove("SubState")
                 .map(|v| String::try_from(v).map(Some).map_err(Pid2Error::from))
                 .transpose()?;
+            let confirmation = active.as_ref().and_then(|state| state.as_deref()).map(terminal);
             let before = unit_state::get(scope, &unit).and_then(|v| v.active_state);
             let updated = unit_state::update(scope, &unit, active, sub, None);
             if updated && before != unit_state::get(scope, &unit).and_then(|v| v.active_state) {
                 record_transition(scope, &unit);
             }
-            Ok(updated)
+            let confirmed_changed = confirmation.is_some_and(|stop| set_stop_confirmation(scope, &unit, stop));
+            Ok(updated || confirmed_changed)
         }
         Some("UnitRemoved") => {
             let (unit, _): (String, OwnedObjectPath) =
@@ -587,6 +637,8 @@ fn update_scope(scope: &str, message: &Message) -> Result<bool, Pid2Error> {
             if updated && before.as_deref() != Some("inactive") {
                 record_transition(scope, &unit);
             }
+            // Object removal only supplies an unloaded cache entry; it does
+            // not prove a stop without explicit terminal-state evidence.
             Ok(updated)
         }
         Some("UnitNew") => {
@@ -635,11 +687,42 @@ fn concerns_declared(scope: &str, message: &Message) -> bool {
             .body()
             .deserialize::<(u32, OwnedObjectPath, String, String)>()
             .is_ok_and(|(_, _, unit, _)| names.contains(&unit)),
-        Some("Reloading") => message
-            .body()
-            .deserialize::<(bool,)>()
-            .is_ok_and(|(active,)| !active),
+        Some("Reloading") => reload_state(message).is_some(),
         _ => false,
+    }
+}
+
+fn reload_state(message: &Message) -> Option<bool> {
+    if message.header().member().map(|member| member.as_str()) != Some("Reloading") {
+        return None;
+    }
+    message.body().deserialize::<(bool,)>().ok().map(|(active,)| active)
+}
+
+async fn wait_for_reload_end(
+    events: &mut MessageStream,
+    manager_owner: &str,
+    pending: &mut VecDeque<Message>,
+) -> Result<(), Pid2Error> {
+    // Callers keep the sense offline and take a fresh ListUnits snapshot
+    // after this end marker. Churn through the marker is superseded by that
+    // snapshot; the queued tail stays ordered for its receive barrier.
+    loop {
+        let item = if let Some(message) = pending.pop_front() {
+            Some(Ok(message))
+        } else {
+            events.next().await
+        };
+        match item {
+            Some(Ok(message)) if manager_owner_changed(&message) => {
+                return Err(SubscriptionReset::OwnerChanged.into());
+            }
+            Some(Ok(message)) if message.header().sender().is_some_and(|s| s.as_str() == manager_owner)
+                && reload_state(&message) == Some(false) => return Ok(()),
+            Some(Ok(_)) => {},
+            Some(Err(error)) => return Err(error.into()),
+            None => return Err(Pid2Error::runtime("pid2-systemd-stream-closed")),
+        }
     }
 }
 
@@ -712,6 +795,15 @@ async fn settled_scope(
                 None => return Ok(barrier),
                 Some(Some(Ok(message))) if manager_owner_changed(&message) => {
                     return Err(SubscriptionReset::OwnerChanged.into())
+                }
+                Some(Some(Ok(message)))
+                    if reload_state(&message) == Some(true)
+                        && message.header().sender().is_some_and(|s| s.as_str() == manager_owner) =>
+                {
+                    wait_for_reload_end(events, manager_owner, pending).await?;
+                    let (_, position) = snapshot_scope(conn, scope, events, manager_owner, pending).await?;
+                    barrier = position;
+                    break;
                 }
                 Some(Some(Ok(message)))
                     if message.recv_position() > barrier
@@ -967,6 +1059,9 @@ async fn watch_systemd(
                         let mut resettled=reloading;
                         let changed=if reloading {
                             unit_state::set_online("system",false); online.store(false,Ordering::Release); tx.offline("system");
+                            if reload_state(&message) == Some(true) {
+                                wait_for_reload_end(&mut events, &manager_owner, &mut pending).await?;
+                            }
                             barrier=settled_scope(&conn,"system",&mut events,&manager_owner,&mut pending).await?;
                             unit_state::set_online("system",true); online.store(true,Ordering::Release); true
                         } else {
@@ -994,9 +1089,9 @@ async fn watch_systemd(
                 }
             }
         }.await;
-        clear_installed("system");
         crate::stats::indicators::unit_state::set_online("system", false);
         online.store(false, Ordering::Release);
+        clear_installed("system");
         tx.offline("system");
         if let Some(ready) = startup_ready.take() {
             // The owner watcher also needs a first outcome when there is no system snapshot.
@@ -1025,7 +1120,8 @@ async fn watch_systemd(
 fn emit_owner_states() -> Result<(), Pid2Error> {
     for unit in scoped_units("owner") {
         if let Some(state) = crate::stats::indicators::unit_state::get("owner", &unit) {
-            let line = serde_json::json!({"kind":"state","unit":unit,"state":state});
+            let confirmed_stop = stop_confirmation("owner", &unit);
+            let line = serde_json::json!({"kind":"state","unit":unit,"state":state,"confirmed_stop":confirmed_stop});
             writeln!(std::io::stdout(), "{line}").map_err(Pid2Error::from)?;
         }
     }
@@ -1113,6 +1209,9 @@ async fn owner_child_watch() -> Result<(), Pid2Error> {
                     writeln!(std::io::stdout(), "syncing")
                         .and_then(|_| std::io::stdout().flush())
                         .map_err(Pid2Error::from)?;
+                    if reload_state(&message) == Some(true) {
+                        wait_for_reload_end(&mut events, &manager_owner, &mut pending).await?;
+                    }
                     barrier =
                         settled_scope(&conn, "owner", &mut events, &manager_owner, &mut pending)
                             .await?;
@@ -1388,13 +1487,14 @@ async fn watch_owner(
                         let before = crate::stats::indicators::unit_state::get("owner", unit)
                             .and_then(|v| v.active_state);
                         let active = state.active_state.clone();
-                        if crate::stats::indicators::unit_state::set("owner", unit, state) {
-                            if before != active {
-                                record_transition("owner", unit);
-                            }
-                            if online.load(Ordering::Acquire) {
-                                unit_wake(&tx, "owner", unit);
-                            }
+                        let confirmed = frame.get("confirmed_stop").and_then(|v| v.as_bool()) == Some(true);
+                        let changed = crate::stats::indicators::unit_state::set("owner", unit, state);
+                        if changed && before != active {
+                            record_transition("owner", unit);
+                        }
+                        let confirmed_changed = set_stop_confirmation("owner", unit, confirmed);
+                        if (changed || confirmed_changed) && online.load(Ordering::Acquire) {
+                            unit_wake(&tx, "owner", unit);
                         }
                     }
                 }
@@ -1408,10 +1508,11 @@ async fn watch_owner(
             result=manager_updates.wait_for(|last|*last!=fence), if unit.is_some()=>(Ok(()),result.is_err()),
             result=connected=>(result,false),
         };
-        clear_installed("owner");
         crate::stats::indicators::unit_state::set_online("owner", false);
         let manager_stopped = connected.is_ok();
-        if online.swap(false, Ordering::AcqRel) || !manager_stopped {
+        let was_online = online.swap(false, Ordering::AcqRel);
+        clear_installed("owner");
+        if was_online || !manager_stopped {
             tx.offline("owner");
         }
         signal_startup_settled(&mut startup_ready);

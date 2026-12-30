@@ -82,9 +82,13 @@ fn write_line(
 }
 
 pub(super) fn deed(verb: &str, target: &str, outcome: &str, signal: Option<&str>) {
+    write_deed(verb, target, outcome, signal, signal.is_none());
+}
+
+fn write_deed(verb: &str, target: &str, outcome: &str, detail: Option<&str>, ok: bool) {
     let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
-        "organ":"pid2", "kind":verb, "level":"info", "ok":signal.is_none(),
-        "message":"pid2 state changed", "attributes_redacted":{"who":"caduceus","verb":verb,"target":target,"outcome":outcome,"signal":signal,"duration_ms":0}
+        "organ":"pid2", "kind":verb, "level":"info", "ok":ok,
+        "message":"pid2 state changed", "attributes_redacted":{"who":"caduceus","verb":verb,"target":target,"outcome":outcome,"signal":detail,"duration_ms":0}
     }));
 }
 
@@ -176,7 +180,13 @@ pub(super) fn unit_status(unit: &str, scope: &str) -> Result<Value, Pid2Error> {
 }
 
 fn running(unit: &str, scope: &str) -> Result<bool, Pid2Error> {
+    if !super::events::unit_watch_ready(scope, unit) {
+        return Err(Pid2Error::hold("pid2-unit-state-unobserved"));
+    }
     let response = unit_status(unit, scope)?;
+    if !super::events::unit_watch_ready(scope, unit) {
+        return Err(Pid2Error::hold("pid2-unit-state-unobserved"));
+    }
     match response
         .pointer("/readback/active_state")
         .and_then(Value::as_str)
@@ -211,16 +221,18 @@ fn program_state(
     unit: &str,
     scope: &str,
     life: &str,
-    signal: Option<&str>,
+    receipt: Option<&str>,
 ) -> Result<(), Pid2Error> {
     let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
         .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
-    let changed=db.execute("UPDATE pid2_programs SET life=?1,last_receipt=?2,updated_at=?3 WHERE unit=?4 AND scope=?5 AND routine_id=?6 AND (life IS NOT ?1 OR last_receipt IS NOT ?2)",params![life,signal,now(),unit,scope,routine]).map_err(Pid2Error::from)?;
+    let changed=db.execute("UPDATE pid2_programs SET life=?1,last_receipt=?2,updated_at=?3 WHERE unit=?4 AND scope=?5 AND routine_id=?6 AND (life IS NOT ?1 OR last_receipt IS NOT ?2)",params![life,receipt,now(),unit,scope,routine]).map_err(Pid2Error::from)?;
     drop(db);
     if changed != 0 {
         REVISION.fetch_add(1, Ordering::Relaxed);
-        deed("program", unit, life, signal);
+        // The receipt text is useful for both successful and failed transitions.
+        let ok = life != "Failed" && !(life == "Held" && receipt.is_some());
+        write_deed("program", unit, life, receipt, ok);
     }
     Ok(())
 }
@@ -616,6 +628,11 @@ fn ensure_running(
             Ok(true)
         }
         Ok(false) => {
+            // A reconnect can publish a synthesized inactive row for a unit
+            // absent from ListUnits. That alone cannot stop a Running program.
+            if life == "Running" && !super::events::unit_stop_confirmed(scope, unit) {
+                return Ok(false);
+            }
             let mark = receipt_mark(receipt.as_deref());
             let current = super::events::transition_mark();
             let (_, inactive) = super::events::unit_transitions(scope, unit);
