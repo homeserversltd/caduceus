@@ -124,7 +124,8 @@ steps:
             raise SystemExit("build-caduceus-release: house CA bundle is empty")
         pathlib.Path("/tmp/house-ca.pem").write_bytes(bundle)
         PY
-        mkdir -p .release
+        target_dir=".release/target"
+        mkdir -p "$target_dir"
         rustc_vv="$(rustc -Vv)"
         env_sha=$(printf '%s\n%s\n%s\n' "$rustc_vv" "$(cargo -V)" x86_64-unknown-linux-gnu | sha256sum | cut -d' ' -f1)
         rustc_version="$(printf '%s\n' "$rustc_vv" | sed -n 's/^release: //p')"
@@ -135,8 +136,6 @@ steps:
 
         build_profile() (
           profile="$1"
-          target_dir=".release/target-$profile"
-          rm -rf "$target_dir"
           mkdir -p ".release/$profile"
 
           unset CADUCEUS_WUKONG_FIRE_SEAL
@@ -178,6 +177,7 @@ steps:
               export CADUCEUS_WUKONG_FIRE_SEAL="$fire_seal_line"
               ;;
           esac
+          rm -f "$target_dir"/release/build/caduceus-*/out/profile_routes.rs
           CADUCEUS_PROFILE="$profile" CADUCEUS_BUILD_SHA="$CI_COMMIT_SHA" CADUCEUS_BUILD_ENV_SHA="$env_sha" \
             CARGO_TARGET_DIR="$target_dir" env -u FORGEJO_TOKEN cargo build --release --locked
           CADUCEUS_PROFILE="$profile" CARGO_TARGET_DIR="$target_dir" \
@@ -237,9 +237,12 @@ steps:
           exit 1
         fi
 
+        if [ ! -f .release/caduceus-specula-x86_64 ]; then
+          echo "build-caduceus-package: missing .release/caduceus-specula-x86_64" >&2
+          exit 1
+        fi
         mkdir -p .release/package
-        CADUCEUS_BUILD_SHA="$${CI_COMMIT_SHA}" CADUCEUS_BUILD_ENV_SHA="$env_sha" cargo build --release --locked
-        cp target/release/caduceus .release/package/caduceus
+        cp .release/caduceus-specula-x86_64 .release/package/caduceus
         binary=.release/package/caduceus
         test -f "$binary"
         binary_sha256="$(sha256sum "$binary" | cut -d' ' -f1)"
