@@ -5,8 +5,8 @@
     "fields": {
       "device": {
         "type": "string",
-        "meaning": "Whole disk or loop device to set up, named by a single /dev basename; the device is reobserved before a mutation.",
-        "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])",
+        "meaning": "Whole disk or loop device to set up, named by a single /dev basename; the device is reobserved before a mutation. The stop rejects \".\" and \"..\" as device names.",
+        "pattern": "^/dev/[A-Za-z0-9._-]{1,128}$",
         "maxLength": 133
       },
       "role": {"type": "string", "meaning": "NAS role selected for the candidate.", "enum": ["primary", "backup"]}

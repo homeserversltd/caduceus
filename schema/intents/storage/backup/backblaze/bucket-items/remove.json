@@ -3,8 +3,8 @@
   "intent": "storage/backup/backblaze/bucket-items/remove",
   "payload": {
     "fields": {
-      "bucket": {"type": "string", "meaning": "Configured bucket whose path list is edited.", "pattern": "^(?![bB]2-)[A-Za-z0-9-]{6,63}$(?![\\s\\S])", "maxLength": 63},
-      "path": {"type": "string", "meaning": "Absolute path whose exact matches are removed from the configured list; NUL, CR and LF are not permitted.", "pattern": "^/[^\\r\\n\\u0000]*$(?![\\s\\S])"},
+      "bucket": {"type": "string", "meaning": "Configured bucket whose path list is edited. The stop rejects the reserved b2- prefix, case-insensitively.", "pattern": "^[A-Za-z0-9-]{6,63}$", "maxLength": 63},
+      "path": {"type": "string", "meaning": "Absolute path whose exact matches are removed from the configured list; NUL, CR and LF are not permitted.", "pattern": "^/[^\\r\\n\\u0000]*$"},
       "expected": {"type": "object", "meaning": "Optional stale-write guard. Compare the normalized full bucket row; ignore encrypted, default absent prefix/items/Forgejo settings, and normalize the skip list before comparison."}
     },
     "required": ["bucket", "path"]

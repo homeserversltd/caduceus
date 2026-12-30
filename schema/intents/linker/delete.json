@@ -6,7 +6,7 @@
       "path": {
         "type": "string",
         "meaning": "Existing file or directory to delete, other than the root. A nonempty directory must contain only nondirectory hardlinks. Use a NAS-relative path or an absolute path within the NAS root; no parent components or symlinks. The whole request is limited to 1048576 UTF-8 bytes.",
-        "pattern": "^[^\\u0000]+$(?![\\s\\S])",
+        "pattern": "^[^\\u0000]+$",
         "minLength": 1
       }
     },

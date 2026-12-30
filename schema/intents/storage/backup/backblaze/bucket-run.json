@@ -7,7 +7,7 @@
       "metadata": {
         "type": "object", "meaning": "Bucket run request. The standing stop reads this from the payload; the whole request is bounded at 16384 bytes.",
         "fields": {
-          "bucket": {"type": "string", "meaning": "Configured bucket to run. Under the Backblaze scratch seam it must also start with scratch-.", "pattern": "^(?![bB]2-)[A-Za-z0-9-]{6,63}$(?![\\s\\S])", "maxLength": 63}
+          "bucket": {"type": "string", "meaning": "Configured bucket to run. Under the Backblaze scratch seam it must also start with scratch-. The stop rejects the reserved b2- prefix, case-insensitively.", "pattern": "^[A-Za-z0-9-]{6,63}$", "maxLength": 63}
         },
         "required": ["bucket"]
       }
@@ -25,14 +25,14 @@
       "type": "string", "meaning": "Legacy refusal reason retained beside firstMissingSignal; includes a scheduled worker's corroborated failure or signal number. The worker accepts 0 < N < signal.NSIG (1–64 on the x86-64 Linux profile).",
       "anyOf": [
         {"enum": ["actuator-envelope-invalid", "metadata-invalid", "request-too-large", "request-invalid", "request-unavailable", "request-deadline-exceeded", "config-unavailable", "config-invalid", "config-update-active", "scratch-root-invalid", "scratch-unit-name-required", "bucket-invalid", "buckets-invalid", "bucket-not-configured", "bucket-row-duplicate", "bucket-prefix-invalid", "items-invalid", "item-path-invalid", "forgejo-manager-invalid", "skip-entry-malformed", "root-required", "bucket-run-active", "systemd-unavailable", "finished-unit-stop-failed", "finished-unit-reset-failed", "finished-unit-release-failed", "bucket-launch-refused", "bucket-launch-peer-invalid", "bucket-launch-unavailable", "worker-outcome-unavailable", "run-internal-failure", "skeleton-key-unavailable", "skeleton-key-empty", "keyman-non-root", "keyman-uninitialized-system", "keyman-missing-key", "keyman-malformed-key-file", "keyman-preflight-unobservable", "keyman-exchange-artifact-preexisting", "keyman-exchange-artifact-malformed", "keyman-exchange-artifact-raced", "keyman-exchange-cleanup-failed", "keyman-export-failed", "keyman-export-timeout", "keyman-keyman-export-lock-timeout", "keyman-export-unavailable", "keyman-exchange-mount-failed", "keyman-exchange-obliteration-failed", "restic-unavailable", "restic-init-failed", "restic-repository-unavailable", "legacy-key-unavailable", "legacy-password-refused", "restic-rekey-failed", "restic-unlock-failed", "files-backup-failed", "scratch-live-forgejo-refused", "forgejo-backup-failed", "deed-write-failed"]},
-        {"pattern": "^worker-signal-(?:[1-9]|[1-5][0-9]|6[0-4])$(?![\\s\\S])"}
+        {"pattern": "^worker-signal-(?:[1-9]|[1-5][0-9]|6[0-4])$"}
       ]
     },
     "firstMissingSignal": {
       "type": "string", "meaning": "Refusal signal emitted by the stop (mirrors reason on refusal).",
       "anyOf": [
         {"enum": ["actuator-envelope-invalid", "metadata-invalid", "request-too-large", "request-invalid", "request-unavailable", "request-deadline-exceeded", "config-unavailable", "config-invalid", "config-update-active", "scratch-root-invalid", "scratch-unit-name-required", "bucket-invalid", "buckets-invalid", "bucket-not-configured", "bucket-row-duplicate", "bucket-prefix-invalid", "items-invalid", "item-path-invalid", "forgejo-manager-invalid", "skip-entry-malformed", "root-required", "bucket-run-active", "systemd-unavailable", "finished-unit-stop-failed", "finished-unit-reset-failed", "finished-unit-release-failed", "bucket-launch-refused", "bucket-launch-peer-invalid", "bucket-launch-unavailable", "worker-outcome-unavailable", "run-internal-failure", "skeleton-key-unavailable", "skeleton-key-empty", "keyman-non-root", "keyman-uninitialized-system", "keyman-missing-key", "keyman-malformed-key-file", "keyman-preflight-unobservable", "keyman-exchange-artifact-preexisting", "keyman-exchange-artifact-malformed", "keyman-exchange-artifact-raced", "keyman-exchange-cleanup-failed", "keyman-export-failed", "keyman-export-timeout", "keyman-keyman-export-lock-timeout", "keyman-export-unavailable", "keyman-exchange-mount-failed", "keyman-exchange-obliteration-failed", "restic-unavailable", "restic-init-failed", "restic-repository-unavailable", "legacy-key-unavailable", "legacy-password-refused", "restic-rekey-failed", "restic-unlock-failed", "files-backup-failed", "scratch-live-forgejo-refused", "forgejo-backup-failed", "deed-write-failed"]},
-        {"pattern": "^worker-signal-(?:[1-9]|[1-5][0-9]|6[0-4])$(?![\\s\\S])"}
+        {"pattern": "^worker-signal-(?:[1-9]|[1-5][0-9]|6[0-4])$"}
       ]
     }
   }

@@ -1,7 +1,7 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile",
-  "meaning": "GET /api/v1/doors reads the compiled active profile's discovery list (doors_route, gate/index.rs:1148-1161; build.rs:1270).",
+  "meaning": "GET /api/v1/doors reads the compiled active profile's discovery route list and door descriptors.",
   "payload": {"fields": {}, "required": []},
   "exousia": false,
   "mutation_allowed": false,
@@ -9,6 +9,25 @@
     "ok": {"type": "boolean", "meaning": "Whether the door list was returned."},
     "profile": {"type": "string", "meaning": "Compiled active profile."},
     "routes": {"type": "array", "meaning": "Selected /api/v1/<namespace> discovery routes.", "items": {"type": "string"}},
-    "firstMissingSignal": {"type": "string", "meaning": "The act has no fixed outcome signal of its own; common gate refusals are not listed.", "enum": []}
+    "doors": {
+      "type": "array",
+      "meaning": "Compiled door descriptors for the active profile, as in caduceus.doors.readback.v1.",
+      "items": {
+        "type": "object",
+        "required": ["path", "namespace", "methods", "registration", "administrative", "exousia", "body", "intent_seat", "cli"],
+        "fields": {
+          "path": {"type": "string"},
+          "namespace": {"type": "string"},
+          "methods": {"type": "array", "items": {"type": "string"}, "meaning": "Declared HTTP methods; empty if a handwritten route declares none."},
+          "registration": {"type": "string", "enum": ["universal", "handwritten"]},
+          "administrative": {"type": "boolean", "meaning": "At least one operation at the path requires administrative admission."},
+          "exousia": {"type": ["boolean", "null"], "meaning": "Intent-seat declaration, or null when unspecified."},
+          "body": {"type": ["string", "null"], "meaning": "Common request body mode, or null when undeclared or mixed."},
+          "intent_seat": {"type": ["string", "null"]},
+          "cli": {"type": ["array", "null"], "items": {"type": "string"}}
+        }
+      }
+    },
+    "firstMissingSignal": {"type": "string", "meaning": "The act has no fixed outcome signal of its own; common gate refusals are not listed."}
   }
 }

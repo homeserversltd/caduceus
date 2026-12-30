@@ -9,10 +9,10 @@
       },
       "device": {
         "type": "string",
-        "meaning": "Optional device from the Wi-Fi device list; omission toggles the global radio. Use 1–15 characters matching the pattern; . and .. are refused.",
+        "meaning": "Optional device from the Wi-Fi device list; omission toggles the global radio. Use 1–15 characters matching the pattern. The stop rejects \".\" and \"..\" as interface names.",
         "minLength": 1,
         "maxLength": 15,
-        "pattern": "^(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9_.-]{1,15}$(?![\\s\\S])"
+        "pattern": "^[A-Za-z0-9_.-]{1,15}$"
       }
     },
     "required": [

@@ -80,7 +80,7 @@
     "holdId": {
       "type": "string",
       "meaning": "Ownership marker read back from the transient lock-holder unit; a release can name this marker.",
-      "pattern": "^agathodaimon-nas-sync-hold-[0-9a-f]{32}(?![\\s\\S])"
+      "pattern": "^agathodaimon-nas-sync-hold-[0-9a-f]{32}$"
     }
   }
 }

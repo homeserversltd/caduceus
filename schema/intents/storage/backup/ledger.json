@@ -18,11 +18,11 @@
     "rows": {"type": "array", "meaning": "Projected backup deeds, newest first, or an empty array on a shaped refusal. On the pinned source the normal reader reaches a missing helper before producing rows.", "items": {"type": "object", "fields": {
       "at": {"type": ["string", "null"], "meaning": "UTC timestamp in seconds when the row has the accepted form."},
       "job": {"type": "string", "meaning": "Drive or offsite backup family.", "enum": ["drives", "offsite"]},
-      "verb": {"type": "string", "meaning": "Deed verb, limited to lowercase letters, digits or hyphens.", "pattern": "^[a-z0-9-]{1,128}$(?![\\s\\S])", "maxLength": 128},
+      "verb": {"type": "string", "meaning": "Deed verb, limited to lowercase letters, digits or hyphens.", "pattern": "^[a-z0-9-]{1,128}$", "maxLength": 128},
       "target": {"type": ["string", "null"], "meaning": "NAS sync or a valid Backblaze bucket; an invalid offsite target becomes null."},
       "outcome": {"type": ["string", "null"], "meaning": "Recognized deed outcome, or null for an unrecognized value.", "enum": ["ok", "failed", "refused", "interrupted", null]},
       "duration_ms": {"type": ["integer", "null"], "meaning": "Nonnegative elapsed milliseconds, or null for an invalid value.", "minimum": 0},
-      "signal": {"type": ["string", "null"], "meaning": "The source deed's signal, when it has the accepted token form.", "pattern": "^[A-Za-z0-9._+-]{1,128}$(?![\\s\\S])", "maxLength": 128},
+      "signal": {"type": ["string", "null"], "meaning": "The source deed's signal, when it has the accepted token form.", "pattern": "^[A-Za-z0-9._+-]{1,128}$", "maxLength": 128},
       "added_bytes": {"type": "integer", "meaning": "Added bytes when supplied as a nonnegative integer.", "minimum": 0},
       "total_bytes": {"type": "integer", "meaning": "Total bytes when supplied as a nonnegative integer.", "minimum": 0}
     }}},

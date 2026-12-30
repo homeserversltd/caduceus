@@ -25,6 +25,6 @@
         }
       }
     },
-    "firstMissingSignal": {"type": "string", "meaning": "The handler does not itself return a firstMissingSignal; the enum lists its fixed literal outcomes, of which there are none.", "enum": []}
+    "firstMissingSignal": {"type": "string", "meaning": "The handler does not itself return a firstMissingSignal; the enum lists its fixed literal outcomes, of which there are none."}
   }
 }

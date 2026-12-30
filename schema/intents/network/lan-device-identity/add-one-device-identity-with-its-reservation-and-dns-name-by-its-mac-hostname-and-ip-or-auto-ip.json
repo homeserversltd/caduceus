@@ -6,12 +6,12 @@
       "mac": {
         "type": "string",
         "meaning": "Device MAC address; surrounding whitespace is stripped, letters are lowercased and hyphens are converted to colons by the planner and DHCP stage.",
-        "pattern": "^[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])"
+        "pattern": "^[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
       },
       "hostname": {
         "type": "string",
         "meaning": "Device label after trimming whitespace, lowercasing and removing trailing dots. The normalized label has 1–63 characters; home means the home.arpa apex.",
-        "pattern": "^[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[A-Za-z0-9\\u212a](?:[A-Za-z0-9\\u212a-]{0,61}[A-Za-z0-9\\u212a])?\\.*[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])"
+        "pattern": "^[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.*[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
       },
       "ip": {"type": ["string", "null"], "meaning": "Requested IPv4 address, or explicit null for the observer to keep or select an address. The reference requires the key even when its value is null."},
       "move": {"type": "boolean", "meaning": "Whether the DNS name may move to the selected address. Forwarded to the observer and name writer."},
@@ -36,7 +36,6 @@
   ],
   "returns": {
     "routine_id": {"type": "string", "const": "network/lan-device-identity/add-one-device-identity-with-its-reservation-and-dns-name-by-its-mac-hostname-and-ip-or-auto-ip", "meaning": "Arpeggio path."},
-    "request": {"type": "string", "meaning": "Redacted serialization of the request envelope."},
     "stages": {
       "type": "array",
       "meaning": "Observe, reserve, name, remove and reobserve rows in walker order. Stage receipts preserve their own signals; an absent or skipped receipt is null.",

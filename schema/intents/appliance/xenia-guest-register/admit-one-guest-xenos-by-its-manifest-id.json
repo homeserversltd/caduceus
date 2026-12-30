@@ -16,7 +16,7 @@
     "required": [],
     "anyOf": [
       {"required": ["manifest"]},
-      {"required": ["source"], "properties": {"source": {"required": ["release_repo"]}}}
+      {"required": ["source"], "fields": {"source": {"required": ["release_repo"]}}}
     ]
   },
   "exousia": false,

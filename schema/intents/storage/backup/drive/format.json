@@ -5,9 +5,9 @@
     "fields": {
       "device": {
         "type": "string",
-        "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])",
+        "pattern": "^/dev/[A-Za-z0-9._-]{1,128}$",
         "maxLength": 133,
-        "meaning": "Required whole-disk device path under /dev/."
+        "meaning": "Required whole-disk device path under /dev/. The stop rejects \".\" and \"..\" as device names."
       },
       "skeletonPassphrase": {
         "type": "string",

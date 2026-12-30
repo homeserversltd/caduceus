@@ -5,14 +5,8 @@
     "fields": {
       "color_scheme": {
         "type": ["boolean", "string"],
-        "meaning": "True selects dark, false selects light; strings are compared after Python str.lower(), without trimming.",
-        "enum": [
-          true, false,
-          "DARK", "DARk", "DARK", "DArK", "DArk", "DArK", "DaRK", "DaRk", "DaRK", "DarK", "Dark", "DarK",
-          "dARK", "dARk", "dARK", "dArK", "dArk", "dArK", "daRK", "daRk", "daRK", "darK", "dark", "darK",
-          "LIGHT", "LIGHt", "LIGhT", "LIGht", "LIgHT", "LIgHt", "LIghT", "LIght", "LiGHT", "LiGHt", "LiGhT", "LiGht", "LigHT", "LigHt", "LighT", "Light",
-          "lIGHT", "lIGHt", "lIGhT", "lIGht", "lIgHT", "lIgHt", "lIghT", "lIght", "liGHT", "liGHt", "liGhT", "liGht", "ligHT", "ligHt", "lighT", "light"
-        ]
+        "meaning": "True selects dark, false selects light. The stop compares strings case-insensitively using Python str.lower(), without trimming.",
+        "enum": [true, false, "dark", "light"]
       },
       "theme": {"type": "string"},
       "theme_color": {"type": ["string", "null"]},
@@ -23,7 +17,7 @@
         "meaning": "The cursor theme. Non-objects are stringified; the resulting text must be nonempty, at most 256 characters and contain no character below U+0020. A Sway session is required.",
         "minLength": 1,
         "maxLength": 256,
-        "pattern": "^[^\\u0000-\\u001f]+(?![\\s\\S])"
+        "pattern": "^[^\\u0000-\\u001f]+$"
       },
       "font": {"type": ["string", "number", "boolean", "array", "null"], "meaning": "The full interface font description. Non-objects are stringified and passed to gsettings."},
       "cursor_size": {"type": "integer", "meaning": "The integral cursor size in pixels; a Sway session is required.", "minimum": 8, "maximum": 256},

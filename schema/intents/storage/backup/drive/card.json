@@ -14,7 +14,7 @@
       "items": {
         "type": "object",
         "fields": {
-          "device": {"type": "string", "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])", "maxLength": 133, "meaning": "Whole-disk device path under /dev/."},
+          "device": {"type": "string", "pattern": "^/dev/[A-Za-z0-9._-]{1,128}$", "maxLength": 133, "meaning": "Whole-disk device path under /dev/. The stop rejects \".\" and \"..\" as device names."},
           "model": {"type": ["string", "null"], "maxLength": 64, "pattern": "^[\\x20-\\x2e\\x30-\\x7e]*$", "meaning": "Drive model, or null when unobserved."},
           "sizeBytes": {"type": "integer", "minimum": 1, "meaning": "Whole-disk size in bytes."},
           "transport": {"type": ["string", "null"], "enum": ["usb", "sata", "ata", "nvme", "sas", "scsi", "mmc", "virtio", "iscsi", "fc", "spi", "ieee1394", null], "meaning": "How the drive is connected, or null when unobserved."},

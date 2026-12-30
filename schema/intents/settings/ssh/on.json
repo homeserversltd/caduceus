@@ -14,10 +14,6 @@
       "meaning": "The arpeggio that ran.",
       "const": "settings/ssh/on"
     },
-    "request": {
-      "type": "string",
-      "meaning": "Serialized request echoed by the staff arpeggio walker."
-    },
     "stages": {
       "type": "array",
       "meaning": "Ordered serve and rescue rows with each stage’s outcome and receipt; consult the crossed stage’s own intent seat for its return."

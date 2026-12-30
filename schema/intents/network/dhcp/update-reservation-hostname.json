@@ -7,7 +7,7 @@
       "hostname": {
         "type": "string",
         "meaning": "Replacement hostname stored as supplied. For validation only, strip surrounding whitespace, lowercase, and remove trailing periods; the resulting label has 1 to 63 ASCII letters, digits or hyphens and cannot start or end with a hyphen.",
-        "pattern": "^[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[A-Za-z0-9K](?:[A-Za-z0-9K-]{0,61}[A-Za-z0-9K])?\\.*[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])"
+        "pattern": "^[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.*[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
       }
     },
     "required": ["identifier", "hostname"]

@@ -5,8 +5,8 @@
     "fields": {
       "portal": {
         "type": "string",
-        "meaning": "Lowercase home.arpa apex or admitted alias under home.arpa. The DNS adapter strips trailing dots from the alias label and rejects the reserved label home.",
-        "pattern": "^(?!home\\.*\\.home\\.arpa$)(?:home\\.arpa|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.*\\.home\\.arpa)$"
+        "meaning": "Lowercase home.arpa apex or admitted alias under home.arpa. The DNS adapter strips trailing dots from the alias label and rejects the reserved label home (for example, home.home.arpa).",
+        "pattern": "^(?:home\\.arpa|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.*\\.home\\.arpa)$"
       },
       "lan-ip": {
         "type": ["string", "integer", "boolean"],

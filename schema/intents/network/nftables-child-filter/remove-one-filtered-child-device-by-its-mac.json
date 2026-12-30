@@ -5,8 +5,8 @@
     "fields": {
       "mac": {
         "type": "string",
-        "meaning": "Device MAC address, with surrounding whitespace stripped. Accepted in compact or six-pair colon/dash form, case-insensitive; the all-zero and broadcast addresses are refused.",
-        "pattern": "^[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?!(?:0{12}|[fF]{12}|00(?:[:-]00){5}|[fF]{2}(?:[:-][fF]{2}){5})[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S]))(?:[0-9A-Fa-f]{12}|[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5})[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?![\\s\\S])"
+        "meaning": "Device MAC address, with surrounding whitespace stripped. Accepted in compact or six-pair colon/dash form, case-insensitive. The stop rejects all-zero and all-FF (broadcast) addresses in any accepted spelling.",
+        "pattern": "^[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?:[0-9A-Fa-f]{12}|[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5})[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$"
       }
     },
     "required": [
@@ -38,7 +38,7 @@
         "null"
       ],
       "meaning": "Digest of the two owned files including presence, or null when no revision could be established.",
-      "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+      "pattern": "^[0-9a-f]{64}$"
     },
     "mac": {
       "type": "string",

@@ -8,10 +8,10 @@
     "fields": {
       "device": {
         "type": ["string", "null"],
-        "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])",
+        "pattern": "^/dev/[A-Za-z0-9._-]{1,128}$",
         "maxLength": 133,
         "default": null,
-        "meaning": "Optional whole-disk device path under /dev/; null selects the single matching backup partition."
+        "meaning": "Optional whole-disk device path under /dev/; null selects the single matching backup partition. The stop rejects \".\" and \"..\" as device names."
       },
       "passphrase": {
         "type": "string",

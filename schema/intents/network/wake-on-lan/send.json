@@ -6,7 +6,7 @@
       "mac": {
         "type": "string",
         "meaning": "Target MAC address: six hexadecimal octets separated consistently by colons or by hyphens.",
-        "pattern": "^[0-9A-Fa-f]{2}(?:(?::[0-9A-Fa-f]{2}){5}|(?:-[0-9A-Fa-f]{2}){5})$(?![\\s\\S])",
+        "pattern": "^[0-9A-Fa-f]{2}(?:(?::[0-9A-Fa-f]{2}){5}|(?:-[0-9A-Fa-f]{2}){5})$",
         "maxLength": 17
       },
       "broadcast": {

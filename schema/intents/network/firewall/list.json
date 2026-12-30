@@ -30,7 +30,7 @@
         "null"
       ],
       "meaning": "Digest of the two owned files including presence, or null when no revision could be established.",
-      "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+      "pattern": "^[0-9a-f]{64}$"
     },
     "children": {
       "type": "array",
@@ -56,7 +56,7 @@
           "revision": {
             "type": "string",
             "meaning": "Current digest shared by the registered rows and the top-level revision.",
-            "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+            "pattern": "^[0-9a-f]{64}$"
           },
           "enforcement": {
             "type": "string",

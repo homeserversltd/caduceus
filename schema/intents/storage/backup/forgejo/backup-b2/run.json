@@ -5,8 +5,8 @@
     "fields": {
       "bucket": {
         "type": "string",
-        "meaning": "Configured Backblaze bucket whose Forgejo backup is enabled; 6 to 63 ASCII letters, digits or hyphens, with no case-insensitive b2- prefix.",
-        "pattern": "^(?![bB]2-)[A-Za-z0-9-]{6,63}(?![\\s\\S])",
+        "meaning": "Configured Backblaze bucket whose Forgejo backup is enabled; 6 to 63 ASCII letters, digits or hyphens, with no b2- prefix (checked case-insensitively by the stop).",
+        "pattern": "^[A-Za-z0-9-]{6,63}$",
         "minLength": 6,
         "maxLength": 63
       }

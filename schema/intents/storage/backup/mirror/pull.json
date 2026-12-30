@@ -31,7 +31,7 @@
       "partlabel": {"type": "string", "const": "homeserver-backup-nas", "meaning": "Checked destination partition label."},
       "attachScopes": {"type": "array", "maxItems": 1, "meaning": "The first boot-log observation scope after a clean kernel-log check.", "items": {"type": "object", "fields": {
         "roots": {"type": "array", "meaning": "Backing-device entries with the observed udev initialization time, if available.", "items": {"type": "object", "fields": {
-          "device": {"type": "string", "meaning": "Backing-device major and minor numbers.", "pattern": "^[0-9]+:[0-9]+$(?![\\s\\S])"},
+          "device": {"type": "string", "meaning": "Backing-device major and minor numbers.", "pattern": "^[0-9]+:[0-9]+$"},
           "attachMonotonicUsec": {"type": ["integer", "null"], "meaning": "The udev initialization timestamp in monotonic microseconds, or null if unobservable.", "minimum": 0},
           "scope": {"type": "string", "meaning": "Whether the device is checked since attach or for the whole boot.", "enum": ["since-attach", "whole-boot-fallback"]}
         }}},

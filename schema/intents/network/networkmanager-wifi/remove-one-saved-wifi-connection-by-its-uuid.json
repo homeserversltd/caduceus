@@ -8,7 +8,7 @@
         "meaning": "Saved NetworkManager connection identifier passed as a UUID; the stop does not parse UUID syntax itself. Nonempty UTF-8, at most 128 bytes, with no ASCII control bytes.",
         "minLength": 1,
         "maxLength": 128,
-        "pattern": "^[^\\u0000-\\u001F\\u007F]+$(?![\\s\\S])"
+        "pattern": "^[^\\u0000-\\u001F\\u007F]+$"
       }
     },
     "required": [

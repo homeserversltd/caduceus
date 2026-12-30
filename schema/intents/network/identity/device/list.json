@@ -31,7 +31,7 @@
       "meaning": "None on success (spelled none). Non-token helper diagnostics are replaced by identity-device-list-failed:<ExceptionType>.",
       "anyOf": [
         {"enum": ["none", "identity-device-list-failed:DhcpError", "identity-device-list-failed:DnsError", "identity-device-list-failed:EnvelopeError", "caduceus-leases-unavailable:door-reported-failure", "caduceus-leases-malformed:envelope-must-be-object", "caduceus-leases-malformed:payload-must-be-object", "caduceus-leases-malformed:ok-signal-missing", "caduceus-leases-malformed:result-must-be-list", "caduceus-leases-malformed:row-must-be-object", "caduceus-leases-malformed:missing-mac", "caduceus-leases-malformed:missing-ip", "agathodaimon-stop-raised"]},
-        {"pattern": "^caduceus-leases-unavailable:[a-z0-9._:-]*(?![\\s\\S])", "meaning": "A lease read's upstream detail is retained when the entire prefixed value is a token."}
+        {"pattern": "^caduceus-leases-unavailable:[a-z0-9._:-]*$", "meaning": "A lease read's upstream detail is retained when the entire prefixed value is a token."}
       ]
     }
   }

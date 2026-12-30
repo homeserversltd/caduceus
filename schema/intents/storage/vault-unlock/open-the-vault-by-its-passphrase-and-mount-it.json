@@ -10,6 +10,7 @@
   "exousia": false,
   "mutation_allowed": true,
   "returns": {
+    "ok": {"type": "boolean"},
     "success": {"type": "boolean"},
     "message": {"type": "string"}
   }

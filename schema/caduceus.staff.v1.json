@@ -1,5 +1,6 @@
 {
   "schema": "caduceus.staff.v1",
+  "schema_version": "1.0.0",
   "kernel": {
     "fields": [
       "schema",

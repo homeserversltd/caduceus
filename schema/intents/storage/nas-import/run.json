@@ -5,8 +5,8 @@
     "fields": {
       "device": {
         "type": "string",
-        "meaning": "Whole disk or loop device to import from, named by a single /dev basename.",
-        "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]+$(?![\\s\\S])"
+        "meaning": "Whole disk or loop device to import from, named by a single /dev basename. The stop rejects \".\" and \"..\" as device names.",
+        "pattern": "^/dev/[A-Za-z0-9._-]+$"
       }
     },
     "required": [

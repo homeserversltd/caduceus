@@ -40,7 +40,7 @@
         "meaning": "Profile of the default sink card; the stop requires a nonempty string without C0 controls, and pactl checks profile availability.",
         "minLength": 1,
         "maxLength": 256,
-        "pattern": "^[^\\u0000-\\u001f]+$(?![\\s\\S])"
+        "pattern": "^[^\\u0000-\\u001f]+$"
       }
     },
     "required": [],

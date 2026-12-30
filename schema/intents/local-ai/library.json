@@ -130,7 +130,7 @@
             "missing envelope kernel keys: version,timestamp"
           ]
         },
-        {"pattern": "^local-ai-observation-failed:[A-Za-z_][A-Za-z0-9_]*$(?![\\s\\S])"},
+        {"pattern": "^local-ai-observation-failed:[A-Za-z_][A-Za-z0-9_]*$"},
         {"pattern": "^foreign seat caduceus\\.staff\\.v1: "}
       ]
     }

@@ -9,7 +9,7 @@
           "null"
         ],
         "meaning": "An exact connected HDMI connector with nonempty EDID. Omitted or null selects the only connected HDMI connector, and refuses when that choice is ambiguous.",
-        "pattern": "^HDMI-[A-Za-z0-9]+-[0-9]+$(?![\\s\\S])",
+        "pattern": "^HDMI-[A-Za-z0-9]+-[0-9]+$",
         "default": null
       },
       "dry-run": {

@@ -136,10 +136,6 @@
       "type": "string",
       "meaning": "Path of the invoked arpeggio."
     },
-    "request": {
-      "type": "string",
-      "meaning": "Redacted JSON serialization of the input envelope."
-    },
     "stages": {
       "type": "array",
       "meaning": "Ordered stage rows, with the receipt of each invoked stage.",

@@ -149,7 +149,6 @@
   ],
   "returns": {
     "routine_id": {"type": "string", "meaning": "Identity on the arpeggio aggregate.", "const": "transmission/up"},
-    "request": {"type": "string", "meaning": "Serialized, redacted arpeggio request."},
     "stages": {
       "type": "array",
       "meaning": "Stage rows with stage_id, transition, arguments, outcome and stop receipt, with a signal on refusal."

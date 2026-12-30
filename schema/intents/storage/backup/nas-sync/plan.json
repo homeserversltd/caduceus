@@ -233,19 +233,19 @@
           ]
         },
         {
-          "pattern": "^command-unavailable:/usr/bin/(?:findmnt|lsblk|journalctl):[\\s\\S]{1,512}(?![\\s\\S])"
+          "pattern": "^command-unavailable:/usr/bin/(?:findmnt|lsblk|journalctl):[\\s\\S]{1,512}$"
         },
         {
-          "pattern": "^(?:device-alias-unresolvable|backing-device-unevaluable|backing-device-output-malformed|backing-device-root-unevaluable|backup-partlabel-unevaluable):/dev/[\\s\\S]*(?![\\s\\S])"
+          "pattern": "^(?:device-alias-unresolvable|backing-device-unevaluable|backing-device-output-malformed|backing-device-root-unevaluable|backup-partlabel-unevaluable):/dev/[\\s\\S]*$"
         },
         {
-          "pattern": "^source-directory-unreadable:/mnt/nas(?:/[\\s\\S]+)?(?![\\s\\S])"
+          "pattern": "^source-directory-unreadable:/mnt/nas(?:/[\\s\\S]+)?$"
         },
         {
-          "pattern": "^source-entry-unreadable:/mnt/nas/[\\s\\S]+(?![\\s\\S])"
+          "pattern": "^source-entry-unreadable:/mnt/nas/[\\s\\S]+$"
         },
         {
-          "pattern": "^(?:agathodaimon-nas-unexpected|single-instance-lock-unavailable|unexpected-sync-failure):[\\s\\S]{1,512}(?![\\s\\S])"
+          "pattern": "^(?:agathodaimon-nas-unexpected|single-instance-lock-unavailable|unexpected-sync-failure):[\\s\\S]{1,512}$"
         }
       ]
     }

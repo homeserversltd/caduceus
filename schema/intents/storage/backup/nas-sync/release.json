@@ -9,7 +9,7 @@
           "null"
         ],
         "meaning": "Optional ownership marker of the hold to release; null or omission means no marker match is required.",
-        "pattern": "^agathodaimon-nas-sync-hold-[0-9a-f]{32}(?![\\s\\S])",
+        "pattern": "^agathodaimon-nas-sync-hold-[0-9a-f]{32}$",
         "default": null
       }
     },

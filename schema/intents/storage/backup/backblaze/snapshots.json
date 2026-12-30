@@ -7,7 +7,7 @@
       "metadata": {
         "type": "object", "meaning": "Listing options; an empty object lists all configured buckets. The standing stop reads this at the envelope top level; the whole request is bounded at 16384 bytes.",
         "fields": {
-          "bucket": {"type": ["string", "null"], "meaning": "List only this configured bucket; null or omission lists all configured buckets.", "pattern": "^(?![bB]2-)[A-Za-z0-9-]{6,63}$(?![\\s\\S])", "maxLength": 63}
+          "bucket": {"type": ["string", "null"], "meaning": "List only this configured bucket; null or omission lists all configured buckets. The stop rejects the reserved b2- prefix, case-insensitively.", "pattern": "^[A-Za-z0-9-]{6,63}$", "maxLength": 63}
         }
       }
     },

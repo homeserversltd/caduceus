@@ -7,8 +7,8 @@
       "metadata": {
         "type": "object", "meaning": "New items and Forgejo settings for one configured bucket. The standing stop reads this from the payload; the whole request is bounded at 16384 bytes.",
         "fields": {
-          "bucket": {"type": "string", "meaning": "Configured bucket whose settings are replaced.", "pattern": "^(?![bB]2-)[A-Za-z0-9-]{6,63}$(?![\\s\\S])", "maxLength": 63},
-          "items": {"type": "array", "meaning": "Replacement item list, possibly empty; only path is stored for each item.", "items": {"type": "object", "fields": {"path": {"type": "string", "meaning": "Absolute backup path without NUL, CR or LF.", "pattern": "^/[^\\r\\n\\u0000]*$(?![\\s\\S])"}}, "required": ["path"]}},
+          "bucket": {"type": "string", "meaning": "Configured bucket whose settings are replaced. The stop rejects the reserved b2- prefix, case-insensitively.", "pattern": "^[A-Za-z0-9-]{6,63}$", "maxLength": 63},
+          "items": {"type": "array", "meaning": "Replacement item list, possibly empty; only path is stored for each item.", "items": {"type": "object", "fields": {"path": {"type": "string", "meaning": "Absolute backup path without NUL, CR or LF.", "pattern": "^/[^\\r\\n\\u0000]*$"}}, "required": ["path"]}},
           "managers": {"type": "object", "meaning": "Replacement Forgejo settings.", "fields": {"forgejo": {"type": "object", "meaning": "Forgejo settings stored on the bucket.", "fields": {
             "localNas": {"type": "boolean", "meaning": "Retain the local NAS backup setting."},
             "backblazeBackup": {"type": "boolean", "meaning": "Enable the bucket run's Forgejo worker for this bucket."},

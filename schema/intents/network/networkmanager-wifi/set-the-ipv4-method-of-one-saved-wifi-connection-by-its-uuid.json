@@ -8,7 +8,7 @@
         "meaning": "Saved NetworkManager connection identifier passed as a UUID; the stop does not parse UUID syntax itself. Nonempty UTF-8, at most 128 bytes, with no ASCII control bytes.",
         "minLength": 1,
         "maxLength": 128,
-        "pattern": "^[^\\u0000-\\u001F\\u007F]+$(?![\\s\\S])"
+        "pattern": "^[^\\u0000-\\u001F\\u007F]+$"
       },
       "method": {
         "type": "string",
@@ -23,7 +23,7 @@
         "meaning": "Required for static and ignored for auto. Nonempty UTF-8 (at most 128 bytes), an IPv4 address followed by a slash and an ASCII-decimal prefix from 0 through 32.",
         "minLength": 1,
         "maxLength": 128,
-        "pattern": "^[0-9]+(?:\\.[0-9]+){3}/[0-9]+$(?![\\s\\S])"
+        "pattern": "^[0-9]+(?:\\.[0-9]+){3}/[0-9]+$"
       },
       "gateway": {
         "type": "string",
@@ -33,7 +33,7 @@
         "type": "string",
         "meaning": "Optional comma-separated IPv4 servers for static, with whitespace stripped from each entry for validation; absent or empty adds no DNS option. At most 256 UTF-8 bytes with no ASCII control bytes. Ignored for auto.",
         "maxLength": 256,
-        "pattern": "^[^\\u0000-\\u001F\\u007F]*$(?![\\s\\S])"
+        "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
       }
     },
     "required": [

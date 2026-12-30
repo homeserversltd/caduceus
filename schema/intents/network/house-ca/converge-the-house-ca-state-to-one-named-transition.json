@@ -6,18 +6,18 @@
       "transition": {
         "type": "object",
         "meaning": "Merge requested portal or constituent rows and trust state into the house CA ledger. Empty is valid and still advances the generation outside a dry run. Portal and constituent inventories are accepted only on HomeServer.",
-        "properties": {
+        "fields": {
           "root_fingerprint": {"meaning": "Replacement root fingerprint (including null); omitted keeps the stored value. Not type-checked by the merger."},
           "bundle_installed": {"meaning": "Value coerced to a boolean; omission keeps the existing value or starts false."},
           "portals": {
             "type": "array",
             "meaning": "Rows merged by a nonempty string fqdn; other members are kept.",
-            "items": {"type": "object", "required": ["fqdn"], "properties": {"fqdn": {"type": "string", "minLength": 1}}}
+            "items": {"type": "object", "required": ["fqdn"], "fields": {"fqdn": {"type": "string", "minLength": 1}}}
           },
           "constituents": {
             "type": "array",
             "meaning": "Rows merged by a nonempty string identity; other members are kept.",
-            "items": {"type": "object", "required": ["identity"], "properties": {"identity": {"type": "string", "minLength": 1}}}
+            "items": {"type": "object", "required": ["identity"], "fields": {"identity": {"type": "string", "minLength": 1}}}
           }
         }
       },

@@ -10,8 +10,8 @@
       },
       "partition": {
         "type": "string",
-        "meaning": "Normalized /dev path resolving to a block device whose identity is present in the NAS PARTLABEL census.",
-        "pattern": "^/dev/(?![\\s\\S]*\\u0000)(?!\\.{1,2}(?:/|(?![\\s\\S])))(?![\\s\\S]*/\\.{1,2}(?:/|(?![\\s\\S])))[^/]+(?:/[^/]+)*(?![\\s\\S])"
+        "meaning": "Normalized /dev path resolving to a block device whose identity is present in the NAS PARTLABEL census. The stop rejects NUL and the path segments \".\" and \"..\".",
+        "pattern": "^/dev/[^/\\u0000]+(?:/[^/\\u0000]+)*$"
       },
       "oldPassword": {
         "type": "string",

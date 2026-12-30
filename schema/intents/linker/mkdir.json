@@ -6,14 +6,14 @@
       "path": {
         "type": "string",
         "meaning": "Existing parent directory in which to create a child. Use a NAS-relative path or an absolute path within the NAS root; no parent components or symlinks. The whole request is limited to 1048576 UTF-8 bytes.",
-        "pattern": "^[^\\u0000]+$(?![\\s\\S])",
+        "pattern": "^[^\\u0000]+$",
         "minLength": 1
       },
       "new_dir_name": {
         "type": "string",
-        "meaning": "New single path component; neither dot nor dot-dot, and no slash, backslash or NUL.",
+        "meaning": "New single path component. The stop rejects \".\", \"..\", slash, backslash and NUL.",
         "minLength": 1,
-        "pattern": "^(?!\\.{1,2}(?![\\s\\S]))[^/\\\\\\u0000]+$(?![\\s\\S])"
+        "pattern": "^[^/\\\\\\u0000]+$"
       }
     },
     "required": ["path", "new_dir_name"]

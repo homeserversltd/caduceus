@@ -5,8 +5,8 @@
     "fields": {
       "id": {
         "type": "string",
-        "pattern": "^(?!list$)[a-z][a-z0-9-]{0,63}$",
-        "meaning": "The module id. The word list is the stop's read and is not a module."
+        "pattern": "^[a-z][a-z0-9-]{0,63}$",
+        "meaning": "Module ID; the stop reserves \"list\" for reading."
       },
       "state": {
         "type": "string",

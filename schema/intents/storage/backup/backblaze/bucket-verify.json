@@ -7,7 +7,7 @@
       "metadata": {
         "type": "object", "meaning": "Bucket to check using its stored credentials. The standing stop reads this from the payload; the whole request is bounded at 16384 bytes.",
         "fields": {
-          "bucket": {"type": "string", "meaning": "Configured bucket whose visibility is checked.", "pattern": "^(?![bB]2-)[A-Za-z0-9-]{6,63}$(?![\\s\\S])", "maxLength": 63}
+          "bucket": {"type": "string", "meaning": "Configured bucket whose visibility is checked. The stop rejects the reserved b2- prefix, case-insensitively.", "pattern": "^[A-Za-z0-9-]{6,63}$", "maxLength": 63}
         },
         "required": ["bucket"]
       }

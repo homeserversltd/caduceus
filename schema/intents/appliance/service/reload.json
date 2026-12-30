@@ -5,8 +5,8 @@
     "fields": {
       "service": {
         "type": "string",
-        "meaning": "Portal-allowlisted service name. The stop adds .service if not already present; the name cannot start with a hyphen or contain two adjacent dots. nginx.service may also be reloaded as a certificate dependent without the allowlist.",
-        "pattern": "^(?!-)(?!.*\\.\\.)[A-Za-z0-9_.@-]+$(?![\\s\\S])"
+        "meaning": "Portal-allowlisted service name. The stop adds .service if absent and rejects a leading hyphen or two adjacent dots. nginx.service may also be reloaded as a certificate dependent without the allowlist.",
+        "pattern": "^[A-Za-z0-9_.@-]+$"
       }
     },
     "required": [

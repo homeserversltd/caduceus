@@ -8,8 +8,8 @@
     },
     "required": [],
     "anyOf": [
-      {"properties": {"action": {"const": "get"}}},
-      {"properties": {"action": {"const": "set"}}, "required": ["action", "folders"]}
+      {"fields": {"action": {"const": "get"}}},
+      {"fields": {"action": {"const": "set"}}, "required": ["action", "folders"]}
     ]
   },
   "exousia": true,

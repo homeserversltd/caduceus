@@ -5,8 +5,8 @@
     "fields": {
       "portal": {
         "type": "string",
-        "meaning": "Name of a recorded, tile-origin portal below home.arpa.",
-        "pattern": "^(?!home\\.*\\.home\\.arpa$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.*\\.home\\.arpa$"
+        "meaning": "Name of a recorded, tile-origin portal below home.arpa. The stop rejects an extra home label before home.arpa (for example, home.home.arpa).",
+        "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.*\\.home\\.arpa$"
       },
       "owner-mac": {
         "meaning": "Nonempty owner value that must equal the recorded portal owner. The admission path writes a MAC string; retirement compares the stored value without validating its type or syntax."

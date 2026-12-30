@@ -18,8 +18,8 @@
       },
       "service": {
         "type": "string",
-        "meaning": "Service name in the portal allowlist; .service is appended if absent. Forgejo restart and nginx reload are also allowed.",
-        "pattern": "^(?!-)(?!.*\\.\\.)[A-Za-z0-9_.@-]+$(?![\\s\\S])"
+        "meaning": "Service name in the portal allowlist; .service is appended if absent. Forgejo restart and nginx reload are also allowed. The stop rejects a leading hyphen and any pair of consecutive dots.",
+        "pattern": "^[A-Za-z0-9_.@-]+$"
       }
     },
     "required": [

@@ -5,8 +5,8 @@
     "fields": {
       "path": {
         "type": "string",
-        "meaning": "Normalized path relative to the attached primary NAS. Empty means the mount root. No leading slash, NUL, empty components, or dot components.",
-        "pattern": "^(?!/)(?![\\s\\S]*\\u0000)(?![\\s\\S]*(?:^|/)\\.{1,2}(?:/|(?![\\s\\S])))(?:[^/]+(?:/[^/]+)*)?(?![\\s\\S])",
+        "meaning": "Normalized path relative to the attached primary NAS. Empty means the mount root. The stop rejects absolute paths, NUL, empty interior components, and path segments \".\" and \"..\".",
+        "pattern": "^(?:[^/\\u0000]+(?:/[^/\\u0000]+)*)?$",
         "default": ""
       }
     },

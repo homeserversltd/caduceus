@@ -19,6 +19,6 @@
     "graphics": {"type": "array", "meaning": "PCI display controllers as title and device pairs, ordered by PCI address; an empty Graphics row when none found."},
     "memory": {"type": "string", "meaning": "Used and total memory in MiB, or empty."},
     "disk": {"type": "string", "meaning": "Used and total root filesystem space in GiB, or empty."},
-    "firstMissingSignal": {"type": "string", "meaning": "No Caduceus door serves this act yet, so it answers no fixed signal today.", "enum": []}
+    "firstMissingSignal": {"type": "string", "meaning": "No Caduceus door serves this act yet, so it answers no fixed signal today."}
   }
 }

@@ -7,7 +7,7 @@
       "new_ip": {
         "type": "string",
         "meaning": "Replacement IPv4 address in the configured reserved range. Another reservation must not already hold it.",
-        "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?![\\s\\S])"
+        "pattern": "^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$"
       }
     },
     "required": ["identifier", "new_ip"]

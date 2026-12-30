@@ -27,7 +27,7 @@
         "items": {
           "type": "object",
           "required": ["path", "upstream"],
-          "properties": {
+          "fields": {
             "path": {"type": "string", "meaning": "Distinct location other than bare /; may be prefixed with = or ^~.", "pattern": "^(?:=|\\^~)?/[^\\s;{}\"'\\\\]*$"},
             "upstream": {"type": "string", "meaning": "HTTP(S) destination for this location.", "pattern": "^https?://[^\\s;{}\"'\\\\]*$"},
             "strip_authorization": {"type": "boolean", "meaning": "Suppress the Authorization header for this location.", "default": false}

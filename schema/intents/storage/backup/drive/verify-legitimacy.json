@@ -36,15 +36,15 @@
     },
     "device": {
       "type": ["string", "null"],
-      "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])",
+      "pattern": "^/dev/[A-Za-z0-9._-]{1,128}$",
       "maxLength": 133,
-      "meaning": "Whole-disk device path under /dev/, or null when unobserved."
+      "meaning": "Whole-disk device path under /dev/, or null when unobserved. The stop rejects \".\" and \"..\" as device names."
     },
     "partition": {
       "type": ["string", "null"],
-      "pattern": "^/dev/(?!\\.{1,2}$(?![\\s\\S]))[A-Za-z0-9._-]{1,128}$(?![\\s\\S])",
+      "pattern": "^/dev/[A-Za-z0-9._-]{1,128}$",
       "maxLength": 133,
-      "meaning": "Backing partition path under /dev/, or null when unobserved."
+      "meaning": "Backing partition path under /dev/, or null when unobserved. The stop rejects \".\" and \"..\" as device names."
     },
     "partlabel": {
       "type": ["string", "null"],

@@ -17,6 +17,6 @@
     "pjlink": {"type": ["object", "null"], "meaning": "The embedded profile's PJLink declaration, when supplied."},
     "source_sha": {"type": ["string", "null"], "meaning": "Build-time Caduceus source identity, or null when absent."},
     "build_env_sha": {"type": ["string", "null"], "meaning": "Build-time environment identity, or null when absent."},
-    "firstMissingSignal": {"type": "string", "meaning": "The handler returns the embedded profile with build identity and does not itself return a firstMissingSignal; the enum lists its fixed literal outcomes, of which there are none.", "enum": []}
+    "firstMissingSignal": {"type": "string", "meaning": "The handler returns the embedded profile with build identity and does not itself return a firstMissingSignal; the enum lists its fixed literal outcomes, of which there are none."}
   }
 }

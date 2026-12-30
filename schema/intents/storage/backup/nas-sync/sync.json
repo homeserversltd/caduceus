@@ -240,25 +240,26 @@
           ]
         },
         {
-          "pattern": "^command-unavailable:/usr/bin/(?:findmnt|lsblk|journalctl|rsync):[\\s\\S]{1,512}(?![\\s\\S])"
+          "pattern": "^command-unavailable:/usr/bin/(?:findmnt|lsblk|journalctl|rsync):[\\s\\S]{1,512}$"
         },
         {
-          "pattern": "^(?:device-alias-unresolvable|backing-device-unevaluable|backing-device-output-malformed|backing-device-root-unevaluable|backup-partlabel-unevaluable):/dev/[\\s\\S]*(?![\\s\\S])"
+          "pattern": "^(?:device-alias-unresolvable|backing-device-unevaluable|backing-device-output-malformed|backing-device-root-unevaluable|backup-partlabel-unevaluable):/dev/[\\s\\S]*$"
         },
         {
-          "pattern": "^source-directory-unreadable:/mnt/nas(?:/[\\s\\S]+)?(?![\\s\\S])"
+          "pattern": "^source-directory-unreadable:/mnt/nas(?:/[\\s\\S]+)?$"
         },
         {
-          "pattern": "^source-entry-unreadable:/mnt/nas/[\\s\\S]+(?![\\s\\S])"
+          "pattern": "^source-entry-unreadable:/mnt/nas/[\\s\\S]+$"
         },
         {
-          "pattern": "^(?:agathodaimon-nas-unexpected|single-instance-lock-unavailable|unexpected-sync-failure):[\\s\\S]{1,512}(?![\\s\\S])"
+          "pattern": "^(?:agathodaimon-nas-unexpected|single-instance-lock-unavailable|unexpected-sync-failure):[\\s\\S]{1,512}$"
         },
         {
-          "pattern": "^CRITICAL: rsync deletion cap [1-9][0-9]{3,} was exceeded(?![\\s\\S])"
+          "pattern": "^CRITICAL: rsync deletion cap [1-9][0-9]{3,} was exceeded$"
         },
         {
-          "pattern": "^rsync-failed:exit-(?!25(?![\\s\\S]))-?[1-9][0-9]*(?![\\s\\S])"
+          "pattern": "^rsync-failed:exit--?[1-9][0-9]*$",
+          "meaning": "Exit 25 is reported separately as a deletion-cap failure, not as an rsync-failed:exit signal."
         }
       ]
     },

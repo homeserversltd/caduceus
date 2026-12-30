@@ -8,14 +8,14 @@
         "meaning": "The exact default key combination of one editable Sway binding. Keysyms resolve through XKB; aliases cannot duplicate a modifier.",
         "minLength": 1,
         "maxLength": 128,
-        "pattern": "^(?:(?:Mod[1-5]|Alt|Super|Shift|Ctrl|Control)\\+)*[A-Za-z0-9_]+(?![\\s\\S])"
+        "pattern": "^(?:(?:Mod[1-5]|Alt|Super|Shift|Ctrl|Control)\\+)*[A-Za-z0-9_]+$"
       },
       "to": {
         "type": ["string", "null"],
         "meaning": "The new modifier-plus-XKB-keysym combination, or explicit null to reset the override. A modifier may not be repeated through an alias; occupied combinations are refused.",
         "minLength": 1,
         "maxLength": 128,
-        "pattern": "^(?:(?:Mod[1-5]|Alt|Super|Shift|Ctrl|Control)\\+)*[A-Za-z0-9_]+(?![\\s\\S])"
+        "pattern": "^(?:(?:Mod[1-5]|Alt|Super|Shift|Ctrl|Control)\\+)*[A-Za-z0-9_]+$"
       }
     },
     "required": ["from", "to"]
