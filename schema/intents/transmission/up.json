@@ -1,6 +1,7 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "transmission/up",
+  "optional_precondition_signals": ["transmission-vpn-not-configured"],
   "payload": {
     "fields": {
       "provider": {
@@ -210,6 +211,7 @@
         "transmission-vpn-dip-unknown",
         "transmission-vpn-dns-unknown",
         "transmission-vpn-family-unknown",
+        "transmission-vpn-not-configured",
         "transmission-vpn-protocol-unknown",
         "transmission-vpn-provider-unknown",
         "transmission-vpn-region-unknown",

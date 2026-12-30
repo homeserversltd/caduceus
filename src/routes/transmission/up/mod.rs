@@ -1,5 +1,5 @@
 use axum::{extract::Json, http::StatusCode, Router};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::time::Duration;
 
 const COMMAND: &str = "transmission up";
@@ -24,6 +24,43 @@ async fn up_route(
     }
 
     let payload = body.map(|Json(value)| value).unwrap_or(Value::Null);
+    let preflight_payload = payload.clone();
+    let preflight = crate::gate::blocking_task(COMMAND, move || {
+        crate::gate::snake::crossing_path_with_timeout(
+            "transmission/vpn/configured",
+            &preflight_payload,
+            Duration::from_secs(30),
+        )
+    })
+    .await?;
+    if let Ok(preflight) = preflight {
+        // The child exits 1 for observed absence; use its receipt, not the
+        // crossing wrapper's process status, to distinguish absence from fault.
+        if let Some(observed) = preflight.get("receiptPayload").filter(|reply| {
+            reply.get("ok").and_then(Value::as_bool) == Some(true)
+                && reply.get("configured").and_then(Value::as_bool) == Some(false)
+        }) {
+            let signal = "transmission-vpn-not-configured";
+            let receipt = json!({
+                "schema": "caduceus.staff.receipt.v1",
+                "ok": false,
+                "firstMissingSignal": signal,
+                "stop": {"noun": "transmission", "verb": "up"},
+                "final_receipt": {"ok": false, "firstMissingSignal": signal, "stamps": []},
+                "attempt": {"attempted": false, "step": "vpn-configured-preflight"},
+                "observed": {
+                    "provider": observed.get("provider").and_then(Value::as_str),
+                    "configured": false,
+                },
+                "could_change_to": null,
+            });
+            if !crate::protocol::schema::bound(&receipt, CROSSING) {
+                return Err(crate::gate::service_unavailable(COMMAND, "caduceus-schema-desync"));
+            }
+            return Ok((StatusCode::SERVICE_UNAVAILABLE, Json(receipt)));
+        }
+    }
+
     let crossed = crate::gate::blocking_task(COMMAND, move || {
         crate::gate::snake::crossing_path_with_timeout(CROSSING, &payload, TIMEOUT)
     })
