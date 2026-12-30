@@ -1,4 +1,3 @@
-use crate::routes::profile_routes;
 use crate::shared::policy;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
@@ -24,9 +23,6 @@ fn refusal(status: StatusCode, signal: &str) -> (StatusCode, Value) {
 
 pub(crate) async fn look() -> (StatusCode, Value) {
     let forbidden = StatusCode::FORBIDDEN;
-    if profile_routes::ACTIVE_PROFILE != "homeserver" {
-        return refusal(forbidden, "caduceus-public-action-not-allowed");
-    }
     match policy::allows_command(COMMAND) {
         Ok(true) => {}
         Ok(false) => return refusal(forbidden, "caduceus-public-action-not-allowed"),
