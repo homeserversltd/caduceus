@@ -1,10 +1,12 @@
 //! Local HTTP client for the vault levers. Secrets never enter argv or diagnostics.
+use super::cli_staff::exchange_unix;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, IsTerminal, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::os::fd::AsRawFd;
 use std::time::Duration;
 
+const REPLY_LIMIT: usize = 4 * 1024 * 1024;
 const GATE: &str = "/api/v1/access/gate";
 const UNLOCK: &str = "/api/v1/storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it";
 const AUTO: &str = "/api/v1/storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off";
@@ -81,9 +83,10 @@ fn secret(prompt: &str) -> Result<String, &'static str> {
     String::from_utf8(bytes).map_err(|_| "vault-input-invalid")
 }
 
-fn endpoints() -> Result<Vec<SocketAddr>, &'static str> {
-    if let Ok(base) = std::env::var("CADUCEUS_URL") {
-        let url = url::Url::parse(&base).map_err(|_| "vault-local-url-invalid")?;
+fn explicit_endpoint() -> Result<Option<SocketAddr>, &'static str> {
+    if let Some(base) = std::env::var_os("CADUCEUS_URL") {
+        let base = base.to_str().ok_or("vault-local-url-invalid")?;
+        let url = url::Url::parse(base).map_err(|_| "vault-local-url-invalid")?;
         if url.scheme() != "http"
             || url.username() != ""
             || url.password().is_some()
@@ -100,18 +103,19 @@ fn endpoints() -> Result<Vec<SocketAddr>, &'static str> {
         let port = url
             .port_or_known_default()
             .ok_or("vault-local-url-invalid")?;
-        return Ok(vec![SocketAddr::from(([127, 0, 0, 1], port))]);
+        return Ok(Some(SocketAddr::from(([127, 0, 0, 1], port))));
     }
-    if let Ok(bind) = crate::shared::config::declared_bind() {
-        return Ok(vec![SocketAddr::from(([127, 0, 0, 1], bind.port()))]);
-    }
-    Ok(vec![
-        SocketAddr::from(([127, 0, 0, 1], 3014)),
-        SocketAddr::from(([127, 0, 0, 1], 8787)),
-    ])
+    Ok(None)
 }
 
-fn exchange(
+fn fallback_endpoints() -> Vec<SocketAddr> {
+    if let Ok(bind) = crate::shared::config::declared_bind() {
+        return vec![SocketAddr::from(([127, 0, 0, 1], bind.port()))];
+    }
+    vec![SocketAddr::from(([127, 0, 0, 1], 3014)), SocketAddr::from(([127, 0, 0, 1], 8787))]
+}
+
+fn exchange_tcp(
     addr: SocketAddr,
     method: &str,
     path: &str,
@@ -137,10 +141,10 @@ fn exchange(
         .map_err(|_| "vault-serve-unavailable")?;
     let mut response = Vec::new();
     stream
-        .take(4 * 1024 * 1024 + 1)
+        .take(REPLY_LIMIT as u64 + 1)
         .read_to_end(&mut response)
         .map_err(|_| "vault-serve-unavailable")?;
-    if response.len() > 4 * 1024 * 1024 {
+    if response.len() > REPLY_LIMIT {
         return Err("vault-response-too-large");
     }
     let split = response
@@ -159,14 +163,50 @@ fn exchange(
     Ok((status, value))
 }
 
-fn gate() -> Result<(SocketAddr, Value), &'static str> {
-    for addr in endpoints()? {
-        if let Ok((status, value)) = exchange(addr, "GET", GATE, &Value::Null) {
-            if (200..300).contains(&status)
-                && value.get("ok").and_then(Value::as_bool) == Some(true)
-            {
-                return Ok((addr, value));
+#[derive(Clone, Copy)]
+enum Carrier {
+    Unix,
+    Tcp(SocketAddr),
+}
+
+impl Carrier {
+    fn exchange(self, method: &str, path: &str, body: &Value, dispatched: &mut bool) -> Result<(u16, Value), &'static str> {
+        match self {
+            Self::Tcp(addr) => exchange_tcp(addr, method, path, body),
+            Self::Unix => {
+                let payload = if method == "GET" { Vec::new() } else {
+                    serde_json::to_vec(body).map_err(|_| "vault-request-invalid")?
+                };
+                let (status, bytes) = exchange_unix(
+                    method, path, &payload, Duration::from_secs(330), REPLY_LIMIT, dispatched,
+                ).map_err(|error| match error.signal() {
+                    "caduceus-serve-response-invalid" => "vault-response-invalid",
+                    "caduceus-serve-response-too-large" => "vault-response-too-large",
+                    _ => "vault-serve-unavailable",
+                })?;
+                let value = serde_json::from_slice(&bytes).map_err(|_| "vault-response-invalid")?;
+                Ok((status, value))
             }
+        }
+    }
+}
+
+fn gate() -> Result<(Carrier, Value), &'static str> {
+    let accepted = |status: u16, value: &Value| (200..300).contains(&status) && value["ok"] == true;
+    let endpoints = if let Some(addr) = explicit_endpoint()? {
+        vec![addr]
+    } else {
+        let mut dispatched = false;
+        match Carrier::Unix.exchange("GET", GATE, &Value::Null, &mut dispatched) {
+            Ok((status, value)) if accepted(status, &value) => return Ok((Carrier::Unix, value)),
+            Err("vault-serve-unavailable") if !dispatched => fallback_endpoints(),
+            _ => return Err("vault-gate-unavailable"),
+        }
+    };
+    for addr in endpoints {
+        let carrier = Carrier::Tcp(addr);
+        if let Ok((status, value)) = carrier.exchange("GET", GATE, &Value::Null, &mut false) {
+            if accepted(status, &value) { return Ok((carrier, value)); }
         }
     }
     Err("vault-gate-unavailable")
@@ -413,7 +453,7 @@ fn invalid(args: &[String]) -> i32 {
 }
 
 fn run_inner(operation: Operation) -> Result<i32, &'static str> {
-    let (addr, status) = gate()?;
+    let (carrier, status) = gate()?;
     let (path, body, secrets) = match operation {
         Operation::Status => {
             println!("{status}");
@@ -446,7 +486,7 @@ fn run_inner(operation: Operation) -> Result<i32, &'static str> {
             (AUTO, body, secrets)
         }
     };
-    let (http, receipt) = exchange(addr, "POST", path, &body)?;
+    let (http, receipt) = carrier.exchange("POST", path, &body, &mut false)?;
     let success = (200..300).contains(&http)
         && receipt.get("ok").and_then(Value::as_bool) != Some(false)
         && receipt.get("success").and_then(Value::as_bool) != Some(false)
@@ -465,8 +505,17 @@ fn run_inner(operation: Operation) -> Result<i32, &'static str> {
         } else {
             "vault-operation-refused"
         });
-    println!("{}", json!({"ok": success, "firstMissingSignal": signal}));
+    if success {
+        println!("{}", json!({"ok": true, "firstMissingSignal": signal}));
+    } else {
+        print_refusal(signal);
+    }
     Ok(if success { 0 } else { 1 })
+}
+
+fn print_refusal(signal: &str) {
+    println!("{}", json!({"ok": false, "firstMissingSignal": signal,
+        "next_commands": ["caduceus vault --help", "caduceus vault status"]}));
 }
 
 pub(crate) fn run(args: &[String]) -> i32 {
@@ -478,8 +527,8 @@ pub(crate) fn run(args: &[String]) -> i32 {
         return match run_inner(command.operation) {
             Ok(code) => code,
             Err(signal) => {
-                eprintln!("{signal}");
-                1
+                print_refusal(signal);
+                if matches!(signal, "vault-input-required" | "vault-local-url-invalid") { 2 } else { 1 }
             }
         };
     }

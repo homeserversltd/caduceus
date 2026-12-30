@@ -1816,6 +1816,12 @@ fn cli_refusal(args: &[String], reason: &str) -> i32 {
     2
 }
 
+fn print_cli_failure(signal: &Pid2Error, fire: Option<Value>) -> i32 {
+    println!("{}", json!({"ok": false, "signal": signal.as_str(), "fire": fire,
+        "next_commands": ["caduceus schedule --help", "caduceus schedule list"]}));
+    1
+}
+
 fn run_cli(id: &str, options: RunOptions) -> i32 {
     let round = options.round;
     let wait = options.wait;
@@ -1827,14 +1833,7 @@ fn run_cli(id: &str, options: RunOptions) -> i32 {
                 println!("{value}");
                 0
             }
-            Err(signal) => {
-                if round {
-                    println!("{}", json!({"ok":false,"signal":signal.as_str(),"fire":null}));
-                } else {
-                    eprintln!("{signal}");
-                }
-                1
-            }
+            Err(signal) => print_cli_failure(&signal, None),
         };
     }
     let mut committed_fire = None;
@@ -1913,13 +1912,7 @@ fn run_cli(id: &str, options: RunOptions) -> i32 {
             println!("{value}");
             code
         }
-        Err(signal) => {
-            println!(
-                "{}",
-                json!({"ok":false,"signal":signal.as_str(),"fire":committed_fire.map(|fire_id|json!({"fire_id":fire_id}))})
-            );
-            1
-        }
+        Err(signal) => print_cli_failure(&signal, committed_fire.map(|fire_id| json!({"fire_id": fire_id}))),
     }
 }
 
@@ -1996,10 +1989,7 @@ pub fn cli(args: &[String]) -> i32 {
             println!("{value}");
             0
         }
-        Err(signal) => {
-            eprintln!("{signal}");
-            1
-        }
+        Err(signal) => print_cli_failure(&signal, None),
     }
 }
 

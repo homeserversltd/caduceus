@@ -19,7 +19,8 @@ use crate::routes::{
 use crate::routes::{toggle_harmonia_module as profile_module, update_appliance as update};
 use crate::shared::config;
 use crate::shared::policy;
-mod cli_staff;
+use crate::routes::issue_certificate::print as cert_print;
+pub(crate) mod cli_staff;
 pub(crate) use cli_staff::{attendance_input, parse_input, pin_for, pin_required};
 mod cli_vault;
 #[cfg(any(
@@ -208,10 +209,7 @@ fn pid2_cli(args: &[String]) -> i32 {
                     );
                     0
                 }
-                Err(error) => {
-                    eprintln!("{error}");
-                    1
-                }
+                Err(error) => command_refusal("pid2-observe-drm", error.as_str(), "observe", 1, true),
             };
         }
     }
@@ -374,15 +372,11 @@ fn admit_declared_cli(args: &[String]) -> Option<i32> {
     }
     let namespace = crate::protocol::selected::route_for_cli(args)?;
     let Some(declaration_source) = crate::protocol::selected::selected_declaration(namespace) else {
-        eprintln!("caduceus-cli-declaration-missing: {namespace}");
-        return Some(2);
+        return Some(seated_refusal(args, namespace.split('/').count(), "caduceus-cli-declaration-missing", "declaration-missing"));
     };
     let declaration = match serde_json::from_str::<serde_json::Value>(declaration_source) {
         Ok(declaration) => declaration,
-        Err(error) => {
-            eprintln!("{error}");
-            return Some(2);
-        }
+        Err(_) => return Some(seated_refusal(args, namespace.split('/').count(), "caduceus-cli-declaration-invalid", "declaration-invalid")),
     };
     let prefix_len = namespace.split('/').count();
     if crate::protocol::selected::SELECTED_SECRET_STDIN_DOORS.contains(&namespace) {
@@ -399,10 +393,7 @@ fn admit_declared_cli(args: &[String]) -> Option<i32> {
         .and_then(serde_json::Value::as_array)
     {
         Some(serve) => serve,
-        None => {
-            eprintln!("serve");
-            return Some(2);
-        }
+        None => return Some(seated_refusal(args, prefix_len, "caduceus-cli-serve-missing", "declaration-serve-missing")),
     };
     let raw = serde_json::json!({
         "schema": crate::protocol::SCHEMA_ID,
@@ -414,10 +405,11 @@ fn admit_declared_cli(args: &[String]) -> Option<i32> {
         "payload": { "args": args[prefix_len..].to_vec() }
     });
     if let Err(signal) = crate::gate::receive(raw.clone(), serve, &declaration, false) {
-        eprintln!("{signal}");
         let (noun, verb) = namespace.rsplit_once('/').unwrap_or((namespace, ""));
         let walked: Vec<&str> = namespace.split('/').collect();
-        println!("{}", cli_refusal(signal.wire_message(), noun, verb, args, &walked, None, "receive", "receive", serde_json::Value::Null));
+        let next = format!("caduceus {} --help", args[..prefix_len].join(" "));
+        println!("{}", cli_refusal(signal.wire_message(), noun, verb, args, &walked, None, "receive", "receive",
+            serde_json::json!({"next_commands": [next]})));
         return Some(2);
     }
     if swap {
@@ -453,17 +445,10 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
         }
         [domain] if domain == "health" => dispatch_read("health", leaf_appliance_report::show),
         [domain, verb, rest @ ..] if domain == "logs" && verb == "read" => {
-            match policy::allows_command("logs read") {
-                Ok(true) => read_logs::show(
-                    option_usize(rest, "--offset", 0),
-                    option_usize(rest, "--limit", read_logs::DEFAULT_LIMIT).min(read_logs::MAX_LIMIT),
-                ),
-                Ok(false) => public_action_not_allowed(),
-                Err(error) => {
-                    eprintln!("{error}");
-                    1
-                }
-            }
+            dispatch_read("logs read", || read_logs::show(
+                option_usize(rest, "--offset", 0),
+                option_usize(rest, "--limit", read_logs::DEFAULT_LIMIT).min(read_logs::MAX_LIMIT),
+            ))
         }
         [domain, object, verb]
             if domain == "storage" && object == "categories" && verb == "scan" =>
@@ -474,14 +459,7 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
             }
         }
         [domain, verb] if domain == "disk" && verb == "census" => {
-            match policy::allows_command("disk census") {
-                Ok(true) => leaf_storage_disk_census::show(),
-                Ok(false) => public_action_not_allowed(),
-                Err(error) => {
-                    eprintln!("{error}");
-                    1
-                }
-            }
+            dispatch_read("disk census", leaf_storage_disk_census::show)
         }
         [domain, verb] if domain == "config" && verb == "path" => {
             config_command("config path", config::path_json)
@@ -510,14 +488,7 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
                 settings::mutate_command(family)
             };
             match command {
-                Some(command) => match policy::allows_command(&command) {
-                    Ok(true) => settings::command(family, rest),
-                    Ok(false) => public_action_not_allowed(),
-                    Err(error) => {
-                        eprintln!("{error}");
-                        1
-                    }
-                },
+                Some(command) => dispatch_read(&command, || settings::command(family, rest)),
                 None => settings::command(family, rest),
             }
         }
@@ -551,12 +522,10 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
             dispatch_read("staff actuators", || match crate::shared::crossings::raw() {
                 Ok(raw) => {
                     print!("{raw}");
+                    if !raw.ends_with('\n') { println!(); }
                     0
                 }
-                Err(err) => {
-                    eprintln!("{err}");
-                    1
-                }
+                Err(err) => command_refusal("staff actuators", &err, "read", 1, true),
             })
         }
         [domain, verb] if domain == "update" && verb == "status" => {
@@ -626,14 +595,14 @@ fn dispatch_field_cert(args: &[String]) -> Option<i32> {
         ),
         [domain, verb] if domain == "cert" && verb == "refresh-root" => {
             cert_command("cert refresh-root", "refresh_root", &[], || {
-                cert_print(crate::routes::issue_certificate::legacy_refresh_root_json())
+                cert_print("cert refresh-root", crate::routes::issue_certificate::legacy_refresh_root_json())
             })
         }
         [domain, verb, rest @ ..] if domain == "cert" && verb == "ensure-root" => {
             cert_command("cert ensure-root", "ensure_root", &[], || {
                 let switches = &["--dry-run"];
                 let valued = &["--renewal-authority"];
-                cert_print(crate::routes::issue_certificate::ensure_root_json(
+                cert_print("cert ensure-root", crate::routes::issue_certificate::ensure_root_json(
                     has_switch(rest, "--dry-run", switches, valued),
                     option_value(rest, "--renewal-authority", switches, valued),
                 ))
@@ -654,17 +623,7 @@ fn dispatch_field_cert(args: &[String]) -> Option<i32> {
                 let sans = list("--sans");
                 let ips = list("--ips");
                 let identity = tokens.iter().find_map(|(_, word)| word.positional()).unwrap_or("home.arpa");
-                match crate::routes::issue_certificate::issue_leaf_json(identity, &sans, &ips, dry)
-                {
-                    Ok(v) => {
-                        println!("{v}");
-                        0
-                    }
-                    Err(e) => {
-                        eprintln!("{e}");
-                        1
-                    }
-                }
+                cert_print("cert issue-leaf", crate::routes::issue_certificate::issue_leaf_json(identity, &sans, &ips, dry))
             })
         }
         #[cfg(leaf_portals_admit)]
@@ -672,7 +631,7 @@ fn dispatch_field_cert(args: &[String]) -> Option<i32> {
             if domain == "cert" && verb == "constituent-lock" =>
         {
             cert_command("cert constituent-lock", "constituent_lock", &[], || {
-                cert_print(crate::routes::issue_certificate::constituent_lock_json(
+                cert_print("cert constituent-lock", crate::routes::issue_certificate::constituent_lock_json(
                     portal,
                     lan_ip,
                     rest.iter().any(|arg| arg == "--dry-run"),
@@ -691,16 +650,7 @@ fn dispatch_field_cert(args: &[String]) -> Option<i32> {
                     key,
                     rest.iter().any(|a| a == "--dry-run"),
                 );
-                match result {
-                    Ok(v) => {
-                        println!("{v}");
-                        0
-                    }
-                    Err(e) => {
-                        eprintln!("{e}");
-                        1
-                    }
-                }
+                cert_print("cert apply-nginx", result)
             })
         }
         [domain, verb, rest @ ..] if domain == "cert" && verb == "trust-fetch" => {
@@ -713,7 +663,7 @@ fn dispatch_field_cert(args: &[String]) -> Option<i32> {
                 let Some(server) = tokens.iter().find_map(|(_, word)| word.positional()) else {
                     return argument_refusal(args, 2, args.len(), switches, &[], "missing-argument");
                 };
-                cert_print(crate::routes::install_trust::trust_fetch_json(server, "linux",
+                cert_print("cert trust-fetch", crate::routes::install_trust::trust_fetch_json(server, "linux",
                     tokens.iter().any(|(_, word)| matches!(word, CliWord::Flag("--renew", None)))))
             })
         }
@@ -730,7 +680,7 @@ fn dispatch_field_cert(args: &[String]) -> Option<i32> {
                 };
                 let platform = option_value(rest, "--platform", switches, valued).unwrap_or("linux");
                 let dry = tokens.iter().any(|(_, word)| matches!(word, CliWord::Flag("--dry-run", None)));
-                cert_print(crate::routes::install_trust::trust_install_json(bundle, platform, dry))
+                cert_print("cert trust-install", crate::routes::install_trust::trust_install_json(bundle, platform, dry))
             })
         }
         #[cfg(leaf_portals_admit)]
@@ -747,7 +697,7 @@ fn dispatch_field_cert(args: &[String]) -> Option<i32> {
                 let dry = tokens.iter().any(|(_, word)| matches!(word, CliWord::Flag("--dry-run", None)));
                 match crate::routes::issue_certificate::portal_retire_receipt(portal, mac, dry, None) {
                     Ok(value) => { println!("{value}"); 0 },
-                    Err(value) => { eprintln!("{value}"); 1 },
+                    Err(value) => { println!("{value}"); 1 },
                 }
             })
         }
@@ -841,7 +791,7 @@ fn dispatch_field_network(args: &[String]) -> Option<i32> {
                     }
                     #[cfg(not(carapace_feature_kea))]
                     {
-                        public_action_not_allowed()
+                        public_action_not_allowed("network dhcp")
                     }
                 }
             }
@@ -860,7 +810,7 @@ fn dispatch_field_network(args: &[String]) -> Option<i32> {
                     Err(code) => code,
                 });
             }
-            public_action_not_allowed()
+            public_action_not_allowed("network dns")
         }
         _ => return None,
     };
@@ -1199,7 +1149,7 @@ type PortalAdmitArgs<'a> = (&'a str, &'a str, Option<&'a str>, Vec<(usize, &'a s
 
 #[cfg(leaf_portals_admit)]
 fn portal_admit_args<'a>(args: &[String], rest: &'a [String]) -> Result<PortalAdmitArgs<'a>, i32> {
-    let specs = portal_flag_specs().map_err(|error| { eprintln!("{error}"); 1 })?;
+    let specs = portal_flag_specs().map_err(|error| command_refusal("cert portal-admit", error.signal(), "declaration", 1, false))?;
     let switches: Vec<_> = specs.iter().filter(|(_, switch)| *switch).map(|(name, _)| name.as_str()).collect();
     let valued: Vec<_> = specs.iter().filter(|(_, switch)| !*switch).map(|(name, _)| name.as_str()).collect();
     let refuse = |index, reason| {
@@ -1258,9 +1208,27 @@ pub(crate) fn usage_refusal(signal: &str, walked: &[&str], args: &[String], reas
     2
 }
 
-fn public_action_not_allowed() -> i32 {
-    eprintln!("caduceus-public-action-not-allowed");
-    2
+pub(crate) fn command_refusal(command: &str, signal: &str, step: &str, code: i32, attempted: bool) -> i32 {
+    let walked: Vec<_> = command.split_whitespace().collect();
+    let (verb, nouns) = walked.split_last().expect("command refusal needs a command");
+    let next = if signal == "caduceus-public-action-not-allowed" {
+        "caduceus --help".to_owned()
+    } else {
+        format!("caduceus {command} --help")
+    };
+    let mut reply = cli_refusal(signal, &nouns.join("/"), verb, &[], &walked, None, step, step,
+        serde_json::json!({"next_commands": [next]}));
+    if attempted {
+        // The error does not prove the action made no change.
+        reply.as_object_mut().expect("CLI receipt object").remove("mutationPerformed");
+        reply["attempt"]["attempted"] = serde_json::Value::Bool(true);
+    }
+    println!("{reply}");
+    code
+}
+
+fn public_action_not_allowed(command: &str) -> i32 {
+    command_refusal(command, "caduceus-public-action-not-allowed", "policy", 2, false)
 }
 
 fn read_command(read: &network_read::ReadCommand) -> i32 {
@@ -1270,52 +1238,34 @@ fn read_command(read: &network_read::ReadCommand) -> i32 {
 fn dispatch_read(command: &str, read: impl FnOnce() -> i32) -> i32 {
     match policy::allows_command(command) {
         Ok(true) => read(),
-        Ok(false) => public_action_not_allowed(),
-        Err(error) => {
-            eprintln!("{error}");
-            1
-        }
+        Ok(false) => public_action_not_allowed(command),
+        Err(error) => command_refusal(command, &error, "policy", 1, false),
     }
 }
 
 fn require_policy(command: &str, rest: &[String]) -> Result<Vec<String>, i32> {
     match policy::allows_command(command) {
         Ok(true) => Ok(rest.to_vec()),
-        Ok(false) => {
-            eprintln!("caduceus-public-action-not-allowed");
-            Err(2)
-        }
-        Err(_) => {
-            eprintln!("caduceus-carapace-desync");
-            Err(1)
-        }
+        Ok(false) => Err(public_action_not_allowed(command)),
+        Err(_) => Err(command_refusal(command, "caduceus-carapace-desync", "policy", 1, false)),
     }
 }
 
 fn config_command<F: FnOnce() -> Result<serde_json::Value, crate::error::CaduceusError>>(command: &str, read: F) -> i32 {
     match policy::allows_command(command) {
-        Ok(true) => config_print(read()),
-        Ok(false) => {
-            eprintln!("caduceus-public-action-not-allowed");
-            2
-        }
-        Err(error) => {
-            eprintln!("{error}");
-            2
-        }
+        Ok(true) => config_print(command, read()),
+        Ok(false) => public_action_not_allowed(command),
+        Err(error) => command_refusal(command, &error, "policy", 2, false),
     }
 }
 
-fn config_print(result: Result<serde_json::Value, impl std::fmt::Display>) -> i32 {
+fn config_print(command: &str, result: Result<serde_json::Value, crate::error::CaduceusError>) -> i32 {
     match result {
         Ok(value) => {
             println!("{value}");
             0
         }
-        Err(err) => {
-            eprintln!("{err}");
-            1
-        }
+        Err(error) => command_refusal(command, error.signal(), "read", 1, true),
     }
 }
 
@@ -1377,10 +1327,7 @@ fn cert_command<F: FnOnce() -> i32>(
             println!("{}", cert_profile_refused(command, primitive));
             2
         }
-        Err(error) => {
-            eprintln!("{error}");
-            2
-        }
+        Err(error) => command_refusal(command, error.signal(), "policy", 2, false),
     }
 }
 
@@ -1458,30 +1405,11 @@ fn cert_profile_refused(command: &str, primitive: &str) -> serde_json::Value {
     })
 }
 
-fn cert_print<E: std::fmt::Display>(result: Result<serde_json::Value, E>) -> i32 {
-    match result {
-        Ok(value) => {
-            println!("{value}");
-            0
-        }
-        Err(error) => {
-            eprintln!("{error}");
-            1
-        }
-    }
-}
-
 fn time_command<F: FnOnce() -> i32>(command: &str, run: F) -> i32 {
     match policy::allows_command(command) {
         Ok(true) => run(),
-        Ok(false) => {
-            eprintln!("caduceus-public-action-not-allowed");
-            2
-        }
-        Err(error) => {
-            eprintln!("{error}");
-            2
-        }
+        Ok(false) => public_action_not_allowed(command),
+        Err(error) => command_refusal(command, &error, "policy", 2, false),
     }
 }
 

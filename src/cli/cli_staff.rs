@@ -121,18 +121,36 @@ fn exchange(method: &str, path: &str, body: &[u8], timeout: Duration, attendance
 }
 
 fn exchange_as(method: &str, path: &str, body: &[u8], content_type: &str, timeout: Duration, attendance: Option<(&str, &str)>) -> Result<(u16, Bytes), CaduceusError> {
+    exchange_bounded(method, path, body, content_type, timeout, attendance, RESPONSE_LIMIT, &mut false)
+}
+
+// The caller may fall back to another transport only before any request can
+// have reached the daemon. Share Hyper's framing and the same whole-call bound.
+pub(crate) fn exchange_unix(
+    method: &str, path: &str, body: &[u8], timeout: Duration, reply_limit: usize, dispatch_started: &mut bool,
+) -> Result<(u16, Bytes), CaduceusError> {
+    exchange_bounded(method, path, body, "application/json", timeout, None, reply_limit, dispatch_started)
+}
+
+fn exchange_bounded(
+    method: &str, path: &str, body: &[u8], content_type: &str, timeout: Duration,
+    attendance: Option<(&str, &str)>, reply_limit: usize, dispatch_started: &mut bool,
+) -> Result<(u16, Bytes), CaduceusError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?;
     runtime.block_on(async {
-        tokio::time::timeout(timeout, exchange_http1(method, path, body, content_type, attendance))
+        tokio::time::timeout(timeout, exchange_http1(method, path, body, content_type, attendance, reply_limit, dispatch_started))
             .await
             .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?
     })
 }
 
-async fn exchange_http1(method: &str, path: &str, body: &[u8], content_type: &str, attendance: Option<(&str, &str)>) -> Result<(u16, Bytes), CaduceusError> {
+async fn exchange_http1(
+    method: &str, path: &str, body: &[u8], content_type: &str, attendance: Option<(&str, &str)>,
+    reply_limit: usize, dispatch_started: &mut bool,
+) -> Result<(u16, Bytes), CaduceusError> {
     let path_socket = std::env::var_os("CADUCEUS_STAFF_SOCKET")
         .unwrap_or_else(|| paths::STAFF_SOCKET.into());
     let stream = UnixStream::connect(path_socket)
@@ -154,6 +172,7 @@ async fn exchange_http1(method: &str, path: &str, body: &[u8], content_type: &st
     let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
         .await
         .map_err(|error| CaduceusError::unavailable("caduceus-serve-unavailable").caused_by(error))?;
+    *dispatch_started = true;
     let response = async move {
         let reply = sender.send_request(request).await.map_err(|error| {
             if error.is_parse() || error.is_incomplete_message() {
@@ -163,7 +182,7 @@ async fn exchange_http1(method: &str, path: &str, body: &[u8], content_type: &st
             }
         })?;
         let status = reply.status().as_u16();
-        let body = Limited::new(reply.into_body(), RESPONSE_LIMIT)
+        let body = Limited::new(reply.into_body(), reply_limit)
             .collect()
             .await
             .map_err(|error| {

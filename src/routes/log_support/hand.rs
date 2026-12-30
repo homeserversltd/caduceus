@@ -1,13 +1,11 @@
 //! Native argument verbs are clients of the same Hyalos doors as the face.
-use crate::cli::{attendance_input, parse_input, pin_for, pin_required};
-use crate::shared::{hyalos, paths};
+use crate::cli::{attendance_input, cli_staff::exchange_unix, parse_input, pin_for, pin_required};
+use crate::shared::hyalos;
 use serde_json::{json, Value};
-use std::io::{self, Read, Write};
-use std::os::unix::net::UnixStream;
+use std::io::{self, Write};
 use std::time::Duration;
 
-const REPLY_LIMIT: u64 = 16 * 1024;
-const SOCKET_UNAVAILABLE: &str = "caduceus-serve-unavailable";
+const REPLY_LIMIT: usize = 16 * 1024;
 
 fn ask(
     method: &str, path: &str, mut body: Value, require_pin: bool, dispatch_started: &mut bool,
@@ -21,33 +19,19 @@ fn ask(
         body["flags"]["exousia"] = json!({"pin": pin});
     }
     let body = body.to_string();
-    let socket = std::env::var_os("CADUCEUS_STAFF_SOCKET")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from(paths::STAFF_SOCKET));
-    let mut stream = UnixStream::connect(socket).map_err(|_| SOCKET_UNAVAILABLE)?;
-    let timeout = Some(Duration::from_secs(300));
-    stream.set_read_timeout(timeout).map_err(|_| SOCKET_UNAVAILABLE)?;
-    stream.set_write_timeout(timeout).map_err(|_| SOCKET_UNAVAILABLE)?;
-    // Once writing starts, a transport failure no longer proves that nothing ran.
-    *dispatch_started = true;
-    write!(stream, "{method} {path} HTTP/1.0\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())
-        .and_then(|_| stream.write_all(body.as_bytes()))
-        .map_err(|_| SOCKET_UNAVAILABLE)?;
-    drop(body);
-    let mut response = Vec::new();
-    stream.take(REPLY_LIMIT + 1).read_to_end(&mut response).map_err(|_| SOCKET_UNAVAILABLE)?;
-    if response.len() as u64 > REPLY_LIMIT { return Err("caduceus-serve-response-too-large".into()); }
+    let (status, bytes) = exchange_unix(
+        method, path, body.as_bytes(), Duration::from_secs(300), REPLY_LIMIT, dispatch_started,
+    ).map_err(|error| error.signal().to_owned())?;
     let invalid = "caduceus-serve-response-invalid";
-    let split = response.windows(4).position(|w| w == b"\r\n\r\n").ok_or(invalid)?;
-    let headers = std::str::from_utf8(&response[..split]).map_err(|_| invalid)?;
-    let status: u16 = headers.lines().next().and_then(|line| line.split_whitespace().nth(1))
-        .and_then(|word| word.parse().ok()).ok_or(invalid)?;
-    let bytes = &response[split + 4..];
-    let reply: Value = serde_json::from_slice(bytes).map_err(|_| invalid)?;
+    let reply: Value = serde_json::from_slice(&bytes).map_err(|_| invalid)?;
     let ok = reply["ok"].as_bool().ok_or(invalid)?;
     let mut stdout = io::stdout().lock();
-    stdout.write_all(bytes).and_then(|_| stdout.write_all(b"\n"))
-        .map_err(|_| "caduceus-cli-stdout-unavailable")?;
+    let output = (|| -> io::Result<()> {
+        stdout.write_all(&bytes)?;
+        if !bytes.ends_with(b"\n") { stdout.write_all(b"\n")?; }
+        Ok(())
+    })();
+    output.map_err(|_| "caduceus-cli-stdout-unavailable")?;
     Ok((200..300).contains(&status) && ok)
 }
 
@@ -59,9 +43,11 @@ pub(crate) fn command(
         Ok(ok) => i32::from(!ok),
         Err(signal) => {
             let attempted = (!dispatch_started).then_some(false);
+            let mut refusal = hyalos::door_error(&signal);
+            refusal["next_commands"] = json!([format!("caduceus hyalos {verb} --help")]);
             println!(
                 "{}",
-                super::stamp_refusal(verb, hyalos::door_error(&signal), attempted)
+                super::stamp_refusal(verb, refusal, attempted)
             );
             if signal == "exousia-pin-required" { 2 } else { 1 }
         }

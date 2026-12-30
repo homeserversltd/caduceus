@@ -150,23 +150,10 @@ pub fn sign_csr_json(csr_pem: &str) -> Result<Value, CaduceusError> {
     }))
 }
 
-fn print(value: Result<Value, CaduceusError>) -> i32 {
+pub(crate) fn print(command: &str, value: Result<Value, CaduceusError>) -> i32 {
     match value {
-        Ok(value) => {
-            let output = match serde_json::to_string(&value) {
-                Ok(output) => output,
-                Err(_) => {
-                    eprintln!("caduceus-cert-receipt-serialization-failed");
-                    return 1;
-                }
-            };
-            println!("{output}");
-            0
-        }
-        Err(signal) => {
-            eprintln!("{signal}");
-            1
-        }
+        Ok(value) => { println!("{value}"); 0 }
+        Err(error) => crate::cli::command_refusal(command, error.signal(), "certificate", 1, true),
     }
 }
 
@@ -181,28 +168,8 @@ pub(crate) fn status_receipt(timeout: Duration) -> Result<Value, Value> {
 }
 pub fn status() -> i32 {
     match status_receipt(Duration::from_secs(60)) {
-        Ok(value) => {
-            let output = match serde_json::to_string(&value) {
-                Ok(output) => output,
-                Err(_) => {
-                    eprintln!("caduceus-cert-receipt-serialization-failed");
-                    return 1;
-                }
-            };
-            println!("{output}");
-            0
-        }
-        Err(receipt) => {
-            let output = match serde_json::to_string(&receipt) {
-                Ok(output) => output,
-                Err(_) => {
-                    eprintln!("caduceus-cert-receipt-serialization-failed");
-                    return 1;
-                }
-            };
-            println!("{output}");
-            1
-        }
+        Ok(value) => { println!("{value}"); 0 }
+        Err(receipt) => { println!("{receipt}"); 1 }
     }
 }
 
@@ -246,7 +213,7 @@ pub fn issue_leaf_json(
     })
 }
 pub fn issue_leaf(sans: &[String], dry_run: bool) -> i32 {
-    print(issue_leaf_json("home.arpa", sans, &[], dry_run))
+    print("cert issue-leaf", issue_leaf_json("home.arpa", sans, &[], dry_run))
 }
 
 pub fn bundle_create_json(platform: &str, dry_run: bool) -> Result<Value, CaduceusError> {
@@ -709,6 +676,5 @@ pub fn portal_admit_json(
     })
 }
 pub fn rotate_ca(_dry_run: bool, _understood: bool) -> i32 {
-    eprintln!("caduceus-cert-rotate-ca-not-v1");
-    2
+    crate::cli::command_refusal("cert rotate-ca", "caduceus-cert-rotate-ca-not-v1", "dispatch", 2, false)
 }

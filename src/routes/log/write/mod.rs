@@ -1,7 +1,7 @@
 use crate::shared::hyalos::TailFilters;
 use crate::cli::{usage_refusal, walk_flags, CliWord};
 use crate::shared::{hyalos, policy};
-use crate::routes::log_support::{hand, LOG_CLEAR_PATH, LOG_LEVEL_READ_PATH, LOG_LEVEL_SET_PATH};
+use crate::routes::log_support::{hand, stamp_refusal, LOG_CLEAR_PATH, LOG_LEVEL_READ_PATH, LOG_LEVEL_SET_PATH};
 use serde_json::{json, Value};
 
 const REFLECT_FLAGS: &[(&str, &str)] = &[
@@ -23,10 +23,16 @@ pub fn command(args: &[String]) -> i32 {
     };
     // Parse the hand before either the policy check or a backend crossing.
     let rest_no_options = if rest.first().is_some_and(|word| word == "--") { &rest[1..] } else { rest };
+    let runtime_refusal = |signal: &str, attempted| {
+        let mut receipt = hyalos::door_error(signal);
+        receipt["next_commands"] = json!([format!("caduceus hyalos {verb} --help")]);
+        println!("{}", stamp_refusal(verb, receipt, attempted));
+        1
+    };
     let authorize = || match policy::allows_command(&format!("hyalos {verb}")) {
         Ok(true) => Ok(()),
         Ok(false) => Err(refuse("caduceus-public-action-not-allowed", "not-callable", &[])),
-        Err(err) => { eprintln!("{err}"); Err(1) }
+        Err(err) => Err(runtime_refusal(&err, Some(false)))
     };
     let result = match verb.as_str() {
         "clear" => {
@@ -95,12 +101,10 @@ pub fn command(args: &[String]) -> i32 {
     match result {
         Ok(value) => {
             let failed = verb == "reflect" && (value["ok"] == false || value["stored"] == "failed");
-            match serde_json::to_string_pretty(&value) {
-                Ok(output) => { println!("{output}"); i32::from(failed) }
-                Err(_) => { eprintln!("caduceus-hyalos-receipt-serialization-failed"); 1 }
-            }
+            println!("{value}");
+            i32::from(failed)
         }
-        Err(err) => { eprintln!("caduceus-hyalos-failed: {err}"); 1 }
+        Err(err) => runtime_refusal(&format!("caduceus-hyalos-failed: {err}"), None)
     }
 }
 
