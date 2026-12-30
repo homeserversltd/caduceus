@@ -42,9 +42,12 @@ pub(crate) fn append_execution_stamp(receipt: &mut Value, stamp: Value) {
         *final_receipt = json!({"ok": ok, "firstMissingSignal": signal});
     }
     if let Some(final_fields) = final_receipt.as_object_mut() {
-        let stamps = final_fields.entry("stamps").or_insert_with(|| json!([]));
-        if let Some(stamps) = stamps.as_array_mut() {
-            stamps.push(stamp);
+        let stamps = final_fields.entry("stamps").or_insert(Value::Null);
+        // This slot belongs to the receipt, not to the caller's envelope.
+        // The declaration accepts optional null; it is not execution evidence.
+        match stamps {
+            Value::Array(stamps) => stamps.push(stamp),
+            _ => *stamps = Value::Array(vec![stamp]),
         }
     }
 }
