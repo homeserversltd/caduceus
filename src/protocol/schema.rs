@@ -22,7 +22,6 @@ struct IntentSeat {
     mutation_allowed: Option<bool>,
     dry_run: bool,
     required_payload: Option<Vec<String>>,
-    payload_fields: Vec<String>,
 }
 
 struct Registry {
@@ -146,9 +145,7 @@ fn registry() -> Result<&'static Registry, CaduceusError> {
             });
             let required_payload = declaration.pointer("/payload/required").and_then(Value::as_array)
                 .and_then(|fields| fields.iter().map(|field| field.as_str().map(str::to_owned)).collect());
-            let payload_fields = declaration.pointer("/payload/fields").and_then(Value::as_object)
-                .map(|fields| fields.keys().cloned().collect()).unwrap_or_default();
-            (id, IntentSeat { bytes, exousia, mutation_allowed, dry_run, required_payload, payload_fields })
+            (id, IntentSeat { bytes, exousia, mutation_allowed, dry_run, required_payload })
         }).collect();
         let census = json!({
             "folder": folder.to_string_lossy(),
@@ -192,9 +189,10 @@ pub(crate) fn intent_required_payload(intent: &str) -> Option<Vec<String>> {
     registry().ok()?.intents.get(&format!("intents/{intent}"))?.required_payload.clone()
 }
 
-/// Payload field names from the same loaded intent seat used by the HTTP registry.
-pub(crate) fn intent_payload_fields(intent: &str) -> Option<Vec<String>> {
-    Some(registry().ok()?.intents.get(&format!("intents/{intent}"))?.payload_fields.clone())
+/// CLI help re-reads the retained bytes; the registry need not keep a second
+/// tree of documentation fields for every intent during normal operation.
+pub(crate) fn intent_help(intent: &str) -> Option<Value> {
+    serde_json::from_str(intent_bytes(intent).ok()??).ok()
 }
 
 fn seats() -> Result<&'static BTreeMap<&'static str, Seat>, CaduceusError> {

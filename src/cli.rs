@@ -41,6 +41,15 @@ where
     S: Into<String>,
 {
     let args: Vec<String> = args.into_iter().map(Into::into).collect();
+    if matches!(args.as_slice(), [flag] if flag == "--version" || flag == "-V") {
+        println!(
+            "caduceus {} ({}, sha {})",
+            env!("CARGO_PKG_VERSION"),
+            crate::protocol::profile_routes::ACTIVE_PROFILE,
+            option_env!("CADUCEUS_BUILD_SHA").unwrap_or("unknown"),
+        );
+        return 0;
+    }
     if let Some(code) = bootstrap(&args) {
         return code;
     }
@@ -277,8 +286,9 @@ fn dispatch_seated_door(args: &[String]) -> Option<i32> {
     if has_secret_stdin(&declaration) {
         return Some(seated_refusal(args, prefix, "caduceus-cli-seated-door-required", "secret-stdin"));
     }
-    let exousia = crate::protocol::schema::intent_exousia(&namespace);
-    let requires_serve = seated_requires_serve(&namespace, &declaration, exousia);
+    let seat = intent_seat(&namespace, &declaration);
+    let exousia = crate::protocol::schema::intent_exousia(seat);
+    let requires_serve = seated_requires_serve(seat, &declaration, exousia);
     let unavailable = || requires_serve.then(|| {
         seated_refusal(args, prefix, "caduceus-cli-seated-door-required", "seated-door-unavailable")
     });
@@ -315,7 +325,7 @@ fn dispatch_seated_door(args: &[String]) -> Option<i32> {
     let binding = match tail {
         [] => None,
         [word] if !word.is_empty() => {
-            fields = crate::protocol::schema::intent_required_payload(&namespace);
+            fields = crate::protocol::schema::intent_required_payload(seat);
             match fields.as_deref() {
                 Some([field]) => Some((field.as_str(), word.as_str())),
                 _ if !requires_serve => return None,
@@ -330,6 +340,10 @@ fn dispatch_seated_door(args: &[String]) -> Option<i32> {
     }
     let exousia = exousia || declaration["administrative"] == true;
     Some(cli_staff::one_name(&namespace, path, &declaration, exousia, binding))
+}
+
+fn intent_seat<'a>(namespace: &'a str, declaration: &'a serde_json::Value) -> &'a str {
+    declaration.get("intent_seat").and_then(serde_json::Value::as_str).unwrap_or(namespace)
 }
 
 fn query_path(
@@ -459,6 +473,7 @@ fn dispatch_field_cli(args: &[String]) -> i32 {
     match args {
         [] => print_help(),
         [domain] if domain == "help" => print_help(),
+        [domain, keyword] if domain == "help" && !keyword.starts_with('-') => print_help_search(keyword),
         [domain, verb] if domain == "identity" && verb == "show" => {
             dispatch_read("identity show", report_identity::show)
         }
@@ -995,58 +1010,177 @@ pub(crate) fn walk_flags<'a>(args: &'a [String], switches: &[&str], valued: &[&s
 
 // Validate only the CLI hand forms here, before admission or an actuator can run.
 // A flag in `valued` consumes exactly one value; all other declared flags are switches.
-fn validate_cli_args(args: &[String]) -> Result<(), i32> {
-    let words: Vec<&str> = args.iter().map(String::as_str).collect();
-    let (prefix, min, max, fixed, switches, valued): (usize, usize, usize, usize, &[&str], &[&str]) = match words.as_slice() {
-        ["logs", "read", ..] => (2, 0, 0, 0, &[], &["--offset", "--limit"]),
-        ["cert", "status" | "refresh-root", ..] => (2, 0, 0, 0, &[], &[]),
-        ["cert", "ensure-root", ..] => (2, 0, 0, 0, &["--dry-run"], &["--renewal-authority"]),
-        ["cert", "issue-leaf", ..] => (2, 0, 1, 0, &["--dry-run"], &["--sans", "--ips"]),
-        ["cert", "bundle-export", ..] => (2, 0, 1, 0, &["--dry-run"], &[]),
-        ["cert", "bundle", "create", ..] => (3, 0, 1, 0, &["--dry-run"], &[]),
-        ["cert", "constituent-lock", ..] => (2, 2, 2, 2, &["--dry-run"], &[]),
-        ["cert", "apply-nginx" | "apply", ..] => (2, 4, 4, 4, &["--dry-run"], &[]),
-        ["cert", "trust-fetch", ..] => (2, 1, 1, 1, &["--renew"], &[]),
-        ["cert", "trust-install", ..] => (2, 1, 1, 1, &["--dry-run"], &["--platform"]),
-        ["cert", "portal-retire", ..] => (2, 2, 2, 0, &["--dry-run"], &[]),
-        ["cert", "portal-admit", ..] => return validate_portal_admit(args),
-        ["config", "set", ..] => (2, 2, 2, 2, &[], &[]),
-        ["config", "patch", ..] => (2, 1, 1, 1, &[], &[]),
-        ["pjlink", "devices" | "known-products", ..] => (2, 0, 0, 0, &[], &[]),
-        ["pjlink", "catalog", "import", ..] => (3, 0, 0, 0, &[], &[]),
-        ["pjlink", "scan", ..] => (2, 1, 1, 1, &["--dry-run"], &[]),
-        ["pjlink", "known", "add", ..] => (3, 1, 1, 1, &["--dry-run", "--from-profile"], &[]),
-        ["pjlink", "known", "remove", ..] => (3, 1, 1, 1, &[], &[]),
-        ["pjlink", "power", "status", ..] => (3, 1, 1, 1, &[], &[]),
-        ["pjlink", "power", "set", ..] => (3, 2, 2, 2, &["--dry-run"], &[]),
-        ["update", "status", ..] | ["update", "service", "status", ..] =>
-            (if words.get(1) == Some(&"service") { 3 } else { 2 }, 0, 0, 0, &[], &[]),
-        ["update", "now" | "check", ..] => (2, 0, 0, 0, &["--dry-run"], &[]),
-        ["update", "module", ..] => (2, 1, 1, 0, &["--apply"], &[]),
-        ["update", "service", "toggle", ..] => (3, 0, 1, 1, &[], &[]),
-        ["local-ai", "runtime", "update", ..] => (3, 0, 0, 0, &["--dry-run"], &[]),
-        ["profile", "module", "toggle", ..] => (3, 2, 2, 2, &[], &[]),
-        ["hyalos", "reflect", ..] => (2, 3, 3, 3, &["--debug"], &["--ok", "--payload", "--body-id", "--world", "--level", "--correlation-id", "--session-id", "--work-id", "--review-id", "--strike-id"]),
-        ["hyalos", "tail", ..] => (2, 0, 1, 0, &[], &["--kind", "--organ", "--world", "--correlation-id", "--level", "--ok"]),
-        _ => return Ok(()),
+// Commands delegated here keep their existing leaf parser and refusal receipts.
+#[derive(Clone, Copy)]
+enum CliArity {
+    Walk(usize, usize, usize), // minimum, maximum, leading fixed operands
+    NumericFlags,
+    LeadingOptional,
+    Portal,
+    Delegate,
+}
+
+struct NativeCliSpec {
+    prefix: &'static str,
+    arity: CliArity,
+    switches: &'static [&'static str],
+    valued: &'static [&'static str],
+    summary: &'static str,
+    usage: &'static str,
+    example: &'static str,
+}
+
+macro_rules! native {
+    ($prefix:literal, $arity:expr, $switches:expr, $valued:expr,
+     $summary:literal, $usage:literal, $example:literal) => {
+        NativeCliSpec {
+            prefix: $prefix, arity: $arity, switches: &$switches, valued: &$valued,
+            summary: $summary, usage: $usage, example: $example,
+        }
     };
+}
+
+use CliArity::{Delegate, LeadingOptional, NumericFlags, Portal, Walk};
+const NATIVE_CLI_SPECS: &[NativeCliSpec] = &[
+    native!("logs read", NumericFlags, [], ["--offset", "--limit"],
+        "Read a page of appliance log rows.", "[--offset N] [--limit N]", "--limit=5"),
+    native!("cert status", Walk(0, 0, 0), [], [],
+        "Show the household certificate authority status.", "", ""),
+    native!("cert refresh-root", Walk(0, 0, 0), [], [],
+        "Refresh the household root certificate.", "", ""),
+    native!("cert ensure-root", Walk(0, 0, 0), ["--dry-run"], ["--renewal-authority"],
+        "Ensure the household root certificate exists.", "[--dry-run] [--renewal-authority NAME]", "--dry-run"),
+    native!("cert issue-leaf", Walk(0, 1, 0), ["--dry-run"], ["--sans", "--ips"],
+        "Issue a leaf certificate for an identity.", "[NAME] [--sans NAMES] [--ips ADDRESSES] [--dry-run]", "home.arpa --dry-run"),
+    native!("cert bundle-export", Walk(0, 1, 0), ["--dry-run"], [],
+        "Export a certificate bundle.", "[NAME] [--dry-run]", "--dry-run"),
+    native!("cert bundle create", Walk(0, 1, 0), ["--dry-run"], [],
+        "Create a certificate bundle.", "[NAME] [--dry-run]", "--dry-run"),
+    native!("cert constituent-lock", Walk(2, 2, 2), ["--dry-run"], [],
+        "Bind a portal name to a LAN constituent.", "PORTAL LAN-IP [--dry-run]", "demo.home.arpa 192.0.2.10 --dry-run"),
+    native!("cert apply-nginx", Walk(4, 4, 4), ["--dry-run"], [],
+        "Configure nginx for a portal and certificate.", "PORTAL UPSTREAM CERT KEY [--dry-run]", "demo.home.arpa http://192.0.2.10:8080 leaf.pem leaf.key --dry-run"),
+    native!("cert trust-fetch", Walk(1, 1, 1), ["--renew"], [],
+        "Fetch the trust bundle from a household server.", "SERVER [--renew]", "home.arpa"),
+    native!("cert trust-install", Walk(1, 1, 1), ["--dry-run"], ["--platform"],
+        "Install a household trust bundle.", "BUNDLE [--platform NAME] [--dry-run]", "bundle.json --dry-run"),
+    native!("cert portal-retire", Walk(2, 2, 0), ["--dry-run"], [],
+        "Retire a portal bound to a constituent MAC address.", "PORTAL MAC [--dry-run]", "demo.home.arpa 02:00:00:00:00:01 --dry-run"),
+    native!("cert portal-admit", Portal, [], [],
+        "Admit a portal and its LAN constituent to the household CA.", "PORTAL LAN-IP [UPSTREAM] [FLAGS]", "demo.home.arpa 192.0.2.10 http://192.0.2.10:8080 --dry-run"),
+    native!("config set", Walk(2, 2, 2), [], [],
+        "Set one household configuration key using JSON or a plain string.", "KEY VALUE", "hyalos.level 2"),
+    native!("config patch", Walk(1, 1, 1), [], [],
+        "Apply a JSON object patch to household configuration.", "JSON-OBJECT", "'{\"hyalos\":{\"level\":2}}'"),
+    native!("pjlink devices", Walk(0, 0, 0), [], [],
+        "List configured PJLink projectors.", "", ""),
+    native!("pjlink known-products", Walk(0, 0, 0), [], [],
+        "List known projector products.", "", ""),
+    native!("pjlink catalog import", Walk(0, 0, 0), [], [],
+        "Import the projector product catalog.", "", ""),
+    native!("pjlink scan", Walk(1, 1, 1), ["--dry-run"], [],
+        "Inspect a projector and derive its product profile.", "DEVICE [--dry-run]", "projector --dry-run"),
+    native!("pjlink known add", Walk(1, 1, 1), ["--dry-run", "--from-profile"], [],
+        "Add a projector to the known product catalog.", "DEVICE [--dry-run] [--from-profile]", "projector --dry-run"),
+    native!("pjlink known remove", Walk(1, 1, 1), [], [],
+        "Remove a known projector product.", "PRODUCT", "projector"),
+    native!("pjlink power status", Walk(1, 1, 1), [], [],
+        "Read the current power state of a projector.", "DEVICE", "projector"),
+    native!("pjlink power set", Walk(2, 2, 2), ["--dry-run"], [],
+        "Change the power state of a projector.", "DEVICE {on,off} [--dry-run]", "projector on --dry-run"),
+    native!("update status", Walk(0, 0, 0), [], [],
+        "Read appliance update status.", "", ""),
+    native!("update service status", Walk(0, 0, 0), [], [],
+        "Read whether automatic updates are armed.", "", ""),
+    native!("update now", Walk(0, 0, 0), ["--dry-run"], [],
+        "Request an appliance update through Harmonia.", "[--dry-run]", "--dry-run"),
+    native!("update check", Walk(0, 0, 0), ["--dry-run"], [],
+        "Check for pending appliance updates.", "[--dry-run]", "--dry-run"),
+    native!("update module", Walk(1, 1, 0), ["--apply"], [],
+        "Inspect or apply an update for one module.", "MODULE [--apply]", "caduceus"),
+    native!("update service toggle", Walk(0, 1, 1), [], [],
+        "Change whether automatic updates are armed.", "[on or off]", "on"),
+    native!("local-ai runtime update", Walk(0, 0, 0), ["--dry-run"], [],
+        "Update the local model runtime.", "[--dry-run]", "--dry-run"),
+    native!("profile module toggle", Walk(2, 2, 2), [], [],
+        "Set a module's enabled state for this appliance profile.", "MODULE STATE", "caduceus on"),
+    native!("hyalos reflect", Walk(3, 3, 3), ["--debug"], ["--ok", "--payload", "--body-id", "--world", "--level", "--correlation-id", "--session-id", "--work-id", "--review-id", "--strike-id"],
+        "Reflect a channel event into the appliance log.", "ORGAN KIND MESSAGE [FLAGS]", "caduceus state 'operator note'"),
+    native!("hyalos tail", LeadingOptional, [], ["--kind", "--organ", "--world", "--correlation-id", "--level", "--ok"],
+        "Read the newest appliance log rows, optionally filtered.", "[COUNT] [FLAGS]", "10 --organ caduceus"),
+    native!("health", Delegate, [], [],
+        "Report appliance health.", "", ""),
+    native!("config path", Delegate, [], [],
+        "Print the installed household configuration path.", "", ""),
+    native!("config show", Delegate, [], [],
+        "Show the public household configuration.", "", ""),
+    native!("config get", Delegate, [], [],
+        "Read one public household configuration key.", "KEY", "hyalos.level"),
+    native!("network status", Delegate, [], [],
+        "Report the appliance network state.", "", ""),
+    native!("hyalos clear", Delegate, [], ["--kind", "--verb"],
+        "Clear appliance log rows. Supply both filters or neither; no filters clears all.", "[--kind KIND --verb VERB]", "--kind change --verb example"),
+    native!("hyalos level", Delegate, [], [],
+        "Read or set the appliance log level.", "[LEVEL]", ""),
+    native!("hyalos append", Delegate, [], [],
+        "Append a schema-stamped channel event to the appliance log.", "EVENT-JSON", "\"$(cat event.json)\""),
+    native!("identity show", Delegate, [], [],
+        "Show appliance identity.", "", ""),
+    native!("profile show", Delegate, [], [],
+        "Show the active appliance profile.", "", ""),
+    native!("disk census", Delegate, [], [],
+        "List detected disk devices.", "", ""),
+    native!("storage categories scan", Delegate, [], [],
+        "Scan storage for known categories.", "", ""),
+    native!("staff status", Delegate, [], [],
+        "Show staff receipt status.", "", ""),
+    native!("staff actuators", Delegate, [], [],
+        "List staff crossing actuators.", "", ""),
+    native!("local-ai runtime status", Delegate, [], [],
+        "Report the local model runtime status.", "", ""),
+    native!("time state", Delegate, [], [],
+        "Read household clock and time zone state.", "", ""),
+    native!("time resolve", Delegate, [], [],
+        "Resolve the household time source.", "", ""),
+    native!("time ensure-ntp", Delegate, [], [],
+        "Ensure network time synchronization is enabled.", "", ""),
+    native!("time set-timezone", Delegate, [], [],
+        "Set the household time zone.", "ZONE", "Etc/UTC"),
+    native!("serve", Delegate, [], [],
+        "Run the Caduceus HTTP actuator for this binary's profile.", "", ""),
+    native!("help", Delegate, [], [],
+        "Show root help or search commands compiled into this profile.", "[KEYWORD]", "notification"),
+];
+
+fn validate_cli_args(args: &[String]) -> Result<(), i32> {
+    let Some((spec, prefix)) = NATIVE_CLI_SPECS.iter().filter_map(|spec| {
+        let mut words = spec.prefix.split_whitespace();
+        let len = words.clone().count();
+        let tokens = args.get(..len)?;
+        let alias = spec.prefix == "cert apply-nginx" && tokens == ["cert", "apply"];
+        (alias || words.by_ref().eq(tokens.iter().map(String::as_str))).then_some((spec, len))
+    }).max_by_key(|&(_, len)| len) else { return Ok(()) };
+    let (min, max, fixed) = match spec.arity {
+        Walk(min, max, fixed) => (min, max, fixed),
+        NumericFlags => (0, 0, 0),
+        LeadingOptional => (0, 1, 1),
+        Portal => return validate_portal_admit(args),
+        Delegate => return Ok(()),
+    };
+    let (switches, valued) = (spec.switches, spec.valued);
     let mut positional = 0;
-    let mut saw_flag = false;
     let tokens = walk_flags(&args[prefix..], switches, valued)
         .map_err(|(index, reason)| argument_refusal(args, prefix, prefix + index, switches, valued, reason))?;
     for (ordinal, (index, word)) in tokens.into_iter().enumerate() {
         let index = prefix + index;
         match word {
             CliWord::Flag(_, value) => {
-                saw_flag = true;
-                if words[..prefix] == ["logs", "read"] && value.is_some_and(|value| value.parse::<usize>().is_err()) {
+                if matches!(spec.arity, NumericFlags) && value.is_some_and(|value| value.parse::<usize>().is_err()) {
                     return Err(argument_refusal(args, prefix, index, switches, valued, "invalid-number"));
                 }
             }
             CliWord::Positional(_) => {
-                if positional >= max || (positional < fixed && ordinal != positional)
-                    || (words[..prefix] == ["hyalos", "tail"] && saw_flag)
-                {
+                if positional >= max || (positional < fixed && ordinal != positional) {
                     return Err(argument_refusal(args, prefix, index, switches, valued, "extra-argument"));
                 }
                 positional += 1;
@@ -1447,60 +1581,272 @@ fn callable_children(node: &CallableCliPrefix) -> Vec<String> {
     node.children.keys().cloned().collect()
 }
 
-fn next_help_commands(prefix: &[String], children: &[String]) -> Vec<String> {
-    children.iter().map(|child| {
-        let mut command = prefix.to_vec();
-        command.push(child.clone());
-        format!("caduceus {} --help", command.join(" "))
-    }).collect()
+fn help_command(prefix: &str) -> String {
+    if prefix.is_empty() {
+        "caduceus --help".to_owned()
+    } else {
+        format!("caduceus {prefix} --help")
+    }
+}
+
+fn print_native_help(command: &str, summary: &str, usage: &str, flags: &[String], example: &str) {
+    let invocation = |tail: &str| {
+        if tail.is_empty() { format!("caduceus {command}") }
+        else { format!("caduceus {command} {tail}") }
+    };
+    println!("{summary}");
+    println!("Usage: {}", invocation(usage));
+    if flags.is_empty() {
+        println!("Flags: none");
+    } else {
+        print_wrapped("Flags:", flags.iter().map(String::as_str));
+    }
+    println!("Example: {}", invocation(example));
 }
 
 fn print_local_help(prefix: &[String], root: &CallableCliPrefix) -> bool {
-    let [command] = prefix else { return false; };
+    let command = prefix.join(" ");
+    if let Some(spec) = NATIVE_CLI_SPECS.iter().find(|spec| spec.prefix == command) {
+        let flags: Vec<_> = spec.switches.iter().map(|flag| (*flag).to_owned())
+            .chain(spec.valued.iter().map(|flag| format!("{flag} VALUE"))).collect();
+        #[cfg(leaf_portals_admit)]
+        let flags = if matches!(spec.arity, Portal) {
+            match portal_flag_specs() {
+                Ok(declared) => declared.into_iter().map(|(flag, switch)| {
+                    if switch { flag } else { format!("{flag} VALUE") }
+                }).collect(),
+                Err(_) => {
+                    println!("{}\nUsage: caduceus {} {}", spec.summary, spec.prefix, spec.usage);
+                    println!("Flags: unavailable; GET /api/v1/schema/intents/network/cert/house-ca/portal-admit");
+                    println!("Example: caduceus {} {}", spec.prefix, spec.example);
+                    return true;
+                }
+            }
+        } else { flags };
+        print_native_help(spec.prefix, spec.summary, spec.usage, &flags, spec.example);
+        return true;
+    }
+    if network_read::named(&command).is_some() {
+        print_native_help(&command, "Read this network report without changing appliance settings.", "", &[], "");
+        return true;
+    }
+    #[cfg(any(leaf_settings_appearance, leaf_settings_datetime, leaf_settings_default_apps,
+        leaf_settings_display, leaf_settings_input, leaf_settings_notifications,
+        leaf_settings_pin, leaf_settings_sound, leaf_settings_ssh))]
+    if let [domain, family, verb] = prefix {
+        if domain == "settings" && verb == "read"
+            && settings::read_command(family).as_deref() == Some(command.as_str())
+        {
+            print_native_help(&command, &format!("Read the appliance's {family} settings."), "", &[], "");
+            return true;
+        }
+    }
     match command.as_str() {
         "carapace" => {
             use crate::protocol::profile_routes::{ACTIVE_PROFILE, PROFILES};
-            println!("Inspect the compiled feature tree for a named profile.");
-            println!("Usage: caduceus carapace <profile> --tree");
+            print_native_help("carapace", "Inspect the compiled feature tree for a named profile.",
+                "PROFILE --tree", &["--tree".to_owned()], &format!("{ACTIVE_PROFILE} --tree"));
             println!("Profiles: {}", PROFILES.join(", "));
-            println!("Example: caduceus carapace {ACTIVE_PROFILE} --tree");
             let runtime = ["appliance".to_owned(), "caduceus-carapace".to_owned()];
             if callable_node(root, &runtime).is_some() {
                 println!("Runtime carapace: caduceus appliance caduceus-carapace --help");
             }
         }
-        "serve" => {
-            println!("Run the Caduceus HTTP actuator for this binary's profile.");
-            println!("Usage: caduceus serve");
-            println!("List this binary's callable commands without starting it: caduceus --help");
-        }
         #[cfg(leaf_pid2)]
-        verb if cli_staff::print_pid2_help(verb) => {}
+        verb if cli_staff::print_pid2_help(verb) => {
+            println!("Flags: none\nExample: caduceus list");
+        }
         _ => return false,
     }
     true
 }
 
+// Wrap once: neither a long list of HTTP children nor a schema flag table
+// needs a second copy of the same tokens to teach the next hand.
+fn print_wrapped<'a>(label: &str, words: impl IntoIterator<Item = &'a str>) {
+    let mut line = label.to_owned();
+    for word in words {
+        if line.len() + word.len() + 2 > 96 {
+            println!("{line}");
+            line = format!("  {word}");
+        } else {
+            line.push_str("  ");
+            line.push_str(word);
+        }
+    }
+    println!("{line}");
+}
+
+fn short_meaning(text: &str, limit: usize) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= limit { return text; }
+    let end = text.char_indices().nth(limit).map_or(text.len(), |(index, _)| index);
+    let cut = &text[..end];
+    format!("{}…", cut.rsplit_once(' ').map_or(cut, |(whole, _)| whole))
+}
+
+fn help_value(value: &serde_json::Value, key: &str) -> String {
+    value.get(key).map_or_else(|| "null".to_owned(), |v| short_meaning(&v.to_string(), 72))
+}
+
+fn print_intent_field(name: &str, field: &serde_json::Value, query_type: Option<&str>, level: &serde_json::Value) {
+    let kind = query_type.or_else(|| field["type"].as_str()).map_or_else(|| help_value(field, "type"), str::to_owned);
+    let mut shape = kind;
+    if field["enum"].is_array() { shape.push_str(&format!(", enum={}", help_value(field, "enum"))); }
+    if field.get("minimum").is_some() || field.get("maximum").is_some() {
+        shape.push_str(&format!(", range={}..{}", help_value(field, "minimum"), help_value(field, "maximum")));
+    } else if level["lowest"].is_number() && level["highest"].is_number() {
+        shape.push_str(&format!(", range={}..{}", level["lowest"], level["highest"]));
+    }
+    if field.get("default").is_some() && field["secret"] != true {
+        shape.push_str(&format!(", default={}", help_value(field, "default")));
+    }
+    let meaning = field["meaning"].as_str().or_else(|| field["description"].as_str()).unwrap_or("");
+    let suffix = if meaning.is_empty() { String::new() } else { format!(" — {}", short_meaning(meaning, 86)) };
+    println!("  {name} ({shape}){suffix}");
+}
+
+fn field_example(field: &serde_json::Value, query_type: Option<&str>) -> serde_json::Value {
+    use serde_json::{json, Value};
+    if field["secret"] == true { return json!("example"); }
+    if let Some(value) = field.get("example").or_else(|| field.get("const")).or_else(|| field.get("default"))
+        .or_else(|| field["enum"].as_array().and_then(|values| values.first()))
+    {
+        return value.clone();
+    }
+    let kind = query_type.or_else(|| field["type"].as_str())
+        .or_else(|| field["type"].as_array()?.first()?.as_str());
+    match kind {
+        Some("boolean") => json!(false),
+        Some("integer" | "number" | "u64") => field.get("minimum").or_else(|| field.get("maximum")).cloned().unwrap_or(json!(0)),
+        Some("object") => json!({}),
+        Some("array") => json!([]),
+        Some("null") => Value::Null,
+        _ => json!("example"),
+    }
+}
+
+fn shell_word(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+fn print_intent_help(command: &str, namespace: &str, declaration: &serde_json::Value) {
+    use serde_json::Value;
+    let seat = intent_seat(namespace, declaration);
+    let intent = crate::protocol::schema::intent_help(seat);
+    let has_seat = intent.is_some();
+    let intent = intent.unwrap_or(Value::Null);
+    if let Some(meaning) = intent["meaning"].as_str().or_else(|| intent["description"].as_str())
+        .or_else(|| declaration["meaning"].as_str()).or_else(|| declaration["description"].as_str())
+    {
+        println!("{}", short_meaning(meaning, 150));
+    }
+    let method = declaration["http_method"].as_str().unwrap_or("POST").to_ascii_uppercase();
+    let fallback_path = format!("/api/v1/{namespace}");
+    let path = declaration["http_path"].as_str().unwrap_or(&fallback_path);
+    let posture = |key: &str, seat_value: &Value| {
+        let route_value = declaration[key].as_bool();
+        let seat_value = seat_value.as_bool();
+        match (route_value, seat_value) {
+            (Some(true), _) | (_, Some(true)) => "true",
+            (Some(false), _) | (_, Some(false)) => "false",
+            _ => "null",
+        }
+    };
+    let dry_run = intent.get("dry_run").or_else(|| intent.get("dry-run")).unwrap_or(&Value::Null);
+    println!("Posture: method={method} path={path} | mutating={} | exousia={} | dry_run={}",
+        posture("mutation_allowed", &intent["mutation_allowed"]), posture("administrative", &intent["exousia"]),
+        posture("dry_run", dry_run));
+    if !has_seat {
+        println!("Intent schema unavailable: GET /api/v1/schema/intents/{seat}");
+    }
+    let required = intent.pointer("/payload/required").and_then(Value::as_array);
+    let fields = intent.pointer("/payload/fields").and_then(Value::as_object);
+    let query = declaration["raw_query_fields"].as_object();
+    let names: Vec<_> = query.or(fields).into_iter().flat_map(|fields| fields.keys().map(String::as_str)).collect();
+    let is_required = |name: &str| required.is_some_and(|values| values.iter().any(|value| value == name));
+    let describe = |name: &str| fields.and_then(|fields| fields.get(name)).unwrap_or(&Value::Null);
+    let query_type = |name: &str| query.and_then(|fields| fields.get(name)).and_then(Value::as_str);
+    // The intent delegates the log level range to the installed Hyalos kinds seat.
+    let level = if seat == "appliance/hyalos-appliance-log/set-the-appliance-log-level" {
+        crate::shared::hyalos::level_json()
+    } else { Value::Null };
+    let mut shown = 0;
+    for (label, need) in [("Required", true), ("Optional", false)] {
+        let group: Vec<_> = names.iter().copied().filter(|&name| is_required(name) == need).collect();
+        if group.is_empty() {
+            println!("{label}: {}", if has_seat { "none" } else { "unknown" });
+        } else {
+            println!("{label}:");
+            for name in group.into_iter().take(15 - shown) {
+                print_intent_field(name, describe(name), query_type(name), if name == "level" { &level } else { &Value::Null });
+                shown += 1;
+            }
+        }
+    }
+    if shown < names.len() {
+        println!("  … GET /api/v1/schema/intents/{seat}");
+    }
+    let returns = intent["returns"].as_object().map(|fields| fields.keys().cloned().collect::<Vec<_>>().join(", "));
+    println!("Returns: {}", returns.filter(|keys| !keys.is_empty()).map_or_else(|| "not declared".to_owned(), |keys| short_meaning(&keys, 140)));
+
+    let sample = |name: &str| {
+        if name == "level" && level["level"].is_number() { return level["level"].clone(); }
+        if name == "name" && seat == "appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name" {
+            return Value::String("noesis".to_owned());
+        }
+        field_example(describe(name), query_type(name))
+    };
+    let body_mode = declaration["body"].as_str();
+    if query.is_some() {
+        let mut example = command.to_owned();
+        for name in names.iter().copied().filter(|&name| is_required(name)).chain(
+            names.first().copied().filter(|_| !names.iter().any(|&name| is_required(name)))
+        ) {
+            let value = sample(name);
+            let text = value.to_string();
+            example.push_str(&format!(" --{name} {}", shell_word(value.as_str().unwrap_or(&text))));
+        }
+        if body_mode == Some("raw") { example.push_str(" < chunk.bin"); }
+        println!("Example: {example}");
+    } else if body_mode == Some("raw") {
+        println!("Example: {command} < payload.bin");
+    } else if matches!(body_mode, Some("none" | "forbidden"))
+        || (body_mode != Some("required") && !names.iter().any(|&name| is_required(name)))
+    {
+        println!("Example: {command}");
+    } else {
+        let payload: serde_json::Map<String, Value> = names.iter().copied()
+            .filter(|&name| is_required(name)).map(|name| (name.to_owned(), sample(name))).collect();
+        let data = shell_word(&Value::Object(payload).to_string());
+        println!("Example: echo {data} | {command}");
+    }
+    if namespace == "appliance/restart-listed" {
+        println!("Use noesis only if listed; find exact names: caduceus appliance restartable");
+    }
+}
+
 fn print_callable_prefix_help(prefix: &[String], node: &CallableCliPrefix) {
-    let command = if prefix.is_empty() { "caduceus".to_owned() } else { format!("caduceus {}", prefix.join(" ")) };
+    let words = prefix.join(" ");
+    let command = format!("caduceus {words}");
     println!("{command}");
-    if let Some(namespace) = node.namespace {
-        match crate::protocol::schema::intent_payload_fields(namespace) {
-            Some(fields) if fields.is_empty() => println!("Payload: none"),
-            Some(fields) => {
-                let required = crate::protocol::schema::intent_required_payload(namespace).unwrap_or_default();
-                let optional: Vec<&str> = fields.iter().map(String::as_str)
-                    .filter(|field| !required.iter().any(|name| name == field)).collect();
-                println!("Required: {}", if required.is_empty() { "none".to_owned() } else { required.join(", ") });
-                println!("Optional: {}", if optional.is_empty() { "none".to_owned() } else { optional.join(", ") });
-            },
-            None => println!("Payload: none (intent seat absent)"),
+    if let Some((namespace, declaration)) = node.namespace.and_then(|namespace| {
+        let bytes = crate::protocol::selected::selected_declaration(namespace)?;
+        serde_json::from_str::<serde_json::Value>(bytes).ok().map(|declaration| (namespace, declaration))
+    }) {
+        print_intent_help(&command, namespace, &declaration);
+    } else if node.callable && node.children.is_empty() {
+        // A compiled name can be a guarded local alias. Keep navigation on
+        // the same seated alternative dispatch itself names on refusal.
+        if let Some((_, seated)) = protected_native_alias(prefix) {
+            print_native_help(seated, "This local alias requires the seated door.", "--help", &[], "--help");
         }
     }
     let children = callable_children(node);
-    if !children.is_empty() {
-        println!("Callable children: {}", children.join(", "));
-        println!("Next: {}", next_help_commands(prefix, &children).join("; "));
+    if let Some(first) = children.first() {
+        print_wrapped("Callable children:", children.iter().map(String::as_str));
+        println!("Next: {command} <child> --help");
+        println!("Example: {}", help_command(&format!("{words} {first}")));
     }
 }
 
@@ -1544,15 +1890,13 @@ fn callable_refusal(args: &[String], reason: &str) -> i32 {
     }
     let children = callable_children(node);
     let nearest = args.get(walked.len()).and_then(|word| nearest_callable_child(word, &children));
-    let next_commands = if children.is_empty() {
-        if walked.is_empty() {
-            vec!["caduceus --help".to_owned()]
-        } else {
-            vec![format!("caduceus {} --help", walked.join(" "))]
-        }
-    } else {
-        next_help_commands(&walked.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>(), &children)
-    };
+    let here = walked.join(" ");
+    let mut next_commands = Vec::with_capacity(2);
+    if let Some(child) = &nearest {
+        let suggestion = if here.is_empty() { child.clone() } else { format!("{here} {child}") };
+        next_commands.push(help_command(&suggestion));
+    }
+    next_commands.push(help_command(&here));
     let noun = walked.first().copied().unwrap_or("cli");
     let verb = walked.last().copied().unwrap_or("front-door");
     let mut answer = cli_refusal(
@@ -1611,7 +1955,8 @@ fn callable_intermediate_refusal(args: &[String]) -> Option<i32> {
     let node = callable_node(&root, args)?;
     if node.callable || node.children.is_empty() { return None; }
     let children = callable_children(node);
-    let next_commands = next_help_commands(args, &children);
+    let here = args.join(" ");
+    let next_commands = [help_command(&here), help_command(&format!("{here} {}", children[0]))];
     let walked: Vec<&str> = args.iter().map(String::as_str).collect();
     let noun = walked.first().copied().unwrap_or("cli");
     let verb = walked.last().copied().unwrap_or("front-door");
@@ -1632,11 +1977,55 @@ fn callable_intermediate_refusal(args: &[String]) -> Option<i32> {
 
 fn print_help() -> i32 {
     let root = callable_cli_prefixes();
-    let children = callable_children(&root);
-    println!("caduceus {} — inspect and control this appliance", env!("CARGO_PKG_VERSION"));
-    println!("Callable children: {}", children.join(", "));
-    if let Some(child) = children.iter().find(|child| child.as_str() != "help") {
-        println!("Try: caduceus {child} --help");
+    let mut bands = [Vec::new(), Vec::new(), Vec::new()];
+    let mut glosses = Vec::new();
+    for word in root.children.keys().map(String::as_str) {
+        let band = match word {
+            "carapace" | "config" | "health" | "help" | "identity" | "logs" | "profile"
+                | "serve" | "staff" | "time" | "vault" => 0,
+            "disable" | "enable" | "hold" | "list" | "release" | "restart" | "schedule"
+                | "start" | "status" | "stop" | "pid2" => 1,
+            _ if word.starts_with("pid2-") => 1,
+            _ => 2,
+        };
+        bands[band].push(word);
+        if let Some(gloss) = match word {
+            "hyalos" => Some("hyalos: appliance log"),
+            "exousia" => Some("exousia: admin attendance"),
+            "xenos" => Some("xenos: guests"),
+            "thyrsus" => Some("thyrsus: forge proposals"),
+            _ => None,
+        } {
+            glosses.push(gloss);
+        }
     }
+    println!("caduceus {} — inspect and control this appliance", env!("CARGO_PKG_VERSION"));
+    for (title, words) in ["Core & Local Utilities", "Service Control (PID 2)", "Appliance Domains"]
+        .into_iter().zip(bands)
+    {
+        println!("{title}:");
+        for row in words.chunks(5) {
+            let (last, leading) = row.split_last().expect("nonempty grid row");
+            print!("  ");
+            for word in leading { print!("{word:19}"); }
+            println!("{last}");
+        }
+    }
+    if !glosses.is_empty() { print_wrapped("Terms:", glosses); }
+    println!("Run: caduceus <command> --help   Identity: caduceus --version (or -V)");
+    println!("Search: caduceus help <keyword>");
+    0
+}
+
+fn print_help_search(keyword: &str) -> i32 {
+    use crate::protocol::selected::{SELECTED_CALLABLE_CLI_DOORS, SELECTED_NATIVE_CLI_PATHS};
+    let keyword = keyword.to_lowercase();
+    let matches: std::collections::BTreeSet<_> = SELECTED_CALLABLE_CLI_DOORS.iter().map(|&(_, path)| path)
+        .chain(SELECTED_NATIVE_CLI_PATHS.iter().copied())
+        .filter(|path| path.to_lowercase().contains(&keyword)).collect();
+    if matches.is_empty() {
+        println!("No compiled commands match {keyword:?}. Run: caduceus --help");
+    }
+    for path in matches { println!("caduceus {path}"); }
     0
 }
