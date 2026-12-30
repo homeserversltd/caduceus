@@ -5,7 +5,7 @@
     "fields": {
       "repo": {
         "type": "string",
-        "meaning": "Path in a Git worktree. The resolved worktree root must exist and its basename match [A-Za-z0-9][A-Za-z0-9_.-]{0,99}; a privileged call requires owner custody."
+        "meaning": "Path in a Git worktree. The resolved worktree root must exist and its basename match [A-Za-z0-9][A-Za-z0-9_.-]{0,99}. Custody is owner on HomeServer, and either owner or hermes on HomeSI. For hermes custody, /home/hermes/.hermes and /home/owner and their descendants are excluded."
       },
       "message": {
         "type": "string",
@@ -144,6 +144,10 @@
       "type": "integer",
       "meaning": "Git exit status when a push fails and the status is known."
     },
+    "detail": {"type": "string", "meaning": "Optional bounded, credential-scrubbed detail about a refusal."},
+    "hint": {"type": "string", "meaning": "Optional bounded, credential-scrubbed guidance for resolving a refusal."},
+    "forge_message": {"type": "string", "meaning": "Optional bounded, credential-scrubbed message returned by Forgejo."},
+    "stderr_tail": {"type": "string", "meaning": "Optional credential-scrubbed stderr tail, bounded to 512 bytes."},
     "firstMissingSignal": {
       "type": "string",
       "meaning": "Native input, configuration or operation signal. The stop can also name an unknown required field of a different loaded envelope seat.",
@@ -165,6 +169,7 @@
         "thyrsus-git-failed",
         "thyrsus-nothing-to-propose",
         "thyrsus-token-absent",
+        "thyrsus-vault-locked",
         "thyrsus-forge-unreachable",
         "thyrsus-forge-refused",
         "thyrsus-pr-unobserved"

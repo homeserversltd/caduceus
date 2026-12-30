@@ -12,7 +12,7 @@
       },
       "into": {
         "type": "string",
-        "meaning": "Absolute path of an existing owner-custodied directory; the derived cartridge child must not exist.",
+        "meaning": "Absolute path of an existing directory. Custody is owner on HomeServer, and either owner or hermes on HomeSI. For hermes custody, /home/hermes/.hermes and /home/owner and their descendants are excluded. The derived cartridge child must not exist.",
         "pattern": "^/"
       },
       "display": {
@@ -43,7 +43,6 @@
         "type": "string",
         "enum": [
           "create-repository",
-          "clone-example",
           "seed",
           "commit",
           "push"
@@ -61,7 +60,6 @@
             "meaning": "Completed or dispatched step.",
             "enum": [
               "create-repository",
-              "clone-example",
               "seed",
               "origin",
               "stage",
@@ -152,10 +150,18 @@
       "type": ["boolean", "null"],
       "meaning": "Whether HomeServer confirmed automatic Woodpecker setup; null or absent when not evaluated."
     },
+    "initial_build_triggered": {
+      "type": ["boolean", "null"],
+      "meaning": "Whether the initial push triggered a Woodpecker build, distinct from CI activation and not a build result; null or absent when not evaluated."
+    },
     "ci_reason": {
       "type": ["string", "null"],
       "meaning": "Reason automatic Woodpecker setup did not complete, when known."
     },
+    "detail": {"type": "string", "meaning": "Optional bounded, credential-scrubbed detail about a refusal."},
+    "hint": {"type": "string", "meaning": "Optional bounded, credential-scrubbed guidance for resolving a refusal."},
+    "forge_message": {"type": "string", "meaning": "Optional bounded, credential-scrubbed message returned by Forgejo."},
+    "stderr_tail": {"type": "string", "meaning": "Optional credential-scrubbed stderr tail, bounded to 512 bytes."},
     "firstMissingSignal": {
       "type": "string",
       "meaning": "Native input, configuration or operation signal. The stop can also name an unknown required field of a different loaded envelope seat.",
@@ -173,10 +179,10 @@
         "new-tab-id-invalid",
         "new-tab-into-invalid",
         "thyrsus-token-absent",
-        "forge-unreachable",
+        "thyrsus-vault-locked",
+        "thyrsus-forge-unreachable",
         "thyrsus-forge-refused",
         "new-tab-repo-exists",
-        "new-tab-clone-failed",
         "new-tab-seed-unavailable",
         "new-tab-seed-invalid",
         "thyrsus-git-failed"

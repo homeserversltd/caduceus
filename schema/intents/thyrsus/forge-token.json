@@ -6,7 +6,7 @@
       "token": {
         "secret": true,
         "type": "string",
-        "meaning": "Credential from stdin only. Envelope form requires this field; a legacy call accepts a raw stdin credential. UTF-8 length must be 1–511 bytes, with no NUL, CR, LF or double quote. Non-homeserver profiles also require exactly 40 hexadecimal digits.",
+        "meaning": "Credential from stdin only. Envelope form requires this field; a legacy call accepts a raw stdin credential. On every profile, the credential must be printable, contain no whitespace, and occupy 1–511 bytes in UTF-8. NUL, CR, LF and double quote are prohibited.",
         "minLength": 1,
         "maxLength": 511
       }
@@ -107,6 +107,8 @@
         "type": "string"
       }
     },
+    "detail": {"type": "string", "meaning": "Optional bounded, credential-scrubbed detail about a refusal."},
+    "hint": {"type": "string", "meaning": "Optional bounded, credential-scrubbed guidance for resolving a refusal."},
     "firstMissingSignal": {
       "type": "string",
       "meaning": "Native input, configuration or operation signal. The stop can also name an unknown required field of a different loaded envelope seat.",

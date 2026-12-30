@@ -4,7 +4,8 @@
   "payload": {
     "fields": {
       "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$", "minLength": 2, "maxLength": 40, "meaning": "Cartridge slug; selects only the corresponding household cartridge repository."},
-      "forge_remote_id": {"type": ["integer", "null"], "minimum": 1, "meaning": "Forgejo repository ID when already known. Omit it to look up the household cartridge repository by slug."}
+      "forge_remote_id": {"type": ["integer", "null"], "minimum": 1, "meaning": "Forgejo repository ID when already known. Omit it to look up the household cartridge repository by slug."},
+      "redeliver_push": {"type": ["boolean", "null"], "meaning": "When true, request that HomeServer redeliver the initial push hook after CI setup. Omitted, null or false does not request redelivery."}
     },
     "required": ["id"]
   },
@@ -16,6 +17,7 @@
     "repo_id": {"type": ["integer", "null"], "meaning": "Woodpecker repository ID when known."},
     "activated": {"type": "boolean", "meaning": "Whether Woodpecker activation was confirmed, including an already-active repository."},
     "secret_seeded": {"type": "boolean", "meaning": "Whether the push-only FORGEJO_TOKEN repo secret was set; its value is never returned."},
+    "initial_build_triggered": {"type": "boolean", "meaning": "Whether HomeServer triggered the initial Woodpecker build by redelivering the push hook; does not indicate build completion."},
     "mutationPerformed": {"type": "boolean", "meaning": "Whether the operation changed state, even if a later step failed."},
     "final": {"type": "object", "meaning": "Contains ok, signal and mutationPerformed."},
     "timestamp": {"type": "string", "meaning": "UTC ISO timestamp added by the receipt emitter."},
