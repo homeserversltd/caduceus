@@ -1,7 +1,7 @@
 use crate::shared::hyalos::TailFilters;
 use crate::error::CaduceusError;
 use crate::shared::{hyalos, policy};
-use crate::routes::log_support::hand;
+use crate::routes::log_support::{hand, LOG_CLEAR_PATH, LOG_LEVEL_READ_PATH, LOG_LEVEL_SET_PATH};
 use serde_json::{json, Value};
 
 pub fn command(args: &[String]) -> i32 {
@@ -23,10 +23,13 @@ pub fn command(args: &[String]) -> i32 {
 
     match args {
         [verb, rest @ ..] if verb == "clear" => {
-            return hand::command(crate::routes::log_support::LOG_CLEAR_PATH, clear_args(rest).map(Some));
+            return hand::command("clear", "POST", LOG_CLEAR_PATH, clear_args(rest), true);
+        }
+        [verb] if verb == "level" => {
+            return hand::command("level", "POST", LOG_LEVEL_READ_PATH, Ok(json!({})), false);
         }
         [verb, rest @ ..] if verb == "level" => {
-            return hand::command(crate::routes::LEAF_LOG_LEVEL_CANONICAL, level_args(rest));
+            return hand::command("level", "POST", LOG_LEVEL_SET_PATH, level_args(rest), true);
         }
         _ => {}
     }
@@ -128,12 +131,11 @@ fn clear_args(args: &[String]) -> Result<Value, &'static str> {
     }
 }
 
-fn level_args(args: &[String]) -> Result<Option<Value>, &'static str> {
+fn level_args(args: &[String]) -> Result<Value, &'static str> {
     match args {
-        [] => Ok(None),
         [level] => {
             let level = level.parse::<i64>().map_err(|_| hyalos::LEVEL_INVALID)?;
-            Ok(Some(json!({"level": level})))
+            Ok(json!({"level": level}))
         }
         _ => Err(hyalos::LEVEL_INVALID),
     }

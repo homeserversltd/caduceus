@@ -1,7 +1,6 @@
 use crate::error::CaduceusError;
 use super::registry::NativeCommand;
-#[cfg(leaf_log_clear)]
-use super::receipt_adapters::{value_with_status_outcome};
+use super::receipt_adapters::value_with_status_outcome;
 fn task_failed(_: (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>)) -> CaduceusError {
     CaduceusError::internal("caduceus-native-task-failed")
 }
@@ -198,7 +197,6 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 }
             }
         }
-        #[cfg(leaf_log_clear)]
         NativeCommand::LogClear => {
             let mut body = envelope.get("payload").cloned().unwrap_or_else(|| serde_json::json!({}));
             if let (Some(flags), Some(object)) = (envelope.get("flags"), body.as_object_mut()) {

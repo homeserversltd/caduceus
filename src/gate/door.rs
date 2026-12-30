@@ -261,7 +261,14 @@ async fn handle_request(
     let declaration = Arc::clone(&compiled.declaration);
     let started = Instant::now();
     let namespace = declaration.get("namespace").and_then(Value::as_str).unwrap_or("generic");
-    let command = first_command(&declaration).unwrap_or_default();
+    let command = first_command(&declaration).or_else(|| {
+        // The transitional clear door retains the canonical command's policy
+        // check without claiming the command or forwarding to another door.
+        if namespace != "log/clear" { return None; }
+        let canonical = crate::routes::log_support::LOG_CLEAR_PATH.strip_prefix("/api/v1/")?;
+        let source = crate::protocol::selected::selected_declaration(canonical)?;
+        first_command(&serde_json::from_str(source).ok()?)
+    }).unwrap_or_default();
     let (parts, body) = request.into_parts();
     let method = &parts.method;
     let request_id = request_id(&parts.headers);

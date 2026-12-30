@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 pub(crate) mod hand;
 
-pub(crate) const LOG_CLEAR_PATH: &str = "/api/v1/log/clear";
+pub(crate) use crate::routes::{LOG_CLEAR_PATH, LOG_LEVEL_READ_PATH, LOG_LEVEL_SET_PATH};
 
 pub(crate) fn stamp_refusal(verb: &str, mut body: Value, attempted: Option<bool>) -> Value {
     if let Some(fields) = body

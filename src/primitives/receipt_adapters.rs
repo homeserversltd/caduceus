@@ -27,13 +27,6 @@ pub(super) fn stamp_own_stop(mut value: serde_json::Value, noun: &str, verb: &st
     value
 }
 
-#[cfg(any(
-    leaf_portals, leaf_log_clear, leaf_keyman_secret, leaf_network_cert_trust,
-    leaf_transmission_status_look, leaf_portals_deploy, leaf_notifications,
-    leaf_storage_backup_pair, leaf_beam, leaf_ruyi, leaf_cartridges_admit,
-    leaf_cartridges_list, leaf_cartridges_remove, leaf_network_tailscale_authkey,
-    leaf_transmission_keys, leaf_transmission_keys_replace, leaf_transmission_keys_rotate
-))]
 pub(super) fn value_with_status_outcome(
     status: axum::http::StatusCode,
     mut value: serde_json::Value,

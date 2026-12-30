@@ -3,14 +3,17 @@ use crate::shared::paths;
 use super::{metadata_alias, ChannelEvent, TailFilters};
 use crate::shared::config;
 use rusqlite::{
-    params, params_from_iter, types::Value as SqlValue, Connection, OpenFlags, OptionalExtension,
+    params, params_from_iter, types::Value as SqlValue, Connection, ErrorCode, OpenFlags, OptionalExtension,
     Row, ToSql, TransactionBehavior,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::CString;
 use std::{fs, io};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
 use std::sync::{Condvar, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -475,13 +478,16 @@ pub(super) fn recognizes_kind(kind: &str) -> StoreResult<bool> {
 }
 
 fn has_deeds(connection: &Connection) -> StoreResult<bool> {
+    read_has_deeds(connection).map_err(|_| "sqlite-schema-read-failed")
+}
+
+fn read_has_deeds(connection: &Connection) -> rusqlite::Result<bool> {
     connection
         .query_row(
             "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'deeds' LIMIT 1)",
             [],
             |row| row.get(0),
         )
-        .map_err(|_| "sqlite-schema-read-failed")
 }
 
 fn indexes_installed(connection: &Connection) -> StoreResult<bool> {
@@ -552,12 +558,60 @@ fn install_read_indexes(connection: &mut Connection, deadline: Instant) -> Store
     tx.commit().map_err(|_| "sqlite-index-commit-failed")
 }
 
+const STORE_MODE: u32 = 0o640;
+const WAL_SIDECARS: [&str; 2] = ["-wal", "-shm"];
+
+fn sidecar(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    name.into()
+}
+
+fn staff_gid() -> Option<libc::gid_t> {
+    let name = std::env::var_os("CADUCEUS_STAFF_GROUP").unwrap_or_else(|| "caduceus-staff".into());
+    let name = CString::new(name.as_bytes()).ok()?;
+    crate::shared::os::group_id_by_name(&name, 64 * 1024).ok().flatten()
+}
+
+fn enforce_custody(path: &Path, gid: Option<libc::gid_t>) {
+    let Ok(meta) = fs::symlink_metadata(path) else { return; };
+    if !meta.is_file() { return; }
+    let Ok(path) = CString::new(path.as_os_str().as_bytes()) else { return; };
+    // Use no-follow metadata operations, not separate fds: closing another
+    // fd for an SQLite inode can release this process's POSIX SQLite locks.
+    let flags = libc::AT_SYMLINK_NOFOLLOW;
+    unsafe {
+        if meta.mode() & 0o7777 != STORE_MODE {
+            let _ = libc::fchmodat(libc::AT_FDCWD, path.as_ptr(), STORE_MODE, flags);
+        }
+        if let Some(gid) = gid.filter(|gid| *gid != meta.gid()) {
+            let _ = libc::fchownat(libc::AT_FDCWD, path.as_ptr(), !0, gid, flags);
+        }
+    }
+}
+
+fn enforce_sidecar_custody(path: &Path, gid: Option<libc::gid_t>) {
+    for suffix in WAL_SIDECARS {
+        enforce_custody(&sidecar(path, suffix), gid);
+    }
+}
+
 fn open(deadline: Instant) -> StoreResult<Connection> {
     let path = config::path(paths::HYALOS_DB);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|_| "sqlite-parent-failed")?;
     }
-    let mut connection = Connection::open(path).map_err(|_| "sqlite-open-failed")?;
+    // SQLite derives WAL/SHM permissions from the database. Give a new
+    // database its restricted mode at creation, before SQLite opens it.
+    match fs::OpenOptions::new().write(true).create_new(true).mode(STORE_MODE).open(&path) {
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(_) => return Err("sqlite-open-failed"),
+    }
+    let gid = staff_gid();
+    enforce_custody(&path, gid);
+    enforce_sidecar_custody(&path, gid);
+    let mut connection = Connection::open(&path).map_err(|_| "sqlite-open-failed")?;
     limit_busy(&connection, deadline)?;
     let auto_vacuum: i64 = connection
         .query_row("PRAGMA auto_vacuum", [], |row| row.get(0))
@@ -576,6 +630,7 @@ fn open(deadline: Instant) -> StoreResult<Connection> {
     if mode != "wal" {
         return Err("sqlite-wal-failed");
     }
+    enforce_sidecar_custody(&path, gid);
     limit_busy(&connection, deadline)?;
     connection
         .execute_batch(
@@ -604,6 +659,7 @@ fn open(deadline: Instant) -> StoreResult<Connection> {
          CREATE INDEX IF NOT EXISTS deeds_latest ON deeds (organ, verb, target, id DESC);",
         )
         .map_err(|_| "sqlite-initialize-failed")?;
+    enforce_sidecar_custody(&path, gid);
     install_read_indexes(&mut connection, deadline)?;
     Ok(connection)
 }
@@ -791,6 +847,11 @@ fn open_existing(flags: OpenFlags) -> StoreResult<Option<(Connection, u64)>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         _ => return Err("sqlite-path-unavailable"),
     };
+    if flags.contains(OpenFlags::SQLITE_OPEN_READ_WRITE) {
+        let gid = staff_gid();
+        enforce_custody(&path, gid);
+        enforce_sidecar_custody(&path, gid);
+    }
     let connection = Connection::open_with_flags(path, flags).map_err(|_| "sqlite-open-failed")?;
     connection.busy_timeout(STORE_WAIT).map_err(|_| "sqlite-busy-timeout-failed")?;
     Ok(Some((connection, size)))
@@ -831,10 +892,103 @@ fn file_identity(path: &std::path::Path) -> StoreResult<Option<(FileIdentity, u6
     }
 }
 
+fn read_schema_version(connection: &Connection) -> rusqlite::Result<i64> {
+    connection.query_row("PRAGMA schema_version", [], |row| row.get(0))
+}
+
 fn schema_version(connection: &Connection) -> StoreResult<i64> {
-    connection
-        .query_row("PRAGMA schema_version", [], |row| row.get(0))
-        .map_err(|_| "sqlite-schema-version-failed")
+    read_schema_version(connection).map_err(|_| "sqlite-schema-version-failed")
+}
+
+type ReadOpenError = (&'static str, rusqlite::Error);
+
+fn open_reader(path: &Path, identity: FileIdentity) -> Result<CachedReader, ReadOpenError> {
+    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|error| ("sqlite-open-failed", error))?;
+    configure_reader(&connection)?;
+    let schema_version = read_schema_version(&connection)
+        .map_err(|error| ("sqlite-schema-version-failed", error))?;
+    let has_deeds = read_has_deeds(&connection).map_err(|error| ("sqlite-schema-read-failed", error))?;
+    Ok(CachedReader { connection, identity, schema_version, has_deeds })
+}
+
+fn configure_reader(connection: &Connection) -> Result<(), ReadOpenError> {
+    connection.busy_timeout(STORE_WAIT).map_err(|error| ("sqlite-busy-timeout-failed", error))?;
+    connection.execute_batch("PRAGMA temp_store=MEMORY;")
+        .map_err(|error| ("sqlite-read-open-failed", error))
+}
+
+#[derive(PartialEq, Eq)]
+struct OfflineSnapshot {
+    identity: FileIdentity,
+    size: u64,
+    mtime: (i64, i64),
+    ctime: (i64, i64),
+    directory_change: (u64, u64, i64, i64),
+}
+
+fn offline_snapshot(path: &Path) -> Option<OfflineSnapshot> {
+    let parent = path.parent()?;
+    // Refuse even dangling symlinks and uncertain metadata, and do not
+    // ignore a rollback journal if an unexpected non-WAL store is present.
+    for suffix in WAL_SIDECARS.into_iter().chain(["-journal"]) {
+        if !matches!(fs::symlink_metadata(sidecar(path, suffix)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound)
+        {
+            return None;
+        }
+    }
+    let meta = fs::metadata(path).ok().filter(|meta| meta.is_file())?;
+    // A sidecar born and removed between checks still changes the parent.
+    let dir = fs::metadata(parent).ok()?;
+    Some(OfflineSnapshot {
+        identity: FileIdentity { device: meta.dev(), inode: meta.ino() },
+        size: meta.len(),
+        mtime: (meta.mtime(), meta.mtime_nsec()),
+        ctime: (meta.ctime(), meta.ctime_nsec()),
+        directory_change: (dir.dev(), dir.ino(), dir.ctime(), dir.ctime_nsec()),
+    })
+}
+
+fn offline_reader_eligible(path: &Path, error: &rusqlite::Error) -> bool {
+    if !matches!(error.sqlite_error_code(), Some(ErrorCode::ReadOnly | ErrorCode::CannotOpen)) {
+        return false;
+    }
+    let Some(parent) = path.parent().and_then(|p| CString::new(p.as_os_str().as_bytes()).ok()) else {
+        return false;
+    };
+    // Writer/elevated reads use SQLite's normal locking path. AT_EACCESS
+    // checks the actual reader's directory permissions, including ACLs.
+    unsafe {
+        libc::geteuid() != 0
+            && libc::faccessat(libc::AT_FDCWD, parent.as_ptr(), libc::W_OK, libc::AT_EACCESS) != 0
+            && io::Error::last_os_error().kind() == io::ErrorKind::PermissionDenied
+    }
+}
+
+fn immutable_uri(path: &Path) -> String {
+    use std::fmt::Write;
+    let mut uri = String::from("file:");
+    for byte in path.as_os_str().as_bytes().iter().copied() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'.' | b'_' | b'~') {
+            uri.push(char::from(byte));
+        } else {
+            let _ = write!(uri, "%{byte:02X}");
+        }
+    }
+    uri.push_str("?mode=ro&immutable=1");
+    uri
+}
+
+fn read_immutable<T>(
+    path: &Path, size: u64, query: &mut impl FnMut(&mut Connection, bool, u64) -> StoreResult<T>,
+) -> StoreResult<T> {
+    let mut connection = Connection::open_with_flags(
+        immutable_uri(path), OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+    ).map_err(|_| "sqlite-open-failed")?;
+    configure_reader(&connection).map_err(|(signal, _)| signal)?;
+    let has_deeds = has_deeds(&connection)?;
+    query(&mut connection, has_deeds, size)
 }
 
 // Keep one shared, bounded read-only connection. Check the pathname's inode
@@ -848,55 +1002,47 @@ fn with_cached_reader<T>(
         .lock()
         .map_err(|_| "sqlite-read-cache-lock-failed")?;
 
+    let mut allow_immutable = true;
     for _ in 0..3 {
         let Some((identity, _)) = file_identity(&path)? else {
             cache.reader = None;
             return Ok(None);
         };
-        if cache
-            .reader
-            .as_ref()
-            .is_some_and(|reader| reader.identity != identity)
-        {
+        if cache.reader.as_ref().is_some_and(|reader| reader.identity != identity) {
             cache.reader = None;
         }
         if cache.reader.is_none() {
-            let connection = match Connection::open_with_flags(
-                &path,
-                OpenFlags::SQLITE_OPEN_READ_ONLY,
-            ) {
-                Ok(connection) => connection,
-                Err(_) => match file_identity(&path)? {
-                    Some((after, _)) if after == identity => return Err("sqlite-open-failed"),
-                    None => {
-                        cache.reader = None;
-                        return Ok(None);
+            match open_reader(&path, identity) {
+                Ok(reader) => {
+                    if file_identity(&path)?.map(|(current, _)| current) != Some(identity) {
+                        continue;
                     }
-                    _ => continue,
-                },
-            };
-            connection
-                .busy_timeout(STORE_WAIT)
-                .map_err(|_| "sqlite-busy-timeout-failed")?;
-            connection
-                .execute_batch("PRAGMA temp_store=MEMORY;")
-                .map_err(|_| "sqlite-read-open-failed")?;
-            if file_identity(&path)?.map(|(current, _)| current) != Some(identity) {
-                continue;
+                    cache.reader = Some(reader);
+                }
+                Err((signal, error)) => {
+                    if file_identity(&path)?.map(|(current, _)| current) != Some(identity) {
+                        continue;
+                    }
+                    if allow_immutable && offline_reader_eligible(&path, &error) {
+                        if let Some(before) = offline_snapshot(&path).filter(|s| s.identity == identity) {
+                            let operation = read_immutable(&path, before.size, &mut query);
+                            if offline_snapshot(&path).as_ref() == Some(&before) {
+                                return operation.map(Some);
+                            }
+                            // Discard even a successful answer across a restart.
+                            // This read may now only retry using SQLite locking.
+                            allow_immutable = false;
+                        } else {
+                            // A writer may have created sidecars between the
+                            // normal open failing and the first offline check.
+                            allow_immutable = false;
+                        }
+                        continue;
+                    }
+                    return Err(signal);
+                }
             }
-            let version = schema_version(&connection)?;
-            let has_deeds = has_deeds(&connection)?;
-            if file_identity(&path)?.map(|(current, _)| current) != Some(identity) {
-                continue;
-            }
-            cache.reader = Some(CachedReader {
-                connection,
-                identity,
-                schema_version: version,
-                has_deeds,
-            });
         }
-
         let Some((current_identity, current_size)) = file_identity(&path)? else {
             cache.reader = None;
             return Ok(None);

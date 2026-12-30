@@ -3,7 +3,7 @@
   "admittance": "open",
   "flags": {},
   "serve": [{"rust": "log/clear"}],
-  "commands": ["hyalos clear"],
+  "commands": [],
   "needs": ["all"],
   "http_method": "POST",
   "http_path": "/api/v1/log/clear",
