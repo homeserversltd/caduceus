@@ -109,9 +109,7 @@ fn forgejo_credentials() -> Result<(String, String)> {
             _ => Err(missing()),
         }
     })();
-    for byte in &mut bytes {
-        unsafe { std::ptr::write_volatile(byte, 0) };
-    }
+    crate::shared::secret_fields::wipe_bytes(&mut bytes);
     result
 }
 

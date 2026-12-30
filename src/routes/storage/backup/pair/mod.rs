@@ -1,4 +1,7 @@
 // HomeServer backup-box pairing. The request carries only the digest.
+use crate::shared::secret_fields::wipe_string;
+#[cfg(leaf_ruyi)]
+use crate::shared::secret_fields::wipe_bytes;
 use axum::extract::OriginalUri;
 use axum::{extract::ConnectInfo, http::StatusCode, response::{IntoResponse, Response}, Json, Router};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -18,20 +21,16 @@ fn report_wake() -> &'static (std::sync::Mutex<WakeMap>, std::sync::Condvar) {
 use crate::pid2::schedule::ConductorPair;
 pub(crate) struct ConductorReport { pub outcome: String, pub signal: String }
 
-// Ask the existing schema door's startup registry, rather than carrying a
-// second copy of the pull seat. A missing or unusable seat fails closed.
+// Read the same compiled bytes the schema endpoint serves. Fail closed for
+// a missing, oversized, or unusable seat.
 fn pull_signal_seat() -> Option<&'static Value> {
     static SEAT: std::sync::OnceLock<Option<Value>> = std::sync::OnceLock::new();
     SEAT.get_or_init(|| {
-        use tower::ServiceExt;
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
-        runtime.block_on(async {
-            let request = axum::http::Request::builder().uri("/api/v1/schema/intents/storage/backup/mirror/pull").body(axum::body::Body::empty()).ok()?;
-            let response = crate::routes::leaf_schema::register(Router::new()).oneshot(request).await.ok()?;
-            if !response.status().is_success() { return None; }
-            let bytes = axum::body::to_bytes(response.into_body(), 65536).await.ok()?;
-            serde_json::from_slice::<Value>(&bytes).ok()
-        })
+        let bytes = crate::protocol::schema::intent_bytes("storage/backup/mirror/pull").ok()??;
+        if bytes.len() > 65536 {
+            return None;
+        }
+        serde_json::from_str(bytes).ok()
     }).as_ref()
 }
 
@@ -105,10 +104,11 @@ pub(crate) fn wait_report(mac: &str, mut seen: u64, started: i64, act_started: I
 }
 
 #[cfg(all(leaf_pid2, leaf_ruyi))]
-pub(crate) fn conduct_pull(mac: &str, inlet: Option<&str>, deadline: Instant) -> Result<(), String> {
-    let (seen, start, act_started) = queue_pull(mac, inlet, deadline)?;
-    match wait_report(mac, seen, start, act_started, deadline)
-        .map_err(|_| "backup-pair-unavailable".to_owned())?
+pub(crate) async fn conduct_pull(mac: String, inlet: Option<String>, deadline: Instant) -> Result<(), String> {
+    let (seen, start, act_started) = queue_pull(&mac, inlet.as_deref(), deadline).await?;
+    let report = tokio::task::spawn_blocking(move || wait_report(&mac, seen, start, act_started, deadline))
+        .await.map_err(|_| "backup-pair-unavailable".to_owned())??;
+    match report
     {
         Some(report) if report.outcome == "ok" => Ok(()),
         Some(report) => Err(report.signal),
@@ -221,9 +221,18 @@ fn signal(value: Option<&str>, secret: &str) -> String {
 }
 
 #[cfg(leaf_ruyi)]
-pub(crate) fn queue_pull(mac: &str, inlet: Option<&str>, deadline: Instant) -> Result<(u64, i64, Instant), String> {
+struct PullPin(Vec<u8>);
+
+#[cfg(leaf_ruyi)]
+impl Drop for PullPin {
+    fn drop(&mut self) {
+        wipe_bytes(&mut self.0);
+    }
+}
+
+#[cfg(leaf_ruyi)]
+fn export_pull_pin(mac: &str, name: &str, deadline: Instant) -> Result<PullPin, String> {
     if remaining(deadline).is_zero() { return Err("no-report".into()); }
-    let name = inlet.filter(|s| !s.is_empty()).ok_or("pin-inlet-missing")?;
     let mut crossing = crate::gate::snake::crossing_path_with_timeout("storage/backup/pin-inlet/export", &json!({"name":name}), remaining(deadline).min(std::time::Duration::from_secs(30)))
         .map_err(|_| "pin-inlet-missing".to_owned())?;
     if crossing["ok"] != true { return Err("pin-inlet-missing".into()); }
@@ -233,10 +242,16 @@ pub(crate) fn queue_pull(mac: &str, inlet: Option<&str>, deadline: Instant) -> R
     let pin = result.as_object_mut().and_then(|o| o.remove("password")).and_then(|v| match v { Value::String(s) => Some(s), _ => None })
         .filter(|s| !s.is_empty()).ok_or("pin-inlet-missing")?;
     drop(result);
-    // This owned buffer is wiped even if runtime construction or the act fails.
-    struct Secret(Vec<u8>);
-    impl Drop for Secret { fn drop(&mut self) { for byte in &mut self.0 { unsafe { std::ptr::write_volatile(byte, 0) }; } std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst); } }
-    let pin = Secret(pin.into_bytes());
+    Ok(PullPin(pin.into_bytes()))
+}
+
+#[cfg(leaf_ruyi)]
+async fn queue_pull(mac: &str, inlet: Option<&str>, deadline: Instant) -> Result<(u64, i64, Instant), String> {
+    if remaining(deadline).is_zero() { return Err("no-report".into()); }
+    let name = inlet.filter(|s| !s.is_empty()).ok_or("pin-inlet-missing")?.to_owned();
+    let key = mac.to_owned();
+    let pin = crate::gate::blocking_task("backup-pair", move || export_pull_pin(&key, &name, deadline))
+        .await.map_err(|_| "backup-pair-unavailable".to_owned())??;
     let text = std::str::from_utf8(&pin.0).map_err(|_| "pin-inlet-missing".to_owned())?;
     let seen = report_counter(mac).map_err(|_| "backup-pair-unavailable".to_owned())?;
     let start = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs().min(i64::MAX as u64) as i64;
@@ -244,9 +259,8 @@ pub(crate) fn queue_pull(mac: &str, inlet: Option<&str>, deadline: Instant) -> R
     let request = json!({"schema":crate::protocol::schema::row_schema(),"target":mac,"thing":"backup-pull","flags":{"exousia":{"pin":text}}});
     let bytes = serde_json::to_vec(&request).map_err(|_| "road-act-failed".to_owned())?;
     drop(request);
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|_| "road-act-failed".to_owned())?;
     let act_started = Instant::now();
-    let answer = runtime.block_on(async { tokio::time::timeout(remaining(deadline), crate::routes::leaf_ruyi::road::post(bytes.into())).await });
+    let answer = tokio::time::timeout_at(deadline.into(), crate::routes::leaf_ruyi::road::post(bytes.into())).await;
     let queued = match answer {
         Ok(Ok((_, axum::Json(value)))) => {
             let entry = &value["answers"][0];
@@ -316,7 +330,7 @@ async fn request_or_complete(body: Value, peer: Option<ConnectInfo<crate::gate::
     const ENROLL_FAILED: Failure = (StatusCode::BAD_GATEWAY, "backup-pair-enroll-failed");
     // Move the exported string into the sole long-lived secret buffer immediately.
     struct Secret(String);
-    impl Drop for Secret { fn drop(&mut self) { unsafe { for byte in self.0.as_bytes_mut() { std::ptr::write_volatile(byte, 0); } } std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst); } }
+    impl Drop for Secret { fn drop(&mut self) { wipe_string(&mut self.0); } }
     let name = inlet.clone(); let owner = mac.clone();
     let pin = blocking(move || {
         let mut crossing = crate::gate::snake::crossing_path_with_timeout("storage/backup/pin-inlet/export", &json!({"name":name}), std::time::Duration::from_secs(30)).map_err(|_| ENROLL_FAILED)?;
@@ -727,7 +741,7 @@ fn report(body: &Value) -> Result<(Value, bool), Failure> {
     Ok(result)
 }
 
-fn copy_now(mac: String) -> Result<(Value, bool), Failure> {
+fn copy_now_inlet(mac: &str) -> Result<Option<String>, Failure> {
     #[cfg(leaf_pid2)]
     {
         let status = crate::pid2::schedule::status("nas-sync").map_err(|_| UNAVAILABLE)?;
@@ -735,13 +749,19 @@ fn copy_now(mac: String) -> Result<(Value, bool), Failure> {
             return Err((StatusCode::CONFLICT, "backup-copy-night-running"));
         }
     }
-    if !valid_mac(&mac) { return Err((StatusCode::NOT_FOUND, "backup-pair-unknown")); }
-    let (_, inlet, state) = pair_row(&mac)?;
+    if !valid_mac(mac) { return Err((StatusCode::NOT_FOUND, "backup-pair-unknown")); }
+    let (_, inlet, state) = pair_row(mac)?;
     if state != "accepted" { return Err((StatusCode::NOT_FOUND, "backup-pair-unknown")); }
+    Ok(inlet)
+}
+
+async fn copy_now(mac: String) -> Result<(Value, bool), Failure> {
+    let key = mac.clone();
+    let inlet = blocking(move || copy_now_inlet(&key)).await?;
     #[cfg(leaf_ruyi)]
     {
         let deadline = Instant::now() + std::time::Duration::from_secs(35);
-        queue_pull(&mac, inlet.as_deref(), deadline).map_err(|signal| match signal.as_str() {
+        queue_pull(&mac, inlet.as_deref(), deadline).await.map_err(|signal| match signal.as_str() {
             "pin-inlet-missing" => (StatusCode::BAD_GATEWAY, "pin-inlet-missing"),
             "backup-pull-not-enrolled" => (StatusCode::CONFLICT, "backup-pull-not-enrolled"),
             "pid2-schedule-fire-running" => (StatusCode::CONFLICT, "pid2-schedule-fire-running"),
@@ -778,8 +798,7 @@ pub(crate) async fn drive_road_action(mac: &str, thing: &'static str) -> Value {
     struct Secret(String);
     impl Drop for Secret {
         fn drop(&mut self) {
-            unsafe { for b in self.0.as_bytes_mut() { std::ptr::write_volatile(b, 0); } }
-            std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+            wipe_string(&mut self.0);
         }
     }
     let owner = mac.to_owned();
@@ -874,7 +893,7 @@ pub(crate) async fn handle_named(
         let result = if verb == "copy-now" {
             let mac = target.clone();
             let _guard = PAIR_LOCK.lock().await;
-            blocking(move || copy_now(mac)).await
+            copy_now(mac).await
         } else if verb == "ask" {
             let mac = body.get("mac").and_then(Value::as_str).unwrap_or("").to_owned();
             let box_pin = flags.and_then(|flags| flags.pointer("/inlet/pin")).and_then(Value::as_str).unwrap_or("").to_owned();

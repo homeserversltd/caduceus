@@ -58,10 +58,7 @@ impl Capture {
 impl Drop for Capture {
     fn drop(&mut self) {
         if self.sensitive {
-            for byte in &mut self.bytes {
-                // SAFETY: the buffer is exclusively owned here.
-                unsafe { std::ptr::write_volatile(byte, 0) };
-            }
+            crate::shared::secret_fields::wipe_bytes(&mut self.bytes);
         }
     }
 }

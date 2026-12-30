@@ -240,7 +240,12 @@ async fn page(
     }
     let all = url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes())
         .any(|(key, value)| key == "scope" && value == "all");
-    document_response(&page, all)
+    match tokio::task::spawn_blocking(move || document_response(&page, all)).await {
+        Ok(response) => response,
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
+            "ok": false, "firstMissingSignal": "caduceus-docs-page-unavailable"
+        }))).into_response(),
+    }
 }
 
 fn open_nofollow_absolute_file(path: &FsPath) -> io::Result<File> {

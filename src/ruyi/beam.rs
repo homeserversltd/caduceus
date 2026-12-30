@@ -48,10 +48,14 @@ pub(crate) async fn beam_body() -> Result<BeamBody, (StatusCode, Json<crate::gat
             }),
         )
     };
-    let (syzygy_sha, stamp_sha) = crate::gate::blocking_task("beam", || {
+    let (syzygy_sha, stamp_sha, hostname) = crate::gate::blocking_task("beam", || {
         let syzygy_sha = super::local_syzygy()?;
         let stamp_sha = super::local_stamp_sha()?;
-        Ok::<_, String>((syzygy_sha, stamp_sha))
+        let hostname = std::fs::read_to_string(crate::shared::config::path("etc/hostname"))
+            .ok()
+            .map(|hostname| hostname.trim().to_owned())
+            .filter(|hostname| !hostname.is_empty());
+        Ok::<_, String>((syzygy_sha, stamp_sha, hostname))
     })
     .await?
     .map_err(|_| failure("caduceus-ruyi-store-failed"))?;
@@ -62,10 +66,7 @@ pub(crate) async fn beam_body() -> Result<BeamBody, (StatusCode, Json<crate::gat
         ok: true,
         service: "caduceus",
         profile,
-        hostname: std::fs::read_to_string(crate::shared::config::path("etc/hostname"))
-            .ok()
-            .map(|hostname| hostname.trim().to_owned())
-            .filter(|hostname| !hostname.is_empty()),
+        hostname,
         caduceus_sha: CADUCEUS_BUILD_SHA.unwrap_or("unset"),
         env_sha: env!("CADUCEUS_BUILD_ENV_SHA"),
         rustc_version: option_env!("CADUCEUS_BUILD_RUSTC_VERSION").unwrap_or("unset"),

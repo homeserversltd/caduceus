@@ -56,7 +56,7 @@ where
     #[cfg(all(leaf_pid2, leaf_storage_backup_pair, leaf_ruyi))]
     pid2::schedule::install_conductor(pid2::schedule::ConductorPorts {
         pairs: routes::leaf_storage_backup_pair::conductor_pairs,
-        pull: routes::leaf_storage_backup_pair::conduct_pull,
+        pull: |mac, inlet, deadline| Box::pin(routes::leaf_storage_backup_pair::conduct_pull(mac, inlet, deadline)),
         road_post: |request| Box::pin(routes::leaf_ruyi::road::post_value(request)),
     });
     #[cfg(all(leaf_pid2, any(

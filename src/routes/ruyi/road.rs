@@ -115,18 +115,16 @@ impl Drop for DriveRequest {
     fn drop(&mut self) {
         for path in ["/flags/inlet/pin", "/flags/exousia/pin"] {
             if let Some(Value::String(pin)) = self.0.pointer_mut(path) {
-                unsafe { for b in pin.as_bytes_mut() { std::ptr::write_volatile(b, 0); } }
+                crate::shared::secret_fields::wipe_string(pin);
             }
         }
-        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
     }
 }
 
 struct DriveBytes(Vec<u8>);
 impl Drop for DriveBytes {
     fn drop(&mut self) {
-        for b in &mut self.0 { unsafe { std::ptr::write_volatile(b, 0); } }
-        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+        crate::shared::secret_fields::wipe_bytes(&mut self.0);
     }
 }
 
@@ -156,8 +154,7 @@ impl LocalPin {
 
 impl Drop for LocalPin {
     fn drop(&mut self) {
-        unsafe { for b in self.0.as_bytes_mut() { std::ptr::write_volatile(b, 0); } }
-        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+        crate::shared::secret_fields::wipe_string(&mut self.0);
     }
 }
 

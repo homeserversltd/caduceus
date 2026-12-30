@@ -25,9 +25,7 @@ impl Secret {
 
 impl Drop for Secret {
     fn drop(&mut self) {
-        for byte in &mut self.0 {
-            unsafe { std::ptr::write_volatile(byte, 0) };
-        }
+        crate::shared::secret_fields::wipe_bytes(&mut self.0);
     }
 }
 

@@ -16,9 +16,10 @@ mod composition {
     }
 
     type RoadResult = Result<(StatusCode, Json<Value>), (StatusCode, Json<crate::gate::ApiErrorBody>)>;
+    type PullResult = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
     pub(crate) struct ConductorPorts {
         pub(crate) pairs: fn() -> Result<Vec<ConductorPair>, String>,
-        pub(crate) pull: fn(&str, Option<&str>, Instant) -> Result<(), String>,
+        pub(crate) pull: fn(String, Option<String>, Instant) -> PullResult,
         pub(crate) road_post: fn(Value) -> Pin<Box<dyn Future<Output = RoadResult> + Send>>,
     }
 
@@ -100,7 +101,7 @@ mod collection {
 
     // execute runs on the schedule's blocking worker. Wait once for the
     // result against the supplied pre-stage deadline, not a sequencer clock.
-    fn wait<T: Send + 'static>(
+    pub(super) fn wait<T: Send + 'static>(
         runtime: &Handle,
         deadline: Instant,
         future: impl Future<Output = T> + Send + 'static,
@@ -124,10 +125,7 @@ mod collection {
     struct InletPin(Vec<u8>);
     impl Drop for InletPin {
         fn drop(&mut self) {
-            for byte in &mut self.0 {
-                unsafe { std::ptr::write_volatile(byte, 0) };
-            }
-            std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+            crate::shared::secret_fields::wipe_bytes(&mut self.0);
         }
     }
 
@@ -308,12 +306,16 @@ pub(super) fn has_backup_drive_pairs() -> Result<bool, String> {
 #[cfg(all(leaf_storage_backup_pair, leaf_ruyi))]
 pub(super) fn boxes(deadline: Instant) -> Result<Option<String>, String> {
     let ports = ports()?;
+    let runtime = tokio::runtime::Handle::try_current()
+        .map_err(|_| "backup-pair-unavailable".to_owned())?;
     let pairs = (ports.pairs)()
         .map_err(|_| "backup-pair-unavailable".to_owned())?;
     let mut rows = Vec::with_capacity(pairs.len());
     for pair in pairs.into_iter().filter(|pair| pair.has_backup_drive) {
         let started = Instant::now();
-        let result = (ports.pull)(&pair.mac, pair.inlet_name.as_deref(), deadline);
+        let result = collection::wait(&runtime, deadline, (ports.pull)(
+            pair.mac.clone(), pair.inlet_name.clone(), deadline,
+        )).unwrap_or_else(|| Err("no-report".to_owned()));
         rows.push((pair, result, started.elapsed()));
     }
     let mut first_missed = None;

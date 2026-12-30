@@ -14,22 +14,13 @@ const KEYMAN_RECEIPT_SCHEMA: &str = "keyman.receipt.v1";
 struct Wipe<T: AsMut<[u8]>>(T);
 impl<T: AsMut<[u8]>> Drop for Wipe<T> {
     fn drop(&mut self) {
-        wipe(self.0.as_mut());
+        secret_fields::wipe_bytes(self.0.as_mut());
     }
-}
-
-fn wipe(bytes: &mut [u8]) {
-    for byte in bytes {
-        // Each byte is live, uniquely borrowed, and valid to write.
-        unsafe { std::ptr::write_volatile(byte, 0); }
-    }
-    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
 
 fn wipe_document(value: &mut Value) {
     match value {
-        // The buffer is valid UTF-8 again before String access resumes.
-        Value::String(text) => wipe(unsafe { text.as_mut_vec() }),
+        Value::String(text) => secret_fields::wipe_string(text),
         Value::Array(items) => items.iter_mut().for_each(wipe_document),
         Value::Object(fields) => fields.values_mut().for_each(wipe_document),
         _ => {}

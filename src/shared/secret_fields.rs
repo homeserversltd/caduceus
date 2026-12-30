@@ -1,4 +1,5 @@
 use serde_json::{json, Value};
+use std::sync::atomic::{compiler_fence, Ordering};
 use std::{collections::HashSet, sync::OnceLock};
 
 const REDACTED: &str = "[REDACTED]";
@@ -8,6 +9,21 @@ include!(concat!(env!("OUT_DIR"), "/public_schema_secrets.rs"));
 mod reference;
 pub(crate) use reference::chord_reference_names_secret;
 include!("secret_names.rs");
+
+/// Zero the initialized bytes in this buffer, not spare capacity or earlier copies.
+pub(crate) fn wipe_bytes(bytes: &mut [u8]) {
+    for byte in bytes {
+        // SAFETY: each byte is live, aligned, and exclusively borrowed for the write.
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    compiler_fence(Ordering::SeqCst);
+}
+
+pub(crate) fn wipe_string(text: &mut String) {
+    // SAFETY: only initialized bytes are touched. Every byte becomes NUL,
+    // restoring valid UTF-8 before the String can be accessed again.
+    wipe_bytes(unsafe { text.as_mut_vec() });
+}
 
 /// The context-free union used by shared surfaces. Keep `value` out of this
 /// list: it is sensitive only where a public schema or intent says so.
@@ -215,11 +231,8 @@ fn scrub_node(value: &mut Value, scope: Option<&str>, secrets: &[String]) {
 pub(crate) fn scrub(value: &mut Value, scope: Option<&str>) {
     let secrets = secret_values(value, scope);
     scrub_node(value, scope, &secrets);
-    for secret in secrets {
-        for byte in &mut secret.into_bytes() {
-            // SAFETY: this byte belongs to the exclusively owned scratch copy.
-            unsafe { std::ptr::write_volatile(byte, 0) };
-        }
+    for mut secret in secrets {
+        wipe_string(&mut secret);
     }
 }
 
