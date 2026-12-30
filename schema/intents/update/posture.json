@@ -1,0 +1,37 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "update/posture",
+  "exousia": false,
+  "mutation_allowed": false,
+  "returns": {
+    "as_of": {"type": ["integer", "null"], "meaning": "Snapshot timestamp in Unix seconds, or null when no snapshot is stored."},
+    "rev": {"type": "integer", "meaning": "In-process revision of the posture snapshot."},
+    "refreshing": {"type": "boolean", "meaning": "Whether a background refresh is in progress."},
+    "waiting_count": {"type": ["integer", "null"], "meaning": "Number of waiting interactables, or null when unavailable."},
+    "service": {
+      "type": ["object", "null"],
+      "meaning": "Cached update timer status, or null when no snapshot is stored.",
+      "properties": {
+        "ok": {"type": "boolean", "meaning": "Whether the update timer status was established."},
+        "enabled": {"type": ["boolean", "null"], "meaning": "Whether the timer is enabled, or null when unobserved."},
+        "timer_state": {"type": ["string", "null"], "meaning": "Reported timer state, or null when unobserved."}
+      }
+    },
+    "schedule": {
+      "type": ["object", "null"],
+      "meaning": "Cached update schedule, or null when no snapshot is stored.",
+      "properties": {
+        "ok": {"type": "boolean", "meaning": "Whether the schedule read succeeded."},
+        "calendar": {"type": ["string", "null"], "meaning": "Reported schedule calendar expression, or null when unavailable."}
+      }
+    },
+    "module_mode": {
+      "type": ["object", "null"],
+      "meaning": "Cached module mode, or null when no snapshot is stored.",
+      "properties": {
+        "ok": {"type": "boolean", "meaning": "Whether the module mode read established a safe-module list."},
+        "safe_modules": {"type": "array", "items": {"type": "string"}, "meaning": "Sorted, deduplicated safe module identifiers, empty when unavailable."}
+      }
+    }
+  }
+}

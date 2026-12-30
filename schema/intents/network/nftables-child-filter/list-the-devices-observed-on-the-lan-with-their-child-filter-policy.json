@@ -34,51 +34,56 @@
     },
     "observed": {
       "type": [
-        "array",
+        "object",
         "null"
       ],
-      "meaning": "Merged lease and neighbor rows on success; null can be supplied by the common receipt stamp on refusal.",
-      "items": {
-        "type": "object",
-        "fields": {
-          "mac": {
-            "type": "string",
-            "meaning": "Device MAC in lowercase colon-separated form."
-          },
-          "ip": {
-            "type": "string",
-            "meaning": "Observed lease or neighbor IP address."
-          },
-          "hostname": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "meaning": "Lease hostname if supplied, otherwise null."
-          },
-          "registered": {
-            "type": "boolean",
-            "meaning": "Whether the policy contains this MAC."
-          },
-          "enforcement": {
-            "type": "string",
-            "meaning": "applied once the child's rule reads back; for way allowlist, pending-renewal until a live lease exists and equals the reservation",
-            "enum": [
-              "applied",
-              "pending-renewal"
-            ]
-          },
-          "way": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "blocked",
-              "allowlist",
-              null
-            ],
-            "meaning": "The registered child's way, null when the MAC is not registered."
+      "meaning": "Container for merged lease and neighbor rows on success; null can be supplied by the common receipt stamp on refusal.",
+      "properties": {
+        "devices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "fields": {
+              "mac": {
+                "type": "string",
+                "meaning": "Device MAC in lowercase colon-separated form."
+              },
+              "ip": {
+                "type": "string",
+                "meaning": "Observed lease or neighbor IP address."
+              },
+              "hostname": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "meaning": "Lease hostname if supplied, otherwise null."
+              },
+              "registered": {
+                "type": "boolean",
+                "meaning": "Whether the policy contains this MAC."
+              },
+              "enforcement": {
+                "type": "string",
+                "meaning": "applied once the child's rule reads back; for way allowlist, pending-renewal until a live lease exists and equals the reservation",
+                "enum": [
+                  "applied",
+                  "pending-renewal"
+                ]
+              },
+              "way": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "blocked",
+                  "allowlist",
+                  null
+                ],
+                "meaning": "The registered child's way, null when the MAC is not registered."
+              }
+            }
           }
         }
       }

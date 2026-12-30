@@ -3,6 +3,8 @@
   "admittance": "open",
   "http_method": "GET",
   "http_path": "/api/v1/update/posture",
+  "body": "none",
+  "receipt": "caduceus.staff.receipt.v1",
   "administrative": false,
   "mutation_allowed": false,
   "needs": ["all"],
