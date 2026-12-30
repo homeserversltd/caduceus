@@ -224,7 +224,9 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
             .map(str::trim)
             .is_some_and(|value| value.eq_ignore_ascii_case("application/json")
                 || value.to_ascii_lowercase().ends_with("+json"));
+        // Ruyi Road carries the PIN to its native verifier on the target.
         if !administrative && method == "POST" && (json_body || local_only || ensure_cartridge)
+            && path != "/api/v1/ruyi/road"
             && !declaration.as_ref().is_some_and(|route| route["body"] == "raw")
         {
             request = match reject_unused_pin(request).await {
