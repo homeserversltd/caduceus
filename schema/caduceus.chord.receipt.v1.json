@@ -28,7 +28,8 @@
     "observed": {"type": ["object", "null"], "description": "What was observed about the routine and its stage outcomes, or null when unavailable."},
     "could_change_to": {"type": ["object", "null"], "description": "The ordered stages declared for the routine, or null when unavailable."},
     "attempt": {"type": ["object", "null"], "description": "Whether the routine was attempted and the outcome recorded for each stage."},
-    "final_receipt": {"type": ["object", "null"], "description": "The final verdict, first missing signal, and failed stage, if any."},
+    "final_receipt": {"type": ["object", "null"], "description": "The final verdict, first missing signal, and failed stage, if any.", "properties": {"stamps": {"type": "array", "description": "Execution stamps recorded during routine traversal."}}},
+    "envelope": {"type": ["object", "null"], "description": "Redacted admitted command envelope, or null when unavailable."},
     "changed": {"type": "boolean", "description": "Present only when every mutating stage reported whether it changed."}
   },
   "additionalProperties": true
