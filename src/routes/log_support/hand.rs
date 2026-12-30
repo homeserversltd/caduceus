@@ -47,16 +47,17 @@ fn terminal_pin(mut tty: std::fs::File) -> Result<String, &'static str> {
     String::from_utf8(bytes).map_err(|_| "exousia-pin-invalid")
 }
 
-fn stdin_pin() -> Result<Option<Value>, &'static str> {
+fn stdin_pin() -> Result<String, &'static str> {
     let mut bytes = Vec::new();
     io::stdin().take(INPUT_LIMIT + 1).read_to_end(&mut bytes)
         .map_err(|_| "caduceus-cli-stdin-unreadable")?;
     if bytes.len() as u64 > INPUT_LIMIT { return Err("caduceus-cli-envelope-too-large"); }
-    if bytes.is_empty() { return Ok(None); }
+    if bytes.is_empty() { return Err("exousia-pin-required"); }
     let value: Value = serde_json::from_slice(&bytes).map_err(|_| "caduceus-cli-envelope-invalid")?;
     if !value.is_object() { return Err("caduceus-cli-envelope-invalid"); }
     // Never accept action fields or a transport override from stdin.
-    Ok(value.pointer("/flags/exousia/pin").cloned())
+    value.pointer("/flags/exousia/pin").and_then(Value::as_str)
+        .map(str::to_owned).ok_or("exousia-pin-required")
 }
 
 fn ask(
@@ -65,10 +66,12 @@ fn ask(
     // This read chooses the carrier only. Serve owns admission.
     if require_pin && attendance::pin_mode_checked().unwrap_or(true) {
         let pin = match std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty") {
-            Ok(tty) => Some(Value::String(terminal_pin(tty)?)),
+            Ok(tty) => terminal_pin(tty)?,
             Err(_) => stdin_pin()?,
         };
-        if let Some(pin) = pin { body["flags"]["exousia"] = json!({"pin": pin}); }
+        if pin.is_empty() { return Err("exousia-pin-required"); }
+        if pin.len() > PIN_LIMIT { return Err("exousia-pin-invalid"); }
+        body["flags"]["exousia"] = json!({"pin": pin});
     }
     let body = body.to_string();
     let socket = std::env::var_os("CADUCEUS_STAFF_SOCKET")

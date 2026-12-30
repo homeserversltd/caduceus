@@ -919,16 +919,35 @@ fn configure_reader(connection: &Connection) -> Result<(), ReadOpenError> {
 }
 
 #[derive(PartialEq, Eq)]
+struct DirectorySnapshot {
+    identity: FileIdentity,
+    size: u64,
+    mtime: (i64, i64),
+    ctime: (i64, i64),
+}
+
+fn directory_snapshot(path: &Path) -> Option<DirectorySnapshot> {
+    let dir = fs::metadata(path).ok().filter(|meta| meta.is_dir())?;
+    Some(DirectorySnapshot {
+        identity: FileIdentity { device: dir.dev(), inode: dir.ino() },
+        size: dir.len(),
+        mtime: (dir.mtime(), dir.mtime_nsec()),
+        ctime: (dir.ctime(), dir.ctime_nsec()),
+    })
+}
+
+#[derive(PartialEq, Eq)]
 struct OfflineSnapshot {
     identity: FileIdentity,
     size: u64,
     mtime: (i64, i64),
     ctime: (i64, i64),
-    directory_change: (u64, u64, i64, i64),
+    directory: DirectorySnapshot,
 }
 
 fn offline_snapshot(path: &Path) -> Option<OfflineSnapshot> {
     let parent = path.parent()?;
+    let directory = directory_snapshot(parent)?;
     // Refuse even dangling symlinks and uncertain metadata, and do not
     // ignore a rollback journal if an unexpected non-WAL store is present.
     for suffix in WAL_SIDECARS.into_iter().chain(["-journal"]) {
@@ -939,14 +958,16 @@ fn offline_snapshot(path: &Path) -> Option<OfflineSnapshot> {
         }
     }
     let meta = fs::metadata(path).ok().filter(|meta| meta.is_file())?;
-    // A sidecar born and removed between checks still changes the parent.
-    let dir = fs::metadata(parent).ok()?;
+    // Reject a directory change within the snapshot as well as across the query.
+    if directory_snapshot(parent)? != directory {
+        return None;
+    }
     Some(OfflineSnapshot {
         identity: FileIdentity { device: meta.dev(), inode: meta.ino() },
         size: meta.len(),
         mtime: (meta.mtime(), meta.mtime_nsec()),
         ctime: (meta.ctime(), meta.ctime_nsec()),
-        directory_change: (dir.dev(), dir.ino(), dir.ctime(), dir.ctime_nsec()),
+        directory,
     })
 }
 
