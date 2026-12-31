@@ -38,7 +38,7 @@ fn harmonia_band(argv: &[String]) -> Option<&'static str> {
             "appliance/harmonia-update-engine/converge-one-named-harmonia-module-on-this-appliance-now",
         ["update-module", _, "--module", _, options @ ..] if update_receipt_options(options) =>
             "appliance/harmonia-update-engine/verify-one-named-harmonia-module-on-this-appliance-without-applying",
-        ["interactable", "list", "--json"] => "appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable",
+        ["interactable", "list", "--all", "--json"] => "appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable",
         ["interactable", "run", _] => "appliance/harmonia-pending-interactables/run-one-pending-harmonia-interactable-by-its-id",
         ["interactable", "silence", _] => "appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-on-by-its-id",
         ["interactable", "unsilence", _] => "appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-off-by-its-id",
@@ -184,7 +184,7 @@ fn harmonia_press_payload(invocation_id: &str, argv: &[String], intent_id: Optio
                 "update-module", json!({"profile_index_json": profile}),
                 json!({"module": module, "apply": false}),
             )),
-        ["interactable", "list", "--json"] => Some(("interactable/list", Value::Null, json!({"all": true}))),
+        ["interactable", "list", "--all", "--json"] => Some(("interactable/list", Value::Null, json!({"all": true}))),
         ["interactable", "run", id] => Some(("interactable/run", json!({"id": id}), json!({}))),
         ["interactable", "silence", id] => Some(("interactable/silence", json!({"id": id}), json!({}))),
         ["interactable", "unsilence", id] => Some(("interactable/unsilence", json!({"id": id}), json!({}))),
