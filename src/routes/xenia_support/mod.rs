@@ -34,7 +34,7 @@ impl Refusal {
     }
     pub fn value(&self) -> Value {
         let mut value = json!({"schema": VERDICT, "ok": false, "verdict": "refused", "check": self.check,
-            "field": self.field, "message": self.message, "firstMissingSignal": self.message,
+            "field": self.field, "message": self.message, "first_missing_signal": self.message,
             "suggestion": self.suggestion});
         if let Some(receipt) = &self.receipt { value["receipt"] = receipt.clone(); }
         value

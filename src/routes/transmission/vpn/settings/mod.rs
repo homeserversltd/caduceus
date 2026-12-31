@@ -150,13 +150,12 @@ fn response(document: &Value, seat: &Value, changed: Option<bool>) -> Result<Val
     let mut result = Map::new();
     if let Some(transmission) = transmission {
         for (name, value) in transmission {
-            if !matches!(
+            if crate::protocol::receipt_fields::receipt_member_names(name).is_none() && !matches!(
                 name.as_str(),
                 "schema"
                     | "ok"
                     | "vpn"
                     | "rescan"
-                    | "firstMissingSignal"
                     | "changed"
                     | "appliesOnNextStart"
             ) {
@@ -190,8 +189,8 @@ fn response(document: &Value, seat: &Value, changed: Option<bool>) -> Result<Val
     result.insert("vpn".to_string(), Value::Object(vpn));
     result.insert("rescan".to_string(), rescan);
     result.insert(
-        "firstMissingSignal".to_string(),
-        Value::String("none".to_string()),
+        "first_missing_signal".to_string(),
+        Value::Null,
     );
     if let Some(changed) = changed {
         result.insert("changed".to_string(), Value::Bool(changed));

@@ -14,6 +14,7 @@ use std::sync::Mutex;
 
 pub const NAMESPACE: &str = "access/sudo/mode";
 const PATH: &str = crate::routes::LEAF_ACCESS_SUDO_MODE_CANONICAL;
+const SCHEMA: &str = "caduceus.access.sudo.mode.v1";
 const COMMAND: &str = "access sudo mode";
 const KEY: &str = "global.admin.passwordless_sudo";
 static MUTATION: Mutex<()> = Mutex::new(());
@@ -39,12 +40,16 @@ fn read_mode() -> Result<Value, CaduceusError> {
         Err(error) if error.signal() == "caduceus-household-config-key-missing" => false,
         Err(error) => return Err(error),
     };
-    Ok(json!({
-        "schema": "caduceus.access.sudo.mode.v1",
+    let output = json!({
+        "schema": SCHEMA,
         "ok": true,
         "passwordless_sudo": passwordless_sudo,
-        "firstMissingSignal": "none",
-    }))
+        "first_missing_signal": null,
+    });
+    if !crate::protocol::schema::accepts(SCHEMA, &output) {
+        return Err(CaduceusError::internal("caduceus-schema-desync"));
+    }
+    Ok(output)
 }
 
 async fn write(

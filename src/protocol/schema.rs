@@ -1,5 +1,5 @@
 //! Shared schema seats, validation and transport-independent projections.
-use crate::protocol::receipt_fields::ReceiptFields;
+use crate::protocol::receipt_fields::receipt_member_names;
 use super::error::CaduceusError;
 use super::{ARPEGGIO_PARTS, SCHEMA_ID};
 use serde_json::{json, Map, Value};
@@ -249,46 +249,57 @@ fn required_names(node: &Value) -> Vec<&str> {
         .collect()
 }
 
+fn required_member<'a>(object: &Map<String, Value>, name: &'a str, receipt_aliases: bool) -> &'a str {
+    if receipt_aliases {
+        if let Some((canonical, legacy)) = receipt_member_names(name) {
+            if object.contains_key(canonical) {
+                return canonical;
+            }
+            if object.contains_key(legacy) {
+                return legacy;
+            }
+        }
+    }
+    name
+}
+
 fn validate_object_fields(
     document: &Value,
     object: &Map<String, Value>,
     fields: &BTreeMap<&str, &Value>,
     required: &[&str],
+    receipt_aliases: bool,
 ) -> bool {
-    validate_object_members(document, fields, required, |name| object.get(name))
-}
-
-fn validate_object_members<'a>(
-    document: &Value,
-    fields: &BTreeMap<&str, &Value>,
-    required: &[&str],
-    member: impl Fn(&str) -> Option<&'a Value>,
-) -> bool {
+    let required_key = |name| required_member(object, name, receipt_aliases);
     for name in required {
-        let Some(value) = member(name) else {
+        let key = required_key(name);
+        let Some(value) = object.get(key) else {
             return false;
         };
-        if value.is_null() && !fields.get(name).is_some_and(|node| node_allows_null(node)) {
+        if value.is_null()
+            && !fields.get(key).or_else(|| fields.get(name)).is_some_and(|node| node_allows_null(node))
+        {
             return false;
         }
     }
     for (name, node) in fields {
-        let Some(value) = member(name) else {
+        // Aliases satisfy presence, not the other spelling's value constraints.
+        let Some(value) = object.get(*name) else {
             continue;
         };
-        let is_required = required.contains(name);
+        let is_required = required.iter().any(|required| required_key(required) == *name);
         if value.is_null() && !is_required {
             // Optional null is the declaration's primitive-default spelling.
             continue;
         }
-        if !validate_node(document, value, node, is_required) {
+        if !validate_node(document, value, node, is_required, receipt_aliases) {
             return false;
         }
     }
     true
 }
 
-fn validate_node(document: &Value, value: &Value, node: &Value, required: bool) -> bool {
+fn validate_node(document: &Value, value: &Value, node: &Value, required: bool, receipt_aliases: bool) -> bool {
     if let Some(name) = primitive_shorthand(node) {
         return type_matches(name, value);
     }
@@ -317,19 +328,19 @@ fn validate_node(document: &Value, value: &Value, node: &Value, required: bool) 
             }
         }
         let required = required_names(node);
-        if !validate_object_fields(document, object, &fields, &required) {
+        if !validate_object_fields(document, object, &fields, &required, receipt_aliases) {
             return false;
         }
     }
     if let (Some(items), Some(values)) = (declaration.get("items"), value.as_array()) {
-        if !values.iter().all(|value| validate_node(document, value, items, true)) {
+        if !values.iter().all(|value| validate_node(document, value, items, true, receipt_aliases)) {
             return false;
         }
     }
     if let (Some(item_schema), Some(object)) = (declaration.get("values"), value.as_object()) {
         if !object
             .values()
-            .all(|value| validate_node(document, value, item_schema, true))
+            .all(|value| validate_node(document, value, item_schema, true, receipt_aliases))
         {
             return false;
         }
@@ -342,7 +353,7 @@ fn validate_declaration_value(declaration: &Value, value: &Value) -> bool {
         return false;
     };
     let fields = node_fields(declaration);
-    validate_object_fields(declaration, object, &fields, &required_names(declaration))
+    validate_object_fields(declaration, object, &fields, &required_names(declaration), true)
 }
 
 fn validate_form_value(declaration: &Value, form: &Value, value: &Value) -> bool {
@@ -354,7 +365,7 @@ fn validate_form_value(declaration: &Value, form: &Value, value: &Value) -> bool
     fields.extend(node_fields(form));
     let mut required = required_names(declaration);
     required.extend(required_names(form));
-    validate_object_fields(declaration, object, &fields, &required)
+    validate_object_fields(declaration, object, &fields, &required, true)
 }
 
 fn first_field_violation(
@@ -379,7 +390,7 @@ fn first_field_violation(
         if value.is_null() && !is_required {
             continue;
         }
-        if !validate_node(document, value, node, is_required) {
+        if !validate_node(document, value, node, is_required, false) {
             return Some((*name).to_owned());
         }
     }
@@ -686,15 +697,7 @@ pub(crate) fn accepts(id: &str, value: &Value) -> bool {
     let Some(seat) = seats.get(id) else {
         return false;
     };
-    if matches!(id, "caduceus.staff.receipt.v1" | "caduceus.chord.receipt.v1") {
-        // Chord still declares legacy required names in this reader-first rung.
-        // Resolve those names against the incoming receipt without rewriting it.
-        let declaration = &seat.declaration;
-        validate_object_members(declaration, &node_fields(declaration), &required_names(declaration),
-            |name| value.receipt_member(name))
-    } else {
-        validate_declaration_value(&seat.declaration, value)
-    }
+    validate_declaration_value(&seat.declaration, value)
 }
 
 /// A shared staff receipt identifies its crossing by the stamped stop.

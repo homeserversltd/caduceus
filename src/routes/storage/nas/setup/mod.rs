@@ -33,9 +33,9 @@ fn project_chord(aggregate: &Value, request: &Value) -> Value {
     let mut result = json!({
         "schema": "caduceus.nas.setup.v1",
         "ok": aggregate.get("ok").cloned().unwrap_or(json!(false)),
-        "firstMissingSignal": refused.and_then(Value::receipt_signal)
+        "first_missing_signal": refused.and_then(Value::receipt_signal)
             .or_else(|| aggregate.receipt_signal())
-            .unwrap_or(if aggregate["ok"] == true { "none" } else { "caduceus-chord-refused" }),
+            .or_else(|| (aggregate["ok"] != true).then_some("caduceus-chord-refused")),
         "role": request["role"], "device": request["device"],
         "partition": field("partition", Value::Null),
         "partlabel": field("partlabel", Value::Null),
@@ -119,8 +119,10 @@ async fn setup_route(
             let prefire = {
                 let device = projection_request["device"].as_str().unwrap_or("").to_owned();
                 let role = projection_request["role"].as_str().unwrap_or("").to_owned();
-                crate::gate::blocking_task(COMMAND, move || crate::routes::storage_support::judge(&device, &role)).await
-                    .unwrap_or_else(|_| crate::routes::storage_support::answer("nas-prefire-unavailable"))
+                let mut prefire = crate::gate::blocking_task(COMMAND, move || crate::routes::storage_support::judge(&device, &role)).await
+                    .unwrap_or_else(|_| crate::routes::storage_support::answer("nas-prefire-unavailable"));
+                prefire["first_missing_signal"] = prefire.receipt_signal_for_write();
+                prefire
             };
             #[cfg(leaf_storage_nas_prefire)]
             {
@@ -130,7 +132,7 @@ async fn setup_route(
                     else if prefire["blank"] != true && !flash { Some("nas-drive-not-blank") }
                     else { None };
                 if let Some(signal) = refusal {
-                    let mut face = project_chord(&json!({"ok":false,"firstMissingSignal":signal}), &projection_request);
+                    let mut face = project_chord(&json!({"ok":false,"first_missing_signal":signal}), &projection_request);
                     face["prefire"] = prefire.clone();
                     face["lockedIn"] = json!(false);
                     return Ok((StatusCode::SERVICE_UNAVAILABLE, Json(face)));

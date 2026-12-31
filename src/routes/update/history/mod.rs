@@ -32,14 +32,14 @@ pub(crate) fn history_json() -> Value {
     match hyalos::read_harmonia_runs() {
         Ok(rows) => {
             let runs: Vec<Value> = rows.iter().map(project_run).collect();
-            json!({"ok": true, "schema": SCHEMA, "runs": runs, "level": level})
+            json!({"ok": true, "schema": SCHEMA, "runs": runs, "level": level, "first_missing_signal": null})
         }
         Err(_) => json!({
             "ok": false,
             "schema": SCHEMA,
             "runs": [],
             "level": level,
-            "firstMissingSignal": "caduceus-update-history-log-unreadable",
+            "first_missing_signal": "caduceus-update-history-log-unreadable",
         }),
     }
 }

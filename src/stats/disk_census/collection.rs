@@ -425,7 +425,7 @@ pub(crate) fn collect_json() -> Result<Value, String> {
         "blockDevices": block_devices,
         "mounts": mount_rows,
         "relationships": relationships,
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     }))
 }
 

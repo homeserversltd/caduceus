@@ -265,14 +265,19 @@ fn validate_dotted(path: &str) -> Result<(), CaduceusError> {
 }
 
 pub fn path_json() -> Result<Value, CaduceusError> {
+    const SCHEMA: &str = "caduceus.household-config.path.v1";
     let resolved = resolve()?;
-    Ok(json!({
-        "schema": "caduceus.household-config.path.v1",
+    let output = json!({
+        "schema": SCHEMA,
         "ok": true,
         "profile": resolved.profile,
         "path": resolved.device_path,
-        "firstMissingSignal": "none",
-    }))
+        "first_missing_signal": null,
+    });
+    if !crate::protocol::schema::accepts(SCHEMA, &output) {
+        return Err(CaduceusError::internal("caduceus-schema-desync"));
+    }
+    Ok(output)
 }
 
 pub fn show_json() -> Result<Value, CaduceusError> {
@@ -748,7 +753,7 @@ fn mutate_with_rollback(
             "path": resolved.device_path,
             "changed": false,
             "keysTouched": keys_touched,
-            "firstMissingSignal": "none",
+            "first_missing_signal": null,
         }));
     }
     let stamp = Utc::now().format("%Y%m%dT%H%M%S%9fZ").to_string();
@@ -773,7 +778,7 @@ fn mutate_with_rollback(
         "path": resolved.device_path,
         "changed": true,
         "keysTouched": keys_touched,
-        "firstMissingSignal": "none",
+        "first_missing_signal": null,
     });
     Ok(receipt)
 }

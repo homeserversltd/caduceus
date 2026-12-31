@@ -44,7 +44,7 @@ pub fn run_json() -> Result<Value, String> {
         "download": (download_bps / 1_000_000.0 * 10.0).round() / 10.0,
         "upload": (upload_bps / 1_000_000.0 * 10.0).round() / 10.0,
         "latency": (ping_ms * 10.0).round() / 10.0,
-        "mutationPerformed": false,
-        "firstMissingSignal": "none"
+        "mutation_performed": false,
+        "first_missing_signal": null
     }))
 }

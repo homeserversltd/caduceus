@@ -4,6 +4,8 @@ use crate::shared::{config, receipts};
 use serde_json::{json, Value};
 use std::time::Instant;
 
+const UPDATE_STATUS_SCHEMA: &str = "caduceus.update.status.v1";
+
 pub fn read_json() -> Result<Value, String> {
     let profile_ok = config::carapace().is_object();
     let state_present = config::harmonia_profile_index_path()
@@ -14,20 +16,24 @@ pub fn read_json() -> Result<Value, String> {
         .unwrap_or(false);
     let route_ok = harmonia::route("update_now").is_ok();
     let first_missing_signal = if profile_ok && route_ok {
-        "none"
+        None
     } else if !profile_ok {
-        "caduceus-carapace-desync"
+        Some("caduceus-carapace-desync")
     } else {
-        "caduceus-harmonia-route-missing:update_now"
+        Some("caduceus-harmonia-route-missing:update_now")
     };
-    Ok(json!({
-        "schema": "caduceus.update.status.v1",
+    let output = json!({
+        "schema": UPDATE_STATUS_SCHEMA,
         "profilePresent": profile_ok,
         "statePresent": state_present,
         "routePresent": route_ok,
-        "firstMissingSignal": first_missing_signal,
+        "first_missing_signal": first_missing_signal,
         "ok": profile_ok && route_ok
-    }))
+    });
+    if !crate::protocol::schema::accepts(UPDATE_STATUS_SCHEMA, &output) {
+        return Err("caduceus-schema-desync".to_owned());
+    }
+    Ok(output)
 }
 
 pub fn invoke_now_json(rest: &[String]) -> Value {
@@ -47,15 +53,15 @@ pub fn invoke_now_json(rest: &[String]) -> Value {
     let response = match crate::pid2::schedule::request_appliance_update() {
         Ok(crate::pid2::schedule::ApplianceUpdateRequest::Started(fire)) => json!({
             "schema":"caduceus.harmonia.invoke.v1", "route":"update_now", "ok":true,
-            "state":"started", "coalesced":false, "invocationId":fire, "firstMissingSignal":"none"
+            "state":"started", "coalesced":false, "invocationId":fire, "first_missing_signal":null
         }),
         Ok(crate::pid2::schedule::ApplianceUpdateRequest::Coalesced) => return json!({
             "schema":"caduceus.harmonia.invoke.v1", "route":"update_now", "ok":true,
-            "state":"coalesced", "coalesced":true, "firstMissingSignal":"none"
+            "state":"coalesced", "coalesced":true, "first_missing_signal":null
         }),
         Err(signal) => return json!({
             "schema":"caduceus.harmonia.invoke.v1", "route":"update_now", "ok":false,
-            "state":"failed", "coalesced":false, "firstMissingSignal":signal
+            "state":"failed", "coalesced":false, "first_missing_signal":signal
         }),
     };
     #[cfg(not(leaf_pid2))]
@@ -66,7 +72,7 @@ pub fn invoke_now_json(rest: &[String]) -> Value {
         ) {
             return json!({
                 "schema":"caduceus.harmonia.invoke.v1", "route":"update_now", "ok":true,
-                "state":"coalesced", "coalesced":true, "firstMissingSignal":"none"
+                "state":"coalesced", "coalesced":true, "first_missing_signal":null
             });
         }
         harmonia::start_update_now_json()

@@ -76,6 +76,39 @@ pub(crate) fn receipt_member_names(key: &str) -> Option<(&'static str, &'static 
     })
 }
 
+/// Only the Wave 2C domain seats opt into canonical local projections.
+pub(crate) fn wave2c_domain_seat(schema: &str) -> bool {
+    matches!(schema,
+        "caduceus.access.sudo.mode.v1"
+        | "caduceus.appliance.stats.admin.v1"
+        | "caduceus.appliance.stats.history.v1"
+        | "caduceus.appliance.stats.sample.v1"
+        | "caduceus.disk.census.v1"
+        | "caduceus.harmonia.invoke.v1"
+        | "caduceus.household-config.mutation.v1"
+        | "caduceus.household-config.path.v1"
+        | "caduceus.hyalos.append.v1"
+        | "caduceus.hyalos.reflect.v1"
+        | "caduceus.hyalos.tail.v1"
+        | "caduceus.nas.setup.v1"
+        | "caduceus.network.speedtest.v1"
+        | "caduceus.network.tailscale.v1"
+        | "caduceus.notifications.v1"
+        | "caduceus.thyrsus.admit.v1"
+        | "caduceus.thyrsus.forge-token.v1"
+        | "caduceus.thyrsus.forge.v1"
+        | "caduceus.thyrsus.propose.v1"
+        | "caduceus.transmission.keys.v1"
+        | "caduceus.transmission.status.v1"
+        | "caduceus.transmission.vpn.settings.v1"
+        | "caduceus.update.history.v1"
+        | "caduceus.update.status.v1"
+        | "caduceus.xenia.verdict.v1"
+        | "coronatio.exousia.agent.posture.v1"
+        | "coronatio.exousia.agent.service.v1"
+        | "hyalos.row.v1")
+}
+
 // Local annotations on the shared seats always use the canonical name.
 // Other domains keep their existing spelling policy.
 pub(crate) fn set_door_refusal(fields: &mut Map<String, Value>, signal: &str) {
@@ -99,9 +132,10 @@ pub(crate) fn record_missing_signal(fields: &mut Map<String, Value>, signal: &st
 }
 
 fn write_refusal(fields: &mut Map<String, Value>, canonical: &str, legacy: &str, signal: &str) {
-    let shared = matches!(fields.get("schema").and_then(Value::as_str),
-        Some("caduceus.staff.receipt.v1" | "caduceus.chord.receipt.v1"));
-    let key = if shared || fields.contains_key(canonical) { canonical } else { legacy };
+    let schema = fields.get("schema").and_then(Value::as_str);
+    let shared = matches!(schema, Some("caduceus.staff.receipt.v1" | "caduceus.chord.receipt.v1"));
+    let seated_signal = canonical == "first_missing_signal" && schema.is_some_and(wave2c_domain_seat);
+    let key = if shared || seated_signal || fields.contains_key(canonical) { canonical } else { legacy };
     fields.insert(key.to_owned(), Value::String(signal.to_owned()));
 }
 

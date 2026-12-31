@@ -231,22 +231,22 @@ fn safe_receipt(crossing: &Value, action: &str, secret: Option<&str>) -> Option<
     let crossing_ok = crossing.get("ok").and_then(Value::as_bool) == Some(true);
     let ok = crossing_ok && staff_ok == Some(true);
     let signal = if ok {
-        "none".to_string()
+        None
     } else if staff_ok == Some(false) {
-        safe_signal(receipt.receipt_signal_field())
-            .unwrap_or_else(|| "caduceus-network-tailscale-staff-refused".to_string())
+        Some(safe_signal(receipt.receipt_signal_field())
+            .unwrap_or_else(|| "caduceus-network-tailscale-staff-refused".to_string()))
     } else {
-        "caduceus-network-tailscale-crossing-refused".to_string()
+        Some("caduceus-network-tailscale-crossing-refused".to_string())
     };
-    let mutation = receipt.receipt_mutation_performed();
+    let mutation = receipt.receipt_mutation_performed().unwrap_or(false);
     let final_receipt = receipt.get("final_receipt").or_else(|| receipt.get("final"));
     let final_value = project_final(final_receipt, secret);
     let mut projected = json!({
         "schema": SCHEMA,
         "ok": ok,
         "action": action,
-        "firstMissingSignal": signal,
-        "mutationPerformed": mutation,
+        "first_missing_signal": signal,
+        "mutation_performed": mutation,
         "final": final_value,
     });
     let Some(fields) = projected.as_object_mut() else {

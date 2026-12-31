@@ -80,11 +80,11 @@ fn project_lengths(value: &Value) -> Option<Value> {
     Some(Value::Object(projected))
 }
 
-fn safe_signal(value: Option<&Value>, ok: bool) -> String {
+fn safe_signal(value: Option<&Value>, ok: bool) -> Option<String> {
     if ok {
-        return "none".to_string();
+        return None;
     }
-    value
+    Some(value
         .and_then(Value::as_str)
         .filter(|signal| {
             !signal.is_empty()
@@ -95,7 +95,7 @@ fn safe_signal(value: Option<&Value>, ok: bool) -> String {
                 })
         })
         .unwrap_or("caduceus-transmission-keys-operation-refused")
-        .to_string()
+        .to_string())
 }
 
 fn safe_receipt(crossing: &Value) -> Option<Value> {
@@ -113,7 +113,7 @@ fn safe_receipt(crossing: &Value) -> Option<Value> {
     let mut result = json!({
         "schema": SCHEMA,
         "ok": ok,
-        "firstMissingSignal": safe_signal(receipt.receipt_signal_field(), ok),
+        "first_missing_signal": safe_signal(receipt.receipt_signal_field(), ok),
     });
     if let Some(keys) = receipt.get("keys").and_then(project_keys) {
         result["keys"] = keys;

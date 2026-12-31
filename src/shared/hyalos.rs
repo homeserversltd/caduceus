@@ -327,7 +327,7 @@ fn project_attributes(event: &ChannelEvent, run_profile: bool) -> Result<Value, 
         // The routine id is the target for a generic deed; do not duplicate it.
         if let Some(fields) = attributes.as_object_mut() { fields.remove("target"); }
         attributes["routine_id"] = json!(metadata_alias(source, &["routine_id"], 48));
-        attributes["failedStage"] = json!(metadata_text(source.receipt_stage_field().filter(|_| source.receipt_failed_stage().is_some()), 48));
+        attributes["failed_stage"] = json!(metadata_text(source.receipt_stage_field().filter(|_| source.receipt_failed_stage().is_some()), 48));
         let ids = source.get("stage_ids").and_then(Value::as_array);
         let outcomes = source.get("stage_outcomes").and_then(Value::as_array);
         if let (Some(ids), Some(outcomes)) = (ids, outcomes) {
@@ -632,7 +632,7 @@ pub fn reflect_json(input: Value) -> Result<Value, CaduceusError> {
         "channelPath": config::path(paths::HYALOS_DB),
         "stored": stored,
         "event": event,
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     }))
 }
 
@@ -653,7 +653,7 @@ pub fn project_json(input: Value) -> Result<Value, CaduceusError> {
         "ok": true,
         "channelPath": config::path(paths::HYALOS_DB),
         "event": event,
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     }))
 }
 
@@ -680,7 +680,7 @@ pub fn append_json(input: Value) -> Result<Value, CaduceusError> {
         "channelPath": config::path(paths::HYALOS_DB),
         "stored": stored,
         "event": event,
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     }))
 }
 
@@ -1060,6 +1060,6 @@ fn tail_json_inner(filters: TailFilters) -> Result<Value, CaduceusError> {
             "truncated_prefix_line_skipped": false,
             "truncated": has_more,
         },
-        "firstMissingSignal": "none",
+        "first_missing_signal": null,
     }))
 }

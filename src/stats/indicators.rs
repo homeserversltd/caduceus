@@ -117,7 +117,7 @@ pub(crate) fn internet_block() -> Value {
     let observation = internet_slot().read().unwrap_or_else(|p| p.into_inner());
     let internet = internet::project(&observation);
     json!({"status": internet.status, "source": internet.source, "ts": internet.ts,
-        "firstMissingSignal": signal_value(&internet.first_missing_signal)})
+        "first_missing_signal": signal_value(&internet.first_missing_signal)})
 }
 
 pub(crate) async fn refresh_internet() -> Value {
@@ -355,7 +355,7 @@ impl PowerCache {
                 "watts": null,
                 "sources": [],
                 "ts": now_ts(),
-                "firstMissingSignal": "caduceus-stats-power-rapl-unavailable"
+                "first_missing_signal": "caduceus-stats-power-rapl-unavailable"
             });
         }
 
@@ -378,7 +378,7 @@ impl PowerCache {
                             "watts": null,
                             "sources": [],
                             "ts": now_ts(),
-                            "firstMissingSignal": "caduceus-stats-power-counter-unavailable"
+                            "first_missing_signal": "caduceus-stats-power-counter-unavailable"
                         });
                     }
                 },
@@ -422,7 +422,7 @@ impl PowerCache {
                 "watts": null,
                 "sources": sources,
                 "ts": ts,
-                "firstMissingSignal": signal
+                "first_missing_signal": signal
             });
         }
 
@@ -436,7 +436,7 @@ impl PowerCache {
                     "watts": null,
                     "sources": sources,
                     "ts": ts,
-                    "firstMissingSignal": "caduceus-stats-power-topology-changed"
+                    "first_missing_signal": "caduceus-stats-power-topology-changed"
                 });
             };
             if *previous_range != reading.range_uj {
@@ -447,7 +447,7 @@ impl PowerCache {
                     "watts": null,
                     "sources": sources,
                     "ts": ts,
-                    "firstMissingSignal": "caduceus-stats-power-counter-range-changed"
+                    "first_missing_signal": "caduceus-stats-power-counter-range-changed"
                 });
             }
             let delta = if reading.energy_uj >= *previous_energy {
@@ -472,7 +472,7 @@ impl PowerCache {
                     "watts": null,
                     "sources": sources,
                     "ts": ts,
-                    "firstMissingSignal": "caduceus-stats-power-counter-reset"
+                    "first_missing_signal": "caduceus-stats-power-counter-reset"
                 });
             };
             delta_total = delta_total.saturating_add(u128::from(delta));
@@ -489,7 +489,7 @@ impl PowerCache {
                 "watts": null,
                 "sources": sources,
                 "ts": ts,
-                "firstMissingSignal": "caduceus-stats-power-sample-interval-invalid"
+                "first_missing_signal": "caduceus-stats-power-sample-interval-invalid"
             });
         }
         let watts = (delta_total as f64 / 1_000_000.0) / elapsed;
@@ -498,14 +498,14 @@ impl PowerCache {
                 "watts": null,
                 "sources": sources,
                 "ts": ts,
-                "firstMissingSignal": "caduceus-stats-power-delta-invalid"
+                "first_missing_signal": "caduceus-stats-power-delta-invalid"
             });
         }
         json!({
             "watts": watts,
             "sources": sources,
             "ts": ts,
-            "firstMissingSignal": null
+            "first_missing_signal": null
         })
     }
 }
@@ -926,12 +926,12 @@ impl Collector {
             "forwardPort": caches.vpn.forward_port,
             "ts": caches.vpn.ts,
             "freshUntil": caches.vpn.fresh_until,
-            "firstMissingSignal": signal_value(&caches.vpn.first_missing_signal)
+            "first_missing_signal": signal_value(&caches.vpn.first_missing_signal)
         });
         let public_ip_admin = json!({
             "publicIp": caches.public_ip.ip,
             "ts": caches.public_ip.ts,
-            "firstMissingSignal": signal_value(&caches.public_ip.first_missing_signal)
+            "first_missing_signal": signal_value(&caches.public_ip.first_missing_signal)
         });
         let services_admin = services_admin(&caches.services, services_ts);
         let vpn_admin = vpn_admin(&caches.services);
@@ -943,7 +943,7 @@ impl Collector {
                 "watts": power["watts"].clone(),
                 "sources": power["sources"].clone(),
                 "ts": power["ts"].clone(),
-                "firstMissingSignal": power.receipt_signal_field()
+                "first_missing_signal": power.receipt_signal_for_write()
             },
             "tailscale": tailscale_admin,
             "internet": public_ip_admin,
@@ -1019,7 +1019,7 @@ fn services_guest(observation: &ServicesObservation, ts: i64) -> Value {
                 "name": row.name,
                 "units": row.units,
                 "status": row.status,
-                "firstMissingSignal": signal_value(&row.first_missing_signal)
+                "first_missing_signal": signal_value(&row.first_missing_signal)
             });
             if let Some(port) = row.port {
                 entry["port"] = port.into();
@@ -1046,7 +1046,7 @@ fn services_guest(observation: &ServicesObservation, ts: i64) -> Value {
         "rows": rows,
         "counts": {"up": up, "total": observation.rows.len()},
         "ts": ts,
-        "firstMissingSignal": signal_value(&observation.first_missing_signal)
+        "first_missing_signal": signal_value(&observation.first_missing_signal)
     })
 }
 
@@ -1058,14 +1058,14 @@ fn services_admin(observation: &ServicesObservation, ts: i64) -> Value {
             json!({
                 "unit": unit,
                 "enabled": state.enabled,
-                "firstMissingSignal": signal_value(&state.first_missing_signal)
+                "first_missing_signal": signal_value(&state.first_missing_signal)
             })
         })
         .collect::<Vec<_>>();
     json!({
         "units": units,
         "ts": ts,
-        "firstMissingSignal": signal_value(&observation.first_missing_signal)
+        "first_missing_signal": signal_value(&observation.first_missing_signal)
     })
 }
 
@@ -1087,7 +1087,7 @@ fn vpn_admin(observation: &ServicesObservation) -> Value {
         "transmissionUnit": unit,
         "enabled": enabled,
         "ts": observation.ts,
-        "firstMissingSignal": signal_value(&signal)
+        "first_missing_signal": signal_value(&signal)
     })
 }
 
@@ -1135,7 +1135,7 @@ fn tailscale_blocks(
         "status": status,
         "interface": interface,
         "ts": observation.ts,
-        "firstMissingSignal": signal_value(&status_signal)
+        "first_missing_signal": signal_value(&status_signal)
     });
     let admin_signal = observation
         .first_missing_signal
@@ -1157,7 +1157,7 @@ fn tailscale_blocks(
         "isEnabled": enabled,
         "enabledFirstMissingSignal": signal_value(&enabled_signal),
         "ts": observation.ts,
-        "firstMissingSignal": signal_value(&admin_signal)
+        "first_missing_signal": signal_value(&admin_signal)
     });
     (guest, admin)
 }

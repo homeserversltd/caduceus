@@ -41,6 +41,7 @@ fn result_value(result: Result<Value>, verb: &str) -> Value {
             value["schema"] = json!(VERDICT);
             value["ok"] = json!(true);
             value["verdict"] = json!(verb);
+            value["first_missing_signal"] = Value::Null;
             value
         }
         Err(error) => error.value(),

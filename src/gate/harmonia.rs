@@ -326,7 +326,7 @@ pub fn invoke_body_to_json(route_key: &str, code: i32, body: &str) -> Value {
         .or_else(|| json_fields.as_ref()?.get("final_receipt")?.receipt_signal_field())
         .and_then(Value::as_str)
         .filter(|signal| !matches!(signal.trim(), "" | "none"))
-        .unwrap_or(if ok { "none" } else { "caduceus-harmonia-command-failed" });
+        .or_else(|| (!ok).then_some("caduceus-harmonia-command-failed"));
     let intent_id = json_fields
         .as_ref()
         .and_then(|value| value.get("intent_id"))
@@ -337,9 +337,13 @@ pub fn invoke_body_to_json(route_key: &str, code: i32, body: &str) -> Value {
         "ok": ok,
         "exitCode": code,
         "body": body,
-        "intent_id": intent_id,
-        "firstMissingSignal": first_signal
+        "intent_id": intent_id
     });
+    if receipt["schema"] == "caduceus.harmonia.invoke.v1" {
+        receipt["first_missing_signal"] = json!(first_signal);
+    } else {
+        receipt["firstMissingSignal"] = json!(first_signal.unwrap_or("none"));
+    }
     if let Some(ref parsed) = json_fields {
         if parsed.get("schema").and_then(Value::as_str) == Some("harmonia.receipt.v1") {
             receipt["receiptPayload"] = parsed.get("payload")

@@ -392,7 +392,7 @@ async fn bind_child_portals_inner(child: &Value, roster: &Value, dry_run: bool, 
             }
         } else { Err((StatusCode::BAD_REQUEST, "link-up-name-invalid")) };
         if let Err((_, signal)) = validation {
-            let result = json!({"portal":name,"ok":false,"firstMissingSignal":signal});
+            let result = json!({"portal":name,"ok":false,"first_missing_signal":signal});
             record(name, "auto-bind", &result, started);
             results.push(result);
             continue;
@@ -423,8 +423,8 @@ async fn bind_child_portals_inner(child: &Value, roster: &Value, dry_run: bool, 
                 return Err(unavailable("link-up-sweep-budget-exhausted"));
             }
             Ok(value) if value["ok"] == true && value["converged"] != false => json!({"portal":name,"ok":true}),
-            Ok(value) => json!({"portal":name,"ok":false,"firstMissingSignal":value.receipt_signal().unwrap_or("link-up-portal-admit-incomplete")}),
-            Err((_, signal)) => json!({"portal":name,"ok":false,"firstMissingSignal":signal}),
+            Ok(value) => json!({"portal":name,"ok":false,"first_missing_signal":value.receipt_signal().unwrap_or("link-up-portal-admit-incomplete")}),
+            Err((_, signal)) => json!({"portal":name,"ok":false,"first_missing_signal":signal}),
         };
         record(name, "auto-bind", &result, started);
         let succeeded = result["ok"] == true;

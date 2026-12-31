@@ -251,8 +251,10 @@ pub async fn http_boundary(request: Request<Body>, next: Next) -> Response<Body>
 }
 
 pub(crate) fn stamp_receipt_fields(fields: &mut Map<String, Value>, fallback_ok: bool, stop: (&str, &str)) {
-    let domain_reply = fields.get("schema").and_then(Value::as_str).is_some_and(|schema|
+    let schema = fields.get("schema").and_then(Value::as_str);
+    let domain_reply = schema.is_some_and(|schema|
         !matches!(schema, "caduceus.staff.receipt.v1" | "caduceus.chord.receipt.v1"));
+    let wave2c_reply = schema.is_some_and(crate::protocol::receipt_fields::wave2c_domain_seat);
     fields.insert("schema".into(), json!("caduceus.staff.receipt.v1"));
     let ok = fields
         .get("ok")
@@ -269,7 +271,7 @@ pub(crate) fn stamp_receipt_fields(fields: &mut Map<String, Value>, fallback_ok:
         fields.insert("first_missing_signal".into(), Value::Null);
     }
     if !fields.contains_key("final_receipt") {
-        let final_receipt = if domain_reply {
+        let final_receipt = if domain_reply && !wave2c_reply {
             json!({"ok": ok, "firstMissingSignal": fields.receipt_signal_field(), "stamps": []})
         } else {
             json!({"ok": ok, "first_missing_signal": fields.receipt_signal_for_write(), "stamps": []})

@@ -52,7 +52,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
         NativeCommand::NotificationList => {
             let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
             if payload.get("all").and_then(serde_json::Value::as_str) != Some("1") {
-                return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"firstMissingSignal":"notification-row-invalid","outcome":"request-invalid"}));
+                return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"first_missing_signal":"notification-row-invalid","outcome":"request-invalid"}));
             }
             let caller = crate::gate::door::current_caller().unwrap_or_default();
             let (status, value) = crate::routes::leaf_notifications::list_named(caller.headers, true).await;
@@ -68,7 +68,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
         cmd @ (NativeCommand::NotificationAdmit | NativeCommand::NotificationHide | NativeCommand::NotificationUnhide | NativeCommand::NotificationRetire) => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
             let Some(id) = payload.get("id").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned) else {
-                return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"firstMissingSignal":"notification-row-invalid","outcome":"request-invalid"}));
+                return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"first_missing_signal":"notification-row-invalid","outcome":"request-invalid"}));
             };
             let (status, value) = match cmd {
                 NativeCommand::NotificationAdmit => {
@@ -88,10 +88,10 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
         NativeCommand::NotificationAct => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
             let Some(id) = payload.get("id").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned) else {
-                return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"firstMissingSignal":"notification-row-invalid","outcome":"request-invalid"}));
+                return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"first_missing_signal":"notification-row-invalid","outcome":"request-invalid"}));
             };
             let Some(verb) = payload.get("verb").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned) else {
-                return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"firstMissingSignal":"notification-row-invalid","outcome":"request-invalid"}));
+                return Ok(serde_json::json!({"schema":"caduceus.notifications.v1","ok":false,"first_missing_signal":"notification-row-invalid","outcome":"request-invalid"}));
             };
             let caller = crate::gate::door::current_caller().unwrap_or_default();
             let (status, value) = crate::routes::leaf_notifications::act_named(id, verb, caller.headers).await;

@@ -51,7 +51,7 @@ impl Drop for Secret {
 }
 
 fn refusal(verb: Verb, signal: &str) -> Value {
-    json!({"schema": verb.schema(), "ok": false, "firstMissingSignal": signal})
+    json!({"schema": verb.schema(), "ok": false, "first_missing_signal": signal})
 }
 
 fn text<'a>(body: &'a Value, field: &str) -> Result<&'a str, &'static str> {
@@ -168,23 +168,23 @@ fn receipt(
     // Typed receipt projections skip unknown fields, especially child diagnostics
     // and envelopes. The setter can never echo a token supplied by a faulty staff.
     let fields: &[&str] = match verb {
-        Verb::Propose => &["ok", "branch", "pr_url", "firstMissingSignal"],
-        Verb::Admit => &["ok", "merged_sha", "firstMissingSignal"],
-        Verb::ForgeToken => &["ok", "firstMissingSignal"],
+        Verb::Propose => &["ok", "branch", "pr_url", "first_missing_signal"],
+        Verb::Admit => &["ok", "merged_sha", "first_missing_signal"],
+        Verb::ForgeToken => &["ok", "first_missing_signal"],
         Verb::Forge => &[
             "ok",
             "forge",
             "token_present",
             "reachable",
-            "firstMissingSignal",
+            "first_missing_signal",
         ],
     };
     for field in fields {
-        let value = if *field == "firstMissingSignal" { object.receipt_signal_field() } else { object.get(*field) };
+        let value = if *field == "first_missing_signal" { object.receipt_signal_field() } else { object.get(*field) };
         if let Some(value) = value {
             let valid = match *field {
                 "ok" | "token_present" | "reachable" => value.is_boolean(),
-                "firstMissingSignal" => value.is_null() || value.as_str() == Some("") || named_signal(value),
+                "first_missing_signal" => value.is_null() || value.as_str() == Some("") || named_signal(value),
                 _ => value.is_string() || value.is_null(),
             };
             if !valid {
@@ -200,7 +200,12 @@ fn receipt(
             {
                 return Err("thyrsus-staff-receipt-invalid");
             }
-            result.insert((*field).into(), value.clone());
+            let projected = if *field == "first_missing_signal" {
+                object.receipt_signal_for_write()
+            } else {
+                value.clone()
+            };
+            result.insert((*field).into(), projected);
         }
     }
     let expected_ok = if matches!(verb, Verb::Forge) {
@@ -215,9 +220,10 @@ fn receipt(
         result.insert("ok".into(), json!(false));
         if result.receipt_signal().is_none()
         {
-            result.insert("firstMissingSignal".into(), json!("thyrsus-staff-refused"));
+            result.insert("first_missing_signal".into(), json!("thyrsus-staff-refused"));
         }
     }
+    result.entry("first_missing_signal").or_insert(Value::Null);
     Ok(Value::Object(result))
 }
 

@@ -15,7 +15,7 @@ use std::{collections::BTreeSet, time::Instant};
 
 
 fn refusal_value(signal: &str) -> Value {
-    json!({"schema": SCHEMA, "ok": false, "firstMissingSignal": signal})
+    json!({"schema": SCHEMA, "ok": false, "first_missing_signal": signal})
 }
 
 fn refusal((status, signal): Failure) -> (StatusCode, Value) {
@@ -217,14 +217,14 @@ async fn mutate(
             let child_portals = match child {
                 Some(child) => match bind_child_portals(child, &roster, true, None).await {
                     Ok(results) => json!(results),
-                    Err((_, signal)) => json!([{"ok":false,"firstMissingSignal":signal}]),
+                    Err((_, signal)) => json!([{"ok":false,"first_missing_signal":signal}]),
                 },
                 None => json!([]),
             };
             return Ok((StatusCode::OK,
                 json!({"schema": SCHEMA, "ok": true, "dry_run": true, "attempted": false,
                 "enrollment": "gateway-proxy", "portal": names[0], "names": names, "argv": argv,
-                "child_portals": child_portals}),
+                "child_portals": child_portals, "first_missing_signal": null}),
             ));
         }
         clear_failed_binds_for_mac(&mac)?;
@@ -233,7 +233,7 @@ async fn mutate(
         // accepted, and a pending dismissal is cleared only after full success.
         if receipt.get("converged").is_some_and(|v| v == false) && receipt["ok"] == true {
             return Ok((StatusCode::SERVICE_UNAVAILABLE, json!({"schema": SCHEMA, "ok": false,
-                "firstMissingSignal": "link-up-portal-admit-incomplete", "staff": receipt})));
+                "first_missing_signal": "link-up-portal-admit-incomplete", "staff": receipt})));
         }
         if receipt["ok"] != true {
             return Ok((StatusCode::SERVICE_UNAVAILABLE, receipt));
@@ -241,7 +241,7 @@ async fn mutate(
         receipt["child_portals"] = match child {
             Some(child) => match bind_child_portals(child, &roster, false, None).await {
                 Ok(results) => json!(results),
-                Err((_, signal)) => json!([{"ok":false,"firstMissingSignal":signal}]),
+                Err((_, signal)) => json!([{"ok":false,"first_missing_signal":signal}]),
             },
             None => json!([]),
         };
