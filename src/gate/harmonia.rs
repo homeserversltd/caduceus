@@ -206,6 +206,19 @@ fn harmonia_press_payload(invocation_id: &str, argv: &[String], intent_id: Optio
                 "target": target,
             }
         });
+        // The one-name seat checks the crossing payload, not the Harmonia envelope.
+        match transition {
+            "interactable/run" | "interactable/silence" | "interactable/unsilence" => {
+                input["id"] = target["id"].clone();
+            }
+            "update-module" => {
+                input["target"] = json!({"module": flags["module"]});
+                if flags["apply"] == true {
+                    input["flags"] = json!({"apply": true});
+                }
+            }
+            _ => {}
+        }
         if flags.as_object().is_some_and(|fields| !fields.is_empty()) {
             input["envelope"]["flags"] = flags;
         }
