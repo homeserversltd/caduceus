@@ -29,11 +29,11 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 "stop": {"noun": "exousia", "verb": "verify"},
                 "ok": ok,
                 "verified": verified,
-                "firstMissingSignal": signal,
+                "first_missing_signal": (!ok).then_some(signal),
                 "observed": null,
                 "could_change_to": null,
                 "attempt": null,
-                "final_receipt": {"ok": ok, "firstMissingSignal": signal}
+                "final_receipt": {"ok": ok, "first_missing_signal": (!ok).then_some(signal)}
             }))
         }
         NativeCommand::AttendanceLimitRead => Ok(serde_json::json!({

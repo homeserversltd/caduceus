@@ -881,12 +881,12 @@ fn over_bound_receipt(path: &str, error: &CaduceusError) -> Option<Value> {
     Some(json!({
         "schema": "caduceus.staff.receipt.v1",
         "ok": false,
-        "firstMissingSignal": head,
+        "first_missing_signal": head,
         "stop": {"noun": noun, "verb": verb},
         "observed": Value::Object(observed),
         "could_change_to": null,
         "attempt": {"attempted": true},
-        "final_receipt": {"ok": false, "firstMissingSignal": head, "stamps": []}
+        "final_receipt": {"ok": false, "first_missing_signal": head, "stamps": []}
     }))
 }
 
@@ -952,13 +952,15 @@ pub(super) fn attach_door_signal(receipt: &mut Value, signal: &str) {
     let Some(object) = receipt.as_object_mut() else { return; };
     crate::protocol::receipt_fields::record_door_refusal(object, signal);
     let signal = object.receipt_door_signal().unwrap_or(signal).to_owned();
-    fn mark_failed(object: &mut serde_json::Map<String, Value>, signal: &str) {
+    let shared = matches!(object.get("schema").and_then(Value::as_str),
+        Some("caduceus.staff.receipt.v1" | "caduceus.chord.receipt.v1"));
+    fn mark_failed(object: &mut serde_json::Map<String, Value>, signal: &str, shared: bool) {
         object.insert("ok".into(), json!(false));
-        crate::protocol::receipt_fields::record_missing_signal(object, signal);
+        crate::protocol::receipt_fields::record_missing_signal(object, signal, shared);
     }
-    mark_failed(object, &signal);
+    mark_failed(object, &signal, shared);
     if let Some(final_receipt) = object.get_mut("final_receipt").and_then(Value::as_object_mut) {
-        mark_failed(final_receipt, &signal);
+        mark_failed(final_receipt, &signal, shared);
     }
 }
 

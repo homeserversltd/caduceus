@@ -85,8 +85,8 @@ fn scrub(value: &Value, secrets: &[Secret]) -> Value {
     }
 }
 fn failure(verb: &str, signal: &str, planned: bool, attempt: Value, changed: Value, dispatched: bool) -> Value {
-    let mut value = json!({"schema":RECEIPT_SCHEMA, "ok":false, "firstMissingSignal":signal,
-        "mutationPerformed":changed, "backend":"keyman-rust-crown", "operation":verb,
+    let mut value = json!({"schema":RECEIPT_SCHEMA, "ok":false, "first_missing_signal":signal,
+        "mutation_performed":changed, "backend":"keyman-rust-crown", "operation":verb,
         "planned":planned, "changed":changed, "details":null, "observed":null,
         "could_change_to":[verb], "attempt":attempt,
         "final_receipt":if dispatched { json!({"ok":false,"state":"unknown","signal":signal}) } else { json!({"ok":false,"signal":signal}) }});
@@ -176,7 +176,6 @@ fn redact_with_secrets(envelope: &Value, intent: &str) -> (Value, Vec<Secret>) {
 }
 
 fn finish(verb: &str, mut result: Value, envelope: &Value) -> Result<Value, CaduceusError> {
-    result["first_missing_signal"] = result.receipt_signal_field().cloned().unwrap_or(Value::Null);
     let (safe, secrets) = redact_with_secrets(envelope, intent(verb));
     secret_fields::receipt(&mut result, intent(verb), |field| *field = json!(REDACTED));
 
@@ -318,10 +317,10 @@ fn project_backend(verb: &str, planned: bool, code: &Value, backend: &Value) -> 
     let ok = signal == "none";
     let could_change_to = field("could_change_to", "could-change").filter(|value| !value.is_null()).cloned().unwrap_or_else(|| json!([verb]));
     let final_receipt = field("final_receipt", "final").cloned()
-        .unwrap_or_else(|| json!({"ok":ok,"changed":changed,"firstMissingSignal":signal}));
+        .unwrap_or_else(|| json!({"ok":ok,"changed":changed,"first_missing_signal":(!ok).then_some(signal)}));
     json!({
-        "schema": RECEIPT_SCHEMA, "ok": ok, "firstMissingSignal": signal,
-        "mutationPerformed": changed, "backend": "keyman-rust-crown", "operation": verb,
+        "schema": RECEIPT_SCHEMA, "ok": ok, "first_missing_signal": (!ok).then_some(signal),
+        "mutation_performed": changed, "backend": "keyman-rust-crown", "operation": verb,
         "planned": planned, "changed": changed, "details": field("payload", "details"),
         "observed": backend.get("observed"), "could_change_to": could_change_to,
         "attempt": backend.get("attempt").cloned().unwrap_or_else(|| json!({"returnCode":code})),

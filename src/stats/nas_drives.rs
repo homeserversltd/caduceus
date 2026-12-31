@@ -111,7 +111,7 @@ pub(crate) fn current_or_collect() -> Result<Value, String> {
     }
     Ok(json!({"schema": "caduceus.staff.receipt.v1", "stop": {"noun":"storage/nas", "verb":"drives"},
         "ok": true, "drives": snapshot.drives, "observedAt": snapshot.observed_at,
-        "stale": stale, "firstMissingSignal": "none", "mutationPerformed": false,
+        "stale": stale, "first_missing_signal": null, "mutation_performed": false,
         "observed": null, "could_change_to": null, "attempt": null, "final_receipt": null}))
 }
 

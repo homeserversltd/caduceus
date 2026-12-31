@@ -87,9 +87,9 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
                     (status, serde_json::json!({
                         "schema": "caduceus.staff.receipt.v1",
                         "stop": {"noun": "storage/backup", "verb": "ledger"},
-                        "ok": false, "rows": [], "next": null, "firstMissingSignal": signal,
+                        "ok": false, "rows": [], "next": null, "first_missing_signal": signal,
                         "observed": null, "could_change_to": null, "attempt": {"attempted": true},
-                        "final_receipt": {"ok": false, "firstMissingSignal": signal}
+                        "final_receipt": {"ok": false, "first_missing_signal": signal}
                     }))
                 },
             };

@@ -237,11 +237,11 @@ fn refusal(status: StatusCode, signal: &'static str) -> (StatusCode, Value) {
         "schema": "caduceus.staff.receipt.v1",
         "stop": {"noun": "keyman/secret", "verb": "post"},
         "ok": false,
-        "firstMissingSignal": signal,
+        "first_missing_signal": signal,
         "observed": null,
         "could_change_to": null,
         "attempt": attempt,
-        "final_receipt": {"ok": false, "firstMissingSignal": signal},
+        "final_receipt": {"ok": false, "first_missing_signal": signal},
     });
     (status, reply)
 }

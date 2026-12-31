@@ -1797,9 +1797,9 @@ fn cli_refusal(args: &[String], reason: &str) -> i32 {
         json!({
             "schema": "caduceus.staff.receipt.v1",
             "ok": false,
-            "firstMissingSignal": signal,
-            "doorSignal": signal,
-            "mutationPerformed": false,
+            "first_missing_signal": signal,
+            "door_signal": signal,
+            "mutation_performed": false,
             "stop": {"noun": "schedule", "verb": "cli"},
             "observed": {"command": command, "argument_count": args.len(), "reason": reason},
             "could_change_to": {
@@ -1808,7 +1808,7 @@ fn cli_refusal(args: &[String], reason: &str) -> i32 {
                 "next_commands": next_commands,
             },
             "attempt": {"attempted": false, "step": "argument-walk"},
-            "final_receipt": {"ok": false, "firstMissingSignal": signal},
+            "final_receipt": {"ok": false, "first_missing_signal": signal},
         })
     );
     2
@@ -1998,7 +1998,7 @@ fn face_receipt(
     attempt: Value,
 ) -> Value {
     let ok = answer["ok"].clone();
-    let signal = answer.receipt_signal_field().cloned().unwrap_or(Value::Null);
+    let signal = answer.receipt_signal_for_write();
     if let Some(object) = answer.as_object_mut() {
         object.insert("schema".into(), json!("caduceus.staff.receipt.v1"));
         object.insert(
@@ -2010,7 +2010,7 @@ fn face_receipt(
         object.insert("attempt".into(), attempt);
         object.insert(
             "final_receipt".into(),
-            json!({"ok":ok,"firstMissingSignal":signal}),
+            json!({"ok":ok,"first_missing_signal":signal}),
         );
     }
     answer
@@ -2023,7 +2023,7 @@ pub fn face(metadata: &Value) -> Result<Value, Pid2Error> {
         "sync-now" => {
             let fired = queue_typed(id, "owner", None)?;
             Ok(face_receipt(
-                json!({"schema":"caduceus.staff.receipt.v1","ok":true,"action":action,"jobHandle":fired["fire_id"],"status":"queued","progress":0,"firstMissingSignal":null}),
+                json!({"schema":"caduceus.staff.receipt.v1","ok":true,"action":action,"jobHandle":fired["fire_id"],"status":"queued","progress":0,"first_missing_signal":null}),
                 json!({"schedule_id":id,"rows":["pid2_schedules","pid2_fires"]}),
                 json!({"action":action,"pid2_fires":"one queued fire"}),
                 json!({"attempted":true,"steps":[{"step":"queue","ok":true}]}),
@@ -2049,7 +2049,7 @@ pub fn face(metadata: &Value) -> Result<Value, Pid2Error> {
                 _ => "failed",
             };
             Ok(face_receipt(
-                json!({"schema":"caduceus.staff.receipt.v1","ok":true,"action":action,"jobHandle":handle,"status":s,"progress":if ["completed","failed","refused"].contains(&s){100}else{0},"exitCode":fire["rsync_exit_code"],"runOutcome":state,"reason":fire.receipt_signal_field(),"runReceipt":null,"firstMissingSignal":null}),
+                json!({"schema":"caduceus.staff.receipt.v1","ok":true,"action":action,"jobHandle":handle,"status":s,"progress":if ["completed","failed","refused"].contains(&s){100}else{0},"exitCode":fire["rsync_exit_code"],"runOutcome":state,"reason":fire.receipt_signal_field(),"runReceipt":null,"first_missing_signal":null}),
                 json!({"schedule_id":id,"rows":["pid2_schedules","pid2_fires","pid2_sync_baselines"],"fire_id":handle,"state":state}),
                 Value::Null,
                 json!({"attempted":false}),
@@ -2066,7 +2066,7 @@ pub fn face(metadata: &Value) -> Result<Value, Pid2Error> {
             }
             let updating = action == "sync-schedule-update";
             Ok(face_receipt(
-                json!({"schema":"caduceus.staff.receipt.v1","ok":true,"action":action,"schedule":{"frequency":schedule["frequency"],"time":schedule["time"],"weekday":schedule["weekday"],"enabled":schedule["enabled"]},"timerState":{"enabled":schedule["enabled"],"active":schedule["enabled"],"nextFire":view["next_fire"]},"unitPaths":null,"unitContents":null,"firstMissingSignal":null}),
+                json!({"schema":"caduceus.staff.receipt.v1","ok":true,"action":action,"schedule":{"frequency":schedule["frequency"],"time":schedule["time"],"weekday":schedule["weekday"],"enabled":schedule["enabled"]},"timerState":{"enabled":schedule["enabled"],"active":schedule["enabled"],"nextFire":view["next_fire"]},"unitPaths":null,"unitContents":null,"first_missing_signal":null}),
                 json!({"schedule_id":id,"rows":["pid2_schedules","pid2_fires","pid2_sync_baselines"]}),
                 if updating {
                     json!({"pid2_schedules":metadata.get("schedule")})

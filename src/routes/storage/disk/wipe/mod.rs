@@ -11,11 +11,11 @@ fn native_refusal(signal: &str) -> (StatusCode, Json<Value>) {
         "schema": "caduceus.staff.receipt.v1",
         "stop": {"noun": "storage/disk", "verb": "wipe"},
         "ok": false,
-        "firstMissingSignal": signal,
+        "first_missing_signal": signal,
         "observed": null,
         "could_change_to": null,
         "attempt": {"attempted": false},
-        "final_receipt": {"ok": false, "firstMissingSignal": signal}
+        "final_receipt": {"ok": false, "first_missing_signal": signal}
     })))
 }
 

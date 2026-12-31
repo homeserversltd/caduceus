@@ -1192,12 +1192,12 @@ fn cli_refusal(signal: &str, noun: &str, verb: &str, args: &[String], walked: &[
     }).collect();
     serde_json::json!({
         "schema": "caduceus.staff.receipt.v1", "ok": false,
-        "firstMissingSignal": signal, "doorSignal": signal, "mutationPerformed": false,
+        "first_missing_signal": signal, "door_signal": signal, "mutation_performed": false,
         "stop": {"noun": noun, "verb": verb},
         "observed": {"words": words, "walked": walked, "stopped_at": stopped_at},
         "could_change_to": could_change_to,
         "attempt": {"attempted": false, "step": step},
-        "final_receipt": {"ok": false, "firstMissingSignal": signal}
+        "final_receipt": {"ok": false, "first_missing_signal": signal}
     })
 }
 
@@ -1220,7 +1220,7 @@ pub(crate) fn command_refusal(command: &str, signal: &str, step: &str, code: i32
         serde_json::json!({"next_commands": [next]}));
     if attempted {
         // The error does not prove the action made no change.
-        reply.as_object_mut().expect("CLI receipt object").remove("mutationPerformed");
+        reply.as_object_mut().expect("CLI receipt object").remove("mutation_performed");
         reply["attempt"]["attempted"] = serde_json::Value::Bool(true);
     }
     println!("{reply}");

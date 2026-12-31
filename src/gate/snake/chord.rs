@@ -97,8 +97,8 @@ fn attach_chord_receipt_parts(receipt: &mut Value, declared_stage_ids: &[String]
         .collect();
     receipt["final_receipt"] = json!({
         "ok": receipt["ok"],
-        "firstMissingSignal": receipt.receipt_signal_field(),
-        "failedStage": receipt.receipt_stage_field(),
+        "first_missing_signal": receipt.receipt_signal_for_write(),
+        "failed_stage": receipt.receipt_stage_field(),
         "stamps": stamps,
     });
     let mut safe = envelope.clone();
@@ -299,7 +299,7 @@ async fn native_chord_run_steps(
                 .is_none_or(|ids| ids.iter().all(|id| id.as_str().is_some_and(|id| state.completed.contains(id))));
             if state.settled_by.is_some() || !triggered || !dependencies_met {
                 state.stages.push(native_chord_stage_row(&step_id, &transition, "stage-skipped", declared_arguments,
-                    json!({"ok":false,"firstMissingSignal":"caduceus-chord-rescue-not-triggered"})));
+                    json!({"ok":false,"first_missing_signal":"caduceus-chord-rescue-not-triggered"})));
                 continue;
             }
         }
@@ -324,7 +324,7 @@ async fn native_chord_run_steps(
                 &transition,
                 "stage-skipped",
                 declared_arguments,
-                json!({"ok":false,"firstMissingSignal":signal}),
+                json!({"ok":false,"first_missing_signal":signal}),
             ));
             continue;
         }
@@ -338,7 +338,7 @@ async fn native_chord_run_steps(
                     &transition,
                     "stage-refused",
                     declared_arguments,
-                    json!({"ok":false,"firstMissingSignal":signal.wire_message()}),
+                    json!({"ok":false,"first_missing_signal":signal.wire_message()}),
                 ));
                 if is_finally || required { native_chord_mark_failed(state, &step_id, signal.wire_message()); }
                 if !is_finally && required {
@@ -355,7 +355,7 @@ async fn native_chord_run_steps(
                 &transition,
                 "stage-refused",
                 declared_arguments,
-                json!({"ok":false,"firstMissingSignal":signal}),
+                json!({"ok":false,"first_missing_signal":signal}),
             ));
             if is_finally || required { native_chord_mark_failed(state, &step_id, signal); }
             if !is_finally && step.required {
@@ -377,7 +377,7 @@ async fn native_chord_run_steps(
                     &transition,
                     "stage-skipped",
                     declared_arguments,
-                    json!({"ok":false,"dependency":dependency,"firstMissingSignal":"caduceus-chord-finally-dependency-not-completed"}),
+                    json!({"ok":false,"dependency":dependency,"first_missing_signal":"caduceus-chord-finally-dependency-not-completed"}),
                 ));
                 continue;
             }
@@ -387,7 +387,7 @@ async fn native_chord_run_steps(
                 &transition,
                 "stage-refused",
                 declared_arguments,
-                json!({"ok":false,"dependency":dependency,"firstMissingSignal":signal}),
+                json!({"ok":false,"dependency":dependency,"first_missing_signal":signal}),
             ));
             if is_finally || required { native_chord_mark_failed(state, &step_id, signal); }
             if !is_finally && step.required {
@@ -403,7 +403,7 @@ async fn native_chord_run_steps(
                 &transition,
                 "stage-refused",
                 declared_arguments,
-                json!({"ok":false,"firstMissingSignal":signal}),
+                json!({"ok":false,"first_missing_signal":signal}),
             ));
             if is_finally || required { native_chord_mark_failed(state, &step_id, signal); }
             if !is_finally && step.required {
@@ -427,7 +427,7 @@ async fn native_chord_run_steps(
                     &transition,
                     "stage-refused",
                     declared_arguments,
-                    json!({"ok":false,"firstMissingSignal":signal.wire_message()}),
+                    json!({"ok":false,"first_missing_signal":signal.wire_message()}),
                 ));
                 if is_finally || required { native_chord_mark_failed(state, &step_id, signal.wire_message()); }
                 if !is_finally && step.required {
@@ -445,7 +445,7 @@ async fn native_chord_run_steps(
                     &transition,
                     "stage-refused",
                     resolved_arguments,
-                    json!({"ok":false,"firstMissingSignal":signal.wire_message()}),
+                    json!({"ok":false,"first_missing_signal":signal.wire_message()}),
                 ));
                 if is_finally || required { native_chord_mark_failed(state, &step_id, signal.wire_message()); }
                 if !is_finally && step.required {
@@ -464,7 +464,7 @@ async fn native_chord_run_steps(
                 &transition,
                 "stage-skipped",
                 resolved_arguments,
-                json!({"ok":false,"firstMissingSignal":signal}),
+                json!({"ok":false,"first_missing_signal":signal}),
             ));
             if is_finally || required { native_chord_mark_failed(state, &step_id, signal); }
             if !is_finally {
@@ -489,7 +489,7 @@ async fn native_chord_run_steps(
                     &transition,
                     "stage-refused",
                     resolved_arguments,
-                    json!({"ok":false,"firstMissingSignal":signal}),
+                    json!({"ok":false,"first_missing_signal":signal}),
                 ));
                 if is_finally || required { native_chord_mark_failed(state, &step_id, signal); }
                 if !is_finally && step.required {
@@ -521,7 +521,7 @@ async fn native_chord_run_steps(
                     &transition,
                     "stage-refused",
                     resolved_arguments,
-                    json!({"ok":false,"firstMissingSignal":signal.wire_message()}),
+                    json!({"ok":false,"first_missing_signal":signal.wire_message()}),
                 ));
                 if is_finally || required { native_chord_mark_failed(state, &step_id, signal.wire_message()); }
                 if !is_finally && step.required {
@@ -604,7 +604,7 @@ async fn native_chord_run_steps(
                         ("stage-refused", receipt, Some(head))
                     },
                     None => {
-                        let mut receipt = json!({"ok":false,"firstMissingSignal":signal.wire_message()});
+                        let mut receipt = json!({"ok":false,"first_missing_signal":signal.wire_message()});
                         if let Some(path) = crossed_snake.as_deref() {
                             let (noun, verb) = path.rsplit_once('/').unwrap_or((path, ""));
                             receipt["stop"] = json!({"noun": noun, "verb": verb});
@@ -839,8 +839,8 @@ async fn execute_owned_chord(
             let missing = stage_id(step, ordinal);
             let mut receipt = json!({
                 "schema": receipt_schema, "routine_id": routine_id,
-                "ok": false, "stages": [], "changed": false, "failedStage": missing,
-                "firstMissingSignal": "chord-dry-run-undeclared-stage", "firstMissingField": missing
+                "ok": false, "stages": [], "changed": false, "failed_stage": missing,
+                "first_missing_signal": "chord-dry-run-undeclared-stage", "first_missing_field": missing
             });
             attach_chord_receipt_parts(&mut receipt, &declared_stage_ids, base_envelope);
             return Ok(ChordExecution {
@@ -940,8 +940,8 @@ async fn execute_owned_chord(
         "ok": ok,
         "routine_id": routine_id,
         "stages": state.stages,
-        "failedStage": state.failed_stage,
-        "firstMissingSignal": state.first_missing_signal.unwrap_or_else(|| "none".into())
+        "failed_stage": state.failed_stage,
+        "first_missing_signal": state.first_missing_signal
     });
     if let Some(changed) = state.changed { aggregate["changed"] = json!(changed); }
     if let Some(stage) = state.settled_by { aggregate["settledBy"] = json!(stage); }

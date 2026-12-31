@@ -220,8 +220,8 @@ fn mutation_refusal(family: &str, body: &Value, step: &str, signal: String) -> V
         "observed": {"family": family, "fields": names},
         "could_change_to": {"fields": writable_fields(family).unwrap_or(&[])},
         "attempt": {"attempted": false, "steps": [{"step": step, "signal": signal}]},
-        "final_receipt": {"ok": false, "firstMissingSignal": signal},
-        "firstMissingSignal": signal
+        "final_receipt": {"ok": false, "first_missing_signal": signal},
+        "first_missing_signal": signal
     })
 }
 

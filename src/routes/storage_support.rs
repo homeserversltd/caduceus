@@ -97,7 +97,7 @@ pub(crate) fn ledger_native(body: Value) -> (StatusCode, Value) {
     }
     fn answer(
         status: StatusCode,
-        signal: &str,
+        signal: Option<&str>,
         page: Option<(Vec<Value>, Option<i64>)>,
         read_attempted: bool,
     ) -> (StatusCode, Value) {
@@ -107,21 +107,21 @@ pub(crate) fn ledger_native(body: Value) -> (StatusCode, Value) {
         (status, json!({
             "schema": "caduceus.staff.receipt.v1",
             "stop": {"noun": "storage/backup", "verb": "ledger"},
-            "ok": ok, "rows": rows, "next": next, "firstMissingSignal": signal,
+            "ok": ok, "rows": rows, "next": next, "first_missing_signal": signal,
             "observed": observed,
             "could_change_to": null,
             "attempt": {"attempted": read_attempted},
-            "final_receipt": {"ok": ok, "firstMissingSignal": signal},
+            "final_receipt": {"ok": ok, "first_missing_signal": signal},
         }))
     }
 
     let (before, limit) = match page_request(&body) {
         Ok(page) => page,
-        Err((status, signal)) => return answer(status, signal, None, false),
+        Err((status, signal)) => return answer(status, Some(signal), None, false),
     };
     match LogFilters::read_backup_page(before, limit) {
-        Ok(page) => answer(StatusCode::OK, "none", Some(page), true),
-        Err(_) => answer(StatusCode::SERVICE_UNAVAILABLE, "backup-ledger-unavailable", None, true),
+        Ok(page) => answer(StatusCode::OK, None, Some(page), true),
+        Err(_) => answer(StatusCode::SERVICE_UNAVAILABLE, Some("backup-ledger-unavailable"), None, true),
     }
 }
 
@@ -134,11 +134,12 @@ const STOP: &str = "storage/nas/setup/prefire";
 
 #[cfg(leaf_storage_nas_prefire)]
 pub(crate) fn answer(signal: &str) -> Value {
+    let signal = (signal != "none").then_some(signal);
     json!({"schema": "caduceus.staff.receipt.v1", "stop":{"noun":"storage/nas","verb":"prefire"},
         "ok":false,"lockedIn":false,"sizeBytes":0,"mainSizeBytes":null,"fits":null,
-        "blank":false,"contents":[],"firstMissingSignal":signal,
+        "blank":false,"contents":[],"first_missing_signal":signal,
         "observed":null,"could_change_to":null,"attempt":{"attempted":true},
-        "final_receipt":{"ok":false,"firstMissingSignal":signal}})
+        "final_receipt":{"ok":false,"first_missing_signal":signal}})
 }
 
 #[cfg(leaf_storage_nas_prefire)]
@@ -176,7 +177,7 @@ pub(crate) fn judge(device: &str, role: &str) -> Value {
     result["sizeBytes"] = json!(size); result["mainSizeBytes"] = json!(main_size);
     result["fits"] = json!(fits); result["blank"] = observation["blank"].clone();
     result["contents"] = observation["contents"].clone();
-    result["final_receipt"] = json!({"ok":ok,"firstMissingSignal":signal});
+    result["final_receipt"] = json!({"ok":ok,"first_missing_signal":(!ok).then_some(signal)});
     result
 }
 
@@ -217,9 +218,9 @@ mod backup_drive_card {
         json!({"schema": "caduceus.staff.receipt.v1", "stop": {"noun": "storage/backup/drive", "verb": "card"},
             "ok": false, "box": null, "present": false, "model": null, "sizeBytes": null,
             "usedBytes": null, "freeBytes": null, "health": "unknown", "readErrors": null,
-            "transport": null, "lastCopy": null, "healthCheckedAt": null, "firstMissingSignal": "backup-drive-card-unavailable",
+            "transport": null, "lastCopy": null, "healthCheckedAt": null, "first_missing_signal": "backup-drive-card-unavailable",
             "observed": null, "could_change_to": null, "attempt": {"attempted": true},
-            "final_receipt": {"ok": false, "firstMissingSignal": "backup-drive-card-unavailable"}})
+            "final_receipt": {"ok": false, "first_missing_signal": "backup-drive-card-unavailable"}})
     }
 
     pub(crate) fn read_card() -> Value {

@@ -13,11 +13,11 @@ fn refusal_with_status(status: StatusCode, signal: String, noun: &str, verb: &st
     let attempted = if signal == "pid2-door-busy" { Some(false) } else { attempted };
     (status, Json(json!({
         "schema": RECEIPT_SCHEMA, "ok": false,
-        "firstMissingSignal": signal,
+        "first_missing_signal": signal,
         "stop": {"noun": noun, "verb": verb}, "observed": {"route": route},
         "could_change_to": null,
         "attempt": {"attempted": attempted, "step": format!("{noun}/{verb}"), "outcome": signal},
-        "final_receipt": {"ok": false, "firstMissingSignal": signal, "stamps": []}
+        "final_receipt": {"ok": false, "first_missing_signal": signal, "stamps": []}
     })))
 }
 fn respond(result: Result<Value, Pid2Error>, request: Option<Value>, _transition: &str, noun: &str, verb: &str, route: &str, attempted: Option<bool>) -> Response {
@@ -28,12 +28,13 @@ fn respond(result: Result<Value, Pid2Error>, request: Option<Value>, _transition
     result.map(|db_answer| {
         let ok = db_answer.get("ok").and_then(Value::as_bool).unwrap_or(true);
         let outcome = if ok { "success" } else { "pid2-db-reported-not-ok" };
+        let signal = (!ok).then_some(outcome);
         let mut receipt = json!({
             "schema": RECEIPT_SCHEMA, "ok": ok,
             "stop": {"noun": noun, "verb": verb}, "observed": {"route": route},
             "could_change_to": null,
             "attempt": {"attempted": request.is_some(), "step": format!("{noun}/{verb}"), "outcome": outcome},
-            "final_receipt": {"ok": ok, "firstMissingSignal": if ok { "none" } else { outcome },
+            "final_receipt": {"ok": ok, "first_missing_signal": signal,
                 "stamps": [{"step": format!("{noun}/{verb}"), "outcome": outcome}]}
         });
         if let Some(envelope) = envelope.as_ref() {

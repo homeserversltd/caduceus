@@ -45,9 +45,9 @@ async fn up_route(
             let receipt = json!({
                 "schema": "caduceus.staff.receipt.v1",
                 "ok": false,
-                "firstMissingSignal": signal,
+                "first_missing_signal": signal,
                 "stop": {"noun": "transmission", "verb": "up"},
-                "final_receipt": {"ok": false, "firstMissingSignal": signal, "stamps": []},
+                "final_receipt": {"ok": false, "first_missing_signal": signal, "stamps": []},
                 "attempt": {"attempted": false, "step": "vpn-configured-preflight"},
                 "observed": {
                     "provider": observed.get("provider").and_then(Value::as_str),

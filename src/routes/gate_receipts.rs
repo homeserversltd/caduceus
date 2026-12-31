@@ -154,10 +154,10 @@ fn staff_actuator_receipt(actuator_id: &str, band: &str, metadata: Value) -> Res
             Some(_) => return Ok(json!({
                 "schema": "caduceus.staff.receipt.v1", "ok": false,
                 "stop": {"noun": "storage/backup/forgejo", "verb": "backup-b2"},
-                "step": "shape", "reason": "plan-invalid", "firstMissingSignal": "plan-invalid",
+                "step": "shape", "reason": "plan-invalid", "first_missing_signal": "plan-invalid",
                 "observed": null, "could_change_to": {"plan": "absent, true or false"},
                 "attempt": {"attempted": false},
-                "final_receipt": {"ok": false, "firstMissingSignal": "plan-invalid"}
+                "final_receipt": {"ok": false, "first_missing_signal": "plan-invalid"}
             })),
         };
         let stop = format!("storage/backup/forgejo/backup-b2/{act}");
@@ -274,9 +274,9 @@ fn native_staff_band_receipt(band: &str, signal: &str) -> Value {
         "observed": {"bandPath": band},
         "could_change_to": null,
         "attempt": null,
-        "final_receipt": {"ok": false, "firstMissingSignal": signal, "stamps": []},
-        "mutationPerformed": false,
-        "firstMissingSignal": signal,
+        "final_receipt": {"ok": false, "first_missing_signal": signal, "stamps": []},
+        "mutation_performed": false,
+        "first_missing_signal": signal,
         "bandPath": band,
     })
 }
@@ -346,11 +346,11 @@ fn ingress_no_stop(band: &str, target: Option<&Path>, signal: &str, pre_spawn: b
         "stop": {"noun": noun, "verb": verb}, "observed": {"bandPath": band},
         "could_change_to": target.map(|path| json!({"path": path})),
         "attempt": {"attempted": if pre_spawn { json!(false) } else { Value::Null }, "step": band, "outcome": signal},
-        "final_receipt": {"ok": false, "firstMissingSignal": signal, "stamps": []},
-        "firstMissingSignal": signal, "execution": "door-refused",
+        "final_receipt": {"ok": false, "first_missing_signal": signal, "stamps": []},
+        "first_missing_signal": signal, "execution": "door-refused",
     });
-    if pre_spawn { receipt["mutationPerformed"] = json!(false); }
-    if signal == "caduceus-file-ingress-spool-cleanup-failed" { receipt["doorSignal"] = json!(signal); }
+    if pre_spawn { receipt["mutation_performed"] = json!(false); }
+    if signal == "caduceus-file-ingress-spool-cleanup-failed" { receipt["door_signal"] = json!(signal); }
     receipt
 }
 

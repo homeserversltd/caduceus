@@ -95,8 +95,8 @@ async fn list() -> (StatusCode, Json<Value>) {
         read_all()
     }).await;
     match result {
-        Ok(Ok(drives)) => (StatusCode::OK, Json(json!({"schema":"caduceus.staff.receipt.v1","stop":{"noun":"storage/nas/locked-in","verb":"list"},"ok":true,"firstMissingSignal":"none","drives":drives,"observed":null,"could_change_to":null,"attempt":{"attempted":true},"final_receipt":{"ok":true,"firstMissingSignal":"none"}}))),
-        _ => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"schema":"caduceus.staff.receipt.v1","stop":{"noun":"storage/nas/locked-in","verb":"list"},"ok":false,"firstMissingSignal":UNAVAILABLE,"drives":[],"observed":null,"could_change_to":null,"attempt":{"attempted":true},"final_receipt":{"ok":false,"firstMissingSignal":UNAVAILABLE}}))),
+        Ok(Ok(drives)) => (StatusCode::OK, Json(json!({"schema":"caduceus.staff.receipt.v1","stop":{"noun":"storage/nas/locked-in","verb":"list"},"ok":true,"first_missing_signal":null,"drives":drives,"observed":null,"could_change_to":null,"attempt":{"attempted":true},"final_receipt":{"ok":true,"first_missing_signal":null}}))),
+        _ => (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"schema":"caduceus.staff.receipt.v1","stop":{"noun":"storage/nas/locked-in","verb":"list"},"ok":false,"first_missing_signal":UNAVAILABLE,"drives":[],"observed":null,"could_change_to":null,"attempt":{"attempted":true},"final_receipt":{"ok":false,"first_missing_signal":UNAVAILABLE}}))),
     }
 }
 

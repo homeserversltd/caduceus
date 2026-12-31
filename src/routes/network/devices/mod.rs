@@ -101,13 +101,13 @@ fn answer() -> Value {
             "online": online, "claim_state": claim, "mismatches": mismatches
         })
     }).collect();
-    let signal = unavailable.first().map(|part| format!("{part}-unavailable")).unwrap_or_else(|| "none".into());
+    let signal = unavailable.first().map(|part| format!("{part}-unavailable"));
     json!({
         "schema":"caduceus.staff.receipt.v1", "ok":true,
         "stop":{"noun":"network","verb":"devices"},
         "observed":{"devices":records,"unavailable_parts":unavailable,"skipped_reservations":skipped},
         "could_change_to":{"deferred":["child","enforcement","notes","owner","label","aliases","first_seen","last_seen","ruyi","backup_pair"]},
-        "attempt":null, "final_receipt":{"ok":true,"firstMissingSignal":signal}
+        "attempt":null, "final_receipt":{"ok":true,"first_missing_signal":signal}
     })
 }
 
@@ -118,6 +118,6 @@ pub(crate) async fn answer_json() -> Value {
             "stop":{"noun":"network","verb":"devices"},
             "observed":{"devices":[],"unavailable_parts":["neighbour","unbound","leases","reservations"],"skipped_reservations":[]},
             "could_change_to":{"deferred":["child","enforcement","notes","owner","label","aliases","first_seen","last_seen","ruyi","backup_pair"]},
-            "attempt":null,"final_receipt":{"ok":true,"firstMissingSignal":"neighbour-unavailable"}}),
+            "attempt":null,"final_receipt":{"ok":true,"first_missing_signal":"neighbour-unavailable"}}),
     }
 }

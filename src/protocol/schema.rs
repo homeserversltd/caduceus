@@ -407,10 +407,11 @@ fn arpeggio_drift(chord: Option<&Seat>) -> Value {
 fn seat(id: &str, bytes: String, declaration: Value) -> Result<Seat, CaduceusError> {
     let receipt = json!({
         "schema": "caduceus.staff.receipt.v1", "ok": true, "id": id,
+        "first_missing_signal": null,
         "seat": declaration,
         "stop": {"noun": "appliance/caduceus-schema-registry", "verb": "read-one-schema-seat-by-its-id"},
         "observed": null, "could_change_to": null, "attempt": null,
-        "final_receipt": {"ok": true, "firstMissingSignal": null}
+        "final_receipt": {"ok": true, "first_missing_signal": null}
     });
     let receipt = serde_json::to_vec(&receipt)
         .map_err(|error| CaduceusError::internal("caduceus-schema-receipt-serialization-failed").caused_by(error))?;

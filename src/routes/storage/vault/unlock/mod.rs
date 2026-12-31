@@ -490,8 +490,8 @@ pub fn auto_decrypt_json(enabled: bool, passphrase: Option<&str>) -> Value {
         words["observed"] = observed;
         words["could_change_to"] = Value::Null;
         words["attempt"] = json!({"attempted": attempted});
-        words["final_receipt"] = json!({"ok": false, "firstMissingSignal": signal});
-        words["firstMissingSignal"] = json!(signal);
+        words["final_receipt"] = json!({"ok": false, "first_missing_signal": signal});
+        words["first_missing_signal"] = json!(signal);
         words
     };
     let unreadable_words = || {

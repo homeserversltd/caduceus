@@ -1100,8 +1100,8 @@ fn refusal_receipt(signal: &str, observed: Value, could_change_to: Value, attemp
         "observed": observed,
         "could_change_to": could_change_to,
         "attempt": attempt,
-        "final_receipt": {"ok": false, "firstMissingSignal": signal, "stamps": []},
-        "firstMissingSignal": signal,
+        "final_receipt": {"ok": false, "first_missing_signal": signal, "stamps": []},
+        "first_missing_signal": signal,
     })
 }
 

@@ -80,8 +80,8 @@ fn ingress_refusal(status: StatusCode, verb: &str, signal: &str) -> (StatusCode,
         "observed": null,
         "could_change_to": null,
         "attempt": null,
-        "firstMissingSignal": signal,
-        "final_receipt": {"ok": false, "firstMissingSignal": signal}
+        "first_missing_signal": signal,
+        "final_receipt": {"ok": false, "first_missing_signal": signal}
     }))
 }
 

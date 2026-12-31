@@ -143,8 +143,8 @@ pub(crate) fn service_native(action: &str, signal: &str, attempted: bool, step: 
         "observed": {"words": ["update", "service", action], "path": "update/service"},
         "could_change_to": if matches!(action, "on" | "off") { json!({"state": action}) } else { Value::Null },
         "attempt": {"attempted": attempted, "step": step},
-        "final_receipt": {"ok": false, "firstMissingSignal": signal},
-        "ok": false, "firstMissingSignal": signal
+        "final_receipt": {"ok": false, "first_missing_signal": signal},
+        "ok": false, "first_missing_signal": signal
     });
     if action != "status" {
         answer["requestedState"] = if matches!(action, "on" | "off") { json!(action) } else { Value::Null };
@@ -286,10 +286,10 @@ pub fn service_toggle_json(state: &str, rest: &[String]) -> Result<Value, String
             "ok": true,
             "mutation": false,
             "requestedState": state,
-            "firstMissingSignal": "none",
+            "first_missing_signal": null,
             "observed": {"words": ["update", "service", "toggle"], "path": "update/service"},
             "attempt": {"attempted": false, "step": "dry-run"},
-            "final_receipt": {"ok": true, "firstMissingSignal": "none"},
+            "final_receipt": {"ok": true, "first_missing_signal": null},
             "could_change_to": {
                 "band": format!("update/service/{state}"),
                 "stdinPayload": {}

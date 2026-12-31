@@ -92,7 +92,7 @@ pub async fn execute(
             .map_err(|(status, Json(body))| (status, Json(serde_json::json!(body))))?;
             match result {
                 Ok(mut receipt_payload) => {
-                    if let Some(answer) = receipt_payload.as_object_mut() {
+                    if let Some(answer) = receipt_payload.as_object_mut().filter(|answer| !shared_staff_receipt(answer)) {
                         if let Some(canonical_signal) = answer.remove("first_missing_signal") {
                             answer.insert("firstMissingSignal".into(), canonical_signal);
                         }
@@ -108,7 +108,8 @@ pub async fn execute(
                             StatusCode::SERVICE_UNAVAILABLE
                         } else {
                             answer.insert("route".into(), json!(route));
-                            answer.insert("mutationPerformed".into(), Value::Bool(true));
+                            let key = if shared_staff_receipt(answer) { "mutation_performed" } else { "mutationPerformed" };
+                            answer.insert(key.into(), Value::Bool(true));
                             answer.insert("planned".into(), Value::Bool(false));
                             answer.insert("result".into(), json!({"action": action, "completed": true}));
                             StatusCode::OK
@@ -139,33 +140,39 @@ pub async fn execute(
         answer.entry("route").or_insert_with(|| Value::String(route.into()));
         answer.entry("action").or_insert_with(|| Value::String(action.into()));
         answer.entry("ok").or_insert(Value::Bool(success));
-        answer.entry("mutationPerformed").or_insert(Value::Bool(mutation && success));
+        let shared = shared_staff_receipt(&answer);
+        if !shared || answer.receipt_member("mutation_performed").is_none() {
+            let key = if shared { "mutation_performed" } else { "mutationPerformed" };
+            answer.entry(key).or_insert(Value::Bool(mutation && success));
+        }
         answer.entry("planned").or_insert(Value::Bool(false));
         if let Some(v) = result {
             answer.entry("result").or_insert(v);
         }
-        answer.entry("firstMissingSignal").or_insert_with(|| {
-            Value::String(failure.unwrap_or_else(|| "wifi-nmcli-failed".into()))
-        });
+        if !shared || answer.receipt_signal_field().is_none() {
+            let key = if shared { "first_missing_signal" } else { "firstMissingSignal" };
+            answer.entry(key).or_insert_with(|| {
+                Value::String(failure.unwrap_or_else(|| "wifi-nmcli-failed".into()))
+            });
+        }
         receipt = Value::Object(answer);
     } else if let Some(map) = receipt.as_object_mut() {
         map.insert("route".into(), Value::String(route.into()));
         map.insert("action".into(), Value::String(action.into()));
         map.insert("ok".into(), Value::Bool(success));
         map.insert(
-            "mutationPerformed".into(),
+            "mutation_performed".into(),
             Value::Bool(mutation && success),
         );
         map.insert("planned".into(), Value::Bool(false));
         if let Some(v) = result {
             map.insert("result".into(), v);
         }
-        if !success {
-            map.insert(
-                "firstMissingSignal".into(),
-                Value::String(failure.unwrap_or_else(|| "wifi-nmcli-failed".into())),
-            );
-        }
+        map.insert("first_missing_signal".into(), if success {
+            Value::Null
+        } else {
+            Value::String(failure.unwrap_or_else(|| "wifi-nmcli-failed".into()))
+        });
     }
     Ok((
         if success {
@@ -176,6 +183,10 @@ pub async fn execute(
         Json(receipt),
     ))
 }
+fn shared_staff_receipt(fields: &serde_json::Map<String, Value>) -> bool {
+    fields.get("schema").and_then(Value::as_str) == Some("caduceus.staff.receipt.v1")
+}
+
 fn valid_text(v: &str, signal: &str, max: usize) -> Result<String, String> {
     if v.is_empty()
         || v.len() > max
@@ -435,8 +446,8 @@ fn refuse(
             "observed": {"command": command},
             "could_change_to": null,
             "attempt": {"attempted": false},
-            "final_receipt": {"ok": false, "firstMissingSignal": signal},
-            "firstMissingSignal": signal,
+            "final_receipt": {"ok": false, "first_missing_signal": signal},
+            "first_missing_signal": signal,
             "command": command,
         })),
     ))

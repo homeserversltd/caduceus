@@ -11,12 +11,12 @@ fn refusal(status: StatusCode, signal: &str) -> (StatusCode, Value) {
         json!({
             "schema": RECEIPT_SCHEMA,
             "ok": false,
-            "firstMissingSignal": signal,
+            "first_missing_signal": signal,
             "stop": {"noun": "transmission/status", "verb": "look"},
             "observed": null,
             "could_change_to": null,
             "attempt": {"outcome": signal},
-            "final_receipt": {"ok": false, "firstMissingSignal": signal}
+            "final_receipt": {"ok": false, "first_missing_signal": signal}
         }),
     )
 }

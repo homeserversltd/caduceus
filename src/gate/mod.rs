@@ -130,9 +130,9 @@ pub(crate) fn staff_refusal_fields(
         ("observed".into(), observed),
         ("could_change_to".into(), serde_json::Value::Null),
         ("attempt".into(), serde_json::Value::Null),
-        ("final_receipt".into(), serde_json::json!({"ok": false, "firstMissingSignal": signal, "stamps": []})),
+        ("final_receipt".into(), serde_json::json!({"ok": false, "first_missing_signal": signal, "stamps": []})),
         ("command".into(), serde_json::json!(command)),
-        ("firstMissingSignal".into(), serde_json::Value::String(signal)),
+        ("first_missing_signal".into(), serde_json::Value::String(signal)),
     ]);
     (refusal.status, fields)
 }
@@ -483,11 +483,11 @@ fn rebuild_shares_at_start() -> Value {
             "schema": "caduceus.staff.receipt.v1",
             "stop": {"noun": "storage/shares", "verb": "converge"},
             "ok": false,
-            "firstMissingSignal": signal,
+            "first_missing_signal": signal,
             "observed": null,
             "could_change_to": null,
             "attempt": {"attempted": false},
-            "final_receipt": {"ok": false, "firstMissingSignal": signal, "stamps": []}
+            "final_receipt": {"ok": false, "first_missing_signal": signal, "stamps": []}
         })
     };
     let (mut receipt, crossing_ok) = match crate::gate::snake::crossing_path_with_timeout(

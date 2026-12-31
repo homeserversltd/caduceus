@@ -155,12 +155,12 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 "intent_id": envelope["intent_id"],
                 "waiting_entry_present": ok,
                 "entry_state": state,
-                "mutationPerformed": mutation,
-                "firstMissingSignal": signal,
+                "mutation_performed": mutation,
+                "first_missing_signal": (!ok).then_some(signal),
                 "observed": {"route": "POST /api/v1/hermes/update/await-stillness"},
                 "could_change_to": null,
                 "attempt": {"attempted": attempted, "step": name, "outcome": if ok { "success" } else { signal }},
-                "final_receipt": {"ok": ok, "firstMissingSignal": signal}
+                "final_receipt": {"ok": ok, "first_missing_signal": (!ok).then_some(signal)}
             }))
         }
         NativeCommand::ModelLanePulse => {

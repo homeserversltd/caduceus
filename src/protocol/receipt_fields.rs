@@ -16,6 +16,11 @@ pub(crate) trait ReceiptFields {
         self.receipt_field("first_missing_signal", "firstMissingSignal")
     }
 
+    // Only locally written receipt slots normalize legacy absence sentinels.
+    fn receipt_signal_for_write(&self) -> Value {
+        self.receipt_signal_field().filter(|value| !unblocked(value)).cloned().unwrap_or(Value::Null)
+    }
+
     fn receipt_signal(&self) -> Option<&str> {
         self.receipt_signal_field()?.as_str().filter(|s| !matches!(*s, "" | "none"))
     }
@@ -71,9 +76,8 @@ pub(crate) fn receipt_member_names(key: &str) -> Option<(&'static str, &'static 
     })
 }
 
-// Route wrappers still emit the legacy name for a new local refusal. When
-// annotating an incoming receipt that already has a canonical slot, put the
-// local refusal in that slot so an incoming null cannot mask the door verdict.
+// Local annotations on the shared seats always use the canonical name.
+// Other domains keep their existing spelling policy.
 pub(crate) fn set_door_refusal(fields: &mut Map<String, Value>, signal: &str) {
     write_refusal(fields, "door_signal", "doorSignal", signal);
 }
@@ -84,14 +88,20 @@ pub(crate) fn record_door_refusal(fields: &mut Map<String, Value>, signal: &str)
     }
 }
 
-pub(crate) fn record_missing_signal(fields: &mut Map<String, Value>, signal: &str) {
+pub(crate) fn record_missing_signal(fields: &mut Map<String, Value>, signal: &str, shared: bool) {
     if fields.receipt_signal().is_none() {
-        write_refusal(fields, "first_missing_signal", "firstMissingSignal", signal);
+        if shared {
+            fields.insert("first_missing_signal".to_owned(), Value::String(signal.to_owned()));
+        } else {
+            write_refusal(fields, "first_missing_signal", "firstMissingSignal", signal);
+        }
     }
 }
 
 fn write_refusal(fields: &mut Map<String, Value>, canonical: &str, legacy: &str, signal: &str) {
-    let key = if fields.contains_key(canonical) { canonical } else { legacy };
+    let shared = matches!(fields.get("schema").and_then(Value::as_str),
+        Some("caduceus.staff.receipt.v1" | "caduceus.chord.receipt.v1"));
+    let key = if shared || fields.contains_key(canonical) { canonical } else { legacy };
     fields.insert(key.to_owned(), Value::String(signal.to_owned()));
 }
 

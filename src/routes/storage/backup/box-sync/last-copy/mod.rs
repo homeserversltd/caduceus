@@ -12,18 +12,18 @@ static DECLARATION: LazyLock<Result<Value, crate::error::CaduceusError>> = LazyL
 });
 
 fn receipt(ok: bool, last_copy: Option<Value>, last_try: Option<Value>) -> Value {
-    let signal = if ok { "none" } else { "box-sync-last-copy-unavailable" };
+    let signal = (!ok).then_some("box-sync-last-copy-unavailable");
     json!({
         "schema": DECLARATION.as_ref().ok().and_then(|value| value["receipt"].as_str()).unwrap_or("caduceus.staff.receipt.v1"),
         "stop": {"noun": "storage/backup/box-sync", "verb": "last-copy"},
         "ok": ok,
         "lastCopy": last_copy,
         "lastTry": last_try,
-        "firstMissingSignal": signal,
+        "first_missing_signal": signal,
         "observed": null,
         "could_change_to": null,
         "attempt": {"attempted": true},
-        "final_receipt": {"ok": ok, "firstMissingSignal": signal},
+        "final_receipt": {"ok": ok, "first_missing_signal": signal},
     })
 }
 

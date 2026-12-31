@@ -209,12 +209,12 @@ fn output(result: Result<(u16, Bytes), CaduceusError>, noun: &str, verb: &str, w
             // The exchange was attempted; a missing reply cannot establish whether the act ran.
             println!("{}", json!({
                 "schema": "caduceus.staff.receipt.v1", "ok": false,
-                "firstMissingSignal": signal, "doorSignal": signal,
+                "first_missing_signal": signal, "door_signal": signal,
                 "stop": {"noun": noun, "verb": verb},
                 "observed": {"words": walked, "walked": walked, "stopped_at": "exchange"},
                 "could_change_to": null,
                 "attempt": {"attempted": true, "step": "exchange"},
-                "final_receipt": {"ok": false, "firstMissingSignal": signal}
+                "final_receipt": {"ok": false, "first_missing_signal": signal}
             }));
             1
         }

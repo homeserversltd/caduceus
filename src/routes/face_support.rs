@@ -161,12 +161,12 @@ pub(crate) async fn face_post_with_timeout(
                         "schema": "caduceus.staff.receipt.v1",
                         "ok": false,
                         "command": "staff intent",
-                        "firstMissingSignal": signal,
+                        "first_missing_signal": signal,
                         "stop": {"noun": "face", "verb": verb},
                         "observed": {"namespace": namespace},
                         "could_change_to": {"serve": serve},
                         "attempt": {"attempted": attempted, "steps": null},
-                        "final_receipt": {"ok": false, "firstMissingSignal": signal}
+                        "final_receipt": {"ok": false, "first_missing_signal": signal}
                     });
                     Ok((axum::http::StatusCode::FORBIDDEN, axum::Json(receipt)))
                 }

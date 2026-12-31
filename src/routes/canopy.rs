@@ -30,7 +30,7 @@ pub(crate) fn staff_route(
         refusal(StatusCode::INTERNAL_SERVER_ERROR, Some(namespace), &observed, &required, "receive", "receipt-not-object".into())
     })?;
     object.insert("route".into(), Value::String(namespace.into()));
-    object.insert("mutationPerformed".into(), Value::Bool(false));
+    object.insert("mutation_performed".into(), Value::Bool(false));
     object.insert("planned".into(), Value::Bool(true));
     let signal = declaration.get("planned_signal").and_then(Value::as_str)
         .unwrap_or("caduceus-staff-debt");
@@ -57,15 +57,14 @@ fn declaration_namespace(source: &str) -> Option<&'static str> {
 fn stamp(object: &mut serde_json::Map<String, Value>, namespace: Option<&str>, observed: &Value, required: &Value, step: &str, signal: &str) {
     let stop = namespace.map(|path| path.rsplit_once('/').unwrap_or((path, "")));
     object.remove("changed");
-    object.remove("first_missing_signal");
     object.insert("schema".into(), json!("caduceus.staff.receipt.v1"));
     object.insert("ok".into(), json!(false));
-    object.insert("firstMissingSignal".into(), json!(signal));
+    object.insert("first_missing_signal".into(), json!(signal));
     object.insert("stop".into(), json!({"noun": stop.map(|s| s.0), "verb": stop.map(|s| s.1)}));
     object.insert("observed".into(), observed.clone());
-    object.insert("could_change_to".into(), json!({"namespace": namespace, "required_kernel": required, "firstMissingSignal": signal}));
+    object.insert("could_change_to".into(), json!({"namespace": namespace, "required_kernel": required, "first_missing_signal": signal}));
     object.insert("attempt".into(), json!({"attempted": false, "step": step, "outcome": signal}));
-    object.insert("final_receipt".into(), json!({"ok": false, "firstMissingSignal": signal}));
+    object.insert("final_receipt".into(), json!({"ok": false, "first_missing_signal": signal}));
 }
 
 pub(crate) fn receive_refusal(raw: &Value, namespace: &str, signal: String) -> Value {

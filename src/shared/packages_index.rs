@@ -1711,7 +1711,7 @@ fn failure_search(query: &str, scope: &str) -> Value {
         "ok": false, "query": query, "scope": scope,
         "total_indexed": 0, "total_matches": 0, "catalog_age_seconds": null,
         "appstream_available": false, "interrupted_dpkg": false, "items": [],
-        "firstMissingSignal": "apt-not-available"
+        "first_missing_signal": "apt-not-available"
     })
 }
 
@@ -1720,7 +1720,7 @@ fn failure_list(tier: &str) -> Value {
         "ok": false, "tier": tier,
         "counts": {"user": 0, "orphans": 0, "configs": 0, "core": 0, "orphans_reclaim_kb": 0},
         "total_in_tier": 0, "truncated": false, "interrupted_dpkg": false,
-        "items": [], "firstMissingSignal": "apt-not-available"
+        "items": [], "first_missing_signal": "apt-not-available"
     })
 }
 
@@ -2077,7 +2077,7 @@ pub fn search(payload: &Value) -> Value {
         "appstream_available": catalog.appstream_available,
         "interrupted_dpkg": catalog.interrupted_dpkg,
         "items": items,
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     })
 }
 
@@ -2115,7 +2115,7 @@ pub fn list(payload: &Value) -> Value {
             "ok": false, "tier": tier,
             "counts": {"user": 0, "orphans": 0, "configs": 0, "core": 0, "orphans_reclaim_kb": 0},
             "total_in_tier": 0, "truncated": false, "interrupted_dpkg": false, "items": [],
-            "firstMissingSignal": "invalid-installed-tier"
+            "first_missing_signal": "invalid-installed-tier"
         });
     }
     let query = payload
@@ -2169,7 +2169,7 @@ pub fn list(payload: &Value) -> Value {
         "truncated": truncated,
         "interrupted_dpkg": catalog.interrupted_dpkg,
         "items": items,
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     })
 }
 
@@ -2263,13 +2263,13 @@ pub fn details(payload: &Value) -> Value {
         .and_then(Value::as_str)
         .unwrap_or_default();
     if !is_valid_package_name(name) {
-        return json!({"ok": false, "found": false, "package": null, "firstMissingSignal": "invalid-package-name"});
+        return json!({"ok": false, "found": false, "package": null, "first_missing_signal": "invalid-package-name"});
     }
     let Ok(catalog) = get_catalog() else {
-        return json!({"ok": false, "found": false, "package": null, "firstMissingSignal": "apt-not-available"});
+        return json!({"ok": false, "found": false, "package": null, "first_missing_signal": "apt-not-available"});
     };
     let Some(index) = catalog.by_name.get(name).copied() else {
-        return json!({"ok": false, "found": false, "package": null, "firstMissingSignal": "package-not-found"});
+        return json!({"ok": false, "found": false, "package": null, "first_missing_signal": "package-not-found"});
     };
     let include_files = payload
         .get("include_files")
@@ -2279,6 +2279,6 @@ pub fn details(payload: &Value) -> Value {
         "ok": true,
         "found": true,
         "package": package_details(&catalog.packages[index], &catalog, include_files),
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     })
 }

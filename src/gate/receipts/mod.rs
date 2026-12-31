@@ -37,10 +37,10 @@ pub fn append_stamp(
 pub(crate) fn append_execution_stamp(receipt: &mut Value, stamp: Value) {
     let Some(fields) = receipt.as_object_mut() else { return; };
     let ok = fields.get("ok").cloned().unwrap_or(Value::Null);
-    let signal = fields.receipt_signal_field().cloned().unwrap_or(Value::Null);
+    let signal = fields.receipt_signal_for_write();
     let final_receipt = fields.entry("final_receipt").or_insert(Value::Null);
     if final_receipt.is_null() {
-        *final_receipt = json!({"ok": ok, "firstMissingSignal": signal});
+        *final_receipt = json!({"ok": ok, "first_missing_signal": signal});
     }
     if let Some(final_fields) = final_receipt.as_object_mut() {
         let stamps = final_fields.entry("stamps").or_insert(Value::Null);

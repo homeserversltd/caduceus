@@ -315,7 +315,7 @@ fn refusal(
         "{}",
         json!({
             "schema": "caduceus.staff.receipt.v1", "ok": false,
-            "firstMissingSignal": signal, "doorSignal": signal, "mutationPerformed": false,
+            "first_missing_signal": signal, "door_signal": signal, "mutation_performed": false,
             "stop": {"noun": "vault", "verb": "command"},
             "observed": {"words": words, "walked": walked, "stopped_at": stopped_at},
             "could_change_to": {
@@ -324,7 +324,7 @@ fn refusal(
                 "next_commands": next_commands
             },
             "attempt": {"attempted": false, "step": "command-walk"},
-            "final_receipt": {"ok": false, "firstMissingSignal": signal}
+            "final_receipt": {"ok": false, "first_missing_signal": signal}
         })
     );
     2
