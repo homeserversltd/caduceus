@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 #[cfg(any(leaf_face_app, leaf_face_bar, leaf_face_fetch, leaf_face_focus, leaf_face_launch, leaf_face_launcher_cache, leaf_face_volume, leaf_face_workspace))]
 pub(crate) async fn face_post(
     declaration_source: &'static str,
@@ -147,7 +148,9 @@ pub(crate) async fn face_post_with_timeout(
                     .err()
                     .unwrap_or(signal);
                     if let Some(mut receipt) = held_receipt {
-                        receipt["doorSignal"] = serde_json::json!(signal);
+                        if let Some(object) = receipt.as_object_mut() {
+                            crate::protocol::receipt_fields::set_door_refusal(object, &signal);
+                        }
                         return Ok((crate::gate::mutation_status(&receipt), axum::Json(receipt)));
                     }
                     let serve: Vec<&str> = route_set.iter().filter_map(|step| {
@@ -224,18 +227,12 @@ fn face_reflect_failure(
         return;
     }
     let signal = receipt
-        .and_then(|value| {
-            value
-                .get("firstMissingSignal")
-                .or_else(|| value.get("first_missing_signal"))
-                .and_then(serde_json::Value::as_str)
-        })
+        .and_then(serde_json::Value::receipt_signal)
         .unwrap_or(fallback_signal);
     let first_missing_field = receipt.and_then(|value| {
         value
-            .get("firstMissingField")
-            .or_else(|| value.get("field"))
-            .and_then(serde_json::Value::as_str)
+            .receipt_missing_field()
+            .or_else(|| value.get("field").and_then(serde_json::Value::as_str))
     });
     let _ = crate::shared::hyalos::reflect_json(serde_json::json!({
         "organ": "agathodaimon",

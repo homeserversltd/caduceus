@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::gate::{api_error, api_error_signal, ApiErrorBody};
 use crate::gate::harmonia;
 use crate::shared::{policy};
@@ -65,9 +66,7 @@ fn execute_with_intent(raw: &Value, intent_id: Option<&str>) -> Result<Value, St
         .unwrap_or(exit_code == 0);
     let ok = exit_code == 0 && child_ok;
     let first_missing_signal = parsed_receipt
-        .get("firstMissingSignal")
-        .and_then(Value::as_str)
-        .or_else(|| parsed_receipt.get("first_missing_signal").and_then(Value::as_str))
+        .receipt_signal()
         .unwrap_or(if ok { "none" } else { "caduceus-harmonia-command-failed" });
     response["ok"] = Value::Bool(ok);
     response["exitCode"] = json!(exit_code);

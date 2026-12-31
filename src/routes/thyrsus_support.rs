@@ -1,4 +1,5 @@
 //! Thyrsus selects the staff stop with two words and sends its request on stdin.
+use crate::protocol::receipt_fields::ReceiptFields;
 use axum::{
     extract::rejection::JsonRejection,
     http::StatusCode,
@@ -179,10 +180,11 @@ fn receipt(
         ],
     };
     for field in fields {
-        if let Some(value) = object.get(*field) {
+        let value = if *field == "firstMissingSignal" { object.receipt_signal_field() } else { object.get(*field) };
+        if let Some(value) = value {
             let valid = match *field {
                 "ok" | "token_present" | "reachable" => value.is_boolean(),
-                "firstMissingSignal" => value.is_null() || named_signal(value),
+                "firstMissingSignal" => value.is_null() || value.as_str() == Some("") || named_signal(value),
                 _ => value.is_string() || value.is_null(),
             };
             if !valid {
@@ -211,9 +213,7 @@ fn receipt(
     };
     if !exited_ok || !expected_ok {
         result.insert("ok".into(), json!(false));
-        if !result
-            .get("firstMissingSignal")
-            .is_some_and(|signal| signal.as_str() != Some("none"))
+        if result.receipt_signal().is_none()
         {
             result.insert("firstMissingSignal".into(), json!("thyrsus-staff-refused"));
         }
@@ -294,7 +294,7 @@ fn reflect(verb: Verb, actor: &str, value: &Value, started: Instant) {
         "attributes_redacted": {"who": actor, "verb": verb.name(), "target": "thyrsus",
             "outcome": if ok { "complete" } else { "refused" },
             "duration_ms": started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-            "signal": value.get("firstMissingSignal").and_then(Value::as_str).unwrap_or("none")}
+            "signal": value.receipt_signal().unwrap_or("none")}
     }));
 }
 
@@ -324,8 +324,7 @@ pub(crate) async fn handle_with_actor(
         value
     });
     let status = if value.get("ok").and_then(Value::as_bool) == Some(false) {
-        if value["firstMissingSignal"]
-            .as_str()
+        if value.receipt_signal()
             .is_some_and(|signal| signal.starts_with("thyrsus-request-"))
         {
             StatusCode::BAD_REQUEST

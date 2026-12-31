@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::shared::paths;
 use crate::shared::config;
 use crate::error::CaduceusError;
@@ -178,7 +179,7 @@ pub fn status() -> i32 {
             println!("ok={}", value["ok"]);
             println!(
                 "first_missing_signal={}",
-                value["firstMissingSignal"].as_str().unwrap_or("")
+                value.receipt_signal().unwrap_or(if value["ok"] == true { "none" } else { "" })
             );
             0
         }
@@ -199,8 +200,8 @@ use crate::shared::native_kea_read::NOT_THE_GATEWAY;
 pub(crate) fn is_not_the_gateway_refusal(value: &Value) -> bool {
     // A crossing failure (such as a stop mismatch) retains its old status.
     value.get("ok").and_then(Value::as_bool) == Some(false)
-        && value.get("firstMissingSignal").and_then(Value::as_str) == Some(NOT_THE_GATEWAY)
-        && value.get("doorSignal").is_none()
+        && value.receipt_signal() == Some(NOT_THE_GATEWAY)
+        && !value.receipt_door_blocked()
 }
 
 #[derive(Clone, Copy)]
@@ -339,8 +340,7 @@ pub(crate) fn invoke_with_origin(command: &ReadCommand) -> Result<(Value, bool),
         })?;
         if !output.status.success() {
             let signal = payload
-                .get("firstMissingSignal")
-                .and_then(Value::as_str)
+                .receipt_signal()
                 .unwrap_or("caduceus-network-read-failed");
             return Err(CaduceusError::unavailable("caduceus-network-read-failed")
                 .with_wire_message(format!("caduceus-network-read-failed:{}:{signal}", command.actuator_id)));
@@ -359,8 +359,7 @@ pub(crate) fn invoke_with_origin(command: &ReadCommand) -> Result<(Value, bool),
     };
     if payload.get("ok") == Some(&json!(false)) {
         let signal = payload
-            .get("firstMissingSignal")
-            .and_then(Value::as_str)
+            .receipt_signal()
             .unwrap_or("caduceus-network-read-failed");
         return Err(CaduceusError::unavailable("caduceus-network-read-failed")
             .with_wire_message(format!("caduceus-network-read-failed:{}:{signal}", command.actuator_id)));

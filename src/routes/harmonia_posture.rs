@@ -1,4 +1,5 @@
 //! Typed current-state cache for Harmonia update posture.
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::{gate::snake, stats};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
@@ -76,7 +77,7 @@ fn refresh() -> Result<(), ()> {
     let service = Service {
         ok: service_value.get("ok").and_then(Value::as_bool) == Some(true)
             && crate::routes::update_appliance::service_bound(&service_value)
-            && service_value.get("doorSignal").is_none(),
+            && !service_value.receipt_door_blocked(),
         enabled: service_value.get("enabledBool").and_then(Value::as_bool),
         timer_state: service_value.get("timerState").and_then(Value::as_str).map(str::to_owned),
     };

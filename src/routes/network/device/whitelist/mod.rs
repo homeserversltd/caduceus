@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 // Firewall staff command, crossed through its stops network/firewall/*.
 use crate::gate::document_attendance_admits;
 use serde_json::Value;
@@ -36,7 +37,7 @@ pub fn command_json(intent: Value) -> Result<Value, Value> {
             let signal = v
                 .get("error")
                 .and_then(Value::as_str)
-                .or_else(|| v.get("firstMissingSignal").and_then(Value::as_str))
+                .or_else(|| v.receipt_signal())
                 .unwrap_or("firewall-staff-refused");
             let signal = if signal == "caduceus-agathodaimon-output-too-large" {
                 "firewall-staff-output-too-large"
@@ -74,9 +75,8 @@ struct FirewallWhitelistBody {
 #[cfg(carapace_feature_firewall)]
 fn firewall_status(value: &Value) -> StatusCode {
     let signal = value
-        .get("firstMissingSignal")
-        .or_else(|| value.get("error"))
-        .and_then(Value::as_str)
+        .receipt_signal()
+        .or_else(|| value.get("error").and_then(Value::as_str))
         .unwrap_or("");
     match signal {
         signal if signal.contains("policy-not-found") => StatusCode::NOT_FOUND,

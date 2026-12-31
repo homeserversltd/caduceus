@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::gate::{
     api_error, api_error_signal, blocking_task, ApiErrorBody,
 };
@@ -39,7 +40,7 @@ pub(crate) async fn update_service_status_route() -> (StatusCode, Json<Value>) {
                 Ok(Err(signal)) => update::service_native("status", &signal, false, "status"),
                 Err(_) => update::service_native("status", "caduceus-blocking-task-failed", false, "join"),
             };
-            let status = if value["ok"].as_bool() == Some(true) && update::service_bound(&value) && value.get("doorSignal").is_none() { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
+            let status = if value["ok"].as_bool() == Some(true) && update::service_bound(&value) && !value.receipt_door_blocked() { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
             (status, value)
         }
         Ok(false) => (StatusCode::FORBIDDEN, update::service_native("status", "caduceus-public-action-not-allowed", false, "policy")),
@@ -83,7 +84,7 @@ pub(crate) async fn update_service_toggle_route(
                 };
                 let status = if value["ok"].as_bool() == Some(true)
                     && update::service_bound(&value)
-                    && value.get("doorSignal").is_none()
+                    && !value.receipt_door_blocked()
                 {
                     StatusCode::OK
                 } else {

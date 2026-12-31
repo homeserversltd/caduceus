@@ -1,4 +1,5 @@
 //! In-process route invocation for PID 2. The response body is transient.
+use crate::protocol::receipt_fields::ReceiptFields;
 use axum::{body::{to_bytes, Body}, http::Request};
 use serde_json::{Map, Value};
 use tower::ServiceExt;
@@ -53,7 +54,7 @@ pub(crate) fn call(namespace: &str, payload: Option<&Value>, keep: &[String], se
             let ok=answer.get("ok").and_then(Value::as_bool);
             // Door refusals carry the command; a stop's own ok-false receipt does not.
             let door_refusal = ok == Some(false) && answer.get("command").and_then(Value::as_str).is_some();
-            let signal=match answer.get("firstMissingSignal").and_then(Value::as_str) {
+            let signal=match answer.receipt_signal() {
                 Some(value) if value.len()>256 && (door_refusal || status>=400) =>return Ok(refused(status,"pid2-route-signal-too-large")),
                 Some(value) if value.len()>256 =>return Err("pid2-route-signal-too-large".into()),
                 Some(value)=>Some(value.to_owned()),
@@ -66,7 +67,11 @@ pub(crate) fn call(namespace: &str, payload: Option<&Value>, keep: &[String], se
             let mut kept=Map::new();
             for key in keep {
                 if matches!(key.as_str(),"receiptPayload"|"rawEnvelope"|"rawChildStdout"|"rawChildStderr"|"raw_envelope"|"stamped_envelope") {return Err("pid2-route-keep-forbidden".into());}
-                kept.insert(key.clone(),answer.get(key).cloned().unwrap_or(Value::Null));
+                let value = if matches!(answer.get("schema").and_then(Value::as_str),
+                    Some("caduceus.staff.receipt.v1" | "caduceus.chord.receipt.v1")) {
+                    answer.receipt_member(key)
+                } else { answer.get(key) };
+                kept.insert(key.clone(), value.cloned().unwrap_or(Value::Null));
             }
             if forbidden(&Value::Object(kept.clone())) {return Err("pid2-route-keep-forbidden".into());}
             if Value::Object(kept.clone())==answer {return Err("pid2-route-keep-whole-body".into());}

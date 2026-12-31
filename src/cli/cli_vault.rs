@@ -1,4 +1,5 @@
 //! Local HTTP client for the vault levers. Secrets never enter argv or diagnostics.
+use crate::protocol::receipt_fields::ReceiptFields;
 use super::cli_staff::exchange_unix;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, IsTerminal, Read, Write};
@@ -493,8 +494,7 @@ fn run_inner(operation: Operation) -> Result<i32, &'static str> {
         && (receipt.get("ok").and_then(Value::as_bool) == Some(true)
             || receipt.get("success").and_then(Value::as_bool) == Some(true));
     let signal = receipt
-        .get("firstMissingSignal")
-        .and_then(Value::as_str)
+        .receipt_signal()
         .filter(|s| {
             secrets
                 .iter()

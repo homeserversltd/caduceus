@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::shared::config;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -72,8 +73,10 @@ fn execute_service_with_mode(metadata: Value) -> Result<Value, String> {
         .filter(|value| value.is_boolean() || value.is_null());
     let enabled = receipt.get("enabled").and_then(Value::as_bool);
     let output = receipt.get("output").and_then(Value::as_str);
-    let first_missing_signal = receipt.get("firstMissingSignal").and_then(Value::as_str);
-    let projection_invalid = active.is_none() || output.is_none() || first_missing_signal.is_none();
+    let signal_field = receipt.receipt_signal_field();
+    let projection_invalid = active.is_none() || output.is_none()
+        || !signal_field.is_some_and(|value| value.is_null() || value.is_string());
+    let first_missing_signal = receipt.receipt_signal().or_else(|| signal_field.map(|_| "none"));
     let crossing_succeeded = crate::gate::receipt_succeeded(&receipt);
     let ok = crossing_succeeded && !projection_invalid;
 
@@ -105,7 +108,7 @@ fn execute_service_with_mode(metadata: Value) -> Result<Value, String> {
                 .then_some("caduceus-portal-service-receipt-invalid")
         };
         if let Some(signal) = signal {
-            object.entry("doorSignal").or_insert_with(|| json!(signal));
+            crate::protocol::receipt_fields::record_door_refusal(object, &signal);
         }
     }
     Ok(receipt)
@@ -124,9 +127,8 @@ fn chord_stage<'a>(chord: &'a Value, id: &str) -> Option<&'a Value> {
 }
 
 fn missing_signal(value: &Value) -> Option<&str> {
-    ["doorSignal", "firstMissingSignal", "error"]
-        .into_iter()
-        .filter_map(|key| value.get(key).and_then(Value::as_str))
+    [value.receipt_door_signal(), value.receipt_signal(), value.get("error").and_then(Value::as_str)]
+        .into_iter().flatten()
         .find(|signal| {
             let word = signal.trim();
             !word.is_empty() && !word.eq_ignore_ascii_case("none")
@@ -149,7 +151,7 @@ fn cross_transmission_chord((band, timeout): (&str, Duration)) -> (Value, Option
     // Like the direct door, recognize the existing down stop as well as
     // an aggregate bound to that crossing. Up must supply an onness stage.
     let complete = if aggregate {
-        receipt.get("failedStage").is_some_and(Value::is_null)
+        receipt.receipt_unblocked_stage()
     } else {
         band == TRANSMISSION_DOWN.0
     };
@@ -164,8 +166,7 @@ fn cross_transmission_chord((band, timeout): (&str, Duration)) -> (Value, Option
             "caduceus-agathodaimon-refused"
         };
         let stage_signal = receipt
-            .get("failedStage")
-            .and_then(Value::as_str)
+            .receipt_failed_stage()
             .filter(|_| aggregate)
             .and_then(|id| chord_row(&receipt, id))
             .and_then(|row| {

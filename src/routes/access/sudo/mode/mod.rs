@@ -114,7 +114,7 @@ fn converge(desired: bool) -> Result<Value, CaduceusError> {
         None
     };
     if let Some(signal) = signal {
-        object.insert("doorSignal".into(), json!(signal));
+        crate::protocol::receipt_fields::set_door_refusal(object, signal);
     } else {
         object.insert(
             "sudoMode".into(),

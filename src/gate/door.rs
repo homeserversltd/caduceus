@@ -1,6 +1,7 @@
 //! Generic HTTP registration for selected route leaves without a Rust `mod.rs`.
 //! The declaration remains the route, policy, body, receipt, and response seat.
 
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::error::CaduceusError;
 use axum::{
     body::{to_bytes, Body},
@@ -510,7 +511,7 @@ async fn execute_gate(
             Ok(reply) => {
                 let ok = !reply.crossing_refused && reply.receipt.get("ok").and_then(Value::as_bool) == Some(true);
                 let door_signal = if reply.crossing_refused {
-                    reply.receipt.get("doorSignal").and_then(Value::as_str)
+                    reply.receipt.receipt_door_signal()
                 } else { None };
                 let signal = door_signal.or_else(|| receipt_signal(&reply.receipt))
                     .filter(|signal| ok || *signal != "none")
@@ -865,7 +866,7 @@ async fn dispatch(
         // evidence of a completed stop and cannot select a business status.
         let verdict = receipt.get("ok").and_then(Value::as_bool);
         let invocation_failed = crate::gate::snake::staff_invocation_failed(&receipt);
-        let business_refusal = verdict == Some(false) && !invocation_failed && receipt.get("doorSignal").is_none()
+        let business_refusal = verdict == Some(false) && !invocation_failed && !receipt.receipt_door_blocked()
             && crossed_stop.as_deref().is_some_and(|stop| {
                 if is_arpeggio {
                     crate::protocol::schema::aggregate_bound(&receipt, stop)
@@ -876,14 +877,14 @@ async fn dispatch(
                 }
             });
         let crossing_refused = crossed_stop.is_some()
-            && ((!crossing_ok && !business_refusal) || invocation_failed || verdict.is_none() || receipt.get("doorSignal").is_some());
+            && ((!crossing_ok && !business_refusal) || invocation_failed || verdict.is_none() || receipt.receipt_door_blocked());
         // An opaque Python arpeggio has no out-of-band stage provenance. Only
         // a clean whole crossing with completed, bound stop rows can account
         // for all its stages without relying on a possibly ambiguous refusal.
         let all_stop_owned = is_arpeggio && crossing_ok && receipt.get("stages").and_then(Value::as_array)
             .is_some_and(|stages| !stages.is_empty() && stages.iter().all(|stage| {
                 stage["outcome"] == "stage-completed" && stage["receipt"]["ok"] == true
-                    && stage["receipt"].get("doorSignal").is_none()
+                    && !stage["receipt"].receipt_door_blocked()
                     && stage["transition"].as_str().is_some_and(|stop| crate::protocol::schema::bound(&stage["receipt"], stop))
             }));
         let orchestration_failure = is_arpeggio && receipt.get("stages").and_then(Value::as_array)
@@ -1000,18 +1001,21 @@ pub(crate) fn declared_receipt_change(schema: Option<&str>, stop: Option<&str>, 
         return None;
     };
     let seat = crate::protocol::schema::declaration(seat_id)?;
-    ["changed", "mutationPerformed", "mutation_performed"].iter().find_map(|name| {
-        if seat.get("fields").and_then(|fields| fields.get(*name))
+    let declared_bool = |name| {
+        seat.get("fields").and_then(|fields| fields.get(name))
             .and_then(|field| field.get("type")).is_some_and(|kind| {
                 kind.as_str() == Some("boolean") || kind.as_array().is_some_and(|types| {
                     types.iter().any(|entry| entry.as_str() == Some("boolean"))
                 })
-            }) {
-            receipt.get(*name).and_then(Value::as_bool)
-        } else {
-            None
-        }
-    })
+            })
+    };
+    let mutation_key = if receipt.get("mutation_performed").is_some() {
+        "mutation_performed"
+    } else {
+        "mutationPerformed"
+    };
+    declared_bool("changed").then(|| receipt.get("changed").and_then(Value::as_bool)).flatten()
+        .or_else(|| declared_bool(mutation_key).then(|| receipt.receipt_mutation_performed()).flatten())
 }
 
 fn apply_post_refresh_target(target: &str) {
@@ -1085,8 +1089,7 @@ fn status_from_declaration(declaration: &Value, receipt: &Value) -> Option<Statu
 }
 
 fn receipt_signal(receipt: &Value) -> Option<&str> {
-    receipt.get("firstMissingSignal").and_then(Value::as_str)
-        .filter(|signal| !signal.is_empty())
+    receipt.receipt_signal()
         .or_else(|| receipt.get("signal").and_then(Value::as_str).filter(|signal| !signal.is_empty()))
 }
 
@@ -1202,11 +1205,11 @@ fn deed_signal(signal: &str) -> &str {
 
 fn deed_missing_field(witness: Option<&Value>) -> Option<&str> {
     let witness = witness?;
-    let failed = witness.get("failedStage").and_then(Value::as_str);
+    let failed = witness.receipt_failed_stage();
     let receipt = failed.and_then(|id| witness.get("stages").and_then(Value::as_array)?
         .iter().find(|stage| stage.get("stage_id").and_then(Value::as_str) == Some(id))?
         .get("receipt")).unwrap_or(witness);
-    let field = receipt.get("firstMissingField").or_else(|| receipt.get("first_missing_field"))?.as_str()?;
+    let field = receipt.receipt_missing_field()?;
     let mut bytes = field.bytes();
     let first = bytes.next()?;
     if field.len() <= 32 && (first.is_ascii_alphabetic() || first == b'_')
@@ -1246,8 +1249,7 @@ pub(crate) fn record_deed(
         stage_ids.push(id.to_owned());
         stage_outcomes.push(result.to_owned());
     }
-    let failed_stage = aggregate.and_then(|value| value.get("failedStage"))
-        .and_then(Value::as_str)
+    let failed_stage = aggregate.and_then(Value::receipt_failed_stage)
         .filter(|stage| !stage.is_empty() && stage.len() <= 48
             && stage.chars().all(|character| character.is_ascii_alphanumeric() || "_.-".contains(character)))
         .map(|stage| Value::String(stage.to_owned()))

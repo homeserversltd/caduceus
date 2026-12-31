@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::shared::paths;
 use crate::gate::harmonia;
 use crate::shared::{config, receipts};
@@ -78,7 +79,7 @@ pub fn runtime_status() -> i32 {
             println!("schema=caduceus.local_ai.runtime.status.v1");
             println!("installed={}", value["installed"]);
             println!("route_present={}", value["routePresent"]);
-            println!("first_missing_signal={}", value["firstMissingSignal"]);
+            println!("first_missing_signal={}", value.receipt_signal_field().unwrap_or(&Value::Null));
             if value["ok"].as_bool() == Some(true) {
                 0
             } else {

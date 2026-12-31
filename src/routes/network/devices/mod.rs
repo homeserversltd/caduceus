@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use crate::shared::native_kea_read::{self, LeaseRow, ReservationRow};
@@ -17,7 +18,7 @@ fn answer() -> Value {
     let neighbours = crate::gate::snake::crossing_path_receipt("network/lan0-neighbor-table/list-the-ipv4-neighbors-on-lan0-from-the-kernel-neighbour-table-without-sending-packets", &json!({}));
     match neighbours {
         Ok(value) if value.get("ok").and_then(Value::as_bool) == Some(true)
-            && value.get("doorSignal").is_none()
+            && !value.receipt_door_blocked()
             && value.get("neighbors").and_then(Value::as_array).is_some() => {
             for row in value.get("neighbors").and_then(Value::as_array).into_iter().flatten() {
                 if let Some(mac) = row.get("mac").and_then(Value::as_str).and_then(native_kea_read::normalized_mac) {

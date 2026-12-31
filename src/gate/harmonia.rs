@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::shared::paths;
 use crate::shared::config;
 use serde_json::{json, Value};
@@ -307,10 +308,11 @@ pub fn invoke_body_to_json(route_key: &str, code: i32, body: &str) -> Value {
             .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
             .is_some_and(|value| value.get("ok").is_some_and(explicit_false));
     let ok = (code == 0) && semantic_ok;
-    let first_signal = typed_string("firstMissingSignal").into_iter()
-        .chain(typed_string("first_missing_signal"))
-        .chain(json_fields.as_ref().and_then(|value| value.pointer("/final_receipt/firstMissingSignal")).and_then(Value::as_str))
-        .find(|signal| !signal.trim().is_empty() && (ok || signal.trim() != "none"))
+    let first_signal = json_fields.as_ref().and_then(Value::receipt_signal_field)
+        .or_else(|| fields.receipt_signal_field())
+        .or_else(|| json_fields.as_ref()?.get("final_receipt")?.receipt_signal_field())
+        .and_then(Value::as_str)
+        .filter(|signal| !matches!(signal.trim(), "" | "none"))
         .unwrap_or(if ok { "none" } else { "caduceus-harmonia-command-failed" });
     let intent_id = json_fields
         .as_ref()

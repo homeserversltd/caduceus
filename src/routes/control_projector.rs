@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::shared::{config, pjlink, receipts};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -257,7 +258,7 @@ pub fn power(device_id: &str, state: &str, rest: &[String]) -> i32 {
             println!("ok={}", value["ok"]);
             println!(
                 "first_missing_signal={}",
-                value["firstMissingSignal"].as_str().unwrap_or("")
+                value.receipt_signal().unwrap_or(if value["ok"] == true { "none" } else { "" })
             );
             if value.get("ok").and_then(Value::as_bool) == Some(true) {
                 0
@@ -286,7 +287,7 @@ pub fn power_status(device_id: &str) -> i32 {
             println!("ok={}", value["ok"]);
             println!(
                 "first_missing_signal={}",
-                value["firstMissingSignal"].as_str().unwrap_or("")
+                value.receipt_signal().unwrap_or(if value["ok"] == true { "none" } else { "" })
             );
             if let Some(response) = value.get("response").and_then(Value::as_str) {
                 println!("response={response}");
@@ -399,7 +400,7 @@ pub fn scan_product(device_id: &str, rest: &[String]) -> i32 {
             }
             println!(
                 "first_missing_signal={}",
-                value["firstMissingSignal"].as_str().unwrap_or("")
+                value.receipt_signal().unwrap_or(if value["ok"] == true { "none" } else { "" })
             );
             if value.get("ok").and_then(Value::as_bool) == Some(true) {
                 0
@@ -435,7 +436,7 @@ pub fn add_known_product(device_id: &str, rest: &[String]) -> i32 {
             println!("ok={}", value["ok"]);
             println!(
                 "first_missing_signal={}",
-                value["firstMissingSignal"].as_str().unwrap_or("")
+                value.receipt_signal().unwrap_or(if value["ok"] == true { "none" } else { "" })
             );
             if value.get("ok").and_then(Value::as_bool) == Some(true) {
                 0
@@ -463,7 +464,7 @@ pub fn remove_known_product(entry_id: &str) -> i32 {
             println!("ok={}", value["ok"]);
             println!(
                 "first_missing_signal={}",
-                value["firstMissingSignal"].as_str().unwrap_or("")
+                value.receipt_signal().unwrap_or(if value["ok"] == true { "none" } else { "" })
             );
             0
         }

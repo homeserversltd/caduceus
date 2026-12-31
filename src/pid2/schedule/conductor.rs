@@ -1,4 +1,5 @@
 //! The HomeServer's bounded, sequential backup night.
+use crate::protocol::receipt_fields::ReceiptFields;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
@@ -79,7 +80,7 @@ pub(super) fn export(deadline: Instant) -> Option<String> {
                 None
             } else {
                 Some(signal(
-                    payload.get("firstMissingSignal").and_then(Value::as_str),
+                    payload.receipt_signal(),
                     "forgejo-nas-export-run-failed",
                     None,
                 ))
@@ -213,8 +214,7 @@ mod collection {
         else {
             return FAILED;
         };
-        if let Some(signal) = receipt["firstMissingSignal"]
-            .as_str()
+        if let Some(signal) = receipt.receipt_signal()
             .filter(|s| *s != "none")
         {
             return outcome(signal);

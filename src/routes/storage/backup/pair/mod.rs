@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 // HomeServer backup-box pairing. The request carries only the digest.
 use crate::shared::secret_fields::wipe_string;
 #[cfg(leaf_ruyi)]
@@ -824,8 +825,8 @@ pub(crate) async fn drive_road_action(mac: &str, thing: &'static str) -> Value {
     }
     let answer = entry.pointer("/answer/answers/0/answer").cloned().unwrap_or(Value::Null);
     if !answer.is_object() { return reply(mac, host, thing, Value::Null, "road-act-failed"); }
-    let requested_signal = answer.get("firstMissingSignal").and_then(Value::as_str).unwrap_or("road-act-failed");
-    let signal = if answer["ok"] == true && requested_signal == "none" {
+    let requested_signal = answer.receipt_signal().unwrap_or("road-act-failed");
+    let signal = if answer["ok"] == true && answer.receipt_unblocked_signal() {
         "none"
     } else if thing == "backup-drive-eject" && requested_signal == "backup-drive-eject-unavailable" {
         "backup-drive-eject-unavailable"
@@ -927,7 +928,7 @@ pub(crate) async fn handle_named(
         } else { blocking(move || basic(&verb, &body, peer)).await };
         if mutation {
             let deed_outcome = match &result {
-                Ok((value, true)) => Some((true, if (deed == "revoke" || deed == "request") && value["firstMissingSignal"] == "nas-lock-in-unavailable" { "nas-lock-in-unavailable" } else { "none" })),
+                Ok((value, true)) => Some((true, if (deed == "revoke" || deed == "request") && value.receipt_signal() == Some("nas-lock-in-unavailable") { "nas-lock-in-unavailable" } else { "none" })),
                 Err((_, signal)) => Some((false, *signal)),
                 _ => None,
             };

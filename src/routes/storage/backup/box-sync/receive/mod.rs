@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use axum::http::StatusCode;
 use axum::{
     body::Body,
@@ -109,9 +110,8 @@ async fn drain_stderr(stderr: ChildStderr) -> Option<&'static str> {
         let line = std::str::from_utf8(&line).ok().map(str::trim).unwrap_or("");
         declared_child_signal(line).or_else(|| {
             let row: Value = serde_json::from_str(line).ok()?;
-            ["firstMissingSignal", "signal"].into_iter().find_map(|key| {
-                row.get(key).and_then(Value::as_str).and_then(declared_child_signal)
-            })
+            row.receipt_signal().and_then(declared_child_signal)
+                .or_else(|| row.get("signal").and_then(Value::as_str).and_then(declared_child_signal))
         })
     };
     let _ = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await;

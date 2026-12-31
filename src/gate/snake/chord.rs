@@ -1,4 +1,5 @@
 //! Execute an arpeggio's stages, references, rescue, and finalizers.
+use crate::protocol::receipt_fields::{receipt_member_names, ReceiptFields};
 use super::{execute_with_timeout_and_bound, over_bound_receipt, safe_band_path, MAX_CHORD_OUTPUT_BYTES};
 use crate::error::CaduceusError;
 use crate::shared::secret_fields::{self, chord_reference_names_secret};
@@ -96,8 +97,8 @@ fn attach_chord_receipt_parts(receipt: &mut Value, declared_stage_ids: &[String]
         .collect();
     receipt["final_receipt"] = json!({
         "ok": receipt["ok"],
-        "firstMissingSignal": receipt["firstMissingSignal"],
-        "failedStage": receipt["failedStage"],
+        "firstMissingSignal": receipt.receipt_signal_field(),
+        "failedStage": receipt.receipt_stage_field(),
         "stamps": stamps,
     });
     let mut safe = envelope.clone();
@@ -120,16 +121,17 @@ fn stage_supports_dry_run(step: &Value) -> bool {
         })
 }
 
-fn native_chord_dotted_lookup(value: &Value, path: &str) -> Option<Value> {
+fn native_chord_dotted_lookup(value: &Value, path: &str, receipt: bool) -> Option<Value> {
     if path.is_empty() {
         return None;
     }
     let mut current = value;
-    for segment in path.split('.') {
+    let mut segments = path.split('.').peekable();
+    while let Some(segment) = segments.next() {
         if segment.is_empty() {
             return None;
         }
-        current = current.get(segment)?;
+        current = if receipt && segments.peek().is_none() { current.receipt_member(segment) } else { current.get(segment) }?;
     }
     Some(current.clone())
 }
@@ -141,17 +143,25 @@ fn native_chord_resolve_reference(
     routine_id: &str,
     allow_unrun: bool,
 ) -> Result<Value, CaduceusError> {
-    if chord_reference_names_secret(reference, routine_id,
-        |id| receipts.get(id).map(|(intent, _)| intent.as_str()), secret_fields::intent_reference) {
+    let is_secret = |reference: &str| chord_reference_names_secret(reference, routine_id,
+        |id| receipts.get(id).map(|(intent, _)| intent.as_str()), secret_fields::intent_reference);
+    let alias_secret = reference.starts_with("stages.") && reference.contains(".receipt.")
+        && reference.rsplit_once('.').is_some_and(|(prefix, key)| {
+            receipt_member_names(key).is_some_and(|(canonical, legacy)| {
+                let alternate = if key == canonical { legacy } else { canonical };
+                is_secret(&format!("{prefix}.{alternate}"))
+            })
+        });
+    if is_secret(reference) || alias_secret {
         return Err(CaduceusError::unavailable("chord-ref-secret"));
     }
     let resolved = if let Some(path) = reference.strip_prefix("request.payload.") {
-        native_chord_dotted_lookup(request_payload, path)
+        native_chord_dotted_lookup(request_payload, path, false)
     } else {
         reference.strip_prefix("stages.").and_then(|rest| rest.split_once(".receipt."))
             .filter(|(id, path)| !id.is_empty() && !path.is_empty())
             .and_then(|(id, path)| match receipts.get(id) {
-                Some((_, receipt)) => native_chord_dotted_lookup(receipt, path),
+                Some((_, receipt)) => native_chord_dotted_lookup(receipt, path, true),
                 None if allow_unrun => Some(Value::Null),
                 None => None,
             })
@@ -589,7 +599,7 @@ async fn native_chord_run_steps(
                 if !is_ring && state.changed != Some(true) { state.changed = None; }
                 match crossed_snake.as_deref().and_then(|path| over_bound_receipt(path, &signal)) {
                     Some(receipt) => {
-                        let head = receipt.get("firstMissingSignal").and_then(Value::as_str)
+                        let head = receipt.receipt_signal()
                             .unwrap_or("caduceus-agathodaimon-output-too-large").to_owned();
                         ("stage-refused", receipt, Some(head))
                     },
@@ -624,7 +634,7 @@ async fn native_chord_run_steps(
                             && receipt.pointer("/stop/verb").and_then(Value::as_str) == Some(verb)
                     }
                 }));
-                if !schema_ok && result.get("firstMissingSignal").and_then(Value::as_str)
+                if !schema_ok && result.receipt_signal()
                     != Some("caduceus-agathodaimon-output-too-large") {
                     if !is_ring && state.changed != Some(true) { state.changed = None; }
                     ("stage-refused", receipt, Some("caduceus-schema-desync".to_owned()))
@@ -639,7 +649,7 @@ async fn native_chord_run_steps(
                     }
                     stop_replied = schema_ok && super::stop_exited(&result)
                         && !super::staff_invocation_failed(&receipt)
-                        && receipt.get("doorSignal").is_none()
+                        && !receipt.receipt_door_blocked()
                         && (crossing_ok && receipt_ok || receipt.get("ok").and_then(Value::as_bool) == Some(false))
                         && crossed_snake.as_deref().is_some_and(|path| crate::protocol::schema::bound(&receipt, path));
                     if !is_ring {
@@ -647,8 +657,7 @@ async fn native_chord_run_steps(
                             // Native and Rust stages produce their own in-process receipts,
                             // not a staff receipt bound to a snake stop.
                             receipt.get("changed").and_then(Value::as_bool)
-                                .or_else(|| receipt.get("mutationPerformed").and_then(Value::as_bool))
-                                .or_else(|| receipt.get("mutation_performed").and_then(Value::as_bool))
+                                .or_else(|| receipt.receipt_mutation_performed())
                         } else {
                             crate::gate::door::declared_receipt_change(expected_schema.as_deref(), stage_stop, stage_stop, &receipt)
                         };
@@ -668,11 +677,8 @@ async fn native_chord_run_steps(
                         ("stage-completed", receipt, None)
                     } else {
                         let signal = receipt
-                            .get("firstMissingSignal")
-                            .and_then(Value::as_str)
-                            .filter(|signal| *signal != "none")
-                            .or_else(|| result.get("firstMissingSignal").and_then(Value::as_str))
-                            .filter(|signal| *signal != "none")
+                            .receipt_signal()
+                            .or_else(|| result.receipt_signal())
                             .unwrap_or("caduceus-agathodaimon-refused")
                             .to_owned();
                         ("stage-refused", receipt, Some(signal))
@@ -706,7 +712,7 @@ async fn native_chord_run_steps(
         }
         if !is_ring && !is_finally && !is_rescue && outcome == "stage-completed"
             && raw_step.get("settles_on").and_then(Value::as_str)
-                .and_then(|path| native_chord_dotted_lookup(&receipt, path)).as_ref() == Some(&Value::Bool(true)) {
+                .and_then(|path| native_chord_dotted_lookup(&receipt, path, true)).as_ref() == Some(&Value::Bool(true)) {
             state.settled_by = Some(step_id.clone());
         }
         if let Some(signal) = failure_signal.as_deref() {

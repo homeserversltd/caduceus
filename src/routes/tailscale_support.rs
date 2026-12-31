@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::error::CaduceusError;
 use axum::{
     body::Bytes,
@@ -232,16 +233,12 @@ fn safe_receipt(crossing: &Value, action: &str, secret: Option<&str>) -> Option<
     let signal = if ok {
         "none".to_string()
     } else if staff_ok == Some(false) {
-        safe_signal(receipt.get("firstMissingSignal"))
+        safe_signal(receipt.receipt_signal_field())
             .unwrap_or_else(|| "caduceus-network-tailscale-staff-refused".to_string())
     } else {
         "caduceus-network-tailscale-crossing-refused".to_string()
     };
-    let mutation = receipt
-        .get("mutationPerformed")
-        .filter(|value| value.is_boolean() || value.is_null())
-        .cloned()
-        .unwrap_or(Value::Null);
+    let mutation = receipt.receipt_mutation_performed();
     let final_receipt = receipt.get("final_receipt").or_else(|| receipt.get("final"));
     let final_value = project_final(final_receipt, secret);
     let mut projected = json!({
@@ -290,7 +287,7 @@ fn safe_receipt(crossing: &Value, action: &str, secret: Option<&str>) -> Option<
         fields.entry("face").or_insert(projected);
     }
     if staff_ok == Some(true) && !crossing_ok {
-        fields.entry("doorSignal").or_insert_with(|| json!("caduceus-network-tailscale-crossing-refused"));
+        crate::protocol::receipt_fields::record_door_refusal(fields, "caduceus-network-tailscale-crossing-refused");
     }
     scrub_marked(answer, secret)
 }
@@ -459,8 +456,7 @@ async fn cross(action: &'static str, payload: Value, secret: Option<String>) -> 
 
     let receipt_payload = crossing.get("receiptPayload");
     if receipt_payload
-        .and_then(|receipt| receipt.get("mutationPerformed"))
-        .and_then(Value::as_bool)
+        .and_then(Value::receipt_mutation_performed)
         == Some(true)
     {
         let _ = crate::stats::poke(crate::stats::IndicatorBlock::Tailscale);

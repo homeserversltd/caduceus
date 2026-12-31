@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::protocol::schema;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
@@ -134,8 +135,7 @@ fn checked_reply(bytes: &[u8], value: &Secret, exited_ok: bool) -> Result<(Statu
         return Err(REPLY_INVALID);
     }
     let ok = receipt["ok"].as_bool().ok_or(REPLY_INVALID)?;
-    let signal = receipt["firstMissingSignal"]
-        .as_str()
+    let signal = receipt.receipt_signal()
         .ok_or(REPLY_INVALID)?;
     let status = match (ok, signal) {
         (true, "none") if exited_ok && receipt["converged"].as_bool() != Some(false) => {

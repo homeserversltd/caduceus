@@ -1,6 +1,7 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::shared::hyalos;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Map, Value};
 use std::io::Write;
 
 #[derive(Default, Deserialize)]
@@ -10,7 +11,7 @@ struct ReceiptMetadata {
     ok: Option<bool>,
     #[serde(default)]
     mutation: Option<bool>,
-    #[serde(default)]
+    #[serde(skip)]
     mutation_performed: Option<bool>,
     #[serde(default)]
     verb: Option<String>,
@@ -22,9 +23,9 @@ struct ReceiptMetadata {
     target: Option<String>,
     #[serde(default)]
     route: Option<String>,
-    #[serde(default, alias = "first_missing_signal")]
+    #[serde(skip)]
     first_missing_signal: Option<String>,
-    #[serde(default, alias = "first_missing_field", alias = "field")]
+    #[serde(skip)]
     first_missing_field: Option<String>,
     #[serde(default, alias = "correlation_id")]
     correlation_id: Option<String>,
@@ -42,6 +43,7 @@ struct ReceiptMetadata {
 
 fn parse_text_metadata(body: &str) -> ReceiptMetadata {
     let mut metadata = ReceiptMetadata::default();
+    let mut receipt_fields = Map::new();
     for line in body.lines() {
         let Some((key, value)) = line.split_once('=') else {
             continue;
@@ -49,19 +51,31 @@ fn parse_text_metadata(body: &str) -> ReceiptMetadata {
         match key {
             "ok" => metadata.ok = match value { "true" => Some(true), "false" => Some(false), _ => None },
             "mutation" => metadata.mutation = match value { "true" => Some(true), "false" => Some(false), _ => None },
-            "mutation_performed" | "mutationPerformed" => metadata.mutation_performed = match value { "true" => Some(true), "false" => Some(false), _ => None },
+            "mutation_performed" | "mutationPerformed" => {
+                let value = match value { "true" => Value::Bool(true), "false" => Value::Bool(false), _ => Value::Null };
+                receipt_fields.insert(key.to_owned(), value);
+            }
             "verb" => metadata.verb = Some(value.to_string()),
             "transition" => metadata.transition = Some(value.to_string()),
             "command" => metadata.command = Some(value.to_string()),
             "target" | "device_id" => metadata.target = Some(value.to_string()),
             "route" => metadata.route = Some(value.to_string()),
-            "first_missing_signal" | "firstMissingSignal" => metadata.first_missing_signal = Some(value.to_string()),
-            "first_missing_field" | "firstMissingField" | "field" => metadata.first_missing_field = Some(value.to_string()),
+            "first_missing_signal" | "firstMissingSignal" | "first_missing_field" | "firstMissingField" | "field" => {
+                receipt_fields.insert(key.to_owned(), Value::String(value.to_owned()));
+            }
             "duration_ms" | "durationMs" => metadata.duration_ms = value.parse().ok(),
             _ => {}
         }
     }
+    apply_receipt_fields(&mut metadata, &receipt_fields);
     metadata
+}
+
+fn apply_receipt_fields(metadata: &mut ReceiptMetadata, fields: &Map<String, Value>) {
+    metadata.mutation_performed = fields.receipt_mutation_performed();
+    metadata.first_missing_signal = fields.receipt_signal().map(str::to_owned);
+    metadata.first_missing_field = fields.receipt_missing_field()
+        .or_else(|| fields.get("field").and_then(Value::as_str)).map(str::to_owned);
 }
 
 pub fn write_latest(body: &str) -> Result<(), String> {
@@ -73,8 +87,11 @@ pub fn write_latest_with_duration(body: &str, duration_ms: u64) -> Result<(), St
 }
 
 fn write_latest_inner(body: &str, duration_ms: Option<u64>) -> Result<(), String> {
-    let mut metadata = serde_json::from_str::<ReceiptMetadata>(body)
-        .unwrap_or_else(|_| parse_text_metadata(body));
+    let mut metadata = serde_json::from_str::<Value>(body).ok().and_then(|value| {
+        let mut metadata = ReceiptMetadata::deserialize(&value).ok()?;
+        apply_receipt_fields(&mut metadata, value.as_object()?);
+        Some(metadata)
+    }).unwrap_or_else(|| parse_text_metadata(body));
     if let Some(duration_ms) = duration_ms {
         metadata.duration_ms = Some(duration_ms);
     }

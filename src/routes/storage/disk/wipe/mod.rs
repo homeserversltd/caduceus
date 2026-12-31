@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use axum::{extract::Json, http::StatusCode, Router};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -38,11 +39,8 @@ async fn route(Json(payload): Json<Value>) -> Result<(StatusCode, Json<Value>), 
                     && receipt.get("ok").and_then(Value::as_bool) != Some(false)
                 {
                     if let Some(object) = receipt.as_object_mut() {
-                        object.entry("doorSignal").or_insert_with(|| {
-                            Value::String(walked.get("firstMissingSignal").and_then(Value::as_str)
-                                .filter(|signal| !signal.is_empty() && *signal != "none")
-                                .unwrap_or("caduceus-agathodaimon-refused").to_string())
-                        });
+                        crate::protocol::receipt_fields::record_door_refusal(object,
+                            walked.receipt_signal().unwrap_or("caduceus-agathodaimon-refused"));
                     }
                 }
                 Ok(receipt)

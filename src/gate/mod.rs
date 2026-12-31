@@ -1,6 +1,7 @@
 //! Generic HTTP gate kernel and live receiver.
 //! Route bodies live in selected route leaves.
 
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::shared::paths;
 pub(crate) mod harmonia;
 mod maintenance;
@@ -204,7 +205,7 @@ pub(crate) async fn gated_json(
 }
 pub fn receipt_succeeded(value: &Value) -> bool {
     value.get("ok").and_then(Value::as_bool) == Some(true)
-        && value.get("doorSignal").is_none()
+        && !value.receipt_door_blocked()
 }
 
 pub(crate) fn mutation_status(value: &Value) -> StatusCode {
@@ -508,14 +509,10 @@ fn rebuild_shares_at_start() -> Value {
     let bound = crate::protocol::schema::bound(&receipt, STOP);
     if let Some(object) = receipt.as_object_mut() {
         if !bound {
-            object
-                .entry("doorSignal")
-                .or_insert_with(|| serde_json::json!("caduceus-schema-desync"));
+            crate::protocol::receipt_fields::record_door_refusal(object, "caduceus-schema-desync");
             object.entry("crossedStop").or_insert_with(|| serde_json::json!(STOP));
         } else if !crossing_ok && object.get("ok").and_then(Value::as_bool) != Some(false) {
-            object
-                .entry("doorSignal")
-                .or_insert_with(|| serde_json::json!("caduceus-agathodaimon-refused"));
+            crate::protocol::receipt_fields::record_door_refusal(object, "caduceus-agathodaimon-refused");
         }
     }
     receipt
@@ -588,12 +585,12 @@ async fn run_async(serve: Serve) -> i32 {
     #[cfg(leaf_storage_shares_converge)]
     tokio::task::spawn_blocking(|| {
         let receipt = rebuild_shares_at_start();
-        let outcome = if let Some(signal) = receipt.get("doorSignal") {
-            signal.as_str().unwrap_or("caduceus-agathodaimon-refused")
+        let outcome = if receipt.receipt_door_blocked() {
+            receipt.receipt_door_signal().unwrap_or("caduceus-agathodaimon-refused")
         } else if receipt.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
             "ok"
         } else {
-            receipt.get("firstMissingSignal").and_then(serde_json::Value::as_str)
+            receipt.receipt_signal()
                 .unwrap_or("caduceus-staff-invalid-receipt")
         };
         let outcome = outcome.split(char::is_control).next()

@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::shared::paths;
 use super::{observation, observe, seat, store, validation, Refusal, Result, VERDICT, XENIA};
 use axum::extract::{rejection::JsonRejection, Path};
@@ -91,10 +92,10 @@ fn finish(
                 "target": "xenia",
                 "outcome": value["verdict"].as_str().unwrap_or("refused"),
                 "duration_ms": duration_ms,
-                "signal": value.get("firstMissingSignal").or_else(|| value.get("signal")).or_else(|| {
-                    if value["ok"] == false { value.get("message") } else { None }
+                "signal": value.receipt_signal().or_else(|| value.get("signal").and_then(Value::as_str)).or_else(|| {
+                    if value["ok"] == false { value.get("message").and_then(Value::as_str) } else { None }
                 }),
-                "first_missing_field": value.get("firstMissingField").or_else(|| value.get("field")),
+                "first_missing_field": value.receipt_missing_field().or_else(|| value.get("field").and_then(Value::as_str)),
             }
         })) {
             let signal = error.signal();

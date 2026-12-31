@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use serde_json::{json, Value};
 
 fn valid_module_id(id: &str) -> bool {
@@ -19,8 +20,8 @@ fn staff_call(payload: Value) -> Result<Value, String> {
 }
 
 fn receipt_signal(receipt: &Value) -> String {
-    receipt.get("doorSignal").and_then(Value::as_str)
-        .or_else(|| receipt.get("firstMissingSignal").and_then(Value::as_str))
+    receipt.receipt_door_signal()
+        .or_else(|| receipt.receipt_signal())
         .unwrap_or("caduceus-agathodaimon-refused").to_string()
 }
 

@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::gate::harmonia;
 use crate::shared::{config, receipts};
 use serde_json::{json, Value};
@@ -80,7 +81,7 @@ pub fn invoke_now_json(rest: &[String]) -> Value {
             if let Some(invocation_id) = response.get("invocationId").and_then(Value::as_str) {
                 body.push_str(&format!("correlation_id={invocation_id}\n"));
             }
-            if let Some(signal) = response.get("firstMissingSignal").and_then(Value::as_str) {
+            if let Some(signal) = response.receipt_signal() {
                 body.push_str(&format!("first_missing_signal={signal}\n"));
             }
             body
@@ -248,7 +249,7 @@ pub fn service_status_json() -> Result<Value, String> {
         object.entry("enabledBool").or_insert(json!(enabled));
         object.entry("timerState").or_insert(json!(timer_state));
         if first_missing_signal != "none" {
-            object.entry("doorSignal").or_insert(json!(first_missing_signal));
+            crate::protocol::receipt_fields::record_door_refusal(object, &first_missing_signal);
         }
     }
     Ok(response)
@@ -315,7 +316,7 @@ pub fn service_toggle_json(state: &str, rest: &[String]) -> Result<Value, String
         object.entry("enabledBool").or_insert(json!(enabled));
         object.entry("timerState").or_insert(json!(timer));
         if signal != "none" {
-            object.entry("doorSignal").or_insert(json!(signal));
+            crate::protocol::receipt_fields::record_door_refusal(object, &signal);
         }
         object.entry("mutation").or_insert(json!(mutation));
         object.entry("requestedState").or_insert(json!(state));
@@ -330,7 +331,7 @@ pub fn status() -> i32 {
             println!("profile_present={}", value["profilePresent"]);
             println!("state_present={}", value["statePresent"]);
             println!("route_present={}", value["routePresent"]);
-            println!("first_missing_signal={}", value["firstMissingSignal"]);
+            println!("first_missing_signal={}", value.receipt_signal_field().unwrap_or(&Value::Null));
             if value["ok"].as_bool() == Some(true) {
                 0
             } else {
@@ -360,12 +361,12 @@ pub fn service_status() -> i32 {
     let value = service_status_json().unwrap_or_else(|signal| service_native("status", &signal, false, "status"));
     println!("schema={}", value.get("schema").and_then(Value::as_str).unwrap_or(""));
     println!("receipt={value}");
-    if value["ok"].as_bool() == Some(true) && service_bound(&value) && value.get("doorSignal").is_none() { 0 } else { 1 }
+    if value["ok"].as_bool() == Some(true) && service_bound(&value) && !value.receipt_door_blocked() { 0 } else { 1 }
 }
 
 pub fn service_toggle(state: &str, rest: &[String]) -> i32 {
     let value = service_toggle_json(state, rest).unwrap_or_else(|signal| service_native(state, &signal, false, "toggle"));
-    let success = value["ok"].as_bool() == Some(true) && service_bound(&value) && value.get("doorSignal").is_none();
+    let success = value["ok"].as_bool() == Some(true) && service_bound(&value) && !value.receipt_door_blocked();
     if success {
         println!("schema={}", value["schema"].as_str().unwrap_or(""));
         println!("mutation={}", value["mutation"]);
@@ -393,7 +394,7 @@ fn print_invoke_cli(value: &Value) {
     if let Some(ok) = value.get("ok") {
         println!("ok={ok}");
     }
-    if let Some(signal) = value.get("firstMissingSignal").and_then(Value::as_str) {
+    if let Some(signal) = value.receipt_signal() {
         println!("first_missing_signal={signal}");
     }
 }

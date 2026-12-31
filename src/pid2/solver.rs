@@ -1,4 +1,5 @@
 //! Level-triggered reconciliation: events are hints, current observations are truth.
+use crate::protocol::receipt_fields::ReceiptFields;
 use super::Pid2Error;
 use super::events::kernel_senses::{valid_dir_path, DirExtensions, FileFields};
 use super::{initialized_db, now};
@@ -1896,12 +1897,8 @@ fn stage_inner(
                             None
                         } else {
                             Some(
-                                receipt
-                                    .get("first_missing_signal")
-                                    .or_else(|| receipt.get("firstMissingSignal"))
-                                    .or_else(|| reply.get("first_missing_signal"))
-                                    .or_else(|| reply.get("firstMissingSignal"))
-                                    .and_then(Value::as_str)
+                                receipt.receipt_signal()
+                                    .or_else(|| reply.receipt_signal())
                                     .unwrap_or("pid2-staff-refused")
                                     .to_owned(),
                             )

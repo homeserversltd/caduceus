@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use axum::{
     extract::rejection::JsonRejection,
     http::StatusCode,
@@ -71,11 +72,11 @@ fn project(value: Value, exited_ok: bool, secret: &Secret) -> Result<Value, &'st
         }
         result.insert("restarted".into(), restarted.clone());
     }
-    if let Some(signal) = object.get("firstMissingSignal") {
+    if let Some(signal) = object.receipt_signal_field() {
         if !signal.is_null() {
             let signal = signal.as_str().ok_or("woodpecker-agent-token-staff-receipt-invalid")?;
             if signal.len() > 160
-                || !(signal == "none" || signal.starts_with("woodpecker-"))
+                || !(matches!(signal, "" | "none") || signal.starts_with("woodpecker-"))
                 || !signal.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
                 || signal.as_bytes().windows(secret.0.len()).any(|bytes| bytes == secret.0)
             {
@@ -86,7 +87,7 @@ fn project(value: Value, exited_ok: bool, secret: &Secret) -> Result<Value, &'st
     }
     if !exited_ok {
         result.insert("ok".into(), json!(false));
-        if !result.get("firstMissingSignal").is_some_and(|v| v.as_str().is_some_and(|s| s != "none")) {
+        if result.receipt_signal().is_none() {
             result.insert("firstMissingSignal".into(), json!("woodpecker-agent-token-staff-refused"));
         }
     }
@@ -128,8 +129,8 @@ async fn set(body: Result<Json<Value>, JsonRejection>) -> Response {
         Err(_) => refusal("woodpecker-agent-token-request-invalid"),
     };
     let status = if result["ok"] == true { StatusCode::OK }
-        else if result["firstMissingSignal"] == "woodpecker-agent-token-request-invalid" { StatusCode::BAD_REQUEST }
-        else if result["firstMissingSignal"] == "caduceus-public-action-not-allowed" { StatusCode::FORBIDDEN }
+        else if result.receipt_signal() == Some("woodpecker-agent-token-request-invalid") { StatusCode::BAD_REQUEST }
+        else if result.receipt_signal() == Some("caduceus-public-action-not-allowed") { StatusCode::FORBIDDEN }
         else { StatusCode::SERVICE_UNAVAILABLE };
     (status, Json(result)).into_response()
 }

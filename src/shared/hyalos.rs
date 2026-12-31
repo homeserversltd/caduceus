@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::shared::paths;
 use crate::error::CaduceusError;
 use crate::shared::config;
@@ -183,6 +184,7 @@ fn project_attributes(event: &ChannelEvent, run_profile: bool) -> Result<Value, 
     } else {
         16
     };
+    let signal_limit = if event.kind == "generic-http-door" { 64 } else { 40 };
     let mut attributes = json!({
         "who": metadata_alias(source, &["who"], 24)
             .unwrap_or_else(|| bounded_label(&event.organ, 24, "caduceus")),
@@ -194,8 +196,10 @@ fn project_attributes(event: &ChannelEvent, run_profile: bool) -> Result<Value, 
         "duration_ms": source.get("duration_ms")
             .or_else(|| source.get("durationMs"))
             .and_then(Value::as_u64),
-        "signal": metadata_alias(source, &["signal", "firstMissingSignal", "first_missing_signal"], if event.kind == "generic-http-door" { 64 } else { 40 }),
-        "first_missing_field": metadata_alias(source, &["first_missing_field", "firstMissingField", "field"], 32),
+        "signal": metadata_alias(source, &["signal"], signal_limit)
+            .or_else(|| metadata_text(source.receipt_signal_field().filter(|_| source.receipt_signal().is_some()), signal_limit)),
+        "first_missing_field": metadata_text(source.receipt_member("first_missing_field").filter(|_| source.receipt_missing_field().is_some()), 32)
+            .or_else(|| metadata_alias(source, &["field"], 32)),
     });
     if event.organ == "harmonia" {
         // History identifies the sender's profile kind by verb. A verb
@@ -323,7 +327,7 @@ fn project_attributes(event: &ChannelEvent, run_profile: bool) -> Result<Value, 
         // The routine id is the target for a generic deed; do not duplicate it.
         if let Some(fields) = attributes.as_object_mut() { fields.remove("target"); }
         attributes["routine_id"] = json!(metadata_alias(source, &["routine_id"], 48));
-        attributes["failedStage"] = json!(metadata_alias(source, &["failedStage"], 48));
+        attributes["failedStage"] = json!(metadata_text(source.receipt_stage_field().filter(|_| source.receipt_failed_stage().is_some()), 48));
         let ids = source.get("stage_ids").and_then(Value::as_array);
         let outcomes = source.get("stage_outcomes").and_then(Value::as_array);
         if let (Some(ids), Some(outcomes)) = (ids, outcomes) {

@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::error::CaduceusError;
 
 pub(super) fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
@@ -10,7 +11,7 @@ pub(super) fn package_index_receipt(
 ) -> Result<serde_json::Value, CaduceusError> {
     let object = value.as_object_mut().ok_or_else(|| CaduceusError::bad_gateway("caduceus-native-response-invalid"))?;
     if object.get("ok").and_then(serde_json::Value::as_bool).is_none()
-        || object.get("firstMissingSignal").and_then(serde_json::Value::as_str).is_none()
+        || !object.receipt_signal_field().is_some_and(|v| v.is_null() || v.is_string())
     {
         return Err(CaduceusError::bad_gateway("caduceus-native-response-invalid"));
     }

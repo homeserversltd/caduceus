@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use axum::{extract::Json, http::StatusCode, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -11,7 +12,7 @@ fn desync(mut receipt: Value) -> Result<(StatusCode, Json<Value>), (StatusCode, 
     let Some(object) = receipt.as_object_mut() else {
         return Err(crate::gate::service_unavailable(COMMAND, "caduceus-schema-desync"));
     };
-    object.entry("doorSignal").or_insert_with(|| json!("caduceus-schema-desync"));
+    crate::protocol::receipt_fields::record_door_refusal(object, "caduceus-schema-desync");
     object.entry("crossedStop").or_insert_with(|| json!("storage/nas/setup"));
     Ok((StatusCode::SERVICE_UNAVAILABLE, Json(receipt)))
 }
@@ -23,7 +24,7 @@ fn project_chord(aggregate: &Value, request: &Value) -> Value {
             && row.get("outcome").and_then(Value::as_str) != Some("stage-skipped")
     }));
     let seat = stage("seat").and_then(|row| row.get("receipt"));
-    let failed = aggregate.get("failedStage").and_then(Value::as_str);
+    let failed = aggregate.receipt_failed_stage();
     let refused = failed.and_then(stage).and_then(|row| row.get("receipt"));
     let source = seat.or(refused);
     let field = |name: &str, default: Value| source.and_then(|v| v.get(name)).cloned().unwrap_or(default);
@@ -32,8 +33,9 @@ fn project_chord(aggregate: &Value, request: &Value) -> Value {
     let mut result = json!({
         "schema": "caduceus.nas.setup.v1",
         "ok": aggregate.get("ok").cloned().unwrap_or(json!(false)),
-        "firstMissingSignal": refused.and_then(|r| r.get("firstMissingSignal"))
-            .or_else(|| aggregate.get("firstMissingSignal")).cloned().unwrap_or(json!("caduceus-chord-refused")),
+        "firstMissingSignal": refused.and_then(Value::receipt_signal)
+            .or_else(|| aggregate.receipt_signal())
+            .unwrap_or(if aggregate["ok"] == true { "none" } else { "caduceus-chord-refused" }),
         "role": request["role"], "device": request["device"],
         "partition": field("partition", Value::Null),
         "partlabel": field("partlabel", Value::Null),
@@ -122,8 +124,9 @@ async fn setup_route(
             };
             #[cfg(leaf_storage_nas_prefire)]
             {
-                let signal = prefire["firstMissingSignal"].as_str().unwrap_or("nas-prefire-unavailable");
-                let refusal = if signal != "none" { Some(signal) }
+                let refusal = if !prefire.receipt_unblocked_signal() {
+                        Some(prefire.receipt_signal().unwrap_or("nas-prefire-unavailable"))
+                    }
                     else if prefire["blank"] != true && !flash { Some("nas-drive-not-blank") }
                     else { None };
                 if let Some(signal) = refusal {

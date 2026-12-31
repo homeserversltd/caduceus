@@ -1,4 +1,5 @@
 //! Typed, stale-while-revalidate Hermes assistant status.
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::{gate::snake, stats};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
@@ -83,9 +84,9 @@ fn refresh() -> Result<(), ()> {
     let m = crossing("hermes/model/read-hermes-local-brain", &json!({}), Duration::from_secs(15));
     let k = crossing("hermes/kanban/manager", &json!({"position":null}), Duration::from_secs(30));
     let c = crossing("hermes/checkin/schedule", &json!({}), Duration::from_secs(15));
-    let model = Model { ok:boolean(&m,"ok") == Some(true), use_local_brain:boolean(&m,"use_local_brain"), provider:string(&m,"provider"), model:string(&m,"model"), base_url:string(&m,"base_url"), auth_present:boolean(&m,"auth_present"), saved_config_present:boolean(&m,"saved_config_present"), brain_slot_model:string(&m,"brain_slot_model"), signal:string(&m,"firstMissingSignal") };
-    let kanban = Kanban { ok:boolean(&k,"ok") == Some(true), position:string(&k,"position"), dispatch_in_gateway:boolean(&k,"dispatch_in_gateway"), routine_enabled:boolean(&k,"routine_enabled"), signal:string(&k,"firstMissingSignal") };
-    let checkin = Checkin { ok:boolean(&c,"ok") == Some(true), enabled:boolean(&c,"enabled"), frequency:string(&c,"frequency"), time:string(&c,"time"), days:c.get("days").and_then(|value| serde_json::from_value(value.clone()).ok()), day_of_month:c.get("day_of_month").and_then(Value::as_u64).and_then(|value| u8::try_from(value).ok()), cron_expr:string(&c,"cron_expr"), next_run_at:string(&c,"next_run_at"), matrix_ready:boolean(&c,"matrix_ready"), signal:string(&c,"firstMissingSignal") };
+    let model = Model { ok:boolean(&m,"ok") == Some(true), use_local_brain:boolean(&m,"use_local_brain"), provider:string(&m,"provider"), model:string(&m,"model"), base_url:string(&m,"base_url"), auth_present:boolean(&m,"auth_present"), saved_config_present:boolean(&m,"saved_config_present"), brain_slot_model:string(&m,"brain_slot_model"), signal:m.receipt_signal().map(str::to_owned) };
+    let kanban = Kanban { ok:boolean(&k,"ok") == Some(true), position:string(&k,"position"), dispatch_in_gateway:boolean(&k,"dispatch_in_gateway"), routine_enabled:boolean(&k,"routine_enabled"), signal:k.receipt_signal().map(str::to_owned) };
+    let checkin = Checkin { ok:boolean(&c,"ok") == Some(true), enabled:boolean(&c,"enabled"), frequency:string(&c,"frequency"), time:string(&c,"time"), days:c.get("days").and_then(|value| serde_json::from_value(value.clone()).ok()), day_of_month:c.get("day_of_month").and_then(Value::as_u64).and_then(|value| u8::try_from(value).ok()), cron_expr:string(&c,"cron_expr"), next_run_at:string(&c,"next_run_at"), matrix_ready:boolean(&c,"matrix_ready"), signal:c.receipt_signal().map(str::to_owned) };
     if !model.ok && !kanban.ok && !checkin.ok { return Err(()); }
     let encoded = serde_json::to_vec(&(&model, &kanban, &checkin)).map_err(|_| ())?;
     let fingerprint = format!("{:x}", md5::compute(encoded));

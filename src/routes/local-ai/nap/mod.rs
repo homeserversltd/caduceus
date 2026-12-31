@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use axum::{http::StatusCode, Json, Router};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -21,8 +22,7 @@ async fn nap(
         || receipt.get("ok").and_then(Value::as_bool) != Some(true)
         || receipt.get("converged").and_then(Value::as_bool) == Some(false)
     {
-        let signal = receipt.get("firstMissingSignal").or_else(|| receipt.get("signal"))
-            .and_then(Value::as_str).unwrap_or("local-ai-nap-refused");
+        let signal = receipt.receipt_signal().or_else(|| receipt.get("signal").and_then(Value::as_str)).unwrap_or("local-ai-nap-refused");
         return Err(crate::gate::service_unavailable(ROUTE, signal));
     }
     let mut answer = serde_json::Map::new();

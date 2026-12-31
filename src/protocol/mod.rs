@@ -8,6 +8,7 @@ use serde_json::{json, Map, Value};
 use std::time::Duration;
 
 pub mod profile_routes { include!(concat!(env!("OUT_DIR"), "/profile_routes.rs")); }
+pub(crate) mod receipt_fields;
 pub(crate) mod schema;
 
 pub(crate) const ARPEGGIO_SERVE: &str = "serve";

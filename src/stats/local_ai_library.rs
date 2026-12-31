@@ -1,4 +1,5 @@
 //! The model shelf's single stored row and coalesced background refresh.
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::{gate::snake, shared::config, stats};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
@@ -89,7 +90,7 @@ fn trigger() {
         let _guard = Guard;
         if let Err(refusal) = refresh() {
             *LAST_FAILURE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-            let signal = refusal.get("firstMissingSignal").or_else(|| refusal.get("error")).and_then(Value::as_str).unwrap_or("local-ai-library-refresh-failed");
+            let signal = refusal.receipt_signal().or_else(|| refusal.get("error").and_then(Value::as_str)).unwrap_or("local-ai-library-refresh-failed");
             let signal: String = signal.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(100).collect();
             eprintln!("who=caduceus verb=local-ai-library target=refresh outcome=failed signal={signal}");
             *REFUSAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(refusal);

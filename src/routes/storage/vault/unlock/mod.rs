@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::shared::paths;
 use crate::shared::config;
 use crate::error::CaduceusError;
@@ -396,14 +397,12 @@ fn open_vault(cfg: &VaultConfig, passphrase: Option<&str>) -> Result<Value, Cadu
         .filter(|receipt| receipt.is_object())
         .ok_or_else(|| vault_error("vault-open-receipt-invalid".to_string()))?;
     let receipt_ok = receipt.get("ok").and_then(Value::as_bool);
-    let signal = ["error", "firstMissingSignal", "signal", "message"]
-        .iter()
-        .filter_map(|field| receipt.get(*field).and_then(Value::as_str))
+    let signals = [receipt.get("error").and_then(Value::as_str), receipt.receipt_signal(),
+        receipt.get("signal").and_then(Value::as_str), receipt.get("message").and_then(Value::as_str)];
+    let signal = signals.into_iter().flatten()
         .map(str::trim)
         .find(|signal| !signal.is_empty() && !signal.eq_ignore_ascii_case("none"));
-    let timeout_reported = ["error", "firstMissingSignal", "signal", "message"]
-        .iter()
-        .filter_map(|field| receipt.get(*field).and_then(Value::as_str))
+    let timeout_reported = signals.into_iter().flatten()
         .any(|signal| {
             let lower = signal.to_ascii_lowercase();
             lower.contains("timeout") || lower.contains("timed-out") || lower.contains("timed_out")
@@ -546,7 +545,7 @@ pub fn auto_decrypt_json(enabled: bool, passphrase: Option<&str>) -> Value {
         ).ok().is_some_and(|receipt| {
             receipt.get("ok").and_then(Value::as_bool) == Some(true)
                 && receipt.get("matched").and_then(Value::as_bool) == Some(true)
-                && receipt.get("doorSignal").is_none()
+                && !receipt.receipt_door_blocked()
                 && crate::protocol::schema::bound(&receipt, "storage/vault/skeleton/verify")
         });
         if !verified {
@@ -628,8 +627,7 @@ pub fn auto_decrypt_json(enabled: bool, passphrase: Option<&str>) -> Value {
         })
     } else {
         let signal = receipt
-            .get("firstMissingSignal")
-            .and_then(Value::as_str)
+            .receipt_signal()
             .unwrap_or("vault-policy-write-refused");
         log_internal("auto-decrypt", signal);
         auto_decrypt_failure(config_rollback)
@@ -647,7 +645,7 @@ pub fn auto_decrypt_json(enabled: bool, passphrase: Option<&str>) -> Value {
         }
         let collision_signal = collision.then_some("caduceus-vault-auto-decrypt-door-words-collision");
         if let Some(signal) = verdict.or(collision_signal) {
-            object.entry("doorSignal").or_insert_with(|| json!(signal));
+            crate::protocol::receipt_fields::record_door_refusal(object, &signal);
         }
     }
     receipt

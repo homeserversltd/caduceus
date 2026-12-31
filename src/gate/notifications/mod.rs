@@ -1,4 +1,5 @@
 //! Notification state and producers, below HTTP, Ruyi, and stats adapters.
+use crate::protocol::receipt_fields::ReceiptFields;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 use std::{
@@ -234,7 +235,7 @@ pub(crate) fn record(id: &str, verb: &str, outcome: &Value, started: Instant) {
         "attributes_redacted": {"who": if verb == "post" || verb == "forward" {"lan"} else {"owner"}, "verb": verb, "target": "notification",
             "outcome": if outcome["ok"] == true {"complete"} else {"refused"},
             "duration_ms": started.elapsed().as_millis().min(u64::MAX as u128) as u64,
-            "signal": outcome["firstMissingSignal"].as_str().unwrap_or("none")}
+            "signal": outcome.receipt_signal().unwrap_or("none")}
     }));
 }
 // The single worker owns a bounded one-slot coalescing trigger. A trigger
@@ -409,8 +410,8 @@ async fn bind_child_portals_inner(child: &Value, roster: &Value, dry_run: bool, 
         let pair = (upstream.clone(), mac.clone());
         if failed_binds().lock().map_err(|_| unavailable("link-up-bind-memory-unavailable"))?.get(name) == Some(&pair) { continue; }
         let result = match house::admit(portal, lan_ip, upstream, aliases, mac.clone(), "tile", Vec::new(), deadline).await {
-            Ok(value) if deadline.is_some() && matches!(value["firstMissingSignal"].as_str(), Some("caduceus-agathodaimon-timeout" | "link-up-sweep-budget-exhausted")) => {
-                if value["firstMissingSignal"] == "caduceus-agathodaimon-timeout" {
+            Ok(value) if deadline.is_some() && matches!(value.receipt_signal(), Some("caduceus-agathodaimon-timeout" | "link-up-sweep-budget-exhausted")) => {
+                if value.receipt_signal() == Some("caduceus-agathodaimon-timeout") {
                     failed_binds().lock().map_err(|_| unavailable("link-up-bind-memory-unavailable"))?.insert(name.to_owned(), pair.clone());
                 }
                 return Err(unavailable("link-up-sweep-budget-exhausted"));
@@ -422,7 +423,7 @@ async fn bind_child_portals_inner(child: &Value, roster: &Value, dry_run: bool, 
                 return Err(unavailable("link-up-sweep-budget-exhausted"));
             }
             Ok(value) if value["ok"] == true && value["converged"] != false => json!({"portal":name,"ok":true}),
-            Ok(value) => json!({"portal":name,"ok":false,"firstMissingSignal":value["firstMissingSignal"].as_str().unwrap_or("link-up-portal-admit-incomplete")}),
+            Ok(value) => json!({"portal":name,"ok":false,"firstMissingSignal":value.receipt_signal().unwrap_or("link-up-portal-admit-incomplete")}),
             Err((_, signal)) => json!({"portal":name,"ok":false,"firstMissingSignal":signal}),
         };
         record(name, "auto-bind", &result, started);
@@ -472,7 +473,7 @@ async fn bind_child_portals_inner(child: &Value, roster: &Value, dry_run: bool, 
             if dry_run { results.push(json!({"portal":name,"ok":true,"attempted":false,"argv":["caduceus","cert","portal-retire","--dry-run",name,&mac]})); continue; }
             let started = Instant::now();
             let result = match house::retire(name.clone(), mac.clone(), deadline).await {
-                Ok(value) if deadline.is_some() && matches!(value["firstMissingSignal"].as_str(), Some("caduceus-agathodaimon-timeout" | "link-up-sweep-budget-exhausted")) => {
+                Ok(value) if deadline.is_some() && matches!(value.receipt_signal(), Some("caduceus-agathodaimon-timeout" | "link-up-sweep-budget-exhausted")) => {
                     return Err(unavailable("link-up-sweep-budget-exhausted"));
                 }
                 Err((_, "caduceus-agathodaimon-timeout" | "link-up-sweep-budget-exhausted")) if deadline.is_some() => {

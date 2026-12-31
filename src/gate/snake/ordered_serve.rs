@@ -1,4 +1,5 @@
 //! Ordered execution of a compiled route's ordinary serve steps.
+use crate::protocol::receipt_fields::ReceiptFields;
 use super::{execute, execute_with_timeout, safe_band_path, MAX_CROSSING_TIMEOUT};
 use crate::error::CaduceusError;
 use serde_json::{json, Value};
@@ -7,8 +8,7 @@ use std::time::{Duration, Instant};
 fn rust_step_stamp(primitive: &str, payload: &Value) -> Value {
     let ok = payload.get("ok").and_then(Value::as_bool) == Some(true);
     let first_missing = payload
-        .get("firstMissingSignal")
-        .and_then(Value::as_str)
+        .receipt_signal()
         .unwrap_or(if ok { "none" } else { "caduceus-rust-primitive-refused" });
     json!({
         "stepReceipt":payload,
@@ -74,7 +74,7 @@ pub(crate) async fn execute_ordered_serve_observed(
                 "rawChildStdout": result["rawChildStdout"],
                 "ok": result["ok"],
                 "bandPath": result["bandPath"],
-                "firstMissingSignal": result["firstMissingSignal"],
+                "firstMissingSignal": result.receipt_signal_field(),
             });
             let stop = Some(band.clone());
             (band, stamp, payload, stop)

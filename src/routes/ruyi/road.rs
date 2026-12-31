@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::gate::door::LocalDriveAttendance;
 use crate::protocol::schema::{self, row_schema};
 use crate::ruyi::{
@@ -266,7 +267,7 @@ fn road_body(mac: &str, hostname: &str, thing: &str, entry: Value) -> Value {
 pub(crate) async fn update_self(mac: &str) -> Result<(StatusCode, Json<Value>), Failure> {
     let hostname = crate::gate::blocking_task("ruyi", crate::shared::seat_identity::local_hostname).await?;
     let (status, Json(value)) = crate::routes::update_support::update_now_route(axum::http::HeaderMap::new()).await?;
-    let signal = value.get("firstMissingSignal").and_then(Value::as_str)
+    let signal = value.receipt_signal()
         .filter(|s| !s.is_empty() && *s != "none").map(str::to_owned);
     let entry = answer(mac, &hostname, true, signal, Some(value));
     Ok((status, Json(road_body(mac, &hostname, "update-now", entry))))
@@ -275,7 +276,7 @@ pub(crate) async fn update_self(mac: &str) -> Result<(StatusCode, Json<Value>), 
 pub(crate) fn project_update(value: &mut Value, target: &str) {
     let signal = value.pointer("/answers/0/signal").and_then(Value::as_str)
         .filter(|s| !s.is_empty() && *s != "none")
-        .or_else(|| value.get("firstMissingSignal").and_then(Value::as_str).filter(|s| !s.is_empty()))
+        .or_else(|| value.receipt_signal().filter(|s| !s.is_empty()))
         .unwrap_or("none").to_owned();
     let tag = value.pointer("/answers/0/hostname").and_then(Value::as_str)
         .filter(|name| !name.is_empty() && *name != "unknown")
@@ -415,7 +416,7 @@ pub(crate) async fn post_value_from_peer(
                 .ok_or_else(|| error(StatusCode::BAD_REQUEST, "payload-invalid"))?).await?,
             _ => return Err(error(StatusCode::BAD_REQUEST, "thing-undeclared")),
         };
-        let signal = value.get("firstMissingSignal").and_then(Value::as_str)
+        let signal = value.receipt_signal()
             .filter(|s| !s.is_empty() && *s != "none").map(str::to_owned);
         let entry = answer(self_mac, &hostname, true, signal, Some(value));
         return Ok((status, Json(road_body(self_mac, &hostname, &thing, entry))));
@@ -487,7 +488,7 @@ pub(crate) async fn post_value_from_peer(
                             if drive_act(&thing) && !receipt_safe(&value, request.pointer("/flags/exousia/pin").and_then(Value::as_str).unwrap_or("")) {
                                 return Err(error(StatusCode::BAD_GATEWAY, "road-act-failed"));
                             }
-                            let signal = value.get("firstMissingSignal").and_then(Value::as_str)
+                            let signal = value.receipt_signal()
                                 .or_else(|| value.pointer("/answers/0/signal").and_then(Value::as_str))
                                 .filter(|s| !s.is_empty() && *s != "none").map(str::to_owned);
                             (signal, Some(value), peer_status)

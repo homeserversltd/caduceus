@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use axum::{http::StatusCode, Json};
 use serde_json::{json, Value};
 use std::{
@@ -92,8 +93,8 @@ pub async fn execute(
             match result {
                 Ok(mut receipt_payload) => {
                     if let Some(answer) = receipt_payload.as_object_mut() {
-                        if let Some(legacy_signal) = answer.remove("first_missing_signal") {
-                            answer.entry("firstMissingSignal").or_insert(legacy_signal);
+                        if let Some(canonical_signal) = answer.remove("first_missing_signal") {
+                            answer.insert("firstMissingSignal".into(), canonical_signal);
                         }
                     }
                     let success = crate::gate::receipt_succeeded(&receipt_payload);
@@ -101,13 +102,9 @@ pub async fn execute(
                         // Check every door-owned key before adding any of them.
                         let status = if ["route", "mutationPerformed", "planned", "result"]
                             .into_iter()
-                            .any(|key| answer.contains_key(key))
+                            .any(|key| answer.contains_key(key)) || answer.contains_key("mutation_performed")
                         {
-                            // receipt_succeeded already establishes that doorSignal is absent.
-                            answer.insert(
-                                "doorSignal".into(),
-                                json!("caduceus-wifi-door-words-collision"),
-                            );
+                            crate::protocol::receipt_fields::record_door_refusal(answer, "caduceus-wifi-door-words-collision");
                             StatusCode::SERVICE_UNAVAILABLE
                         } else {
                             answer.insert("route".into(), json!(route));
@@ -119,8 +116,7 @@ pub async fn execute(
                         return Ok((status, Json(receipt_payload)));
                     }
                     let failure = receipt_payload
-                        .get("firstMissingSignal")
-                        .and_then(Value::as_str)
+                        .receipt_signal()
                         .unwrap_or("wifi-band-failed")
                         .to_string();
                     stop_refusal = Some(receipt_payload);

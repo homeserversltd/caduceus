@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use axum::{
     body::Body,
     extract::Request,
@@ -264,7 +265,7 @@ pub(crate) fn stamp_receipt_fields(fields: &mut Map<String, Value>, fallback_ok:
     }
     if !fields.contains_key("final_receipt") {
         let final_receipt =
-            json!({"ok": ok, "firstMissingSignal": fields.get("firstMissingSignal"), "stamps": []});
+            json!({"ok": ok, "firstMissingSignal": fields.receipt_signal_field(), "stamps": []});
         fields.insert("final_receipt".into(), final_receipt);
     } else if let Some(final_receipt) = fields.get_mut("final_receipt").and_then(Value::as_object_mut) {
         final_receipt.entry("stamps").or_insert_with(|| json!([]));

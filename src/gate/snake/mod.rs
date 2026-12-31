@@ -1,4 +1,5 @@
 //! Python staff crossing, from envelope preparation to transport and receipt.
+use crate::protocol::receipt_fields::ReceiptFields;
 mod band_index;
 mod chord;
 mod ordered_serve;
@@ -475,8 +476,7 @@ fn execute_command_raw(
         json!({"exitCode":status.code(),"signal":status.code().is_none(),"payload":payload.clone()})
     };
     let first_missing = payload
-        .get("firstMissingSignal")
-        .and_then(Value::as_str)
+        .receipt_signal()
         .unwrap_or(if ok {
             "none"
         } else {
@@ -803,10 +803,10 @@ pub fn crossing_path(path: &str, input: &Value) -> Result<Value, CaduceusError> 
             .and_then(|payload| {
                 payload
                     .get("error")
-                    .or_else(|| payload.get("firstMissingSignal"))
                     .and_then(Value::as_str)
+                    .or_else(|| payload.receipt_signal())
             })
-            .or_else(|| v.get("firstMissingSignal").and_then(Value::as_str))
+            .or_else(|| v.receipt_signal())
             .unwrap_or("caduceus-agathodaimon-refused")
             .to_owned()))
     }
@@ -900,26 +900,26 @@ fn stop_exited(crossing: &Value) -> bool {
 // The staff launcher stamps these invocation failures with the selected stop
 // identity too. A normally exiting launcher is not evidence of a stop reply.
 pub(crate) fn staff_invocation_failed(receipt: &Value) -> bool {
-    matches!(receipt.get("firstMissingSignal").and_then(Value::as_str),
+    matches!(receipt.receipt_signal(),
         Some("agathodaimon-stop-raised" | "agathodaimon-stop-has-no-act"
             | "agathodaimon-envelope-invocation-failed"))
 }
 
 pub(crate) fn staff_client_input_refused(receipt: &Value) -> bool {
     if receipt.get("ok").and_then(Value::as_bool) != Some(false)
-        || receipt.get("doorSignal").is_some()
+        || receipt.receipt_door_blocked()
         || staff_invocation_failed(receipt)
     {
         return false;
     }
 
-    let signal = receipt.get("firstMissingSignal").and_then(Value::as_str).unwrap_or("");
+    let signal = receipt.receipt_signal().unwrap_or("");
     match receipt.get("schema").and_then(Value::as_str) {
         Some("caduceus.chord.receipt.v1") => {
             // Chord signals also carry declaration and stage faults. Only the
             // known input preflight refusal is eligible, before any stage runs.
             return signal == "caduceus-one-name-required-field-missing"
-                && receipt.get("failedStage").is_some_and(Value::is_null)
+                && receipt.receipt_unblocked_stage()
                 && receipt.get("stages").and_then(Value::as_array).is_some_and(Vec::is_empty);
         }
         Some("caduceus.staff.receipt.v1") => {}
@@ -950,13 +950,11 @@ pub(crate) fn staff_client_input_refused(receipt: &Value) -> bool {
 
 pub(super) fn attach_door_signal(receipt: &mut Value, signal: &str) {
     let Some(object) = receipt.as_object_mut() else { return; };
-    let signal = object.entry("doorSignal")
-        .or_insert_with(|| json!(signal)).as_str().unwrap_or(signal).to_owned();
+    crate::protocol::receipt_fields::record_door_refusal(object, signal);
+    let signal = object.receipt_door_signal().unwrap_or(signal).to_owned();
     fn mark_failed(object: &mut serde_json::Map<String, Value>, signal: &str) {
         object.insert("ok".into(), json!(false));
-        if object.get("firstMissingSignal").and_then(Value::as_str).is_none_or(|s| s.is_empty() || s == "none") {
-            object.insert("firstMissingSignal".into(), json!(signal));
-        }
+        crate::protocol::receipt_fields::record_missing_signal(object, signal);
     }
     mark_failed(object, &signal);
     if let Some(final_receipt) = object.get_mut("final_receipt").and_then(Value::as_object_mut) {
@@ -979,16 +977,16 @@ pub fn crossing_path_receipt(path: &str, input: &Value) -> Result<Value, Caduceu
             "caduceus-staff-invalid-receipt"
         } else {
             receipt.get("error")
-                .or_else(|| receipt.get("firstMissingSignal"))
                 .and_then(Value::as_str)
-                .or_else(|| v.get("firstMissingSignal").and_then(Value::as_str))
+                .or_else(|| receipt.receipt_signal())
+                .or_else(|| v.receipt_signal())
                 .unwrap_or("caduceus-agathodaimon-refused")
         }.to_owned()));
     }
     if v.get("ok").and_then(Value::as_bool) == Some(false)
         && receipt.get("ok").and_then(Value::as_bool) != Some(false)
     {
-        attach_door_signal(&mut receipt, v.get("firstMissingSignal").and_then(Value::as_str)
+        attach_door_signal(&mut receipt, v.receipt_signal()
             .filter(|signal| !signal.is_empty() && *signal != "none")
             .unwrap_or("caduceus-agathodaimon-refused"));
     }

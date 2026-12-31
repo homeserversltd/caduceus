@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use axum::{extract::Json, http::StatusCode, Router};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -74,7 +75,7 @@ async fn up_route(
             || receipt.get("routine_id").and_then(Value::as_str) != Some(CROSSING))
     {
         if let Some(out) = receipt.as_object_mut() {
-            out.insert("doorSignal".into(), Value::String("caduceus-schema-desync".into()));
+            crate::protocol::receipt_fields::set_door_refusal(out, "caduceus-schema-desync");
         }
     } else if receipt.get("schema").and_then(Value::as_str) == Some("caduceus.chord.receipt.v1") {
         // Keep the aggregate whole at the top level; derived legacy fields
@@ -101,7 +102,7 @@ async fn up_route(
                 .or_else(|| stage("hold-failure-readback").and_then(|s| s.pointer("/readback/active_state")).filter(|v| !v.is_null())) {
                 out.insert("holdState".into(), value.clone());
             }
-            let failed = chord.get("failedStage").and_then(Value::as_str);
+            let failed = chord.receipt_failed_stage();
             let (rung, signal) = match failed {
                 Some("resolve") => (Some("provider"), None),
                 Some("hold-preflight" | "native-preflight") => (Some("hold"), None),
@@ -138,8 +139,7 @@ async fn up_route(
                 "caduceus-schema-desync",
             ));
         };
-        out.entry("doorSignal")
-            .or_insert_with(|| Value::String("caduceus-schema-desync".into()));
+        crate::protocol::receipt_fields::record_door_refusal(out, "caduceus-schema-desync");
     }
 
     Ok((crate::gate::mutation_status(&receipt), Json(receipt)))

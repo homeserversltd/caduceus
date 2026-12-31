@@ -1,4 +1,5 @@
 //! Gateway subscription and explicitly requested satellite relay.
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::shared::paths;
 use super::{named_signal, now_ts, InternetObservation};
 use crate::protocol::schema;
@@ -228,8 +229,7 @@ async fn pull_house_from(host: Ipv4Addr, port: u16) -> InternetObservation {
             ts,
             status: None,
             source: Some("gateway"),
-            first_missing_signal: Some(block.get("firstMissingSignal")
-                .and_then(Value::as_str)
+            first_missing_signal: Some(block.receipt_signal()
                 .filter(|signal| !signal.trim().is_empty())
                 .unwrap_or("caduceus-stats-internet-house-unreachable")
                 .to_owned()),
@@ -243,8 +243,7 @@ async fn pull_house_from(host: Ipv4Addr, port: u16) -> InternetObservation {
         "connected" => (None, named_signal("caduceus-stats-internet-gateway-stale")),
         "disconnected" => (
             Some("disconnected"),
-            Some(block.get("firstMissingSignal")
-                .and_then(Value::as_str)
+            Some(block.receipt_signal()
                 .filter(|signal| !signal.trim().is_empty())
                 .unwrap_or("caduceus-stats-internet-house-unreachable")
                 .to_owned()),

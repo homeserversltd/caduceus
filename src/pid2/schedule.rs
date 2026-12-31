@@ -1,4 +1,5 @@
 //! Calendar registrations and bounded fire deeds in the PID-2 database.
+use crate::protocol::receipt_fields::ReceiptFields;
 use chrono::{Local, LocalResult, NaiveDate, NaiveTime, TimeZone};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
@@ -1173,8 +1174,7 @@ fn execute_update_now(
                 None => UpdateStep::Completed,
             };
         }
-        let signal = receipt["firstMissingSignal"]
-            .as_str()
+        let signal = receipt.receipt_signal()
             .ok_or_else(|| Pid2Error::hold("pid2-schedule-update-now-signal-missing"))?;
         if signal != "harmonia-update-busy" {
             break UpdateStep::Failed(signal.to_owned());
@@ -1440,10 +1440,8 @@ pub fn execute(id: &str) -> Result<bool, Pid2Error> {
                         Some("pid2-schedule-receipt-schema-desync".to_owned())
                     } else {
                         Some(
-                            r.get("firstMissingSignal")
-                                .or_else(|| result.get("firstMissingSignal"))
-                                .and_then(Value::as_str)
-                                .filter(|s| !s.is_empty() && *s != "none")
+                            r.receipt_signal()
+                                .or_else(|| result.receipt_signal())
                                 .unwrap_or("pid2-schedule-crossing-failed")
                                 .to_owned(),
                         )
@@ -2000,7 +1998,7 @@ fn face_receipt(
     attempt: Value,
 ) -> Value {
     let ok = answer["ok"].clone();
-    let signal = answer["firstMissingSignal"].clone();
+    let signal = answer.receipt_signal_field().cloned().unwrap_or(Value::Null);
     if let Some(object) = answer.as_object_mut() {
         object.insert("schema".into(), json!("caduceus.staff.receipt.v1"));
         object.insert(
@@ -2051,7 +2049,7 @@ pub fn face(metadata: &Value) -> Result<Value, Pid2Error> {
                 _ => "failed",
             };
             Ok(face_receipt(
-                json!({"schema":"caduceus.staff.receipt.v1","ok":true,"action":action,"jobHandle":handle,"status":s,"progress":if ["completed","failed","refused"].contains(&s){100}else{0},"exitCode":fire["rsync_exit_code"],"runOutcome":state,"reason":fire["firstMissingSignal"],"runReceipt":null,"firstMissingSignal":null}),
+                json!({"schema":"caduceus.staff.receipt.v1","ok":true,"action":action,"jobHandle":handle,"status":s,"progress":if ["completed","failed","refused"].contains(&s){100}else{0},"exitCode":fire["rsync_exit_code"],"runOutcome":state,"reason":fire.receipt_signal_field(),"runReceipt":null,"firstMissingSignal":null}),
                 json!({"schedule_id":id,"rows":["pid2_schedules","pid2_fires","pid2_sync_baselines"],"fire_id":handle,"state":state}),
                 Value::Null,
                 json!({"attempted":false}),

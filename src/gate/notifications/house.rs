@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use super::{unavailable, Failure, MAX_BODY, SCHEMA};
 use crate::protocol::schema;
 use axum::http::StatusCode;
@@ -592,8 +593,8 @@ pub(crate) async fn enroll_sub_ca(
     let (status, opened) = child_post(child, "/api/v1/appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id", &[("x-caduceus-document", &document)], json!({
         "pin": pin, "documentId": document, "documentIncarnation": document,
     }), 10).await.ok_or(INSTALL_FAILED)?;
-    if status == StatusCode::FORBIDDEN || ["code", "firstMissingSignal"].iter()
-        .any(|key| opened[*key] == "exousia-pin-wrong")
+    if status == StatusCode::FORBIDDEN || opened["code"] == "exousia-pin-wrong"
+        || opened.receipt_signal() == Some("exousia-pin-wrong")
     {
         return Err((StatusCode::FORBIDDEN, "link-up-child-pin-wrong").into());
     }

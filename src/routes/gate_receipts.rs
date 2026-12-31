@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -55,9 +56,8 @@ pub fn status() -> i32 {
             println!("cli_probe={}", value["cliProbe"]);
             println!(
                 "first_missing_signal={}",
-                value["firstMissingSignal"]
-                    .as_str()
-                    .unwrap_or("caduceus-crossings-probe-failed")
+                value.receipt_signal()
+                    .unwrap_or(if value["ok"] == true { "none" } else { "caduceus-crossings-probe-failed" })
             );
             if value["ok"] == true {
                 0
@@ -105,12 +105,14 @@ pub fn stop_receipt(stop: &str, fields: Value) -> Result<Value, CaduceusError> {
         .ok_or_else(|| gate_error("caduceus-staff-invalid-receipt".to_string()))?;
     if walked.get("ok").and_then(Value::as_bool) != Some(true)
         && receipt.get("ok").and_then(Value::as_bool) != Some(false)
-        && receipt.get("doorSignal").is_none()
+        && !receipt.receipt_door_blocked()
     {
-        let signal = receipt.get("firstMissingSignal").and_then(Value::as_str)
+        let signal = receipt.receipt_signal()
             .filter(|signal| !signal.is_empty() && *signal != "none")
             .unwrap_or("caduceus-agathodaimon-refused").to_string();
-        receipt["doorSignal"] = json!(signal);
+        if let Some(object) = receipt.as_object_mut() {
+            crate::protocol::receipt_fields::record_door_refusal(object, &signal);
+        }
     }
     Ok(receipt)
 }
@@ -207,8 +209,8 @@ fn staff_actuator_receipt(actuator_id: &str, band: &str, metadata: Value) -> Res
         .ok_or_else(|| gate_error("caduceus-staff-invalid-receipt".to_string()))?;
     if bind_forgejo {
         if !crate::protocol::schema::bound(&receipt, &crossed_stop) {
-            if receipt.get("doorSignal").is_none() {
-                receipt["doorSignal"] = json!("caduceus-schema-desync");
+            if let Some(object) = receipt.as_object_mut() {
+                crate::protocol::receipt_fields::record_door_refusal(object, "caduceus-schema-desync");
             }
             return Ok(receipt);
         }
@@ -216,8 +218,8 @@ fn staff_actuator_receipt(actuator_id: &str, band: &str, metadata: Value) -> Res
     if actuator_id == "disk-doors"
         && !crate::protocol::schema::bound(&receipt, &crossed_stop)
     {
-        if receipt.get("doorSignal").is_none() {
-            receipt["doorSignal"] = json!("caduceus-staff-invalid-receipt");
+        if let Some(object) = receipt.as_object_mut() {
+            crate::protocol::receipt_fields::record_door_refusal(object, "caduceus-staff-invalid-receipt");
         }
         return Ok(receipt);
     }
@@ -227,8 +229,8 @@ fn staff_actuator_receipt(actuator_id: &str, band: &str, metadata: Value) -> Res
             _ => return Err(gate_error("operation-invalid")),
         };
         if !crate::protocol::schema::bound(&receipt, &crossed_stop) {
-            if receipt.get("doorSignal").is_none() {
-                receipt["doorSignal"] = json!("caduceus-schema-desync");
+            if let Some(object) = receipt.as_object_mut() {
+                crate::protocol::receipt_fields::record_door_refusal(object, "caduceus-schema-desync");
             }
             return Ok(receipt);
         }
@@ -304,7 +306,7 @@ fn staff_band_receipt(band: &str, metadata: Value) -> Value {
         None
     };
     if let (Some(signal), Some(object)) = (signal, receipt.as_object_mut()) {
-        object.entry("doorSignal").or_insert_with(|| json!(signal));
+        crate::protocol::receipt_fields::record_door_refusal(object, &signal);
     }
     receipt
 }
@@ -355,7 +357,7 @@ fn ingress_no_stop(band: &str, target: Option<&Path>, signal: &str, pre_spawn: b
 // Adapt only the native no-crossing answer, never a receipt printed by a stop.
 fn staff_wrapper_receipt(band: &str, metadata: Value, target: Option<&Path>) -> Value {
     let mut receipt = staff_band_receipt(band, metadata);
-    let signal = receipt.get("firstMissingSignal").and_then(Value::as_str).unwrap_or("");
+    let signal = receipt.receipt_signal().unwrap_or("");
     let before_spawn = matches!(signal,
         "caduceus-snake-band-path-invalid" | "caduceus-agathodaimon-cli-missing" |
         "caduceus-agathodaimon-cli-unavailable" | "caduceus-snake-band-not-profile-lit" |
@@ -404,7 +406,7 @@ fn decorate_ingress(mut receipt: Value, target: &Path, bytes: u64) -> Value {
     let replaced = receipt.get("replaced").and_then(Value::as_bool).unwrap_or(false);
     let clobber = receipt.get("clobber").and_then(Value::as_bool).unwrap_or(false);
     let ok = receipt.get("ok").and_then(Value::as_bool) == Some(true)
-        && receipt.get("doorSignal").is_none();
+        && !receipt.receipt_door_blocked();
     if ok {
         if let Err(error) = file_ingress_reflection(&actual_target, bytes) {
             // Hyalos itself reports store failures; only diagnose a rejected deed here.
@@ -459,7 +461,7 @@ pub fn execute_spooled_file_ingress(
     let mut staff = staff_wrapper_receipt(band, metadata, Some(target));
     if std::fs::remove_file(spool_path).is_err() {
         if let Some(object) = staff.as_object_mut() {
-            object.entry("doorSignal").or_insert(json!("caduceus-file-ingress-spool-cleanup-failed"));
+            crate::protocol::receipt_fields::record_door_refusal(object, "caduceus-file-ingress-spool-cleanup-failed");
         }
     }
     Ok(decorate_ingress(staff, target, bytes))

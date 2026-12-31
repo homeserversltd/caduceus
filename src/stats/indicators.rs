@@ -1,4 +1,5 @@
 //! Native, independently cached blocks for the Coronatio indicator surface.
+use crate::protocol::receipt_fields::ReceiptFields;
 pub(crate) mod internet;
 pub(crate) mod unit_state;
 mod unit_subscription;
@@ -683,8 +684,7 @@ fn read_vpn() -> VpnObservation {
         None
     } else {
         receipt
-            .get("firstMissingSignal")
-            .and_then(Value::as_str)
+            .receipt_signal()
             .map(str::to_owned)
     };
     let forward_port = receipt
@@ -943,7 +943,7 @@ impl Collector {
                 "watts": power["watts"].clone(),
                 "sources": power["sources"].clone(),
                 "ts": power["ts"].clone(),
-                "firstMissingSignal": power["firstMissingSignal"].clone()
+                "firstMissingSignal": power.receipt_signal_field()
             },
             "tailscale": tailscale_admin,
             "internet": public_ip_admin,

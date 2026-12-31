@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::error::CaduceusError;
 use axum::{
     extract::Json,
@@ -112,7 +113,7 @@ fn safe_receipt(crossing: &Value) -> Option<Value> {
     let mut result = json!({
         "schema": SCHEMA,
         "ok": ok,
-        "firstMissingSignal": safe_signal(receipt.get("firstMissingSignal"), ok),
+        "firstMissingSignal": safe_signal(receipt.receipt_signal_field(), ok),
     });
     if let Some(keys) = receipt.get("keys").and_then(project_keys) {
         result["keys"] = keys;

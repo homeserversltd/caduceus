@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::error::CaduceusError;
 use crate::shared::secret_fields;
 use serde_json::{json, Map, Value};
@@ -175,7 +176,7 @@ fn redact_with_secrets(envelope: &Value, intent: &str) -> (Value, Vec<Secret>) {
 }
 
 fn finish(verb: &str, mut result: Value, envelope: &Value) -> Result<Value, CaduceusError> {
-    result["first_missing_signal"] = result["firstMissingSignal"].clone();
+    result["first_missing_signal"] = result.receipt_signal_field().cloned().unwrap_or(Value::Null);
     let (safe, secrets) = redact_with_secrets(envelope, intent(verb));
     secret_fields::receipt(&mut result, intent(verb), |field| *field = json!(REDACTED));
 
@@ -215,7 +216,7 @@ pub fn execute(verb: &str, envelope: &Value, timeout: Duration) -> Result<Value,
         };
         let receipt = result.as_ref().ok();
         let ok = receipt.and_then(|r| r.get("ok")).and_then(Value::as_bool).unwrap_or(false);
-        let signal = receipt.and_then(|r| r.get("firstMissingSignal")).and_then(Value::as_str)
+        let signal = receipt.and_then(Value::receipt_signal)
             .filter(|s| valid_signal(s))
             .unwrap_or(if ok { "none" } else { "keyman-crown-command-failed" });
         let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
@@ -284,7 +285,8 @@ fn project_backend(verb: &str, planned: bool, code: &Value, backend: &Value) -> 
         .or_else(|| backend.get("changed")).and_then(Value::as_bool);
     let signal = backend.get("first_missing_signal")
         .or_else(|| canonical_final.and_then(|part| part.get("first_missing_signal")))
-        .or_else(|| backend.get("firstMissingSignal"));
+        .or_else(|| backend.receipt_signal_field())
+        .or_else(|| canonical_final.and_then(Value::receipt_signal_field));
     let invalid = || failure(verb, "keyman-crown-receipt-invalid", planned,
         json!({"returnCode":code}), changed.map(Value::Bool).unwrap_or(Value::Null), true);
     let (Some(claimed_ok), Some(changed), Some(signal)) = (claimed_ok, changed, signal) else {
@@ -294,13 +296,13 @@ fn project_backend(verb: &str, planned: bool, code: &Value, backend: &Value) -> 
         || field("command", "operation").and_then(Value::as_str) != Some(verb)
         || final_ok.is_some_and(|ok| ok.as_bool() != Some(claimed_ok))
         || backend.pointer("/payload/planned").or_else(|| backend.get("planned")).is_some_and(|value| value.as_bool() != Some(planned))
-        || !(signal.is_string() || claimed_ok && signal.is_null())
+        || !(signal.is_string() || signal.is_null())
     {
         return invalid();
     }
 
     let signal = signal.as_str().filter(|s| valid_signal(s)).unwrap_or_else(|| {
-        if signal.is_null() { "none" } else { "keyman-crown-command-failed" }
+        if signal.is_null() || signal.as_str() == Some("") { "none" } else { "keyman-crown-command-failed" }
     });
     let signal = if planned && changed {
         "keyman-planned-mutation-reported"

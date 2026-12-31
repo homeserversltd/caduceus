@@ -4,6 +4,7 @@
 //! allowlist, then delegates config-file string manipulation to the staff
 //! actuator. Legacy transient receipt paths are validated and discarded.
 
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::shared::paths;
 use crate::error::CaduceusError;
 use serde_json::{json, Value};
@@ -201,10 +202,10 @@ fn crossing_signal(value: &Value) -> &str {
         .and_then(|payload| {
             payload
                 .get("error")
-                .or_else(|| payload.get("firstMissingSignal"))
                 .and_then(Value::as_str)
+                .or_else(|| payload.receipt_signal())
         })
-        .or_else(|| value.get("firstMissingSignal").and_then(Value::as_str))
+        .or_else(|| value.receipt_signal())
         .unwrap_or("caduceus-agathodaimon-refused")
 }
 
@@ -230,7 +231,7 @@ fn cross_mutation(path: &str, input: &Value) -> Result<(Value, bool), CaduceusEr
     if let Some(receipt) = crossing.get("receiptPayload").filter(|value| value.is_object()) {
         return Ok((receipt.clone(), ok));
     }
-    Err(CaduceusError::bad_gateway(crossing.get("firstMissingSignal").and_then(Value::as_str)
+    Err(CaduceusError::bad_gateway(crossing.receipt_signal()
         .unwrap_or("caduceus-agathodaimon-refused").to_owned()))
 }
 
@@ -570,7 +571,7 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
             None
         };
         if let Some(signal) = signal {
-            object.entry("doorSignal").or_insert_with(|| json!(signal));
+            crate::protocol::receipt_fields::record_door_refusal(object, &signal);
         }
         return Ok(MutationReply::Answer(receipt));
     }
@@ -593,7 +594,7 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
                         "caduceus-settings-display-config-unobserved".to_string()
                     }
                 };
-                object.entry("doorSignal").or_insert_with(|| json!(signal));
+                crate::protocol::receipt_fields::record_door_refusal(object, &signal);
                 return Ok(MutationReply::Answer(receipt));
             }
         }
@@ -638,7 +639,7 @@ pub fn command(family: &str, args: &[String]) -> i32 {
     match result {
         Ok(value) => {
             let ok = value.get("ok").and_then(Value::as_bool) == Some(true)
-                && value.get("doorSignal").is_none();
+                && !value.receipt_door_blocked();
             println!("{value}");
             if ok { 0 } else { 1 }
         }

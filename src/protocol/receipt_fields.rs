@@ -1,0 +1,113 @@
+//! Wave 2B Rung 1: read both names without rewriting the receipt.
+use serde_json::{Map, Value};
+
+pub(crate) trait ReceiptFields {
+    fn receipt_field(&self, canonical: &str, legacy: &str) -> Option<&Value>;
+
+    // A configured projection retains its declared output name, while a receipt
+    // member read resolves either spelling to that member's canonical slot.
+    fn receipt_member(&self, key: &str) -> Option<&Value> {
+        let (canonical, legacy) = receipt_member_names(key).unwrap_or((key, key));
+        self.receipt_field(canonical, legacy)
+    }
+
+    // Raw access is for wire projection and shape checks, not refusal decisions.
+    fn receipt_signal_field(&self) -> Option<&Value> {
+        self.receipt_field("first_missing_signal", "firstMissingSignal")
+    }
+
+    fn receipt_signal(&self) -> Option<&str> {
+        self.receipt_signal_field()?.as_str().filter(|s| !matches!(*s, "" | "none"))
+    }
+
+    fn receipt_unblocked_signal(&self) -> bool {
+        self.receipt_signal_field().is_some_and(unblocked)
+    }
+
+    fn receipt_mutation_performed(&self) -> Option<bool> {
+        self.receipt_field("mutation_performed", "mutationPerformed")?.as_bool()
+    }
+
+    fn receipt_door_field(&self) -> Option<&Value> {
+        self.receipt_field("door_signal", "doorSignal")
+    }
+
+    fn receipt_door_signal(&self) -> Option<&str> {
+        self.receipt_door_field()?.as_str().filter(|s| !matches!(*s, "" | "none"))
+    }
+
+    fn receipt_door_blocked(&self) -> bool {
+        // A malformed, non-null marker must not clear a crossing failure.
+        self.receipt_door_field().is_some_and(|v| !unblocked(v))
+    }
+
+    fn receipt_stage_field(&self) -> Option<&Value> {
+        self.receipt_field("failed_stage", "failedStage")
+    }
+
+    fn receipt_failed_stage(&self) -> Option<&str> {
+        self.receipt_stage_field()?.as_str().filter(|s| !matches!(*s, "" | "none"))
+    }
+
+    fn receipt_unblocked_stage(&self) -> bool {
+        // A bound chord claiming completion must still supply this slot.
+        self.receipt_stage_field().is_some_and(unblocked)
+    }
+
+    fn receipt_missing_field(&self) -> Option<&str> {
+        self.receipt_field("first_missing_field", "firstMissingField")?
+            .as_str().filter(|s| !matches!(*s, "" | "none"))
+    }
+}
+
+pub(crate) fn receipt_member_names(key: &str) -> Option<(&'static str, &'static str)> {
+    Some(match key {
+        "first_missing_signal" | "firstMissingSignal" => ("first_missing_signal", "firstMissingSignal"),
+        "mutation_performed" | "mutationPerformed" => ("mutation_performed", "mutationPerformed"),
+        "door_signal" | "doorSignal" => ("door_signal", "doorSignal"),
+        "failed_stage" | "failedStage" => ("failed_stage", "failedStage"),
+        "first_missing_field" | "firstMissingField" => ("first_missing_field", "firstMissingField"),
+        _ => return None,
+    })
+}
+
+// Route wrappers still emit the legacy name for a new local refusal. When
+// annotating an incoming receipt that already has a canonical slot, put the
+// local refusal in that slot so an incoming null cannot mask the door verdict.
+pub(crate) fn set_door_refusal(fields: &mut Map<String, Value>, signal: &str) {
+    write_refusal(fields, "door_signal", "doorSignal", signal);
+}
+
+pub(crate) fn record_door_refusal(fields: &mut Map<String, Value>, signal: &str) {
+    if !fields.receipt_door_blocked() {
+        set_door_refusal(fields, signal);
+    }
+}
+
+pub(crate) fn record_missing_signal(fields: &mut Map<String, Value>, signal: &str) {
+    if fields.receipt_signal().is_none() {
+        write_refusal(fields, "first_missing_signal", "firstMissingSignal", signal);
+    }
+}
+
+fn write_refusal(fields: &mut Map<String, Value>, canonical: &str, legacy: &str, signal: &str) {
+    let key = if fields.contains_key(canonical) { canonical } else { legacy };
+    fields.insert(key.to_owned(), Value::String(signal.to_owned()));
+}
+
+fn unblocked(value: &Value) -> bool {
+    value.is_null() || matches!(value.as_str(), Some("" | "none"))
+}
+
+impl ReceiptFields for Map<String, Value> {
+    fn receipt_field(&self, canonical: &str, legacy: &str) -> Option<&Value> {
+        // Select by presence before interpreting type or normalizing sentinels.
+        self.get(canonical).or_else(|| self.get(legacy))
+    }
+}
+
+impl ReceiptFields for Value {
+    fn receipt_field(&self, canonical: &str, legacy: &str) -> Option<&Value> {
+        self.as_object()?.receipt_field(canonical, legacy)
+    }
+}

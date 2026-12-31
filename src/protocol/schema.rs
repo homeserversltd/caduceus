@@ -1,4 +1,5 @@
 //! Shared schema seats, validation and transport-independent projections.
+use crate::protocol::receipt_fields::ReceiptFields;
 use super::error::CaduceusError;
 use super::{ARPEGGIO_PARTS, SCHEMA_ID};
 use serde_json::{json, Map, Value};
@@ -254,8 +255,17 @@ fn validate_object_fields(
     fields: &BTreeMap<&str, &Value>,
     required: &[&str],
 ) -> bool {
+    validate_object_members(document, fields, required, |name| object.get(name))
+}
+
+fn validate_object_members<'a>(
+    document: &Value,
+    fields: &BTreeMap<&str, &Value>,
+    required: &[&str],
+    member: impl Fn(&str) -> Option<&'a Value>,
+) -> bool {
     for name in required {
-        let Some(value) = object.get(*name) else {
+        let Some(value) = member(name) else {
             return false;
         };
         if value.is_null() && !fields.get(name).is_some_and(|node| node_allows_null(node)) {
@@ -263,7 +273,7 @@ fn validate_object_fields(
         }
     }
     for (name, node) in fields {
-        let Some(value) = object.get(*name) else {
+        let Some(value) = member(name) else {
             continue;
         };
         let is_required = required.contains(name);
@@ -675,7 +685,15 @@ pub(crate) fn accepts(id: &str, value: &Value) -> bool {
     let Some(seat) = seats.get(id) else {
         return false;
     };
-    validate_declaration_value(&seat.declaration, value)
+    if matches!(id, "caduceus.staff.receipt.v1" | "caduceus.chord.receipt.v1") {
+        // Chord still declares legacy required names in this reader-first rung.
+        // Resolve those names against the incoming receipt without rewriting it.
+        let declaration = &seat.declaration;
+        validate_object_members(declaration, &node_fields(declaration), &required_names(declaration),
+            |name| value.receipt_member(name))
+    } else {
+        validate_declaration_value(&seat.declaration, value)
+    }
 }
 
 /// A shared staff receipt identifies its crossing by the stamped stop.

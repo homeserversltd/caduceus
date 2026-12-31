@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 // Hestia Anchor certificate control band: typed public membrane over house_ca.
 use crate::error::CaduceusError;
 use base64::engine::general_purpose::STANDARD;
@@ -61,12 +62,12 @@ fn invoke_stop_json_with_timeout(verb: &str, payload: Value, timeout: Duration) 
 }
 
 fn stop_signal(value: Value) -> CaduceusError {
-    let signal = if matches!(value.get("firstMissingSignal").and_then(Value::as_str),
+    let signal = if matches!(value.receipt_signal(),
         Some("exousia-pin-not-yet-provisioned"))
     {
         "caduceus-house-ca-refused".to_owned()
     } else {
-        value.get("firstMissingSignal").and_then(Value::as_str)
+        value.receipt_signal()
             .unwrap_or("caduceus-house-ca-refused").to_owned()
     };
     cert_error(signal)
@@ -116,8 +117,8 @@ pub fn invoke_json(args: &[String]) -> Result<Value, CaduceusError> {
 
 fn invoke_json_with_stdin(verb: &str, input: Value) -> Result<Value, CaduceusError> {
     house_ca_crossing(verb, input, 120).map_err(|value| {
-        cert_error(value.get("firstMissingSignal").and_then(Value::as_str)
-            .unwrap_or(if value.get("firstMissingSignal").is_some() { "caduceus-cert-house-ca-failed" } else { "caduceus-house-ca-refused" }))
+        cert_error(value.receipt_signal()
+            .unwrap_or(if value.receipt_signal_field().is_some() { "caduceus-cert-house-ca-failed" } else { "caduceus-house-ca-refused" }))
     })
 }
 
@@ -633,7 +634,7 @@ pub(crate) fn portal_admit_cli_receipt(
     let receipt = match &result { Ok(value) | Err(value) => value };
     // The shared crossing constructs a two-field error when no staff receipt exists.
     if result.is_err() && receipt.as_object().is_some_and(|object|
-        object.len() == 2 && object.contains_key("ok") && object.contains_key("firstMissingSignal")) {
+        object.len() == 2 && object.contains_key("ok") && object.receipt_signal_field().is_some()) {
         return result;
     }
     let bound = crate::protocol::schema::bound(receipt, "network/cert/house-ca/portal-admit");
@@ -667,11 +668,11 @@ pub fn portal_admit_json(
     dry_run: bool,
 ) -> Result<Value, CaduceusError> {
     portal_admit_receipt(portal, ip, upstream, aliases, dry_run, None).map_err(|value| {
-        if matches!(value.get("firstMissingSignal").and_then(Value::as_str),
+        if matches!(value.receipt_signal(),
             Some("exousia-pin-not-yet-provisioned")) {
             cert_error("caduceus-house-ca-refused")
         } else {
-            cert_error(value.get("firstMissingSignal").and_then(Value::as_str).unwrap_or("caduceus-house-ca-refused"))
+            cert_error(value.receipt_signal().unwrap_or("caduceus-house-ca-refused"))
         }
     })
 }

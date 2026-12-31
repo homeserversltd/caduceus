@@ -1,3 +1,4 @@
+use crate::protocol::receipt_fields::ReceiptFields;
 use crate::gate::mutation_status;
 use crate::shared::hyalos;
 use axum::http::StatusCode;
@@ -20,7 +21,7 @@ pub(crate) fn stamp_refusal(verb: &str, mut body: Value, attempted: Option<bool>
             "observed": {"command": command},
             "could_change_to": null,
             "attempt": attempted.map(|attempted| json!({"attempted": attempted})),
-            "final_receipt": {"ok": false, "firstMissingSignal": fields.get("firstMissingSignal")},
+            "final_receipt": {"ok": false, "firstMissingSignal": fields.receipt_signal_field()},
             "command": command,
         });
         // Keep the native outcome, including the count from an interrupted clear.
