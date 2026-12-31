@@ -321,7 +321,8 @@ fn project_backend(verb: &str, planned: bool, code: &Value, backend: &Value) -> 
     json!({
         "schema": RECEIPT_SCHEMA, "ok": ok, "first_missing_signal": (!ok).then_some(signal),
         "mutation_performed": changed, "backend": "keyman-rust-crown", "operation": verb,
-        "planned": planned, "changed": changed, "details": field("payload", "details"),
+        "planned": planned, "changed": changed,
+        "details": backend.pointer("/payload/details").or_else(|| field("payload", "details")),
         "observed": backend.get("observed"), "could_change_to": could_change_to,
         "attempt": backend.get("attempt").cloned().unwrap_or_else(|| json!({"returnCode":code})),
         "final_receipt": final_receipt, "attempted-operation": verb,
