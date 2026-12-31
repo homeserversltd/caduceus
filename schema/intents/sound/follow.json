@@ -1,6 +1,12 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "sound/follow",
+  "optional_precondition_signals": [
+    "hdmi-stereo-card-not-found",
+    "hdmi-stereo-card-not-found-after-wait",
+    "hdmi-stereo-profile-unavailable",
+    "hdmi-stereo-profile-unavailable-after-wait"
+  ],
   "payload": {
     "fields": {
       "dry-run": {"type": "boolean", "default": false, "meaning": "Observe connector, card and sink state and report the target without setting the card profile or default sink."}
