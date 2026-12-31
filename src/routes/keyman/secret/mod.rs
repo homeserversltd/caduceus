@@ -135,22 +135,26 @@ fn checked_reply(bytes: &[u8], value: &Secret, exited_ok: bool) -> Result<(Statu
         return Err(REPLY_INVALID);
     }
     let ok = receipt["ok"].as_bool().ok_or(REPLY_INVALID)?;
-    let signal = receipt.receipt_signal()
-        .ok_or(REPLY_INVALID)?;
-    let status = match (ok, signal) {
-        (true, "none") if exited_ok && receipt["converged"].as_bool() != Some(false) => {
+    let status = match (ok, receipt.receipt_signal()) {
+        (true, None)
+            if exited_ok
+                && receipt["converged"].as_bool() != Some(false)
+                && receipt.receipt_unblocked_signal() =>
+        {
             StatusCode::OK
         }
         (
             false,
-            REQUEST_INVALID
-            | NAME_INVALID
-            | ABOUT_INVALID
-            | VALUE_INVALID
-            | "keyman-secret-name-builtin"
-            | "keyman-secret-name-held",
+            Some(
+                REQUEST_INVALID
+                | NAME_INVALID
+                | ABOUT_INVALID
+                | VALUE_INVALID
+                | "keyman-secret-name-builtin"
+                | "keyman-secret-name-held",
+            ),
         ) => StatusCode::BAD_REQUEST,
-        (false, signal)
+        (false, Some(signal))
             if signal
                 .strip_prefix("keyman-secret-")
                 .is_some_and(|tail| !tail.is_empty()) =>
