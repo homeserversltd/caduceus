@@ -7,7 +7,7 @@
   "returns": {
     "observed": {"type": ["object", "null"], "meaning": "Rebis posture observation, or null when it is unavailable."},
     "could-change": {"type": "array", "items": {"type": "string"}, "meaning": "Empty because status does not request a change."},
-    "attempt": {"type": "string", "meaning": "Posture read or the phase at which the read failed."},
+    "attempt": {"type": ["object", "null"], "meaning": "Posture read or the phase at which the read failed."},
     "final": {
       "type": ["object", "null"],
       "meaning": "Rebis posture and Tailscale state when available.",
