@@ -149,7 +149,12 @@ pub async fn execute(
         if let Some(v) = result {
             answer.entry("result").or_insert(v);
         }
-        if !shared || answer.receipt_signal_field().is_none() {
+        // A stop's explicit null is evidence, and its door or final receipt
+        // can already explain a refusal without a top-level signal.
+        let stop_explains_refusal = answer.receipt_signal_field().is_some()
+            || answer.receipt_door_blocked()
+            || answer.get("final_receipt").and_then(Value::receipt_signal).is_some();
+        if !shared || !stop_explains_refusal {
             let key = if shared { "first_missing_signal" } else { "firstMissingSignal" };
             answer.entry(key).or_insert_with(|| {
                 Value::String(failure.unwrap_or_else(|| "wifi-nmcli-failed".into()))
