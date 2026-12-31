@@ -83,7 +83,18 @@ fn write_line(
 }
 
 pub(super) fn deed(verb: &str, target: &str, outcome: &str, signal: Option<&str>) {
-    write_deed(verb, target, outcome, signal, signal.is_none());
+    let ok = signal.is_none()
+        || (outcome == "Waiting"
+            && matches!(
+                signal,
+                Some(
+                    "pid2-await-ready"
+                        | "pid2-systemd-sense-unavailable"
+                        | "pid2-await-until"
+                        | "pid2-await-action-wake"
+                )
+            ));
+    write_deed(verb, target, outcome, signal, ok);
 }
 
 fn write_deed(verb: &str, target: &str, outcome: &str, detail: Option<&str>, ok: bool) {
