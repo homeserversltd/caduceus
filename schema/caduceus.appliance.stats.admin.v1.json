@@ -21,7 +21,8 @@
         "watts": {"type": ["number", "null"]},
         "sources": {"type": "array"},
         "ts": {"type": "integer"},
-        "firstMissingSignal": {"type": ["string", "null"]}
+        "firstMissingSignal": {"type": ["string", "null"]},
+        "first_missing_signal": {"type": ["string", "null"]}
       }
     },
     "tailscale": {
@@ -33,7 +34,8 @@
         "isEnabled": {"type": ["boolean", "null"]},
         "enabledFirstMissingSignal": {"type": ["string", "null"]},
         "ts": {"type": "integer"},
-        "firstMissingSignal": {"type": ["string", "null"]}
+        "firstMissingSignal": {"type": ["string", "null"]},
+        "first_missing_signal": {"type": ["string", "null"]}
       }
     },
     "internet": {
@@ -42,7 +44,8 @@
       "fields": {
         "publicIp": {"type": ["string", "null"]},
         "ts": {"type": "integer"},
-        "firstMissingSignal": {"type": ["string", "null"]}
+        "firstMissingSignal": {"type": ["string", "null"]},
+        "first_missing_signal": {"type": ["string", "null"]}
       }
     },
     "services": {
@@ -55,12 +58,14 @@
             "fields": {
               "unit": {"type": "string"},
               "enabled": {"type": ["boolean", "null"]},
-              "firstMissingSignal": {"type": ["string", "null"]}
+              "firstMissingSignal": {"type": ["string", "null"]},
+              "first_missing_signal": {"type": ["string", "null"]}
             }
           }
         },
         "ts": {"type": "integer"},
-        "firstMissingSignal": {"type": ["string", "null"]}
+        "firstMissingSignal": {"type": ["string", "null"]},
+        "first_missing_signal": {"type": ["string", "null"]}
       }
     },
     "vpn": {
@@ -69,7 +74,8 @@
         "transmissionUnit": {"type": ["string", "null"]},
         "enabled": {"type": ["boolean", "null"]},
         "ts": {"type": "integer"},
-        "firstMissingSignal": {"type": ["string", "null"]}
+        "firstMissingSignal": {"type": ["string", "null"]},
+        "first_missing_signal": {"type": ["string", "null"]}
       }
     }
   },

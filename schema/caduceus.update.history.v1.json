@@ -72,7 +72,8 @@
       }
     },
     "level": {"type": ["integer", "null"], "description": "The body's Hyalos log level, or null if the level lookup fails."},
-    "firstMissingSignal": {"type": "string", "description": "caduceus-update-history-log-unreadable when the history read fails; omitted when it succeeds."}
+    "firstMissingSignal": {"type": ["string", "null"], "description": "caduceus-update-history-log-unreadable when the history read fails; omitted when it succeeds."},
+    "first_missing_signal": {"type": ["string", "null"]}
   },
   "http": {
     "read": {

@@ -31,7 +31,8 @@
         "null"
       ],
       "description": "Named staff refusal is preserved unchanged"
-    }
+    },
+    "first_missing_signal": {"type": ["string", "null"]}
   },
   "forms": {
     "request": {
@@ -68,7 +69,8 @@
             "null"
           ],
           "description": "Named staff refusal is preserved unchanged"
-        }
+        },
+        "first_missing_signal": {"type": ["string", "null"]}
       },
       "additionalProperties": true
     }

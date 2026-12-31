@@ -39,8 +39,9 @@
       ]
     },
     "firstMissingSignal": {
-      "type": "string"
+      "type": ["string", "null"]
     },
+    "first_missing_signal": {"type": ["string", "null"]},
     "service": {
       "type": "string"
     },
@@ -51,11 +52,5 @@
       "type": "object"
     }
   },
-  "optional": [
-    "service",
-    "action",
-    "receipt",
-    "enabled"
-  ],
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."
 }

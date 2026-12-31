@@ -28,9 +28,9 @@
       "type": "string"
     },
     "firstMissingSignal": {
-      "const": "none",
-      "type": "string"
-    }
+      "type": ["string", "null"]
+    },
+    "first_missing_signal": {"type": ["string", "null"]}
   },
   "additionalProperties": true
 }

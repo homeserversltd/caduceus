@@ -51,8 +51,9 @@
       "type": "string"
     },
     "firstMissingSignal": {
-      "type": "string"
+      "type": ["string", "null"]
     },
+    "first_missing_signal": {"type": ["string", "null"]},
     "suggestion": {
       "type": "string"
     },
@@ -181,25 +182,6 @@
       "optional": ["running_source_sha", "installed_source_sha", "currentness", "currentness_reason", "health", "health_reason"]
     }
   },
-  "optional": [
-    "id",
-    "check",
-    "field",
-    "message",
-    "suggestion",
-    "entry",
-    "tabs",
-    "seat",
-    "seat_retained",
-    "changed",
-    "observed",
-    "attempt",
-    "final",
-    "xenoi",
-    "runtime",
-    "receipt",
-    "envelope"
-  ],
   "admission_policy": {
     "forbidden_instructions": [
       "dependencies",

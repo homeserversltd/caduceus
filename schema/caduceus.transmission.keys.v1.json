@@ -16,6 +16,7 @@
     "schema": {"type": "string", "const": "caduceus.transmission.keys.v1"},
     "ok": {"type": ["boolean", "null"]},
     "firstMissingSignal": {"type": ["string", "null"]},
+    "first_missing_signal": {"type": ["string", "null"]},
     "keys": {
       "type": ["object", "null"],
       "maxProperties": 64,

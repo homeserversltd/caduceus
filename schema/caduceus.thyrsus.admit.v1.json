@@ -32,6 +32,7 @@
       ],
       "description": "Named staff refusal is preserved unchanged"
     },
+    "first_missing_signal": {"type": ["string", "null"]},
     "merged_sha": {
       "type": [
         "string",
@@ -81,6 +82,7 @@
           ],
           "description": "Named staff refusal is preserved unchanged"
         },
+        "first_missing_signal": {"type": ["string", "null"]},
         "merged_sha": {
           "type": [
             "string",

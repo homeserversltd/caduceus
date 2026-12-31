@@ -18,7 +18,9 @@
     "upload": {"type": "number", "description": "Upload throughput in decimal megabits per second, rounded to one decimal place."},
     "latency": {"type": ["number", "null"], "description": "Ping in milliseconds, rounded to one decimal place; null if that rounding overflows to a non-finite number."},
     "mutationPerformed": {"type": "boolean", "const": false},
-    "firstMissingSignal": {"type": "string", "const": "none"},
+    "mutation_performed": {"type": ["boolean", "null"], "enum": [false, null]},
+    "firstMissingSignal": {"type": ["string", "null"]},
+    "first_missing_signal": {"type": ["string", "null"]},
     "load_context": {"type": "object", "schema_ref": "appliance.load.context.v1"}
   },
   "required": ["schema"],

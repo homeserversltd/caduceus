@@ -133,6 +133,7 @@
         "sources": {"type": "array", "description": "RAPL sources plus one {name, path} per contributing discrete GPU sensor."},
         "ts": {"type": "integer"},
         "firstMissingSignal": {"type": ["string", "null"], "description": "RAPL observation signal, independent of GPU availability."},
+        "first_missing_signal": {"type": ["string", "null"]},
         "calibration": {"type": "object", "description": "Processor power calibration."},
         "gpuCalibration": {
           "type": "object",
@@ -165,7 +166,7 @@
         "calibratedAverages": {"type": "object", "description": "Mean of per-tick combined watts in those windows, using the current CPU and GPU factors on each tick."}
       }
     },
-    "tailscale": {"type": "object"},
+    "tailscale": {"type": "object", "properties": {"first_missing_signal": {"type": ["string", "null"]}}},
     "internet": {
       "type": "object",
       "description": "A non-sovereign status indicates a locally connected route outside the HomeServer gateway seat, not end-to-end internet reachability.",
@@ -176,14 +177,17 @@
           "description": "Answering rung. netlink reports route, carrier and next-hop neighbor state, not end-to-end reachability. flows and isp-hop are legacy evidence sources. Gateway answers preserve the gateway's evidence timestamp. Absent/null and resolver remain supported for legacy peers."
         },
         "firstMissingSignal": {
+          "type": ["string", "null"],
           "description": "Internet signal, including caduceus-stats-internet-netlink-no-default-route, caduceus-stats-internet-netlink-carrier-down, caduceus-stats-internet-netlink-neighbor-failed, caduceus-stats-internet-netlink-unavailable, caduceus-stats-internet-gateway-only, caduceus-stats-internet-no-gateway-seat, caduceus-stats-internet-house-unreachable, caduceus-stats-internet-gateway-stale, caduceus-stats-internet-flows-dump-interrupted, caduceus-stats-internet-flows-overrun, and caduceus-stats-internet-flows-over-budget."
-        }
+        },
+        "first_missing_signal": {"type": ["string", "null"]}
       },
       "additionalProperties": true
     },
     "services": {
       "type": "object",
       "properties": {
+        "first_missing_signal": {"type": ["string", "null"]},
         "rows": {
           "type": "array",
           "items": {
@@ -193,6 +197,7 @@
               "units": {"type": "array", "items": {"type": "string"}},
               "status": {"type": "string"},
               "firstMissingSignal": {"type": ["string", "null"]},
+              "first_missing_signal": {"type": ["string", "null"]},
               "port": {"type": "integer"},
               "path": {"type": "string"},
               "slot": {"type": "string"},
@@ -207,7 +212,7 @@
       },
       "additionalProperties": true
     },
-    "vpn": {"type": "object"},
+    "vpn": {"type": "object", "properties": {"first_missing_signal": {"type": ["string", "null"]}}},
     "tcp": {"type": "object"},
     "disk": {"type": "object"},
     "processes": {"type": ["array", "object", "null"]},
@@ -240,25 +245,29 @@
       "calibratedAverages": "object",
       "sources": "array",
       "ts": "integer",
-      "firstMissingSignal": "string|null"
+      "firstMissingSignal": "string|null",
+      "first_missing_signal": "string|null"
     },
     "tailscale": {
       "status": "string",
       "interface": "boolean",
       "ts": "integer",
-      "firstMissingSignal": "string|null"
+      "firstMissingSignal": "string|null",
+      "first_missing_signal": "string|null"
     },
     "internet": {
       "status": "string|null",
       "source": "gateway|flows|isp-hop|public-probe|resolver|netlink|null",
       "ts": "integer",
-      "firstMissingSignal": "string|null"
+      "firstMissingSignal": "string|null",
+      "first_missing_signal": "string|null"
     },
     "services": {
       "rows": "array",
       "counts": "object",
       "ts": "integer",
-      "firstMissingSignal": "string|null"
+      "firstMissingSignal": "string|null",
+      "first_missing_signal": "string|null"
     },
     "vpn": {
       "vpnStatus": "string|null",
@@ -268,7 +277,8 @@
       "forwardPort": "integer|null",
       "ts": "integer",
       "freshUntil": "integer|null",
-      "firstMissingSignal": "string|null"
+      "firstMissingSignal": "string|null",
+      "first_missing_signal": "string|null"
     }
   },
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."

@@ -36,11 +36,19 @@
     "families": {
       "type": ["object", "null"],
       "description": "Stored as one nullable JSON object. Only the following bounded, already projected attributes are copied into named families.",
+      "properties": {
+        "arpeggio": {
+          "type": "object",
+          "properties": {
+            "failed_stage": {"type": ["string", "null"]}
+          }
+        }
+      },
       "projected_fields": {
         "config": ["path", "from", "to", "keys"],
         "diagnostic": ["first_missing_field"],
         "maintenance": ["freed_bytes", "rotated"],
-        "arpeggio": ["stages", "failedStage"],
+        "arpeggio": ["stages", "failedStage", "failed_stage"],
         "dictate": ["state", "chars"],
         "harmonia": ["profile", "finished_at", "module_count", "updated_count", "updated", "updated_more", "failures", "failures_more"],
         "backup": ["added_bytes", "total_bytes"],

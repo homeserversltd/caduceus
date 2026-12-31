@@ -28,7 +28,8 @@
       "additionalProperties": true
     },
     "rescan": {"type": ["boolean", "null"], "default": null},
-    "firstMissingSignal": {"type": "string"},
+    "firstMissingSignal": {"type": ["string", "null"]},
+    "first_missing_signal": {"type": ["string", "null"]},
     "changed": {"type": ["boolean", "null"]},
     "appliesOnNextStart": {"type": ["boolean", "null"]}
   },

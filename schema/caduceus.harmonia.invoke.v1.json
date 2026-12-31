@@ -24,8 +24,9 @@
       "type": "boolean"
     },
     "firstMissingSignal": {
-      "type": "string"
+      "type": ["string", "null"]
     },
+    "first_missing_signal": {"type": ["string", "null"]},
     "exitCode": {
       "type": "integer"
     },

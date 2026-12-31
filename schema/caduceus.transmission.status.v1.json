@@ -16,6 +16,7 @@
     "schema": {"type": "string", "const": "caduceus.transmission.status.v1"},
     "ok": {"type": ["boolean", "null"]},
     "firstMissingSignal": {"type": ["string", "null"]},
+    "first_missing_signal": {"type": ["string", "null"]},
     "provider": {"type": ["string", "null"]},
     "steps": {"type": ["array", "null"], "items": {}},
     "on": {"type": ["boolean", "null"]},
