@@ -44,7 +44,8 @@ pub(super) enum DirtyKey {
     Job(String, String),
     Sense(String),
     Mount(PathBuf),
-    Device(String, String, DeviceState, DeviceState),
+    // The last field is a literal block ACTION=add, not inferred from history.
+    Device(String, String, DeviceState, DeviceState, bool),
     Netns(String),
     Link(String, String),
     File(PathBuf),
@@ -1852,7 +1853,8 @@ async fn watch_fd(
                                     }
                                     history.insert(identity, after.clone());
                                 }
-                                tx.push(DirtyKey::Device(subsystem, device, before, after));
+                                let block_add = subsystem == "block" && action == "add";
+                                tx.push(DirtyKey::Device(subsystem, device, before, after, block_add));
                             }
                             Ok(None) => {}
                             Err(()) => {

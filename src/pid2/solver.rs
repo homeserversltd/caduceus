@@ -1123,11 +1123,115 @@ fn device_present(properties: &Value) -> Result<bool, Pid2Error> {
     Ok(false)
 }
 
-struct Visiting {
+fn real_device_number(number: &str) -> bool {
+    number.split_once(':').is_some_and(|(major, minor)| {
+        [major, minor].into_iter().all(|part| {
+            !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
+                && part.parse::<u32>().is_ok()
+        })
+    })
+}
+
+#[derive(Clone, Copy)]
+struct MountBacking<'a> {
+    mountinfo: &'a Path,
+    sys_dev_block: &'a Path,
+}
+
+impl MountBacking<'_> {
+    fn mount_dm_backing_dead_for_device(self, mountpoint: &str, event_major_minor: &str) -> bool {
+        // The event identifies the new partition. Either a matching or a
+        // foreign live slave vetoes repair; a different number is not death.
+        real_device_number(event_major_minor) && self.mount_dm_backing_is_dead(mountpoint)
+    }
+
+    fn mount_dm_backing_is_dead(self, mountpoint: &str) -> bool {
+        let Ok(mountinfo) = std::fs::read_to_string(self.mountinfo) else {
+            return false;
+        };
+        let at_target: Vec<_> = mountinfo
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split_ascii_whitespace();
+                let id = fields.next()?;
+                let parent = fields.next()?;
+                let dev = fields.next()?;
+                let path = fields.nth(1)?;
+                let path = path.replace("\\040", " ")
+                    .replace("\\011", "\t")
+                    .replace("\\012", "\n")
+                    .replace("\\134", "\\");
+                (path == mountpoint).then_some((id, parent, dev))
+            })
+            .collect();
+        // Ignore hidden lower mounts and fail closed on an ambiguous stack.
+        let mut visible = at_target.iter().filter(|(id, _, _)| {
+            !at_target.iter().any(|(_, parent, _)| parent == id)
+        });
+        let Some((_, _, dev)) = visible.next() else {
+            return false;
+        };
+        if visible.next().is_some() || !real_device_number(dev) {
+            return false;
+        }
+        let mapper = self.sys_dev_block.join(dev);
+        if !mapper.join("dm").is_dir() {
+            return false;
+        }
+        let Ok(mut slaves) = std::fs::read_dir(mapper.join("slaves")) else {
+            return false;
+        };
+        slaves.all(|entry| {
+            let Ok(entry) = entry else {
+                return false;
+            };
+            let path = entry.path();
+            if std::fs::metadata(&path).is_err() {
+                return true;
+            }
+            let Ok(dev) = std::fs::read_to_string(path.join("dev")) else {
+                // A statable entry with unreadable identity isn't proven dead.
+                return false;
+            };
+            let dev = dev.trim();
+            real_device_number(dev) && std::fs::metadata(self.sys_dev_block.join(dev)).is_err()
+        })
+    }
+}
+
+fn staff_mount_targets(stage: &Value) -> impl Iterator<Item = &str> {
+    let staff = stage.get("do").and_then(Value::as_array).is_some_and(|steps| {
+        !steps.is_empty()
+            && steps.iter().all(|step| {
+                step.get("staff").and_then(Value::as_str).is_some() && step.get("route").is_none()
+            })
+    });
+    stage.get("until").and_then(Value::as_array).into_iter().flatten()
+        .filter_map(move |need| {
+            if staff && need.get("kind").and_then(Value::as_str) == Some("await-mount") {
+                need.get("path").and_then(Value::as_str)
+            } else {
+                None
+            }
+        })
+}
+
+fn staff_completed(routine: &str, name: &str) -> Result<bool, Pid2Error> {
+    let db = initialized_db()?;
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pid2_completed WHERE routine_id=?1 AND line=?2)",
+        params![routine, name],
+        |r| r.get(0),
+    ).map_err(Pid2Error::from)
+}
+
+struct Visiting<'a> {
     active: HashSet<(String, String)>,
     attempted: HashSet<(String, String)>,
     retry: HashSet<(String, String)>,
     latching_units: HashMap<String, HashSet<String>>,
+    block_add: HashMap<LineKey, String>,
+    mounts: MountBacking<'a>,
 }
 fn resolve_line(
     routine: &str,
@@ -1523,6 +1627,13 @@ fn stage_inner(
     let crossings = stage.get("do").and_then(Value::as_array);
     let actions = stage.get("actions").and_then(Value::as_array);
     let until = stage.get("until").and_then(Value::as_array);
+    let key = (routine.to_owned(), name.to_owned());
+    let mounts = visiting.mounts;
+    let staff_mount = staff_mount_targets(stage).next().is_some();
+    let rearm_device = visiting.block_add
+        .get(&key)
+        .filter(|_| !observe_only && !visiting.attempted.contains(&key))
+        .cloned();
     let hermes = has_hermes_need(stage);
     if hermes {
         senses.hermes.look();
@@ -1618,11 +1729,21 @@ fn stage_inner(
         }
         Ok(())
     };
-    if !defer_actions
+    if rearm_device.is_none()
+        && !defer_actions
         && !crossings.is_some_and(|steps| steps.iter().any(|step| step.get("route").is_some()))
         && until.is_some()
         && check_until(visiting).is_ok()
     {
+        if staff_mount {
+            if staff_completed(routine, name)? {
+                return write_line(routine, name, Some("true"), "Done", None);
+            }
+            // A stale mount does not establish completion after a refusal.
+            if staff_mount_targets(stage).any(|path| mounts.mount_dm_backing_is_dead(path)) {
+                return Ok(());
+            }
+        }
         let mut db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
             .lock()
             .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
@@ -1760,19 +1881,7 @@ fn stage_inner(
         }
     }
     if crossings.is_some() || until.is_some() {
-        let done: bool = {
-            let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
-                .lock()
-                .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
-            db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM pid2_completed WHERE routine_id=?1 AND line=?2)",
-                params![routine, name],
-                |r| r.get(0),
-            )
-            .map_err(Pid2Error::from)?
-        };
-
-        if done {
+        if rearm_device.is_none() && staff_completed(routine, name)? {
             if until.is_none() {
                 return write_line(routine, name, Some("true"), "Done", None);
             }
@@ -1782,7 +1891,6 @@ fn stage_inner(
             return write_line(routine, name, None, "Waiting", Some(reason.as_str()));
         }
         if let Some(steps) = crossings {
-            let key = (routine.to_owned(), name.to_owned());
             let previous: Option<i64> = {
                 let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
                     .lock()
@@ -1796,7 +1904,7 @@ fn stage_inner(
                 .map_err(Pid2Error::from)?
             };
             if visiting.attempted.contains(&key)
-                || (previous.is_some() && !visiting.retry.contains(&key))
+                || (rearm_device.is_none() && previous.is_some() && !visiting.retry.contains(&key))
             {
                 return Ok(());
             }
@@ -1808,6 +1916,21 @@ fn stage_inner(
                 return Ok(());
             }
             require_current_stage(routine, stage)?;
+            if let Some(dev) = rearm_device {
+                if !staff_mount_targets(stage)
+                    .any(|path| mounts.mount_dm_backing_dead_for_device(path, &dev))
+                {
+                    return Ok(());
+                }
+                let removed = initialized_db()?.execute(
+                    "DELETE FROM pid2_completed WHERE routine_id=?1 AND line=?2 AND NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",
+                    params![routine, name],
+                ).map_err(Pid2Error::from)?;
+                if removed == 0 {
+                    return Ok(());
+                }
+                deed("pid2-block-reenumeration-rearm", &format!("{routine}/{name}"), "Rearm", None);
+            }
             visiting.attempted.insert(key);
             {
                 let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
@@ -1953,6 +2076,9 @@ fn stage_inner(
         }
         if let Err(reason) = check_until(visiting) {
             return write_line(routine, name, None, "Waiting", Some(reason.as_str()));
+        }
+        if staff_mount && staff_mount_targets(stage).any(|path| mounts.mount_dm_backing_is_dead(path)) {
+            return write_line(routine, name, None, "Waiting", Some("pid2-mount-backing-dead"));
         }
         let mut db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
             .lock()
@@ -2391,6 +2517,66 @@ fn device_side_may_match(need: &Value, side: &super::events::DeviceState) -> boo
     }
 }
 
+fn positive_device_match(need: &Value, facts: &[(String, String)]) -> bool {
+    need.get("kind").and_then(Value::as_str) == Some("await-device")
+        && need.get("properties").and_then(Value::as_object).is_some_and(|wanted| {
+            !wanted.is_empty() && wanted.iter().all(|(name, expected)| {
+                expected.as_str().is_some_and(|expected| {
+                    facts.iter().any(|(key, actual)| key == name && actual == expected)
+                })
+            })
+        })
+}
+
+fn block_add_dependents(
+    keys: &[super::events::DirtyKey],
+    stages: &BTreeMap<LineKey, Value>,
+    reverse: &HashMap<LineKey, HashSet<LineKey>>,
+) -> HashMap<LineKey, String> {
+    use super::events::{DeviceState, DirtyKey};
+    let mut targets = HashMap::new();
+    for key in keys {
+        let DirtyKey::Device(subsystem, _, _, DeviceState::Known { facts, .. }, true) = key else {
+            continue;
+        };
+        let property = |name: &str| {
+            facts.iter().find_map(|(k, value)| (k == name).then_some(value.as_str()))
+        };
+        if subsystem != "block" || property("DEVTYPE") != Some("partition") {
+            continue;
+        }
+        let (Some(major), Some(minor)) = (property("MAJOR"), property("MINOR")) else {
+            continue;
+        };
+        let dev = format!("{major}:{minor}");
+        if !real_device_number(&dev) {
+            continue;
+        }
+        let mut selected = HashSet::new();
+        let mut pending = VecDeque::new();
+        for (line, stage) in stages {
+            if stage.get("needs").and_then(Value::as_array).into_iter().flatten()
+                .any(|need| positive_device_match(need, facts))
+            {
+                pending.push_back(line);
+                selected.insert(line);
+            }
+        }
+        // A bounded walk of declared edges; never leave the matching routine.
+        while let Some(parent) = pending.pop_front() {
+            for child in reverse.get(parent).into_iter().flatten().filter(|child| child.0 == parent.0) {
+                if staff_mount_targets(&stages[child]).next().is_some() {
+                    targets.entry(child.clone()).or_insert_with(|| dev.clone());
+                }
+                if selected.insert(child) {
+                    pending.push_back(child);
+                }
+            }
+        }
+    }
+    targets
+}
+
 fn stage_matches(routine: &str, stage: &Value, key: &super::events::DirtyKey) -> bool {
     use super::events::DirtyKey;
     match key {
@@ -2458,7 +2644,7 @@ fn stage_matches(routine: &str, stage: &Value, key: &super::events::DirtyKey) ->
                         .and_then(Value::as_str)
                         .is_some_and(|p| Path::new(p) == path)
             }
-            DirtyKey::Device(subsystem, device, before, after) => {
+            DirtyKey::Device(subsystem, device, before, after, _) => {
                 if kind == "observe-connector" {
                     subsystem == "drm"
                 } else if kind == "observe" {
@@ -2576,6 +2762,17 @@ pub(super) fn reconcile(
     senses: &super::events::Senses,
     keys: Vec<super::events::DirtyKey>,
 ) -> Result<(), Pid2Error> {
+    reconcile_with_mounts(
+        senses, keys, Path::new("/proc/self/mountinfo"), Path::new("/sys/dev/block"),
+    )
+}
+
+fn reconcile_with_mounts(
+    senses: &super::events::Senses,
+    keys: Vec<super::events::DirtyKey>,
+    mountinfo: &Path,
+    sys_dev_block: &Path,
+) -> Result<(), Pid2Error> {
     use super::events::DirtyKey;
     let _walk = super::walk_lock()?;
     reconcile_stops(senses, &keys)?;
@@ -2657,6 +2854,7 @@ pub(super) fn reconcile(
                 devpath,
                 before,
                 super::events::DeviceState::Absent,
+                _,
             ) = key
             {
                 if subsystem == "block" {
@@ -2698,6 +2896,19 @@ pub(super) fn reconcile(
             }
         }
     }
+    let mounts = MountBacking { mountinfo, sys_dev_block };
+    let mut block_add = HashMap::new();
+    for (line, dev) in block_add_dependents(&keys, &stages, &reverse) {
+        if !held(&line.0)?
+            && staff_completed(&line.0, &line.1)?
+            && staff_mount_targets(&stages[&line])
+                .any(|path| mounts.mount_dm_backing_dead_for_device(path, &dev))
+        {
+            block_add.insert(line, dev);
+        }
+    }
+    queued.extend(block_add.keys().cloned());
+    actionable.extend(block_add.keys().cloned());
     // Refresh selected producers before selected consumers. Persisted line
     // values can predate this wake, particularly on the startup full walk.
     // Fail closed on a cycle rather than act on those stale values.
@@ -2728,6 +2939,8 @@ pub(super) fn reconcile(
         attempted: HashSet::new(),
         retry,
         latching_units: latches,
+        block_add,
+        mounts,
     };
     let mut remaining = stages.len().saturating_mul(64).max(1);
     while let Some(line) = queue.pop_front() {
