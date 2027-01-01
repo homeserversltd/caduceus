@@ -3,7 +3,7 @@
   "intent": "settings/default-apps/add",
   "payload": {
     "fields": {
-      "row": {"type": "string", "enum": ["browser", "mail", "calendar", "music", "video", "photos", "text_editor", "terminal", "file_manager", "archive_manager", "pdf_viewer"], "meaning": "The row for which to make and select a program."},
+      "row": {"type": "string", "enum": ["browser", "mail", "photos", "music", "video", "documents", "spreadsheets", "presentations", "pdf_viewer", "text_editor", "file_manager", "archive_manager", "terminal"], "meaning": "The row for which to make and select a program."},
       "name": {"type": "string", "minLength": 1, "maxLength": 80, "meaning": "The program name, 1 to 80 characters."},
       "command": {"type": "string", "minLength": 1, "maxLength": 1024, "meaning": "The command for the program, 1 to 1024 characters."},
       "terminal": {"type": "boolean", "meaning": "Whether the program runs in a terminal."}

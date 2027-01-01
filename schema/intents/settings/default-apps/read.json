@@ -11,10 +11,12 @@
       "fields": {
         "browser": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
         "mail": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
-        "calendar": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
         "music": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
         "video": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
         "photos": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
+        "documents": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
+        "spreadsheets": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
+        "presentations": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
         "text_editor": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
         "terminal": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
         "file_manager": {"type": ["string", "null"], "meaning": "The program id that really opens the row's primary kind now, or null if none."},
