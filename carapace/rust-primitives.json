@@ -33,6 +33,7 @@
   "storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
   "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
   "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
+  "storage/keyman-vault/evict-the-factory-skeleton-key-and-flip-the-ownership-breaker",
   "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note",
   "storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage",
   "network/lan-devices/list-the-lan-devices-by-joining-the-arp-neighbour-table-with-dhcp-leases-reservations-and-dns-names",

@@ -63,6 +63,8 @@ pub(super) enum NativeCommand {
     KeymanUpdate,
     #[cfg(leaf_keyman_admin_password)]
     KeymanAdminPassword,
+    #[cfg(leaf_storage_keyman_vault_evict_the_factory_skeleton_key_and_flip_the_ownership_breaker)]
+    KeymanFlipBreaker,
     #[cfg(leaf_keyman_secret)]
     KeymanSecretSet,
     #[cfg(leaf_storage_disk_census)]
@@ -349,6 +351,8 @@ impl NativeCommand {
             Self::KeymanUpdate => Domain::Storage,
             #[cfg(leaf_keyman_admin_password)]
             Self::KeymanAdminPassword => Domain::Storage,
+            #[cfg(leaf_storage_keyman_vault_evict_the_factory_skeleton_key_and_flip_the_ownership_breaker)]
+            Self::KeymanFlipBreaker => Domain::Storage,
             #[cfg(leaf_keyman_secret)]
             Self::KeymanSecretSet => Domain::Storage,
             #[cfg(leaf_storage_disk_census)]
@@ -616,6 +620,8 @@ pub(super) fn command(name: &str) -> Option<NativeCommand> {
         "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password" => Some(NativeCommand::KeymanUpdate),
         #[cfg(leaf_keyman_admin_password)]
         "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password" => Some(NativeCommand::KeymanAdminPassword),
+        #[cfg(leaf_storage_keyman_vault_evict_the_factory_skeleton_key_and_flip_the_ownership_breaker)]
+        "storage/keyman-vault/evict-the-factory-skeleton-key-and-flip-the-ownership-breaker" => Some(NativeCommand::KeymanFlipBreaker),
         #[cfg(leaf_keyman_secret)]
         "storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note" => Some(NativeCommand::KeymanSecretSet),
         #[cfg(leaf_storage_disk_census)]

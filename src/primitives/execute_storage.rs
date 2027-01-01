@@ -6,7 +6,7 @@ use super::receipt_adapters::{stamp_own_stop};
 #[cfg(any(leaf_keyman_secret, leaf_storage_backup_pair))]
 use super::receipt_adapters::{value_with_status_outcome};
 
-#[cfg(any(leaf_keyman_key_status, leaf_keyman_create_key, leaf_keyman_update_key, leaf_keyman_admin_password))]
+#[cfg(any(leaf_keyman_key_status, leaf_keyman_create_key, leaf_keyman_update_key, leaf_keyman_admin_password, leaf_storage_keyman_vault_evict_the_factory_skeleton_key_and_flip_the_ownership_breaker))]
 async fn execute_keyman(
     namespace: &str,
     command: &'static str,
@@ -141,6 +141,8 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
         NativeCommand::KeymanUpdate => execute_keyman(_name, "keyman update-key", "update-key", envelope).await,
         #[cfg(leaf_keyman_admin_password)]
         NativeCommand::KeymanAdminPassword => execute_keyman(_name, "keyman admin-password", "admin-password", envelope).await,
+        #[cfg(leaf_storage_keyman_vault_evict_the_factory_skeleton_key_and_flip_the_ownership_breaker)]
+        NativeCommand::KeymanFlipBreaker => execute_keyman(_name, "keyman flip-breaker", "flip-breaker", envelope).await,
         #[cfg(leaf_keyman_secret)]
         NativeCommand::KeymanSecretSet => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);

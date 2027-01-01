@@ -87,6 +87,7 @@ fn intent(verb: &str) -> &'static str {
         "create-key" => "storage/keyman-vault/add-a-new-key-to-a-named-target-of-vault-external-or-both-under-a-named-strategy",
         "update-key" => "storage/keyman-vault/rekey-the-named-device-under-a-named-strategy-with-the-current-password",
         "admin-password" => "storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password",
+        "flip-breaker" => "storage/keyman-vault/evict-the-factory-skeleton-key-and-flip-the-ownership-breaker",
         _ => "",
     }
 }
@@ -206,6 +207,17 @@ fn plan(verb: &str, payload: &Value) -> Result<(Vec<String>, Option<Value>, bool
             Ok((vec!["--device".into(),device.into(),"--strategy".into(),strategy.into()], Some(json!({"current_password":password,"planned":planned})), planned))
         },
         "admin-password" => Ok((vec![], Some(json!({"old_password":valid_string(payload,"old_password")?,"new_password":valid_string(payload,"new_password")?,"planned":planned})),planned)),
+        "flip-breaker" => {
+            let owner_password = valid_string(payload, "owner_password")?;
+            let confirm = payload.get("confirm_evict_factory_skeleton_key")
+                .and_then(Value::as_bool)
+                .ok_or_else(invalid_field)?;
+            Ok((vec![], Some(json!({
+                "owner_password": owner_password,
+                "confirm_evict_factory_skeleton_key": confirm,
+                "planned": planned,
+            })), planned))
+        }
         _ => Err(invalid_field())
     }
 }
@@ -250,7 +262,7 @@ pub fn execute(verb: &str, envelope: &Value, timeout: Duration) -> Result<Value,
     let payload = &envelope["payload"];
     let planned = payload.get("planned").and_then(Value::as_bool) == Some(true);
     let result = execute_inner(verb, envelope, timeout);
-    if !planned && matches!(verb, "create-key" | "update-key" | "admin-password") {
+    if !planned && matches!(verb, "create-key" | "update-key" | "admin-password" | "flip-breaker") {
         let (_, secrets) = redact_with_secrets(envelope, intent(verb));
         let non_secret_target = match verb {
             "create-key" => payload.get("target").and_then(Value::as_str)
@@ -259,6 +271,7 @@ pub fn execute(verb: &str, envelope: &Value, timeout: Duration) -> Result<Value,
             "update-key" => payload.get("device").and_then(Value::as_str)
                 .filter(|s| s.starts_with("/dev/") && device_valid(s) && !secrets.iter().any(|secret| s.contains(secret.text())))
                 .unwrap_or("device"),
+            "flip-breaker" => "flip-breaker",
             _ => "admin-password",
         };
         let receipt = result.as_ref().ok();
