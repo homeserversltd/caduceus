@@ -1,11 +1,15 @@
 use crate::protocol::receipt_fields::ReceiptFields;
 use crate::error::CaduceusError;
+use crate::shared::command::{run_sync, RunError, Stream};
 use crate::shared::secret_fields;
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::{collections::{HashMap, HashSet}, process::Command, time::{Duration, Instant}};
 
 const LIMIT: usize = 1024 * 1024;
 const INPUT_LIMIT: usize = 64 * 1024;
+const BACKBLAZE_INPUT_LIMIT: usize = 16 * 1024;
+const BACKBLAZE_REKEY_STOP: &str = "storage/backup/backblaze/rekey";
 const REDACTED: &str = "[REDACTED]";
 const RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
 const KEYMAN_RECEIPT_SCHEMA: &str = "keyman.receipt.v1";
@@ -80,6 +84,17 @@ fn wipe_document(value: &mut Value) {
 type Secret = Wipe<Vec<u8>>;
 impl Wipe<Vec<u8>> {
     fn text(&self) -> &str { std::str::from_utf8(&self.0).expect("secret copied from str") }
+
+    fn json(value: &impl Serialize, limit: usize) -> Option<Self> {
+        // Serialize into a fixed allocation so growing it cannot leave
+        // earlier copies of the credential behind.
+        let mut input = Self(vec![0; limit]);
+        let mut remaining = input.0.as_mut_slice();
+        serde_json::to_writer(&mut remaining, value).ok()?;
+        let used = limit - remaining.len();
+        input.0.truncate(used);
+        Some(input)
+    }
 }
 
 fn intent(verb: &str) -> &'static str {
@@ -294,51 +309,159 @@ pub fn execute(verb: &str, envelope: &Value, timeout: Duration) -> Result<Value,
 }
 
 fn execute_inner(verb: &str, envelope: &Value, timeout: Duration) -> Result<Value, CaduceusError> {
-    let answer = |result| finish(verb, result, envelope);
+    let deadline = Instant::now() + timeout;
     let (args, document, planned) = match plan(verb, &envelope["payload"]) {
         Ok(p) => p,
-        Err(error) => return answer(failure(verb,error.signal(),Value::Null,json!(false),false)),
+        Err(error) => return finish(verb, failure(verb, error.signal(), Value::Null, json!(false), false), envelope),
     };
-    let input = Wipe(document.map(|mut v| {
-        let bytes = serde_json::to_vec(&v).unwrap_or_default();
-        wipe_document(&mut v);
-        bytes
-    }).unwrap_or_default());
-    if input.0.len() > INPUT_LIMIT { return answer(failure(verb,"keyman-request-too-large",Value::Null,json!(false),false)); }
+    let input = match document {
+        Some(mut value) => {
+            let input = Wipe::json(&value, INPUT_LIMIT);
+            wipe_document(&mut value);
+            let Some(input) = input else {
+                return finish(verb, failure(verb, "keyman-request-too-large", Value::Null, json!(false), false), envelope);
+            };
+            input
+        }
+        None => Wipe(Vec::new()),
+    };
     #[cfg(leaf_pid2)]
     let _nas_key_write = if !planned && matches!(verb, "create-key" | "update-key") {
         Some(crate::pid2::begin_nas_key_write())
     } else {
         None
     };
+    let result = if verb == "flip-breaker" && !planned {
+        let payload = &envelope["payload"];
+        apply_breaker(&input, &payload["owner_password"], &payload["confirm_evict_factory_skeleton_key"], deadline)
+    } else {
+        run_keyman(verb, &args, &input, planned, deadline)
+    };
+    drop(input);
+    finish(verb, result, envelope)
+}
+
+fn run_keyman(verb: &str, args: &[String], input: &Wipe<Vec<u8>>, planned: bool, deadline: Instant) -> Value {
     let override_bin = std::env::var_os("CADUCEUS_KEYMAN_BIN");
-    let timeout = if override_bin.is_some() {
-        std::env::var("CADUCEUS_KEYMAN_FAKE_TIMEOUT_MS").ok().and_then(|s| s.parse::<u64>().ok()).filter(|v| *v > 0 && *v <= timeout.as_millis() as u64).map(Duration::from_millis).unwrap_or(timeout)
-    } else { timeout };
+    let deadline = if override_bin.is_some() {
+        std::env::var("CADUCEUS_KEYMAN_FAKE_TIMEOUT_MS").ok().and_then(|s| s.parse::<u64>().ok())
+            .filter(|ms| *ms > 0)
+            .and_then(|ms| Instant::now().checked_add(Duration::from_millis(ms)))
+            .map_or(deadline, |fake| deadline.min(fake))
+    } else { deadline };
     let mut command = crown_command(override_bin);
-    use crate::shared::command::{run_sync, RunError, Stream};
-    command.arg(verb).args(&args);
-    let command_failed = || answer(failure(verb, "keyman-crown-command-failed",
-        json!({"returnCode":null}), Value::Null, true));
-    let output = match run_sync(&mut command, Some(&input.0), Instant::now() + timeout, Stream::Sensitive(LIMIT), Stream::Discard) {
+    command.arg(verb).args(args);
+    let command_failed = || failure(verb, "keyman-crown-command-failed", json!({"returnCode":null}), Value::Null, true);
+    let output = match run_sync(&mut command, Some(&input.0), deadline, Stream::Sensitive(LIMIT), Stream::Discard) {
         Ok(output) => output,
-        Err(RunError::Spawn(_)) => return answer(failure(verb, "keyman-crown-timeout-or-unavailable",
-            json!({"command":"not-started"}), json!(false), false)),
-        Err(RunError::Timeout) => return answer(failure(verb, "keyman-crown-timeout-or-unavailable",
-            json!({"returnCode":null,"command":"timed-out"}), Value::Null, true)),
+        Err(RunError::Spawn(_)) => return failure(verb, "keyman-crown-timeout-or-unavailable",
+            json!({"command":"not-started"}), json!(false), false),
+        Err(RunError::Timeout) => return failure(verb, "keyman-crown-timeout-or-unavailable",
+            json!({"returnCode":null,"command":"timed-out"}), Value::Null, true),
         Err(RunError::Wait(_)) => return command_failed(),
     };
     let code = output.status.code().map(Value::from).unwrap_or(Value::Null);
+    if output.stdin.is_err() { return command_failed(); }
     let stdout = match output.stdout { Ok(stdout) => stdout, Err(_) => return command_failed() };
     if stdout.truncated() {
-        return answer(failure(verb, "keyman-crown-output-too-large", json!({"returnCode":code}), Value::Null, true));
+        return failure(verb, "keyman-crown-output-too-large", json!({"returnCode":code}), Value::Null, true);
     }
-    let backend = match serde_json::from_slice::<Value>(stdout.as_bytes()) {
+    let mut backend = match serde_json::from_slice::<Value>(stdout.as_bytes()) {
         Ok(value) if value.is_object() => value,
-        _ => return answer(failure(verb, "keyman-crown-receipt-invalid", json!({"returnCode":code}), Value::Null, true)),
+        _ => return failure(verb, "keyman-crown-receipt-invalid", json!({"returnCode":code}), Value::Null, true),
     };
     let receipt = project_backend(verb, planned, &code, &backend);
-    finish(verb, receipt, envelope)
+    wipe_document(&mut backend);
+    receipt
+}
+
+#[derive(Serialize)]
+struct RekeyRequest<'a> {
+    phase: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    owner_password: Option<&'a Value>,
+}
+
+#[derive(serde::Deserialize)]
+struct RekeyReply<'a> {
+    ok: bool,
+    status: Option<&'a str>,
+    buckets: Option<u64>,
+    first_missing_signal: Option<&'a str>,
+}
+
+fn run_backblaze(command: &mut Command, request: RekeyRequest<'_>, deadline: Instant) -> Result<u64, Value> {
+    let apply = request.phase == "apply";
+    let refuse = |signal: &str, dispatched: bool| failure("flip-breaker", signal,
+        json!({"phase":request.phase}), if apply && dispatched { Value::Null } else { json!(false) }, dispatched);
+    let input = Wipe::json(&request, BACKBLAZE_INPUT_LIMIT)
+        .ok_or_else(|| refuse("backblaze-rekey-request-invalid", false))?;
+    let output = run_sync(command, Some(&input.0), deadline, Stream::Sensitive(LIMIT), Stream::Discard)
+        .map_err(|error| refuse("backblaze-rekey-unavailable", !matches!(error, RunError::Spawn(_))))?;
+    drop(input);
+    let invalid = || refuse("backblaze-rekey-receipt-invalid", true);
+    let stdout = output.stdout.as_ref().ok().filter(|stdout| !stdout.truncated()).ok_or_else(invalid)?;
+    let reply: RekeyReply<'_> = serde_json::from_slice(stdout.as_bytes()).map_err(|_| invalid())?;
+    if !reply.ok {
+        return Err(refuse(reply.first_missing_signal.filter(|s| *s != "none" && valid_signal(s))
+            .unwrap_or("backblaze-rekey-failed"), true));
+    }
+    if !output.status.success() || output.stdin.is_err() || reply.first_missing_signal.is_some() {
+        return Err(invalid());
+    }
+    match (apply, reply.status, reply.buckets) {
+        (false, Some("absent"), Some(0)) => Ok(0),
+        (false, Some("ready"), Some(n)) | (true, Some("rekeyed"), Some(n)) if n > 0 => Ok(n),
+        _ => Err(invalid()),
+    }
+}
+
+fn apply_breaker(input: &Wipe<Vec<u8>>, owner_password: &Value, confirm: &Value, deadline: Instant) -> Value {
+    let verb = "flip-breaker";
+    let mut backblaze_rekey = "not_applicable";
+    // The compiled status leaf identifies profiles that carry Backblaze.
+    // A missing sbin stop on such a profile is a refusal, not an absent bucket.
+    let stand_in = std::env::var_os("CADUCEUS_BACKBLAZE_REKEY_BIN");
+    if cfg!(leaf_storage_backup_backblaze_status) || stand_in.is_some() {
+        let command = || {
+            let mut command = stand_in.as_ref().map_or_else(super::snake::staff_command, Command::new);
+            command.arg(BACKBLAZE_REKEY_STOP);
+            command
+        };
+        let preflight = RekeyRequest { phase: "preflight", owner_password: None };
+        let buckets = match run_backblaze(&mut command(), preflight, deadline) {
+            Ok(buckets) => buckets,
+            Err(receipt) => return receipt,
+        };
+        let mut planned_doc = json!({"owner_password": owner_password,
+            "confirm_evict_factory_skeleton_key": confirm, "planned": true});
+        let planned_input = Wipe::json(&planned_doc, INPUT_LIMIT);
+        wipe_document(&mut planned_doc);
+        let Some(planned_input) = planned_input else {
+            return failure(verb, "keyman-request-too-large", Value::Null, json!(false), false);
+        };
+        let checked = run_keyman(verb, &[], &planned_input, true, deadline);
+        drop(planned_input);
+        if checked["ok"] != true { return checked; }
+
+        backblaze_rekey = if buckets == 0 { "absent" } else {
+            let apply = RekeyRequest { phase: "apply", owner_password: Some(owner_password) };
+            if let Err(receipt) = run_backblaze(&mut command(), apply, deadline) { return receipt; }
+            "rekeyed"
+        };
+    }
+    let mut receipt = run_keyman(verb, &[], input, false, deadline);
+    if !receipt["details"].is_object() { receipt["details"] = json!({}); }
+    receipt["details"]["backblaze_rekey"] = json!(backblaze_rekey);
+    if backblaze_rekey == "rekeyed" {
+        // A later Keyman failure cannot erase a completed Backblaze rekey.
+        receipt["changed"] = json!(true);
+        receipt["mutation_performed"] = json!(true);
+        if let Some(final_receipt) = receipt["final_receipt"].as_object_mut() {
+            final_receipt.insert("changed".into(), json!(true));
+        }
+    }
+    receipt
 }
 
 fn project_backend(verb: &str, planned: bool, code: &Value, backend: &Value) -> Value {
