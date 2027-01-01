@@ -67,7 +67,7 @@ pub(crate) use power::{
     tab_visibility_lkg_read, tab_visibility_lkg_set, GpuPowerCalibrationSnapshot,
     PowerCalibrationSnapshot, POWER_CALIBRATION_MAX, POWER_CALIBRATION_MIN,
 };
-pub(crate) use updates::run_update_check;
+pub(crate) use updates::{refresh_update_check_async, run_update_check};
 pub use ruyi::{ruyi_delete, ruyi_put, ruyi_row, ruyi_snapshot};
 pub(crate) use sampling::collection::{start, stop};
 #[cfg(leaf_appliance_stats_admin)]

@@ -74,6 +74,10 @@ fn execute_with_intent(raw: &Value, intent_id: Option<&str>) -> Result<Value, St
     response["rawChildStdout"] = Value::String(stdout);
     response["harmoniaReceipt"] = child;
     response["first_missing_signal"] = json!(first_missing_signal);
+    if apply && ok {
+        crate::stats::refresh_update_check_async();
+        crate::routes::harmonia_posture::refresh_now();
+    }
     Ok(response)
 }
 

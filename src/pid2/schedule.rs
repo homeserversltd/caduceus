@@ -1182,7 +1182,13 @@ fn execute_update_now(
         // Lost the press race to a live engine. Observe it again and wait on
         // its process before considering another press, under the same budget.
     };
-    Ok(settle_update_step(id, fire, started, transition)?.unwrap_or(false))
+    let completed = matches!(transition, UpdateStep::Completed);
+    let settled = settle_update_step(id, fire, started, transition)?.unwrap_or(false);
+    if completed && settled {
+        crate::stats::refresh_update_check_async();
+        crate::routes::harmonia_posture::refresh_now();
+    }
+    Ok(settled)
 }
 
 pub fn execute(id: &str) -> Result<bool, Pid2Error> {

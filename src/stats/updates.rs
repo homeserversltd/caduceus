@@ -4,12 +4,17 @@ use crate::shared::config;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::{
-    sync::{atomic::{AtomicBool, AtomicU64, Ordering}, Mutex, OnceLock},
+    sync::{atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering}, Mutex, OnceLock},
     thread,
 };
 
 static UPDATE_CHECK_GATE: Mutex<()> = Mutex::new(());
-static UPDATE_CHECK_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+// Keep ownership and the pending bit in one atomic so retiring a worker
+// cannot race with a caller marking that worker for a follow-up.
+const CHECK_IDLE: u8 = 0;
+const CHECK_IN_FLIGHT: u8 = 1;
+const CHECK_RERUN_PENDING: u8 = 2;
+static UPDATE_CHECK_WORKER: AtomicU8 = AtomicU8::new(CHECK_IDLE);
 static UPDATE_CHECK_LAST_ATTEMPT: AtomicU64 = AtomicU64::new(0);
 static UPDATE_CHECK_START_PULSE: AtomicBool = AtomicBool::new(false);
 static UPDATE_CHECK: OnceLock<Result<Mutex<Option<(i64, Value)>>, String>> = OnceLock::new();
@@ -144,14 +149,41 @@ pub(crate) fn run_update_check() -> Value {
     perform_update_check(false).unwrap_or(Value::Null)
 }
 
+pub(crate) fn refresh_update_check_async() {
+    if UPDATE_CHECK_WORKER.swap(CHECK_RERUN_PENDING, Ordering::AcqRel) != CHECK_IDLE {
+        return;
+    }
+    spawn_update_check("caduceus-update-check-refresh", false, true);
+}
+
 pub(super) fn pulse_update_check() {
-    if !update_check_due() || UPDATE_CHECK_IN_FLIGHT.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() { return; }
+    if !update_check_due()
+        || UPDATE_CHECK_WORKER
+            .compare_exchange(CHECK_IDLE, CHECK_IN_FLIGHT, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+    {
+        return;
+    }
     let first = !UPDATE_CHECK_START_PULSE.swap(true, Ordering::AcqRel);
-    if let Err(error) = thread::Builder::new().name("caduceus-update-check".into()).spawn(move || {
-        let _ = perform_update_check(!first);
-        UPDATE_CHECK_IN_FLIGHT.store(false, Ordering::Release);
+    spawn_update_check("caduceus-update-check", !first, false);
+}
+
+fn spawn_update_check(name: &str, daily: bool, refresh: bool) {
+    if let Err(error) = thread::Builder::new().name(name.into()).spawn(move || {
+        if refresh {
+            // Requests queued before the first forced pass share that pass.
+            UPDATE_CHECK_WORKER.swap(CHECK_IN_FLIGHT, Ordering::AcqRel);
+        }
+        let _ = perform_update_check(daily);
+        while UPDATE_CHECK_WORKER
+            .compare_exchange(CHECK_IN_FLIGHT, CHECK_IDLE, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            UPDATE_CHECK_WORKER.swap(CHECK_IN_FLIGHT, Ordering::AcqRel);
+            let _ = perform_update_check(false);
+        }
     }) {
-        UPDATE_CHECK_IN_FLIGHT.store(false, Ordering::Release);
+        UPDATE_CHECK_WORKER.store(CHECK_IDLE, Ordering::Release);
         eprintln!("harmonia check spawn outcome=failed signal={error}");
     }
 }

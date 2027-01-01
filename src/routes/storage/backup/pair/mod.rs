@@ -701,6 +701,11 @@ async fn revoke(mac: String) -> Result<(Value, bool), Failure> {
     }
     blocking(move || {
         let (value, changed) = change(&mac, false)?;
+        #[cfg(leaf_notifications)]
+        let _ = crate::gate::notifications::clear_update_check(json!({
+            "clear": true,
+            "notification": {"id": format!("backup-box-missed:{mac}"), "kind": "backup-box-missed"}
+        }));
         #[cfg(leaf_storage_nas_locked_in_list)]
         let value = {
             let mut value = value;
