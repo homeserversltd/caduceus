@@ -2,7 +2,7 @@
   "namespace": "appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id",
   "admittance": "open",
   "needs": [
-    "all"
+    "gateway"
   ],
   "commands": [
     "staff intent"

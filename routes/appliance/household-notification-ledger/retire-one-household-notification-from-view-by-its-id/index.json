@@ -2,7 +2,7 @@
   "namespace": "appliance/household-notification-ledger/retire-one-household-notification-from-view-by-its-id",
   "admittance": "open",
   "needs": [
-    "all"
+    "gateway"
   ],
   "commands": [
     "staff intent"
