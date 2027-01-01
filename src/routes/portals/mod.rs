@@ -12,11 +12,8 @@ fn registry_answer(result: Result<Value, CaduceusError>) -> (StatusCode, Value) 
     match result {
         Ok(value) => (StatusCode::OK, value),
         Err(error) => {
-            let (noun, verb) = crate::shared::load_trace::refusal_stop("portals");
-            let (status, fields) = crate::gate::staff_refusal_fields(
-                "portals", (&noun, &verb), json!({"command": "portals"}), error,
-            );
-            (status, Value::Object(fields))
+            let (status, Json(body)) = crate::gate::api_error_from("portals", error);
+            (status, json!(body))
         }
     }
 }

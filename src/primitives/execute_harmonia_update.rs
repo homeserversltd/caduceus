@@ -145,7 +145,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                     }
                     value
                 }
-                Ok(Err(error)) => native_read_failure(&error),
+                Ok(Err(_)) => native_read_failure("caduceus-operation-failed"),
                 Err(error) => native_api_error(error),
             };
             crate::shared::load_trace::enrich_json(&mut value);
@@ -159,7 +159,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                     }
                     value
                 }
-                Ok(Err(error)) => native_read_failure(&error),
+                Ok(Err(_)) => native_read_failure("caduceus-operation-failed"),
                 Err(error) => native_api_error(error),
             };
             crate::shared::load_trace::enrich_json(&mut value);
@@ -201,7 +201,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                     object.entry("ok").or_insert(serde_json::Value::Bool(true));
                     serde_json::Value::Object(object)
                 }
-                Err(error) => native_read_failure(error.wire_message()),
+                Err(error) => native_read_failure(error.signal()),
             };
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)

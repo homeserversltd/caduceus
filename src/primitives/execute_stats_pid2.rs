@@ -36,7 +36,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
                     Ok(value)
                 }
                 Ok(Err(error)) => {
-                    let mut value = serde_json::json!({"ok": false, "firstMissingSignal": crate::gate::missing_signal(error.wire_message())});
+                    let mut value = serde_json::json!({"ok": false, "firstMissingSignal": error.signal()});
                     crate::shared::load_trace::enrich_json(&mut value);
                     Ok(value)
                 }

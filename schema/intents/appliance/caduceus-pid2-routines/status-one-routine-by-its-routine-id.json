@@ -5,7 +5,7 @@
     "fields": {
       "id": {
         "type": "string",
-        "meaning": "The id path parameter, matched against routine_id or unit in program rows."
+        "meaning": "The id path parameter, matched against routine_id in program rows."
       }
     },
     "required": [

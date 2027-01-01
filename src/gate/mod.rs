@@ -113,30 +113,6 @@ pub(crate) fn project_route_refusal(error: CaduceusError) -> RouteRefusalProject
     }
 }
 
-/// The legacy staff envelope used by routes that predate ApiErrorBody.
-#[cfg(any(leaf_portals, leaf_network_tailscale_up, leaf_network_tailscale_down, leaf_network_tailscale_authkey, leaf_network_tailscale_tailnet))]
-pub(crate) fn staff_refusal_fields(
-    command: &str,
-    stop: (&str, &str),
-    observed: serde_json::Value,
-    error: CaduceusError,
-) -> (StatusCode, serde_json::Map<String, serde_json::Value>) {
-    let refusal = project_route_refusal(error);
-    let signal = refusal.first_missing_signal;
-    let fields = serde_json::Map::from_iter([
-        ("schema".into(), serde_json::json!("caduceus.staff.receipt.v1")),
-        ("ok".into(), serde_json::Value::Bool(false)),
-        ("stop".into(), serde_json::json!({"noun": stop.0, "verb": stop.1})),
-        ("observed".into(), observed),
-        ("could_change_to".into(), serde_json::Value::Null),
-        ("attempt".into(), serde_json::Value::Null),
-        ("final_receipt".into(), serde_json::json!({"ok": false, "first_missing_signal": signal, "stamps": []})),
-        ("command".into(), serde_json::json!(command)),
-        ("first_missing_signal".into(), serde_json::Value::String(signal)),
-    ]);
-    (refusal.status, fields)
-}
-
 pub(crate) fn api_error_from(command: &str, error: CaduceusError) -> (StatusCode, Json<ApiErrorBody>) {
     let refusal = project_route_refusal(error);
     (
@@ -154,18 +130,6 @@ pub(crate) fn api_error_signal(command: &str, signal: &str) -> (StatusCode, Json
 pub(crate) fn api_error(command: &str) -> (StatusCode, Json<ApiErrorBody>) {
     api_error_from(command, CaduceusError::forbidden("caduceus-public-action-not-allowed"))
 }
-// Compatibility only for untouched readers that still return free-form diagnostics.
-pub(crate) fn missing_signal(err: &str) -> &'static str {
-    if err.contains("identity") {
-        "caduceus-identity-missing"
-    } else {
-        "caduceus-operation-failed"
-    }
-}
-pub(crate) fn legacy_read_error(message: String) -> CaduceusError {
-    CaduceusError::unavailable(missing_signal(&message)).caused_by(message)
-}
-
 pub(crate) fn service_unavailable(command: &str, signal: &str) -> (StatusCode, Json<ApiErrorBody>) {
     api_error_from(command, CaduceusError::unavailable(signal.to_owned()))
 }

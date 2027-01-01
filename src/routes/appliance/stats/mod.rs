@@ -34,7 +34,7 @@ pub(super) async fn history_http(
                 Ok(Err(error)) => {
                     axum::response::IntoResponse::into_response(crate::gate::service_unavailable(
                         STATS_COMMAND,
-                        crate::gate::missing_signal(error.wire_message()),
+                        error.signal(),
                     ))
                 }
                 Err(_) => {
@@ -59,7 +59,7 @@ pub(super) async fn pulse_http(
 ) -> Result<axum::Json<Value>, (axum::http::StatusCode, axum::Json<ApiErrorBody>)> {
     gated_json(STATS_COMMAND, || {
         crate::stats::request_model_lane_pulse().map_err(|error| {
-            crate::error::CaduceusError::unavailable(crate::gate::missing_signal(error.wire_message())).caused_by(error)
+            crate::error::CaduceusError::unavailable(error.signal().to_owned()).caused_by(error)
         })
     }).await
 }

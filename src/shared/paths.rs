@@ -53,10 +53,6 @@ pub const ARCADIA_PARTIAL_DOWNLOADS: &str = "/var/lib/arcadia/model-downloads/pa
 pub const ARCADIA_CATALOG: &str = "/var/lib/arcadia/model-catalog";
 pub const APPLIANCE_LOGS: &str = "/var/log/appliance";
 
-pub(crate) fn receipt_relative(path: &str) -> Option<&str> {
-    path.strip_prefix(CADUCEUS_RECEIPTS)?.strip_prefix('/')
-}
-
 pub(crate) fn schema_file(id: &str) -> String {
     format!("{SCHEMA_DIR}/{id}.json")
 }

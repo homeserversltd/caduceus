@@ -5,11 +5,7 @@
     "fields": {
       "routine_id": {
         "type": "string",
-        "meaning": "Routine identifier. If the routine_id key is present it takes precedence over unit even when not a string; unit is the legacy alias. An empty or non-string selected value is refused by hold and release."
-      },
-      "unit": {
-        "type": "string",
-        "meaning": "Legacy alias for routine_id, used only when routine_id is absent; it is not the systemd unit stop."
+        "meaning": "Routine identifier. Hold and release refuse an empty or non-string value."
       }
     },
     "required": []

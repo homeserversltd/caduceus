@@ -30,13 +30,9 @@
       "meaning": "Custody adapter identifier.",
       "const": "keyman-rust-crown"
     },
-    "operation": {
+    "command": {
       "type": "string",
       "meaning": "The requested Keyman vault verb."
-    },
-    "planned": {
-      "type": "boolean",
-      "meaning": "The requested plan flag."
     },
     "changed": {
       "type": [
@@ -45,7 +41,7 @@
       ],
       "meaning": "Backend-reported change, or null when unknown."
     },
-    "mutationPerformed": {
+    "mutation_performed": {
       "type": [
         "boolean",
         "null"
@@ -67,15 +63,11 @@
     "final_receipt": {
       "meaning": "Backend final result or the adapter default."
     },
-    "attempted-operation": {
-      "type": "string",
-      "meaning": "Operation after dispatch, absent before dispatch."
-    },
     "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The enum lists literal adapter outcomes. The backend may also pass through its own signal: a nonempty lowercase-or-digit-starting token of at most 128 bytes using lowercase letters, digits, underscore, period, colon or hyphen.",
+      "type": ["string", "null"],
+      "meaning": "Null on success. The enum lists literal adapter outcomes. The backend may also pass through its own signal: a nonempty lowercase-or-digit-starting token of at most 128 bytes using lowercase letters, digits, underscore, period, colon or hyphen.",
       "enum": [
-        "none",
+        null,
         "keyman-field-invalid",
         "keyman-crown-timeout-or-unavailable",
         "keyman-crown-command-failed",

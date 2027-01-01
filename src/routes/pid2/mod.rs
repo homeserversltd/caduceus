@@ -90,7 +90,7 @@ pub(crate) async fn command_payload(verb: String, payload: Value, request: Value
     let result=work(move || {
         let required = |field, signal| payload.get(field).and_then(Value::as_str)
             .ok_or_else(|| Pid2Error::bad_request(signal));
-        let target = |signal| payload.get("routine_id").or_else(|| payload.get("unit")).and_then(Value::as_str)
+        let target = |signal| payload.get("routine_id").and_then(Value::as_str)
             .ok_or_else(|| Pid2Error::bad_request(signal));
         match verb.as_str() {
             "disable" => crate::pid2::disable_typed(target("pid2-routine-id-required")?),

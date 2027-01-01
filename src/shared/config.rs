@@ -414,48 +414,6 @@ fn get_dotted<'a>(document: &'a Value, path: &str) -> Option<&'a Value> {
         .try_fold(document, |value, key| value.get(key))
 }
 
-fn is_household_config_receipt_file(name: &str) -> bool {
-    let Some(stamp) = name
-        .strip_prefix("household-config-")
-        .and_then(|name| name.strip_suffix(".json"))
-    else {
-        return false;
-    };
-    let bytes = stamp.as_bytes();
-    bytes.len() == 25
-        && bytes[..8].iter().all(u8::is_ascii_digit)
-        && bytes[8] == b'T'
-        && bytes[9..15].iter().all(u8::is_ascii_digit)
-        && bytes[15..24].iter().all(u8::is_ascii_digit)
-        && bytes[24] == b'Z'
-}
-
-fn remove_legacy_household_config_receipts() -> Result<(), CaduceusError> {
-    let root = path(paths::CADUCEUS_RECEIPTS);
-    let entries = match fs::read_dir(&root) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(_) => return Err(config_error("caduceus-household-config-receipt-failed".to_string())),
-    };
-    for entry in entries {
-        let entry = entry.map_err(|_| config_error("caduceus-household-config-receipt-failed"))?;
-        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-            continue;
-        };
-        if !is_household_config_receipt_file(&name) {
-            continue;
-        }
-        let path = entry.path();
-        let metadata = fs::symlink_metadata(&path)
-            .map_err(|_| config_error("caduceus-household-config-receipt-failed"))?;
-        if metadata.file_type().is_file() {
-            fs::remove_file(path)
-                .map_err(|_| config_error("caduceus-household-config-receipt-failed"))?;
-        }
-    }
-    Ok(())
-}
-
 fn sensitive_config_path(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
     ["pin", "password", "passwd", "token", "secret", "key", "credential", "auth"]
@@ -519,7 +477,6 @@ fn household_config_details(
 }
 
 fn write_household_config_receipt(op: &str, run_id: &str, details: Value) {
-    let _ = remove_legacy_household_config_receipts();
     if let Err(error) = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
         "organ": "caduceus",
         "kind": "household-config",

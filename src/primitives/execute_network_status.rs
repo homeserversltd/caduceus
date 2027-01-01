@@ -37,7 +37,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                     }
                     value
                 }
-                Err(error) => native_read_failure(&error),
+                Err(_) => native_read_failure("caduceus-operation-failed"),
             };
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)
@@ -50,7 +50,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
         NativeCommand::NetworkNotesRead => {
             let mut value = match crate::routes::leaf_network_device_annotate::read_json() {
                 Ok(value) => value,
-                Err(error) => native_read_failure(&error),
+                Err(_) => native_read_failure("caduceus-operation-failed"),
             };
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)

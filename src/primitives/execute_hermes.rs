@@ -166,7 +166,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
         NativeCommand::ModelLanePulse => {
             let mut value = match crate::stats::request_model_lane_pulse() {
                 Ok(result) => serde_json::json!({"ok": true, "result": result}),
-                Err(error) => native_read_failure(error.wire_message()),
+                Err(error) => native_read_failure(error.signal()),
             };
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)
@@ -182,8 +182,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                     }
                     serde_json::Value::Object(object)
                 }
-                Ok(_) => native_read_failure("caduceus-identity-profile-invalid"),
-                Err(error) => native_read_failure(&error),
+                Ok(_) | Err(_) => native_read_failure("caduceus-identity-missing"),
             };
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)
@@ -196,7 +195,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                     }
                     value
                 }
-                Err(error) => native_read_failure(&error),
+                Err(_) => native_read_failure("caduceus-operation-failed"),
             };
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)
@@ -217,7 +216,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                     }
                     value
                 }
-                Err(error) => native_read_failure(&error),
+                Err(_) => native_read_failure("caduceus-operation-failed"),
             };
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)

@@ -74,10 +74,6 @@
       "type": "boolean",
       "meaning": "False before actuation or on a preview; on rollback failure, indicates unconfirmed compensation."
     },
-    "receiptPath": {
-      "type": "string",
-      "meaning": "Optional legacy receipt-file path from older staff; absent when staff writes no receipt file."
-    },
     "receipt": {
       "type": "object",
       "meaning": "Settings operation record: kind, field names, ok, changed, backups and commands."

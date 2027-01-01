@@ -325,52 +325,6 @@ fn state_path() -> PathBuf {
     crate::shared::config::path(paths::STORAGE_CATEGORIES_STATE)
 }
 
-fn is_storage_run_id(value: &str) -> bool {
-    let Some(value) = value.strip_prefix("storage-categories-") else {
-        return false;
-    };
-    let Some((stamp, pid)) = value.rsplit_once('-') else {
-        return false;
-    };
-    let bytes = stamp.as_bytes();
-    bytes.len() == 25
-        && bytes[..8].iter().all(u8::is_ascii_digit)
-        && bytes[8] == b'T'
-        && bytes[9..15].iter().all(u8::is_ascii_digit)
-        && bytes[15..24].iter().all(u8::is_ascii_digit)
-        && bytes[24] == b'Z'
-        && !pid.is_empty()
-        && pid.bytes().all(|byte| byte.is_ascii_digit())
-}
-
-fn remove_legacy_run_directories() -> Result<(), String> {
-    let root = crate::shared::config::path(paths::CADUCEUS_RECEIPTS);
-    let entries = match fs::read_dir(&root) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(_) => return Err("caduceus-storage-categories-receipt-cleanup-failed".into()),
-    };
-    for entry in entries {
-        let entry = entry
-            .map_err(|_| "caduceus-storage-categories-receipt-cleanup-failed")?;
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        if !is_storage_run_id(name) {
-            continue;
-        }
-        let path = entry.path();
-        let metadata = fs::symlink_metadata(&path)
-            .map_err(|_| "caduceus-storage-categories-receipt-cleanup-failed")?;
-        if metadata.file_type().is_dir() {
-            fs::remove_dir_all(path)
-                .map_err(|_| "caduceus-storage-categories-receipt-cleanup-failed")?;
-        }
-    }
-    Ok(())
-}
-
 fn record_scan_deed(run_id: &str, ok: bool, duration_ms: u64, signal: &str) {
     if let Err(error) = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
         "organ": "caduceus",
@@ -538,7 +492,6 @@ pub fn scan_json() -> Result<Value, String> {
         "caduceus-storage-categories-scan-failed"
     };
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let _ = remove_legacy_run_directories();
     record_scan_deed(&run_id, ok, duration_ms, signal);
     snapshot_write?;
     Ok(snapshot)

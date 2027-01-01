@@ -485,19 +485,9 @@ fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, Pid2Error> {
         .map(|raw| declared::stored(raw, seat).map_err(Pid2Error::storage))
         .transpose()?;
     let enabled = activate || previous.as_ref().is_some_and(|(enabled, _)| *enabled);
-    // An enabled legacy row with the same declared content is not a new registration.
     let declared_changed = prior.as_ref().is_some_and(|prior| prior != &envelope);
     let changed = if activate {
-        let changed = tx.execute("INSERT INTO pid2_registrations(routine_id,enabled,envelope,registered_at) VALUES(?1,1,?2,?3) ON CONFLICT(routine_id) DO UPDATE SET enabled=1,envelope=excluded.envelope,registered_at=excluded.registered_at WHERE enabled<>1 OR ?4", params![id, projected.as_bytes(), now(), declared_changed]).map_err(Pid2Error::from)?;
-        // Normalize a legacy row without re-registering or waking the solver.
-        if changed == 0 && previous_raw.is_some_and(|raw| raw != projected.as_bytes()) {
-            tx.execute(
-                "UPDATE pid2_registrations SET envelope=?2 WHERE routine_id=?1",
-                params![id, projected.as_bytes()],
-            )
-            .map_err(Pid2Error::from)?;
-        }
-        changed
+        tx.execute("INSERT INTO pid2_registrations(routine_id,enabled,envelope,registered_at) VALUES(?1,1,?2,?3) ON CONFLICT(routine_id) DO UPDATE SET enabled=1,envelope=excluded.envelope,registered_at=excluded.registered_at WHERE enabled<>1 OR ?4", params![id, projected.as_bytes(), now(), declared_changed]).map_err(Pid2Error::from)?
     } else {
         tx.execute(
             "INSERT INTO pid2_registrations(routine_id,enabled,envelope,registered_at) VALUES(?1,0,?2,?3)
@@ -880,7 +870,7 @@ pub(crate) fn status_typed(id: &str) -> Result<Value, Pid2Error> {
     }
     drop(statement);
     let mut programs = Vec::new();
-    let mut statement = db.prepare("SELECT unit,scope,routine_id,desired,life,last_receipt,updated_at FROM pid2_programs WHERE routine_id=?1 OR unit=?1 ORDER BY unit,scope,routine_id").map_err(Pid2Error::from)?;
+    let mut statement = db.prepare("SELECT unit,scope,routine_id,desired,life,last_receipt,updated_at FROM pid2_programs WHERE routine_id=?1 ORDER BY unit,scope,routine_id").map_err(Pid2Error::from)?;
     let rows = statement.query_map([id], |r| Ok(json!({"unit":r.get::<_,String>(0)?, "scope":r.get::<_,String>(1)?, "routine_id":r.get::<_,String>(2)?, "desired":r.get::<_,String>(3)?, "life":r.get::<_,String>(4)?, "last_receipt":r.get::<_,Option<String>>(5)?, "updated_at":r.get::<_,i64>(6)?}))).map_err(Pid2Error::from)?;
     for row in rows {
         programs.push(row.map_err(Pid2Error::from)?);

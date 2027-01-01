@@ -2,14 +2,12 @@
 //!
 //! Each family owns one sbin launcher. Rust validates the family and field
 //! allowlist, then delegates config-file string manipulation to the staff
-//! actuator. Legacy transient receipt paths are validated and discarded.
+//! actuator.
 
 use crate::protocol::receipt_fields::ReceiptFields;
-use crate::shared::paths;
 use crate::error::CaduceusError;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::time::Duration;
 
 pub const FAMILIES: &[&str] = &[
@@ -24,44 +22,6 @@ pub const FAMILIES: &[&str] = &[
     "default-apps",
     "datetime",
 ];
-
-fn discard_transient_receipt(value: &Value) -> bool {
-    let Some(path) = value.get("receiptPath").and_then(Value::as_str) else {
-        return false;
-    };
-    let Some(relative) = paths::receipt_relative(path) else {
-        return false;
-    };
-    let mut components = Path::new(relative).components();
-    let Some(std::path::Component::Normal(run_id)) = components.next() else {
-        return false;
-    };
-    if !matches!(components.next(), Some(std::path::Component::Normal(name)) if name.to_str() == Some("run.json"))
-        || components.next().is_some()
-    {
-        return false;
-    }
-    let Some(run_id) = run_id.to_str() else {
-        return false;
-    };
-    if run_id.is_empty() || run_id == "latest" || path != format!("{}/{run_id}/run.json", paths::CADUCEUS_RECEIPTS) {
-        return false;
-    }
-    let run_directory = crate::shared::config::path(&format!("{}/{run_id}", paths::CADUCEUS_RECEIPTS));
-    if !std::fs::symlink_metadata(&run_directory)
-        .is_ok_and(|metadata| metadata.file_type().is_dir())
-    {
-        return false;
-    }
-    let receipt_file = crate::shared::config::path(path);
-    let is_regular_receipt = std::fs::symlink_metadata(&receipt_file)
-        .is_ok_and(|metadata| metadata.file_type().is_file());
-    if !is_regular_receipt || std::fs::remove_file(&receipt_file).is_err() {
-        return false;
-    }
-    let _ = std::fs::remove_dir(run_directory);
-    true
-}
 
 fn fields(family: &str) -> Option<&'static [&'static str]> {
     match family {
@@ -358,23 +318,11 @@ pub fn read_json(family: &str) -> Result<Value, CaduceusError> {
 }
 
 fn project_read(family: &str, allowed: &[&str], receipt: &Value) -> Result<Value, &'static str> {
-    let mut values = receipt
+    let values = receipt
         .get("values")
         .and_then(Value::as_object)
         .cloned()
         .ok_or("caduceus-settings-read-values-missing")?;
-    // Drop retired values until every body runs the new staff.
-    let retired: &[&str] = match family {
-        "datetime" => &["date_format"],
-        "appearance" => &["accent_color"],
-        "display" => &["night_light", "overscan"],
-        "notifications" => &["enabled", "show_banners", "show_on_lock_screen", "sound_enabled"],
-        _ => &[],
-    };
-    for field in retired {
-        values.remove(*field);
-    }
-
     if values
         .keys()
         .any(|field| !allowed.contains(&field.as_str()))
@@ -539,12 +487,6 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
     let stop_ok = receipt.get("ok").and_then(Value::as_bool) == Some(true);
     let binding_failed = receipt.get("schema").and_then(Value::as_str) == Some("caduceus.staff.receipt.v1")
         && !crate::protocol::schema::bound(&receipt, &path);
-    let receipt_path_valid = receipt.get("receiptPath").and_then(Value::as_str)
-        .and_then(|path| paths::receipt_relative(path).map(|relative| (path, relative)))
-        .is_some_and(|(path, relative)| path.ends_with("/run.json")
-            && !Path::new(relative).components().any(|component| matches!(component, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))));
-    let receipt_path_invalid = receipt.get("receiptPath").is_some_and(|value| !value.is_null())
-        && !receipt_path_valid;
     let Some(object) = receipt.as_object_mut() else {
         let error = CaduceusError::bad_gateway("caduceus-agathodaimon-refused");
         let error = if writes_display_config {
@@ -557,7 +499,7 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
     };
     object.entry("family").or_insert_with(|| json!(family));
     object.entry("fields").or_insert_with(|| json!(values.keys().collect::<Vec<_>>()));
-    if !crossing_ok || !stop_ok || binding_failed || receipt_path_invalid {
+    if !crossing_ok || !stop_ok || binding_failed {
         let rollback_failed = writes_display_config && restore_display_config(rollbacks).is_err();
         let signal = if rollback_failed {
             Some("caduceus-settings-display-rollback-failed")
@@ -565,8 +507,6 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
             Some("caduceus-agathodaimon-refused")
         } else if binding_failed {
             Some("caduceus-schema-desync")
-        } else if receipt_path_invalid {
-            Some("caduceus-settings-receipt-path-invalid")
         } else {
             None
         };
@@ -597,11 +537,6 @@ fn mutate_answer(family: &str, body: Value, protected: bool) -> Result<MutationR
                 crate::protocol::receipt_fields::record_door_refusal(object, &signal);
                 return Ok(MutationReply::Answer(receipt));
             }
-        }
-    }
-    if discard_transient_receipt(&receipt) {
-        if let Some(object) = receipt.as_object_mut() {
-            object.entry("receiptDiscarded").or_insert(json!(true));
         }
     }
     Ok(MutationReply::Answer(receipt))

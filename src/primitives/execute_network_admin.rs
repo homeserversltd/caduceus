@@ -1,7 +1,7 @@
 use crate::error::CaduceusError;
 use super::registry::NativeCommand;
-#[cfg(any(leaf_appliance_stats_admin, leaf_network_bandwidth_measure, leaf_transmission_vpn_settings))]
-use super::receipt_adapters::{native_api_error};
+#[cfg(any(leaf_appliance_stats_admin, leaf_transmission_vpn_settings))]
+use super::receipt_adapters::native_api_error;
 #[cfg(any(leaf_network_tailscale_authkey, leaf_ruyi))]
 use super::receipt_adapters::{value_with_status_outcome};
 #[cfg(leaf_appliance_stats_admin)]
@@ -17,16 +17,20 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                     Ok(value) => Ok(value),
                     Err(_) => Ok(native_error("caduceus-operation-failed", "failed")),
                 },
-                Ok(Err(error)) => Ok(native_error(crate::gate::missing_signal(error.wire_message()), "failed")),
+                Ok(Err(error)) => Ok(native_error(error.signal(), "failed")),
                 Err(error) => Ok(native_api_error(error)),
             }
         }
         #[cfg(leaf_network_bandwidth_measure)]
-        NativeCommand::BandwidthCapture => match crate::gate::gated_json("network speedtest", || {
-            crate::routes::leaf_network_bandwidth_measure::run_json().map_err(crate::gate::legacy_read_error)
-        }).await {
+        NativeCommand::BandwidthCapture => match crate::gate::gated_json("network speedtest", crate::routes::leaf_network_bandwidth_measure::run_json).await {
             Ok(axum::Json(value)) => Ok(value),
-            Err(error) => Ok(native_api_error(error)),
+            Err((status, axum::Json(error))) => {
+                let mut receipt = serde_json::json!(error);
+                receipt["outcome"] = serde_json::json!(match status.as_u16() {
+                    400 => "request-invalid", 403 => "forbidden", _ => "failed",
+                });
+                Ok(receipt)
+            }
         },
         #[cfg(leaf_ruyi)]
         NativeCommand::RuyiRoadUpdate => {

@@ -20,7 +20,6 @@
     "username": {"type": ["string", "null"], "meaning": "Username once parsed, scrubbed of secret values."},
     "replace": {"type": ["boolean", "null"], "meaning": "Whether replacement was requested, or null before parsing."},
     "observed": {"type": "null", "meaning": "No initial observation supplied by the stop."},
-    "could-change": {"type": "array", "const": ["newkey"], "meaning": "Legacy operation affordance."},
     "attempt": {"type": "object", "meaning": "Reports dispatched as a boolean."},
     "attempted-operation": {"type": "string", "const": "newkey", "meaning": "Present after dispatch."},
     "mutationPerformed": {"type": ["boolean", "null"], "meaning": "True on confirmed write, false if known not to have written, null where custody is unknown."},

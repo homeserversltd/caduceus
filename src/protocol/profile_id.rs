@@ -7,7 +7,7 @@ pub(crate) fn canonical_profile_id(profile: &str) -> &str {
         "homesi"
     } else if product.eq_ignore_ascii_case("homeconsole") {
         "homeconsole"
-    } else if product.eq_ignore_ascii_case("hometv") || product.eq_ignore_ascii_case("tv") {
+    } else if product.eq_ignore_ascii_case("hometv") {
         "hometv"
     } else if product.eq_ignore_ascii_case("specula") {
         "specula"

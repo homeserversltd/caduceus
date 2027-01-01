@@ -155,7 +155,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
         NativeCommand::DiskCensusRead => {
             match crate::gate::blocking_task("disk census", crate::routes::leaf_storage_disk_census::census_json).await {
                 Ok(Ok(value)) => Ok(value),
-                Ok(Err(error)) => Ok(native_error(crate::gate::missing_signal(&error), "failed")),
+                Ok(Err(_)) => Ok(native_error("caduceus-operation-failed", "failed")),
                 Err(error) => Ok(native_api_error(error)),
             }
         }

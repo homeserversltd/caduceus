@@ -91,8 +91,8 @@ pub(super) fn native_api_error((status, axum::Json(error)): (axum::http::StatusC
     serde_json::json!({"ok": error.ok, "command": error.command, "firstMissingSignal": error.first_missing_signal, "outcome": outcome})
 }
 
-pub(super) fn native_read_failure(error: &str) -> serde_json::Value {
-    serde_json::json!({"ok": false, "firstMissingSignal": crate::gate::missing_signal(error), "outcome": "failed"})
+pub(super) fn native_read_failure(signal: &str) -> serde_json::Value {
+    native_error(signal, "failed")
 }
 
 pub(super) fn kea_read_answer(mut value: serde_json::Value) -> Result<serde_json::Value, CaduceusError> {

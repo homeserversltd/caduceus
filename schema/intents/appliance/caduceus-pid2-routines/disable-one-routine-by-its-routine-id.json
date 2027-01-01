@@ -5,11 +5,7 @@
     "fields": {
       "routine_id": {
         "type": "string",
-        "meaning": "Routine identifier. Takes precedence over the legacy unit alias."
-      },
-      "unit": {
-        "type": "string",
-        "meaning": "Legacy alias for routine_id, used only when routine_id is absent; it is not the systemd unit stop."
+        "meaning": "Routine identifier."
       }
     },
     "required": []

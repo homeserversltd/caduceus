@@ -53,10 +53,6 @@
       "type": "boolean",
       "meaning": "The stop reports whether an effect or stored change was observed on this path."
     },
-    "receiptPath": {
-      "type": "string",
-      "meaning": "Optional legacy receipt-file path from older staff; absent when staff writes no receipt file."
-    },
     "receipt": {
       "type": "object",
       "meaning": "Native settings receipt metadata: ok, changed, kind, fields, backups and commands; entries describe files and command outcomes.",
