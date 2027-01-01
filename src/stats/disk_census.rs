@@ -94,10 +94,7 @@ fn open() -> Result<&'static Mutex<Connection>, String> {
         .map_err(|_| "stats database lock poisoned".to_string())?;
     connection
         .execute_batch(
-            "CREATE TABLE IF NOT EXISTS disk_census_devices (
-            device TEXT NOT NULL, mount TEXT NOT NULL, position INTEGER NOT NULL,
-            row TEXT NOT NULL, PRIMARY KEY(device,mount));
-         CREATE TABLE IF NOT EXISTS disk_census_block_devices (
+            "CREATE TABLE IF NOT EXISTS disk_census_block_devices (
             major INTEGER NOT NULL, minor INTEGER NOT NULL, row TEXT NOT NULL,
             PRIMARY KEY(major,minor));
          CREATE TABLE IF NOT EXISTS disk_census_mounts (
@@ -140,13 +137,8 @@ fn hydrate(database: &Mutex<Connection>) -> Result<Option<Value>, String> {
 
 fn hydrate_envelope(tx: &rusqlite::Transaction<'_>, envelope: &str) -> Result<Value, String> {
     let mut value: Value = serde_json::from_str(envelope).map_err(|error| error.to_string())?;
-    if !value.is_object() {
-        return Err(UNAVAILABLE.to_owned());
-    }
-    // Older snapshots kept devices only in disk_census_devices and omitted
-    // the normalized arrays introduced by this format.
     if value.get("devices").and_then(Value::as_array).is_none() {
-        value["devices"] = Value::Array(read_legacy_devices(tx)?);
+        return Err(UNAVAILABLE.to_owned());
     }
     if value.get("blockDevices").and_then(Value::as_array).is_none() {
         value["blockDevices"] = Value::Array(read_block_device_rows(tx)?);
@@ -163,20 +155,6 @@ fn hydrate_envelope(tx: &rusqlite::Transaction<'_>, envelope: &str) -> Result<Va
         .entry("observedAt")
         .or_insert(Value::Null);
     Ok(value)
-}
-
-fn read_legacy_devices(tx: &rusqlite::Transaction<'_>) -> Result<Vec<Value>, String> {
-    let mut statement = tx
-        .prepare("SELECT row FROM disk_census_devices ORDER BY position")
-        .map_err(|error| error.to_string())?;
-    let rows = statement
-        .query_map([], |row| row.get::<_, String>(0))
-        .map_err(|error| error.to_string())?;
-    rows.map(|row| {
-        let row = row.map_err(|error| error.to_string())?;
-        serde_json::from_str::<Value>(&row).map_err(|error| error.to_string())
-    })
-    .collect()
 }
 
 fn read_block_device_rows(tx: &rusqlite::Transaction<'_>) -> Result<Vec<Value>, String> {

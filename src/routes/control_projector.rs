@@ -204,14 +204,13 @@ pub fn power_json(device_id: &str, state: &str, dry_run: bool) -> Result<Value, 
     let value = serde_json::to_value(&receipt)
         .map_err(|err| format!("caduceus-pjlink-receipt-invalid:{err}"))?;
     if !dry_run {
-        let _ = receipts::write_latest(&format!(
-            "schema={}\nok={}\ndevice_id={}\nmutation={}\nfirst_missing_signal={}\n",
-            receipt.schema,
-            receipt.ok,
-            receipt.device_id,
-            receipt.mutation,
-            receipt.first_missing_signal
-        ));
+        let _ = receipts::write_latest(&serde_json::json!({
+            "schema": receipt.schema,
+            "ok": receipt.ok,
+            "target": receipt.device_id,
+            "mutation": receipt.mutation,
+            "first_missing_signal": receipt.first_missing_signal,
+        }).to_string());
     }
     Ok(value)
 }

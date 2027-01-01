@@ -67,10 +67,13 @@ pub fn invoke_runtime_update_json(rest: &[String]) -> Value {
     } else {
         harmonia::invoke_update_module("local-ai-runtime", true)
     };
+    let response = harmonia::invoke_body_to_json("update_module", code, &body);
     if !dry_run {
-        let _ = receipts::write_latest(&body);
+        let receipt = serde_json::from_str::<Value>(&body)
+            .unwrap_or_else(|_| response.clone());
+        let _ = receipts::write_latest(&receipt.to_string());
     }
-    harmonia::invoke_body_to_json("update_module", code, &body)
+    response
 }
 
 pub fn runtime_status() -> i32 {

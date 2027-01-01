@@ -626,9 +626,9 @@ fn dispatch_field_cert(args: &[String]) -> Option<i32> {
         }
         #[cfg(leaf_portals_admit)]
         [domain, verb, portal, upstream, certificate, key, rest @ ..]
-            if domain == "cert" && (verb == "apply-nginx" || verb == "apply") =>
+            if domain == "cert" && verb == "apply-nginx" =>
         {
-            cert_command("cert apply-nginx", "apply_nginx", &["cert apply"], || {
+            cert_command("cert apply-nginx", "apply_nginx", &[], || {
                 let result = crate::routes::issue_certificate::apply_json(
                     portal,
                     upstream,
@@ -1049,11 +1049,10 @@ const NATIVE_CLI_SPECS: &[NativeCliSpec] = &[
 
 fn validate_cli_args(args: &[String]) -> Result<(), i32> {
     let Some((spec, prefix)) = NATIVE_CLI_SPECS.iter().filter_map(|spec| {
-        let mut words = spec.prefix.split_whitespace();
+        let words = spec.prefix.split_whitespace();
         let len = words.clone().count();
         let tokens = args.get(..len)?;
-        let alias = spec.prefix == "cert apply-nginx" && tokens == ["cert", "apply"];
-        (alias || words.by_ref().eq(tokens.iter().map(String::as_str))).then_some((spec, len))
+        words.eq(tokens.iter().map(String::as_str)).then_some((spec, len))
     }).max_by_key(|&(_, len)| len) else { return Ok(()) };
     let (min, max, fixed) = match spec.arity {
         Walk(min, max, fixed) => (min, max, fixed),
@@ -1789,13 +1788,7 @@ fn callable_refusal(args: &[String], reason: &str) -> i32 {
 }
 
 fn canonical_help_prefix(args: &[String]) -> Vec<String> {
-    let mut canonical = args.to_vec();
-    if canonical.first().is_some_and(|arg| arg == "cert") {
-        if canonical.get(1).is_some_and(|arg| arg == "apply") {
-            canonical[1] = "apply-nginx".into();
-        }
-    }
-    canonical
+    args.to_vec()
 }
 
 fn help_request(args: &[String]) -> Option<i32> {

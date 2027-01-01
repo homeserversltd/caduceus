@@ -9,7 +9,7 @@ use crate::shared::config;
 use crate::stats::store::{stats_store_error, with_db_read_only};
 use rusqlite::{params, Connection};
 use std::sync::atomic::Ordering;
-use crate::stats::updates::{canonical_update_check, update_check_state};
+use crate::stats::updates::update_check_state;
 use flate2::read::DeflateDecoder;
 use serde::Deserialize;
 use std::{io::Read, sync::{Arc, RwLock}, time::Instant};
@@ -73,7 +73,7 @@ pub fn current() -> Result<String, CaduceusError> {
         .ok_or_else(|| stats_unavailable(format!("{UNAVAILABLE}: no samples yet")))?;
     let mut sample = splice_model_lanes(latest, &guard.model_lanes);
     let update = update_check_state().ok().and_then(|state| state.lock().ok().and_then(|row|
-        row.as_ref().map(|(checked_at, answer)| json!({"checked_at": checked_at, "answer": canonical_update_check(answer.clone())}))))
+        row.as_ref().map(|(checked_at, answer)| json!({"checked_at": checked_at, "answer": answer}))))
         .unwrap_or(Value::Null);
     if let Some(end) = sample.rfind('}') {
         sample.insert_str(end, &format!(",\"update\":{update},\"local_ai_library\":{},\"hermes_assistant\":{}", crate::stats::local_ai_library::sample(), crate::stats::hermes_assistant::sample()));

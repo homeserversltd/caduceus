@@ -139,26 +139,6 @@ fn entry(value: &Value) -> Result<Value, CaduceusError> {
     Ok(Value::Object(object))
 }
 
-fn legacy_entry(value: &Value) -> Result<Value, CaduceusError> {
-    let mut object = value
-        .as_object()
-        .cloned()
-        .ok_or_else(|| portal_error(ENTRY_INVALID))?;
-    let name = object
-        .remove("title")
-        .ok_or_else(|| portal_error("caduceus-portals-name-invalid"))?;
-    let local_url = object
-        .remove("url")
-        .ok_or_else(|| portal_error("caduceus-portals-url-invalid"))?;
-    for field in ["slug", "kind", "health"] {
-        object.remove(field);
-    }
-    object.insert("name".into(), name);
-    object.insert("localURL".into(), local_url);
-    object.insert("type".into(), json!("link"));
-    entry(&Value::Object(object))
-}
-
 fn entry_slug(value: &Value) -> Result<String, CaduceusError> {
     value.get("name").and_then(Value::as_str).map(name_slug)
         .ok_or_else(|| portal_error("caduceus-portals-name-invalid"))
@@ -176,30 +156,21 @@ fn registry(block: Option<&Value>) -> Result<Value, CaduceusError> {
         Some(value) => value.as_object().cloned()
             .ok_or_else(|| portal_error(REGISTRY_INVALID))?,
     };
-    let legacy = !object.contains_key("entries") && object.contains_key("tiles");
-    if object.get("schema").is_some_and(|schema| {
-        !schema.is_null()
-            && schema.as_str() != Some(SCHEMA)
-            && !(legacy && schema.as_str() == Some("caduceus.portals.v1"))
-    }) {
+    if object.get("schema").is_some_and(|schema| schema.as_str() != Some(SCHEMA)) {
         return Err(portal_error("caduceus-portals-schema-desync"));
     }
-    let raw = object.get(if legacy { "tiles" } else { "entries" })
+    let raw = object.get("entries")
         .and_then(Value::as_array)
         .ok_or_else(|| portal_error(REGISTRY_INVALID))?;
     let mut slugs = BTreeSet::new();
     let mut entries = Vec::with_capacity(raw.len());
     for value in raw {
-        let checked = if legacy { legacy_entry(value)? } else { entry(value)? };
+        let checked = entry(value)?;
         let slug = entry_slug(&checked)?;
         if !slugs.insert(slug) {
             return Err(portal_error("caduceus-portals-slug-duplicate"));
         }
         entries.push(checked);
-    }
-    object.remove("tiles");
-    if object.contains_key("schema") {
-        object.insert("schema".into(), json!(SCHEMA));
     }
     object.insert("entries".into(), json!(entries));
     Ok(Value::Object(object))
@@ -320,7 +291,6 @@ fn projection(block: Option<&Value>, changed: Option<bool>) -> Result<Value, Cad
 }
 
 pub(crate) fn read() -> Result<Value, CaduceusError> {
-    // The services census uses this legacy fallback when there is no tabs array.
     match config::get_json("portals") {
         Ok(value) => projection(value.get("value"), None),
         Err(error) if error.signal() == "caduceus-household-config-key-missing" => {

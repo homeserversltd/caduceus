@@ -140,17 +140,8 @@ fn record_update_notification_failure(verb: &str, signal: &str) {
     }));
 }
 
-pub(super) fn canonical_update_check(mut answer: Value) -> Value {
-    if let Some(fields) = answer.as_object_mut() {
-        if let Some(legacy_signal) = fields.remove("first_missing_signal") {
-            fields.entry("firstMissingSignal").or_insert(legacy_signal);
-        }
-    }
-    answer
-}
-
 pub(crate) fn run_update_check() -> Value {
-    canonical_update_check(perform_update_check(false).unwrap_or(Value::Null))
+    perform_update_check(false).unwrap_or(Value::Null)
 }
 
 pub(super) fn pulse_update_check() {

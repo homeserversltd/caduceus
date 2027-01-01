@@ -1,4 +1,4 @@
-use crate::protocol::receipt_fields::ReceiptFields;
+use crate::protocol::receipt_fields::{wave2c_domain_seat, ReceiptFields};
 use crate::gate::mutation_status;
 use crate::shared::hyalos;
 use axum::http::StatusCode;
@@ -24,6 +24,9 @@ pub(crate) fn stamp_refusal(verb: &str, mut body: Value, attempted: Option<bool>
         }
         let final_receipt = match fields.get("schema").and_then(Value::as_str) {
             None | Some("caduceus.staff.receipt.v1") => json!({"ok": false, "first_missing_signal": signal}),
+            Some(schema) if wave2c_domain_seat(schema) => {
+                json!({"ok": false, "first_missing_signal": signal})
+            }
             Some(_) => json!({"ok": false, "firstMissingSignal": fields.receipt_signal_field()}),
         };
         let stamp = json!({

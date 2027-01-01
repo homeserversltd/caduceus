@@ -102,11 +102,6 @@ pub(crate) fn open_db_at(path: &std::path::Path) -> Result<Connection, CaduceusE
          );",
     )
     .map_err(stats_store_error)?;
-    if let Err(error) = retire_raw_tier(&mut c) {
-        // Do not cache a retirement failure as a failed store open. An intact
-        // legacy table will be seen again on the next process start.
-        eprintln!("stats raw retirement outcome=deferred signal={error}");
-    }
     Ok(c)
 }
 
@@ -141,46 +136,6 @@ fn migrate_hermes_checkin(c: &mut Connection) -> rusqlite::Result<()> {
         if !columns.iter().any(|column| column == name) {
             tx.execute_batch(&format!("ALTER TABLE hermes_assistant ADD COLUMN {name} {definition};"))?;
         }
-    }
-    tx.commit()
-}
-
-fn legacy_raw_tier_exists(c: &Connection) -> rusqlite::Result<bool> {
-    c.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type='table' AND name='raw_samples')",
-        [],
-        |row| row.get(0),
-    )
-}
-
-fn retire_raw_tier(c: &mut Connection) -> rusqlite::Result<()> {
-    if !legacy_raw_tier_exists(c)? {
-        return Ok(());
-    }
-    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    // Another opener may have already retired it while we waited to write.
-    if legacy_raw_tier_exists(&tx)? {
-        // The old clean stop could have saved an incomplete final minute
-        // without a marker. Mark just the last legacy minute if it was saved
-        // before its bucket ended, or its count proves incomplete coverage.
-        // Bound the search to legacy raw timestamps: a deferred drop lets
-        // this collector write newer rollups before the retirement is retried.
-        // Keep the legacy row's original samples and paired benchmark.
-        tx.execute(
-            "UPDATE minute_samples SET data=json_set(data,'$.partial',json('true'))
-             WHERE id=(SELECT id FROM minute_samples WHERE bucket<=?1
-                       AND bucket<=(SELECT MAX(ts) / 60 FROM raw_samples)
-                       ORDER BY bucket DESC,id DESC LIMIT 1)
-             AND CASE WHEN json_valid(data) THEN
-                 json_type(data,'$.partial') IS NULL
-                 AND json_type(data,'$.samples')='integer'
-                 AND (bucket=?1 OR json_extract(data,'$.samples')<60)
-             ELSE 0 END",
-            [now() / 60],
-        )?;
-        // Drop the table and its index without hydrating any raw points.
-        // The existing incremental vacuum can reclaim free pages afterward.
-        tx.execute_batch("DROP TABLE raw_samples;")?;
     }
     tx.commit()
 }

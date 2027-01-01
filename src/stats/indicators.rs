@@ -1895,22 +1895,19 @@ fn portal_health_row(name: String, url: Option<url::Url>) -> PortalObservation {
 }
 
 fn collect_portal_services(shown: &Value) -> ServicesObservation {
-    let tabs_portals = shown
-        .get("document")
-        .and_then(|document| document.pointer("/tabs/portals/data/portals"))
-        .and_then(Value::as_array);
-    let registry = if tabs_portals.is_none() {
-        portals_registry::read().ok()
+    // Each profile reads its own portal seat, not a substitute when tabs are absent.
+    let homeserver = crate::protocol::profile_routes::ACTIVE_PROFILE == "homeserver";
+    let registry;
+    let portals = if homeserver {
+        shown.get("document").and_then(|document| document.pointer("/tabs/portals/data/portals"))
     } else {
-        None
+        registry = portals_registry::read().ok();
+        registry.as_ref().and_then(|value| value.get("entries"))
     };
-    let Some(portals) = tabs_portals.or_else(|| {
-        registry.as_ref().and_then(|value| value.get("entries")).and_then(Value::as_array)
-    }) else {
+    let Some(portals) = portals.and_then(Value::as_array) else {
         unit_subscription::configure(BTreeSet::new());
         return ServicesObservation::unavailable("caduceus-stats-services-portals-unavailable");
     };
-    let from_registry = tabs_portals.is_none();
     let mut drafts = Vec::new();
     let mut unique_units = BTreeSet::new();
     let mut transmission_unit = None;
@@ -1996,7 +1993,7 @@ fn collect_portal_services(shown: &Value) -> ServicesObservation {
     }
     if drafts.is_empty() {
         unit_subscription::configure(BTreeSet::new());
-        if from_registry {
+        if !homeserver {
             return ServicesObservation {
                 ts: now_ts(),
                 rows: Vec::new(),

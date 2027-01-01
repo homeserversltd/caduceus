@@ -82,22 +82,20 @@ pub fn invoke_now_json(rest: &[String]) -> Value {
         response.get("ok").and_then(Value::as_bool),
     ) {
         (Some("started"), _) | (Some("unknown"), Some(true)) => {
-            let mut body =
-                "schema=caduceus.harmonia.invoke.v1\nmutation=true\nroute=update_now\n".to_string();
-            if let Some(invocation_id) = response.get("invocationId").and_then(Value::as_str) {
-                body.push_str(&format!("correlation_id={invocation_id}\n"));
-            }
-            if let Some(signal) = response.receipt_signal() {
-                body.push_str(&format!("first_missing_signal={signal}\n"));
-            }
-            body
+            json!({
+                "schema": "caduceus.harmonia.invoke.v1",
+                "mutation": true,
+                "route": "update_now",
+                "correlation_id": response.get("invocationId").and_then(Value::as_str),
+                "first_missing_signal": response.receipt_signal(),
+            })
         }
         _ => response
             .get("body")
             .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string(),
-    };
+            .and_then(|body| serde_json::from_str::<Value>(body).ok())
+            .unwrap_or_else(|| response.clone()),
+    }.to_string();
     let _ = receipts::write_latest_with_duration(
         &receipt_body,
         u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),

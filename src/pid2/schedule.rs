@@ -1221,17 +1221,9 @@ pub fn execute(id: &str) -> Result<bool, Pid2Error> {
     let result = (|| -> Result<bool, Pid2Error> {
         // A NAS fire and a NAS role swap must never cross the staff concurrently.
         // The shared nonblocking lease is held until the crossing has ended.
-        // Existing registrations keep their parent band and raw envelope.  Resolve
-        // that legacy name only at the fire boundary, without rewriting the row.
-        let nas_sync = matches!(
-            band.as_str(),
-            "storage/backup/nas-sync" | "storage/backup/nas-sync/sync"
-        );
+        let nas_sync = band == "storage/backup/nas-sync/sync";
         let conduct = nas_sync && id == "nas-sync";
-        let forgejo = matches!(
-            band.as_str(),
-            "storage/backup/forgejo/backup-b2" | "storage/backup/forgejo/backup-b2/run"
-        );
+        let forgejo = band == "storage/backup/forgejo/backup-b2/run";
         let _nas_lease = if nas_sync {
             match super::swap_lease_typed() {
                 Ok(lease) => Some(lease),
@@ -1363,13 +1355,6 @@ pub fn execute(id: &str) -> Result<bool, Pid2Error> {
         } else {
             None
         };
-        let crossing_band = if nas_sync {
-            "storage/backup/nas-sync/sync"
-        } else if forgejo {
-            "storage/backup/forgejo/backup-b2/run"
-        } else {
-            &band
-        };
         let skip_local = if conduct {
             let mounts = std::fs::read_to_string("/proc/self/mountinfo")
                 .map_err(|e| Pid2Error::runtime(format!("pid2-mountinfo-unavailable: {e}")))?;
@@ -1400,7 +1385,7 @@ pub fn execute(id: &str) -> Result<bool, Pid2Error> {
             }
         } else {
             match crate::gate::snake::schedule_crossing(
-                crossing_band,
+                &band,
                 &input,
                 if conduct {
                     deadline.saturating_duration_since(std::time::Instant::now())
@@ -1412,7 +1397,7 @@ pub fn execute(id: &str) -> Result<bool, Pid2Error> {
                 Ok(result) => {
                     let r = result.get("receiptPayload").unwrap_or(&Value::Null);
                     let seat_ok = !nas_sync
-                        || (crate::protocol::schema::bound(r, crossing_band)
+                        || (crate::protocol::schema::bound(r, &band)
                             && r.get("action").and_then(Value::as_str) == Some("sync"));
                     let pull = band == "storage/backup/mirror/pull";
                     let outcome_ok = !(nas_sync || pull)

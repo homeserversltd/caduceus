@@ -1273,7 +1273,7 @@ pub(crate) fn record_deed(
             "stage_ids": stage_ids,
             "stage_outcomes": stage_outcomes,
             "stage_count": stage_count,
-            "failedStage": failed_stage,
+            "failed_stage": failed_stage,
             "signal": deed_signal(signal),
             "first_missing_field": deed_missing_field(witness),
         }

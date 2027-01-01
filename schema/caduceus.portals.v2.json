@@ -36,9 +36,8 @@
   "required": ["schema", "ok", "entries"],
   "storage": {
     "block": "portals",
-    "shape": "Object with entries array; unknown block and entry fields survive mutations except the derived status, visible, native and slug fields, which are never stored",
-    "factory_entry": {"name": "Manual", "description": "This box's own manual", "services": [], "type": "link", "localURL": "/manual/"},
-    "legacy_read": "A tiles array projects title as name, url as localURL, type link and the original port; the next effective write replaces tiles with entries"
+    "shape": "Object with an entries array and optional caduceus.portals.v2 schema tag; unknown block and entry fields survive mutations except the derived status, visible, native and slug fields, which are never stored",
+    "factory_entry": {"name": "Manual", "description": "This box's own manual", "services": [], "type": "link", "localURL": "/manual/"}
   },
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."
 }
