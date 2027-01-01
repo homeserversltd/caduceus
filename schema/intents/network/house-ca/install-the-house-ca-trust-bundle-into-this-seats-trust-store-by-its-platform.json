@@ -20,7 +20,7 @@
     "required": ["bundle"]
   },
   "exousia": true,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "dry-run": true,
   "returns": {
     "primitive": {"type": "string", "meaning": "The certificate operation (trust_install), or error for the stop-level exception arm."},

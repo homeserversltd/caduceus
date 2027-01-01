@@ -13,7 +13,7 @@
     "required": ["max_reservations"]
   },
   "exousia": true,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "returns": {
     "result": {"type": "boolean", "const": true, "meaning": "The boundary transaction returned successfully; this is not a change flag."},
     "mutationPerformed": {"type": "boolean", "meaning": "On refusal, the manager's write observation, or false if it never ran."},

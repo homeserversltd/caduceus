@@ -11,7 +11,7 @@
     "required": []
   },
   "exousia": false,
-  "mutation_allowed": null,
+  "mutation_allowed": false,
   "returns": {
     "schema": {"type": "string", "meaning": "History schema identifier caduceus.appliance.stats.history.v1."},
     "load_context": {"type": "object", "meaning": "Optional load trace attached by the gate when context is present."},

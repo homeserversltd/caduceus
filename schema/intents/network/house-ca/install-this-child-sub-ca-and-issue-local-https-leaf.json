@@ -29,7 +29,7 @@
     "required": ["fqdn", "lan_ip", "subCaPem", "caPem"]
   },
   "exousia": true,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "dry-run": true,
   "returns": {
     "primitive": {"type": "string", "meaning": "The certificate operation named by the stop."},

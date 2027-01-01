@@ -19,7 +19,7 @@
     "required": ["mac", "hostname"]
   },
   "exousia": true,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "returns": {
     "actuator": {"type": "string", "const": "network.identity.claim", "meaning": "Identity claim coordinator, when it returned a transaction result."},
     "state": {"type": "string", "meaning": "Transaction outcome. Only applied and noop are successful; blocked, rolled_back and rollback_failed are refusals."},

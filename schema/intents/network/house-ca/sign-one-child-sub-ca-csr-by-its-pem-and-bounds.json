@@ -26,7 +26,7 @@
     "required": ["csrPem", "fqdn", "lan_ip"]
   },
   "exousia": true,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "dry-run": true,
   "returns": {
     "primitive": {"type": "string", "meaning": "The certificate operation named by the stop."},

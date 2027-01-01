@@ -77,7 +77,7 @@
     "required": []
   },
   "exousia": true,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "returns": {
     "action": {"type": ["string", "null"], "meaning": "Selected keys action, or null for an invalid action."},
     "service": {

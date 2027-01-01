@@ -8,7 +8,7 @@
     "required": ["id"]
   },
   "exousia": false,
-  "mutation_allowed": false,
+  "mutation_allowed": true,
   "returns": {
     "ok": {"type": "boolean", "meaning": "Whether the launch succeeded."},
     "launched": {"type": "boolean", "meaning": "Whether the owner launcher was dispatched."},

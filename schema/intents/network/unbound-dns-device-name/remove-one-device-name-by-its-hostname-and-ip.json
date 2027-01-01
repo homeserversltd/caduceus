@@ -18,7 +18,7 @@
     ]
   },
   "exousia": true,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "returns": {
     "actuator": {
       "type": "string",

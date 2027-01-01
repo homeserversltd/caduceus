@@ -3,7 +3,7 @@
   "intent": "network/networkmanager-wifi/list-the-visible-wifi-networks-from-a-radio-scan",
   "payload": {"fields": {}, "required": []},
   "exousia": false,
-  "mutation_allowed": null,
+  "mutation_allowed": false,
   "returns": {
     "route": {"type": "string", "meaning": "The old route namespace."},
     "action": {"type": "string", "const": "scan", "meaning": "The fixed Wi-Fi scan action."},

@@ -22,7 +22,7 @@
     "required": ["portal", "lan-ip"]
   },
   "exousia": true,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "dry-run": true,
   "returns": {
     "primitive": {"type": "string", "meaning": "The certificate operation (constituent_lock), or error for the stop-level exception arm."},

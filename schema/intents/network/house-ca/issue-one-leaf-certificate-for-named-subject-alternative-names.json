@@ -23,7 +23,7 @@
     "required": ["identity"]
   },
   "exousia": true,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "dry-run": true,
   "returns": {
     "primitive": {"type": "string", "meaning": "The certificate operation (issue_leaf), or error for the stop-level exception arm."},

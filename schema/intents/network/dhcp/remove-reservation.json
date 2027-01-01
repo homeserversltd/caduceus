@@ -8,7 +8,7 @@
     "required": ["identifier"]
   },
   "exousia": true,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "returns": {
     "result": {"type": "boolean", "meaning": "Whether at least one matching reservation was removed."},
     "changed": {"type": "boolean", "meaning": "Whether the Kea configuration was changed; present on success."},

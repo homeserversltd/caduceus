@@ -6,7 +6,7 @@
     "required": ["action"]
   },
   "exousia": false,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "returns": {
     "verb": {"type": "string", "const": "launcher-cache", "meaning": "Face operation answered."},
     "host": {"type": "string", "meaning": "Hostname of the responding staff."},

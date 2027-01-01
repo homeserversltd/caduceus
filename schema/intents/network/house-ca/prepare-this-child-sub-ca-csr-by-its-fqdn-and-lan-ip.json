@@ -21,7 +21,7 @@
     "required": ["fqdn", "lan_ip"]
   },
   "exousia": false,
-  "mutation_allowed": null,
+  "mutation_allowed": true,
   "dry-run": true,
   "returns": {
     "primitive": {"type": "string", "meaning": "The certificate operation named by the stop."},
