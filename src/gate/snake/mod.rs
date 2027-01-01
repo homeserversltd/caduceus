@@ -940,7 +940,8 @@ pub(crate) fn staff_client_input_refused(receipt: &Value) -> bool {
     }
     receipt.get("refusal_class").and_then(Value::as_str) == Some("client-input")
         || matches!(kind, "no-fields-supplied" | "unsupported-operation"
-            | "agathodaimon-house-ca-refused" | "agathodaimon-portal-retire-refused")
+            | "agathodaimon-house-ca-refused" | "agathodaimon-portal-retire-refused"
+            | "portal-service-not-allowed")
         || ["invalid-", "invalid:", "file_ingress.validation"]
             .iter().any(|prefix| signal.starts_with(prefix))
         || ["-invalid", "-required", "-malformed", "-empty", "-not-declared", "-not-listed",

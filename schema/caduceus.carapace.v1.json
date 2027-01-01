@@ -14,6 +14,7 @@
   },
   "fields": {
     "schema": {"type": "string", "const": "caduceus.carapace.v1"},
+    "ok": {"type": "boolean", "const": true},
     "profile": {"type": "string"},
     "gui_face": {"type": ["string", "null"]},
     "manual_front": {"type": ["string", "null"]},

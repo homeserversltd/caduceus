@@ -942,12 +942,21 @@ async fn dispatch(
         run_post_refresh_on_ok(declaration);
     }
     let body = receipt.clone();
-    let status = status_from_declaration(declaration, &receipt)
-        .unwrap_or_else(|| if preflight_input_refused {
-            StatusCode::BAD_REQUEST
-        } else {
-            crate::gate::mutation_status(&receipt)
-        });
+    // The flip-breaker table's broad `failed` row still owns other native faults.
+    let flip_breaker_input_refused = namespace
+        == "storage/keyman-vault/evict-the-factory-skeleton-key-and-flip-the-ownership-breaker"
+        && receipt.receipt_signal() == Some("keyman-field-invalid")
+        && crate::gate::snake::staff_client_input_refused(&receipt);
+    let status = if flip_breaker_input_refused {
+        StatusCode::BAD_REQUEST
+    } else {
+        status_from_declaration(declaration, &receipt)
+            .unwrap_or_else(|| if preflight_input_refused {
+                StatusCode::BAD_REQUEST
+            } else {
+                crate::gate::mutation_status(&receipt)
+            })
+    };
     let dry_run_no_effect = dry_run && changed == Some(false);
     let record_gate_deed = is_arpeggio && (orchestration_failure || (!stop_owned_only && !dry_run_no_effect
         && (uncovered_mutator || receipt.get("ok").and_then(Value::as_bool) != Some(true) || changed == Some(true))));
