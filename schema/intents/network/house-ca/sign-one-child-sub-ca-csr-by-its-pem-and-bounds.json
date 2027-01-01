@@ -45,10 +45,10 @@
     "sub_ca_fingerprint": {"type": "string", "meaning": "SHA-256 fingerprint of the child intermediate CA certificate."},
     "sub_ca_not_after": {"type": "string", "meaning": "The child intermediate CA certificate's notAfter value."},
     "proof": {"type": "string", "meaning": "Evidence named by the primitive for this outcome."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none on success.",
-      "enum": ["none", "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null on success.",
+      "enum": [null, "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
     }
   }
 }

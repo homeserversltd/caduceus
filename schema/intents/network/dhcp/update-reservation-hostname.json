@@ -25,12 +25,12 @@
       }
     },
     "changed": {"type": "boolean", "meaning": "Whether the Kea configuration was changed; false when the name already matches."},
-    "mutationPerformed": {"type": "boolean", "meaning": "The manager's write observation; false when no writer was reached."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "The manager's write observation; false when no writer was reached."},
     "exceptionType": {"type": "string", "meaning": "Exception class if the shared front door had to report an unhandled exception."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Fixed outcomes are listed below; none means success. The stop also returns failed to read config <path>: <error>, invalid JSON in DHCP config: <error>, and writer or command errors with an optional restore failed suffix.",
-      "enum": ["none", "invalid-envelope", "identifier must be a string", "hostname must be a string", "identity-lock-unavailable:network-identity-claim", "dns-hostname-malformed", "reservation not found", "reservation identifier is ambiguous", "no JSON object found in DHCP config", "invalid DHCP configuration structure", "target is not a regular file", "dhcp-readback-mismatch", "agathodaimon-stop-raised"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Fixed outcomes are listed below; null means success. The stop also returns failed to read config <path>: <error>, invalid JSON in DHCP config: <error>, and writer or command errors with an optional restore failed suffix.",
+      "enum": [null, "invalid-envelope", "identifier must be a string", "hostname must be a string", "identity-lock-unavailable:network-identity-claim", "dns-hostname-malformed", "reservation not found", "reservation identifier is ambiguous", "no JSON object found in DHCP config", "invalid DHCP configuration structure", "target is not a regular file", "dhcp-readback-mismatch", "agathodaimon-stop-raised"]
     }
   }
 }

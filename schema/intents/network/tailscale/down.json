@@ -12,12 +12,12 @@
     "final": {"type": ["object", "null"], "meaning": "Readback status, connected, loginUrl, interface, ip, tailnet and backendState when available."},
     "connected": {"type": "boolean", "meaning": "Readback connection flag when final carries it."},
     "loginUrl": {"type": ["string", "null"], "meaning": "Readback login URL if seen, copied from final when available."},
-    "mutationPerformed": {"type": "boolean", "meaning": "Whether status changed, or whether the command was dispatched when readback failed."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Whether status changed, or whether the command was dispatched when readback failed."},
     "changed": {"type": "boolean", "meaning": "Whether preflight and readback connection status labels differed; absent without readback."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Disconnect or status outcome; none on successful dispatch with a disconnected readback.",
-      "enum": ["none", "tailscale-envelope-invalid", "tailscale-down-failed", "tailscale-status-launch-or-timeout", "tailscale-status-command-failed", "tailscale-status-output-too-large", "tailscale-status-json-invalid", "tailscale-status-shape-invalid", "tailscale-status-state-unusable", "tailscale-down-readback-failed"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Disconnect or status outcome; null on successful dispatch with a disconnected readback.",
+      "enum": [null, "tailscale-envelope-invalid", "tailscale-down-failed", "tailscale-status-launch-or-timeout", "tailscale-status-command-failed", "tailscale-status-output-too-large", "tailscale-status-json-invalid", "tailscale-status-shape-invalid", "tailscale-status-state-unusable", "tailscale-down-readback-failed"]
     }
   }
 }

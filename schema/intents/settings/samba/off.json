@@ -17,7 +17,7 @@
       "fields": {
         "loadStates": {
           "type": "object",
-          "meaning": "smbd.service, nmbd.service and wsdd2.service each carry loadState or firstMissingSignal."
+          "meaning": "smbd.service, nmbd.service and wsdd2.service each carry loadState or first_missing_signal."
         }
       }
     },
@@ -50,8 +50,8 @@
               "unit": {"type": "string", "meaning": "The fixed unit acted on.", "enum": ["smbd.service", "nmbd.service", "wsdd2.service"]},
               "ok": {"type": "boolean", "meaning": "Whether the actuation step succeeded."},
               "returncode": {"type": ["integer", "null"], "meaning": "The command exit status, or null if it could not be launched."},
-              "firstMissingSignal": {
-                "type": "string",
+              "first_missing_signal": {
+                "type": ["string", "null"],
                 "meaning": "The stop’s first outcome signal, when supplied.",
                 "enum": [
                   "agathodaimon-settings-samba-smbd-disable-launch-failed",
@@ -60,7 +60,7 @@
                   "agathodaimon-settings-samba-nmbd-disable-failed",
                   "agathodaimon-settings-samba-wsdd2-disable-launch-failed",
                   "agathodaimon-settings-samba-wsdd2-disable-failed",
-                  "none"
+                  null
                 ]
               }
             }
@@ -211,8 +211,8 @@
       "type": "string",
       "meaning": "Exception class when the shared front door catches an unhandled stop exception."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The stop’s first outcome signal, when supplied.",
       "enum": [
         "agathodaimon-settings-samba-smbd-load-state-launch-failed",
@@ -231,7 +231,7 @@
         "agathodaimon-settings-samba-nmbd-enabled-state-unusable",
         "agathodaimon-settings-samba-envelope-read-failed",
         "agathodaimon-stop-raised",
-        "none",
+        null,
         "agathodaimon-settings-samba-wsdd2-load-state-launch-failed",
         "agathodaimon-settings-samba-wsdd2-load-state-command-failed",
         "agathodaimon-settings-samba-wsdd2-load-state-unusable",

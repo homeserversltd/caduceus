@@ -11,7 +11,7 @@
     "ok",
     "profile",
     "path",
-    "firstMissingSignal"
+    "first_missing_signal"
   ],
   "fields": {
     "schema": {
@@ -26,9 +26,6 @@
     },
     "path": {
       "type": "string"
-    },
-    "firstMissingSignal": {
-      "type": ["string", "null"]
     },
     "first_missing_signal": {"type": ["string", "null"]}
   },

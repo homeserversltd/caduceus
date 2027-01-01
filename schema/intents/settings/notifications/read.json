@@ -12,9 +12,9 @@
         "do_not_disturb": {"type": ["boolean", "null"], "meaning": "The dunstctl pause state, or null when the command failed."}
       }
     },
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "This stop only observes."},
-    "firstMissingSignal": {
-      "type": "string",
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "This stop only observes."},
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Present on refusal. Besides the fixed intake messages, the reader reports missing envelope kernel keys: <comma-separated keys> and can return a raw ValueError diagnostic.",
       "enum": ["invalid JSON", "JSON object required", "foreign envelope schema"]
     }

@@ -190,7 +190,7 @@ pub fn admit(cartridge: Cartridge) -> Result<Value, CartridgeError> {
         "operation": "admit",
         "cartridge": cartridge,
         "cartridgeCount": registry.cartridges.len(),
-        "firstMissingSignal": "none",
+        "first_missing_signal": null,
     }))
 }
 
@@ -217,6 +217,6 @@ pub fn remove(id: &str) -> Result<Value, CartridgeError> {
         "operation": "remove",
         "cartridge": cartridge,
         "cartridgeCount": registry.cartridges.len(),
-        "firstMissingSignal": "none",
+        "first_missing_signal": null,
     }))
 }

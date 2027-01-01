@@ -338,11 +338,7 @@ pub fn invoke_body_to_json(route_key: &str, code: i32, body: &str) -> Value {
         "body": body,
         "intent_id": intent_id
     });
-    if receipt["schema"] == "caduceus.harmonia.invoke.v1" {
-        receipt["first_missing_signal"] = json!(first_signal);
-    } else {
-        receipt["firstMissingSignal"] = json!(first_signal.unwrap_or("none"));
-    }
+    receipt["first_missing_signal"] = json!(first_signal);
     if let Some(ref parsed) = json_fields {
         if parsed.get("schema").and_then(Value::as_str) == Some("harmonia.receipt.v1") {
             receipt["receiptPayload"] = parsed.get("payload")

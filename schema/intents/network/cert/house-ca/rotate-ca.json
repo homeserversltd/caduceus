@@ -21,10 +21,10 @@
     "ca_fingerprint": {"type": "string", "meaning": "SHA-256 fingerprint reported for the House CA certificate."},
     "leaf_fingerprint": {"type": "string", "meaning": "Fingerprint of the new leaf after rotation."},
     "proof": {"type": "string", "meaning": "Evidence named by the primitive for this outcome."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none on success.",
-      "enum": ["none", "agathodaimon-house-ca-rotate-confirmation-required", "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null on success.",
+      "enum": [null, "agathodaimon-house-ca-rotate-confirmation-required", "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
     }
   }
 }

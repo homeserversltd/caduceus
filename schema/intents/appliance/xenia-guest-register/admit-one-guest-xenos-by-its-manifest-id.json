@@ -37,6 +37,6 @@
     "field": {"type": "string", "meaning": "Field named by a refusal."},
     "message": {"type": "string", "meaning": "Refusal message; can include runtime error detail."},
     "suggestion": {"type": "string", "meaning": "Suggested correction on refusal."},
-    "firstMissingSignal": {"type": "string", "meaning": "Refusal signal mirroring message on refusal (caduceus.xenia.verdict.v1)."}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Refusal signal mirroring message on refusal (caduceus.xenia.verdict.v1)."}
   }
 }

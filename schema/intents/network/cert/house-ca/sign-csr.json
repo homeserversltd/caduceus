@@ -27,10 +27,10 @@
     "leaf_fingerprint": {"type": "string", "meaning": "Fingerprint of the chain-verified leaf."},
     "leaf_expiry": {"type": "string", "meaning": "OpenSSL notAfter text for the signed leaf."},
     "proof": {"type": "string", "meaning": "Evidence named by the primitive for this outcome."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none on success.",
-      "enum": ["none", "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null on success.",
+      "enum": [null, "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
     }
   }
 }

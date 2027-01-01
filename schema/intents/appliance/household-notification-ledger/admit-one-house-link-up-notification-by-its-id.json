@@ -43,10 +43,10 @@
     "skipped_fields": {"type": "array", "meaning": "Skipped Hestia fields from a passed-through receipt."},
     "served_fields": {"type": "array", "meaning": "Served field names from a passed-through receipt."},
     "proof": {"type": "string", "meaning": "Evidence named in a passed-through receipt."},
-    "error": {"type": ["string", "number", "boolean", "null", "array", "object"], "meaning": "An error value carried by a passed-through receipt; it is not renamed firstMissingSignal."},
-    "firstMissingSignal": {
+    "error": {"type": ["string", "number", "boolean", "null", "array", "object"], "meaning": "An error value carried by a passed-through receipt; it is not renamed first_missing_signal."},
+    "first_missing_signal": {
       "type": ["string", "number", "boolean", "null", "array", "object"],
-      "meaning": "The enum lists fixed literal outcomes. The returned portal-admit receipt is passed through whole and can carry firstMissingSignal of any JSON type or open text; its separate error field is not renamed.",
+      "meaning": "The enum lists fixed literal outcomes. The returned portal-admit receipt is passed through whole and can carry first_missing_signal of any JSON type or open text; its separate error field is not renamed.",
       "enum": ["link-up-accept-on-homeserver", "notification-act-on-homeserver", "link-up-admin-required", "link-up-busy", "link-up-request-invalid", "link-up-schema-desync", "notification-state-unavailable", "notification-absent", "notification-not-pending", "notification-verb-unknown", "link-up-roster-unavailable", "link-up-name-invalid", "link-up-name-taken", "link-up-name-observation-failed", "link-up-portal-status-unavailable", "link-up-child-mac-unavailable", "link-up-child-address-unavailable", "link-up-bind-memory-unavailable", "link-up-portal-admit-unavailable", "link-up-portal-admit-incomplete", "notification-row-invalid", "caduceus-dry-run-invalid", "link-up-child-pin-required", "link-up-child-pin-wrong", "link-up-child-sub-ca-prepare-failed", "link-up-child-sub-ca-sign-failed", "link-up-child-sub-ca-install-failed"]
     }
   }

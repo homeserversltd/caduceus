@@ -125,14 +125,14 @@
     "unknownProvider": {
       "meaning": "Unrecognized request value copied from the selected provider carrier; its type is not constrained on refusal."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "First unmet onness condition on a successful off observation; otherwise none or the read refusal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "First unmet onness condition on a successful off observation; otherwise null or the read refusal.",
       "enum": [
         "daemon",
         "forward",
         "namespace",
-        "none",
+        null,
         "peerPort",
         "provider-unknown",
         "transmission-command-timeout",

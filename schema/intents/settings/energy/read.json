@@ -117,8 +117,8 @@
         }
       }
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "Energy read never changes settings.",
       "const": false
     },
@@ -126,8 +126,8 @@
       "type": "string",
       "meaning": "Exception class when the shared front door catches an unhandled stop exception."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "A shared reader refusal or a caught decoding diagnostic from a settings file or text tool output. Other escaping exceptions are named by the front door. Success omits this field.",
       "enum": [
         "invalid JSON",

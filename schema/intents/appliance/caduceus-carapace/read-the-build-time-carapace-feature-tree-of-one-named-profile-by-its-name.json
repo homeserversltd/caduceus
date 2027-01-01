@@ -7,6 +7,6 @@
   "returns": {
     "profile": {"type": "string", "meaning": "The requested profile name, including when it is unknown."},
     "tree": {"type": "string", "meaning": "The build-time feature tree for the requested profile, as printed by the CLI."},
-    "firstMissingSignal": {"type": "string", "meaning": "An unknown profile is refused with caduceus-profile-unknown; the CLI prints the open form caduceus-profile-unknown:<profile> to stderr.", "enum": ["caduceus-profile-unknown"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "An unknown profile is refused with caduceus-profile-unknown; the CLI prints the open form caduceus-profile-unknown:<profile> to stderr.", "enum": ["caduceus-profile-unknown"]}
   }
 }

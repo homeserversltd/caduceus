@@ -49,8 +49,8 @@
       "meaning": "Service identity.",
       "const": "caduceus"
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Fixed literal outcomes are enumerated; Success may have no signal.",
       "enum": [
         "caduceus-ruyi-row-invalid",

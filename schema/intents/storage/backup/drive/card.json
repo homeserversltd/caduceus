@@ -95,10 +95,10 @@
       },
       "required": ["at", "outcome", "signal", "durationMs"]
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome signal emitted by the stop; none denotes no missing signal.",
-      "enum": ["none", "backup-drive-card-unavailable"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome signal emitted by the stop; null denotes no missing signal.",
+      "enum": [null, "backup-drive-card-unavailable"]
     }
   }
 }

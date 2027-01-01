@@ -1,5 +1,5 @@
 //! Execute an arpeggio's stages, references, rescue, and finalizers.
-use crate::protocol::receipt_fields::{receipt_member_names, ReceiptFields};
+use crate::protocol::receipt_fields::ReceiptFields;
 use super::{execute_with_timeout_and_bound, over_bound_receipt, safe_band_path, MAX_CHORD_OUTPUT_BYTES};
 use crate::error::CaduceusError;
 use crate::shared::secret_fields::{self, chord_reference_names_secret};
@@ -119,17 +119,16 @@ fn stage_supports_dry_run(step: &Value) -> bool {
         })
 }
 
-fn native_chord_dotted_lookup(value: &Value, path: &str, receipt: bool) -> Option<Value> {
+fn native_chord_dotted_lookup(value: &Value, path: &str) -> Option<Value> {
     if path.is_empty() {
         return None;
     }
     let mut current = value;
-    let mut segments = path.split('.').peekable();
-    while let Some(segment) = segments.next() {
+    for segment in path.split('.') {
         if segment.is_empty() {
             return None;
         }
-        current = if receipt && segments.peek().is_none() { current.receipt_member(segment) } else { current.get(segment) }?;
+        current = current.get(segment)?;
     }
     Some(current.clone())
 }
@@ -143,23 +142,16 @@ fn native_chord_resolve_reference(
 ) -> Result<Value, CaduceusError> {
     let is_secret = |reference: &str| chord_reference_names_secret(reference, routine_id,
         |id| receipts.get(id).map(|(intent, _)| intent.as_str()), secret_fields::intent_reference);
-    let alias_secret = reference.starts_with("stages.") && reference.contains(".receipt.")
-        && reference.rsplit_once('.').is_some_and(|(prefix, key)| {
-            receipt_member_names(key).is_some_and(|(canonical, legacy)| {
-                let alternate = if key == canonical { legacy } else { canonical };
-                is_secret(&format!("{prefix}.{alternate}"))
-            })
-        });
-    if is_secret(reference) || alias_secret {
+    if is_secret(reference) {
         return Err(CaduceusError::unavailable("chord-ref-secret"));
     }
     let resolved = if let Some(path) = reference.strip_prefix("request.payload.") {
-        native_chord_dotted_lookup(request_payload, path, false)
+        native_chord_dotted_lookup(request_payload, path)
     } else {
         reference.strip_prefix("stages.").and_then(|rest| rest.split_once(".receipt."))
             .filter(|(id, path)| !id.is_empty() && !path.is_empty())
             .and_then(|(id, path)| match receipts.get(id) {
-                Some((_, receipt)) => native_chord_dotted_lookup(receipt, path, true),
+                Some((_, receipt)) => native_chord_dotted_lookup(receipt, path),
                 None if allow_unrun => Some(Value::Null),
                 None => None,
             })
@@ -710,7 +702,7 @@ async fn native_chord_run_steps(
         }
         if !is_ring && !is_finally && !is_rescue && outcome == "stage-completed"
             && raw_step.get("settles_on").and_then(Value::as_str)
-                .and_then(|path| native_chord_dotted_lookup(&receipt, path, true)).as_ref() == Some(&Value::Bool(true)) {
+                .and_then(|path| native_chord_dotted_lookup(&receipt, path)).as_ref() == Some(&Value::Bool(true)) {
             state.settled_by = Some(step_id.clone());
         }
         if let Some(signal) = failure_signal.as_deref() {

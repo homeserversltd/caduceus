@@ -70,8 +70,8 @@
       "type": "boolean",
       "meaning": "Whether a settings change was reported; false on a returned refusal or environment-only preview."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "False before actuation or on a preview; on rollback failure, indicates unconfirmed compensation."
     },
     "receipt": {
@@ -116,8 +116,8 @@
       "type": "string",
       "meaning": "Exception class when the shared front door catches an unhandled stop exception."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Fixed outcome tokens and open families for echoed input keys, exception classes and composite rollback failures. Preflight and receipt setup can pass through decoder, OS and owner lookup diagnostics verbatim; these are not stable refusal tokens. Success omits this top-level field.",
       "enum": [
         "invalid JSON",

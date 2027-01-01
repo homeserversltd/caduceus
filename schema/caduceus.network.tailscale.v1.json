@@ -16,9 +16,7 @@
     "schema": {"type": "string", "const": "caduceus.network.tailscale.v1"},
     "ok": {"type": ["boolean", "null"]},
     "action": {"type": ["string", "null"], "enum": ["up", "down", "authkey", "tailnet", null]},
-    "firstMissingSignal": {"type": ["string", "null"]},
     "first_missing_signal": {"type": ["string", "null"]},
-    "mutationPerformed": {"type": ["boolean", "null"]},
     "mutation_performed": {"type": ["boolean", "null"]},
     "final": {
       "type": ["object", "null"],

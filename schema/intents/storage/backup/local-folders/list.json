@@ -22,8 +22,8 @@
       "hasChildren": {"type": "boolean", "meaning": "Whether the directory holds further eligible folders."}
     }}},
     "truncated": {"type": "boolean", "meaning": "Whether the folder list was truncated."},
-    "firstMissingSignal": {"type": "string", "enum": [
-      "none",
+    "first_missing_signal": {"type": ["string", "null"], "enum": [
+      null,
       "agathodaimon-backup-local-folders-request-invalid",
       "agathodaimon-backup-local-folders-path-invalid",
       "agathodaimon-backup-local-folders-root-absent",
@@ -31,6 +31,6 @@
       "agathodaimon-backup-local-folders-cross-device",
       "agathodaimon-backup-local-folders-path-unavailable",
       "agathodaimon-backup-local-folders-unavailable"
-    ], "meaning": "Outcome signal; none indicates success."}
+    ], "meaning": "Outcome signal; null indicates success."}
   }
 }

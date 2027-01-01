@@ -161,11 +161,11 @@ fn links(doc: &Document) -> Vec<(bool, String, String)> {
 pub(super) fn search(query: String, scope: String, limit: usize) -> Response {
     let root = match OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC).open(crate::shared::config::path(paths::DOCS_DIR)) {
         Ok(root) => root,
-        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"ok":false,"firstMissingSignal":"caduceus-docs-root-unavailable"}))).into_response(),
+        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"ok":false,"first_missing_signal":"caduceus-docs-root-unavailable"}))).into_response(),
     };
     let mut paths = Vec::new();
     if walk(&root, "", &mut paths).is_err() {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"ok":false,"firstMissingSignal":"caduceus-docs-search-unavailable"}))).into_response();
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"ok":false,"first_missing_signal":"caduceus-docs-search-unavailable"}))).into_response();
     }
     paths.sort();
     let terms: Vec<String> = query.split(|c: char| !c.is_alphanumeric()).filter(|s| !s.is_empty()).map(str::to_lowercase).collect();

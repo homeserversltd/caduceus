@@ -24,11 +24,11 @@
       }
     },
     "service_names": {"type": "array", "items": {"type": "object", "fields": {"name": {"type": "string"}, "address": {"type": "string"}, "provenance": {"type": "string"}}}, "meaning": "DNS names on infrastructure addresses not already joined to a device."},
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "Listing never performs a mutation."},
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "Listing never performs a mutation."},
     "exceptionType": {"type": "string", "meaning": "Exception class when an uncaught roster error reaches the front door."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "None on success (spelled none). Non-token helper diagnostics are replaced by identity-device-list-failed:<ExceptionType>.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "null on success. Non-token helper diagnostics are replaced by identity-device-list-failed:<ExceptionType>.",
       "anyOf": [
         {"enum": ["none", "identity-device-list-failed:DhcpError", "identity-device-list-failed:DnsError", "identity-device-list-failed:EnvelopeError", "caduceus-leases-unavailable:door-reported-failure", "caduceus-leases-malformed:envelope-must-be-object", "caduceus-leases-malformed:payload-must-be-object", "caduceus-leases-malformed:ok-signal-missing", "caduceus-leases-malformed:result-must-be-list", "caduceus-leases-malformed:row-must-be-object", "caduceus-leases-malformed:missing-mac", "caduceus-leases-malformed:missing-ip", "agathodaimon-stop-raised"]},
         {"pattern": "^caduceus-leases-unavailable:[a-z0-9._:-]*$", "meaning": "A lease read's upstream detail is retained when the entire prefixed value is a token."}

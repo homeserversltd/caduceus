@@ -34,11 +34,11 @@
         "plan": {"type": "object", "fields": {"ip": {"type": ["string", "null"]}, "reason": {"type": ["string", "null"]}, "reservation": {"type": "string"}, "name": {"type": "string"}, "signal": {"type": ["string", "null"]}}, "meaning": "Selected address, reason, DHCP disposition, DNS disposition and first planning refusal or null."}
       }
     },
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "Planning and settlement observation never write appliance state."},
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "Planning and settlement observation never write appliance state."},
     "exceptionType": {"type": "string", "meaning": "Exception class when the front door reports an uncaught planner error."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "First refusal from intake, observation, planning or settlement, or none.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "First refusal from intake, observation, planning or settlement, or null.",
       "anyOf": [
         {"enum": [
           "none", "identity-plan-input-invalid", "identity-did-not-take", "invalid JSON", "JSON object required", "foreign envelope schema", "agathodaimon-stop-raised",

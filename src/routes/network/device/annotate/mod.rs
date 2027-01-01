@@ -80,7 +80,7 @@ fn envelope(notes: BTreeMap<String, String>) -> Value {
         "schema": "caduceus.network.notes.v1",
         "ok": true,
         "notes": notes,
-        "firstMissingSignal": "none",
+        "first_missing_signal": null,
     })
 }
 
@@ -122,7 +122,7 @@ pub fn write_json(mac: &str, note: &str) -> Result<Value, String> {
         .map_err(|_| "caduceus-network-notes-state-write-failed".to_string())?;
     let readback = notes_from(&read_state()?)?;
     let mut receipt = envelope(readback);
-    receipt["mutationPerformed"] = Value::Bool(true);
+    receipt["mutation_performed"] = Value::Bool(true);
     receipt["completed"] = Value::Bool(true);
     receipt["cleared"] = Value::Bool(note.is_empty());
     Ok(receipt)

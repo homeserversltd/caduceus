@@ -56,7 +56,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             let state = payload.get("state").and_then(serde_json::Value::as_str).unwrap_or("");
             let dry_run = if matches!(action, NativeCommand::PjScan | NativeCommand::PjAdd | NativeCommand::PjPowerSet) {
                 let invalid_dry_run = || Ok(serde_json::json!({
-                    "ok": false, "mutation": false, "firstMissingSignal": "caduceus-dry-run-invalid", "outcome": "request-invalid",
+                    "ok": false, "mutation": false, "first_missing_signal": "caduceus-dry-run-invalid", "outcome": "request-invalid",
                 }));
                 if payload.get("dryRun").is_some() {
                     return invalid_dry_run();
@@ -85,7 +85,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                     }
                     Ok(value)
                 }
-                Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "forbidden"})),
+                Err(signal) => Ok(serde_json::json!({"ok": false, "first_missing_signal": signal, "outcome": "forbidden"})),
             }
         }
         _ => unreachable!(),

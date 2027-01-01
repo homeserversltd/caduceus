@@ -193,9 +193,9 @@
       "type": "object",
       "meaning": "Mount observation before unmounting, if the mount existed."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none means the stop reported no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null means the stop reported no missing signal.",
       "enum": [
         "agathodaimon-nas-block-device-required",
         "agathodaimon-nas-block-graph-incomplete",
@@ -250,7 +250,7 @@
         "agathodaimon-nas-share-rebuild-failed",
         "agathodaimon-nas-sync-lock-invalid",
         "agathodaimon-nas-sync-lock-unavailable",
-        "none",
+        null,
         "sync-hold-refused-running"
       ]
     }

@@ -2,7 +2,7 @@ use crate::protocol::receipt_fields::ReceiptFields;
 use crate::error::CaduceusError;
 
 pub(super) fn native_error(signal: &str, outcome: &str) -> serde_json::Value {
-    serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
+    serde_json::json!({"ok": false, "first_missing_signal": signal, "outcome": outcome})
 }
 
 pub(super) fn package_index_receipt(
@@ -81,14 +81,14 @@ pub(super) fn ruyi_error_parts(
     (status, serde_json::json!({
         "ok": error.ok,
         "command": error.command,
-        "firstMissingSignal": error.first_missing_signal,
+        "first_missing_signal": error.first_missing_signal,
         "stop": {"noun": noun, "verb": verb}
     }))
 }
 
 pub(super) fn native_api_error((status, axum::Json(error)): (axum::http::StatusCode, axum::Json<crate::gate::ApiErrorBody>)) -> serde_json::Value {
     let outcome = match status.as_u16() { 400 => "request-invalid", 403 => "forbidden", _ => "failed" };
-    serde_json::json!({"ok": error.ok, "command": error.command, "firstMissingSignal": error.first_missing_signal, "outcome": outcome})
+    serde_json::json!({"ok": error.ok, "command": error.command, "first_missing_signal": error.first_missing_signal, "outcome": outcome})
 }
 
 pub(super) fn native_read_failure(signal: &str) -> serde_json::Value {

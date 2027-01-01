@@ -74,11 +74,11 @@
         "converged": {"type": "boolean", "meaning": "The final state is Empty with no observation errors."}
       }
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Fixed stop outcomes; none denotes success. Dynamic shared-reader diagnostics outside this enum are 'missing envelope kernel keys: <keys>' and 'foreign seat caduceus.staff.v1: <foreign schema repr>'. The stock front door refuses a foreign seat it encounters at startup before invoking this stop.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Fixed stop outcomes; null denotes success. Dynamic shared-reader diagnostics outside this enum are 'missing envelope kernel keys: <keys>' and 'foreign seat caduceus.staff.v1: <foreign schema repr>'. The stock front door refuses a foreign seat it encounters at startup before invoking this stop.",
       "enum": [
-        "none", "invalid JSON", "JSON object required", "foreign envelope schema", "face-launcher-cache-operation-failed",
+        null, "invalid JSON", "JSON object required", "foreign envelope schema", "face-launcher-cache-operation-failed",
         "face-launcher-cache-action-required", "face-launcher-cache-action-invalid", "launcher-home-invalid",
         "owner-account-missing", "owner-session-identity-refused", "owner-runuser-unavailable",
         "launcher-cache-cache-stat-failed", "launcher-cache-cache-directory-observation-failed",

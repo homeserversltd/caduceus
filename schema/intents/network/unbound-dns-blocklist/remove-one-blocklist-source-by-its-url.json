@@ -56,8 +56,8 @@
       "type": "boolean",
       "meaning": "Whether configuration bytes changed; for source add/remove this specifically describes the stored source list."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "Whether the list bytes or source selection changed. A timestamp-only refresh is not counted here."
     },
     "exceptionType": {
@@ -121,9 +121,9 @@
       "meaning": "Present and true if restoration after an installation fault failed.",
       "const": true
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop outcome; none names an unblocked result. The envelope reader names missing kernel fields in seat order (the single missing timestamp is listed). A held refresh can return ok: true with the failing source signal and preserve the prior list bytes. An exception that escapes the stop is named by the front door, with its exception type.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop outcome; null names an unblocked result. The envelope reader names missing kernel fields in seat order (the single missing timestamp is listed). A held refresh can return ok: true with the failing source signal and preserve the prior list bytes. An exception that escapes the stop is named by the front door, with its exception type.",
       "enum": [
         "invalid JSON",
         "JSON object required",
@@ -137,7 +137,7 @@
         "blocklist-checkconf-failed",
         "blocklist-reload-failed",
         "agathodaimon-stop-raised",
-        "none"
+        null
       ]
     }
   }

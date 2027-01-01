@@ -26,9 +26,9 @@
       "meaning": "Available timezone and time_format lists of value/label choices. Empty or failed enumerations omit the field."
     },
     "readonly": {"type": "object", "meaning": "Setting names mapped to reasons they cannot be changed; absent when none applies."},
-    "mutationPerformed": {"type": "boolean", "meaning": "The observation does not mutate.", "const": false},
-    "firstMissingSignal": {
-      "type": "string",
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "The observation does not mutate.", "const": false},
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Literal outcomes emitted by the stop and its envelope reader. The envelope reader can also emit missing envelope kernel keys: followed by the comma-joined missing keys. Other ValueError text (including decoding diagnostics) is passed through.",
       "enum": [
         "datetime-observation-failed",

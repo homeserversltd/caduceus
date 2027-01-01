@@ -229,11 +229,11 @@
       "type": "object",
       "meaning": "Normalized event with redacted attributes."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The enum lists fixed literal outcomes. The open form hyalos-stamp-invalid: <integer parser error> can also appear.",
       "enum": [
-        "none",
+        null,
         "caduceus-blocking-task-join-failed",
         "caduceus-hyalos-write-local-only",
         "hyalos-reflection-invalid",

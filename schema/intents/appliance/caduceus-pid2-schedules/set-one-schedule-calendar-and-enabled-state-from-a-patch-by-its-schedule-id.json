@@ -126,11 +126,11 @@
       "type": "object",
       "meaning": "Status view after the operation, including schedule, next_fire, last_fire and baseline."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The enum lists fixed literal outcomes. Open forms can also appear: <raw SQLite or filesystem error text>, <stored JSON parser error text>, and pid2-invalid-json: <parser message> on HTTP. Also protocol-kernel-field-missing:<field>, protocol-kernel-definition-missing:<index>, and pid2-command-wake-persist-failed: <error>.",
       "enum": [
-        "none",
+        null,
         "pid2-door-busy",
         "pid2-door-task-failed",
         "pid2-schedule-seat-absent",

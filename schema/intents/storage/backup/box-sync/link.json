@@ -13,14 +13,14 @@
     "linked": {"type": "boolean", "meaning": "Whether this box is linked to its HomeServer for folder-to-NAS backup."},
     "state": {"type": "string", "enum": ["accepted"], "meaning": "The HomeServer's pair state on success."},
     "has_backup_drive": {"type": "boolean", "meaning": "Whether this box holds a paired USB backup drive for Stage 2 NAS mirroring."},
-    "firstMissingSignal": {"type": "string", "enum": [
-      "none",
+    "first_missing_signal": {"type": ["string", "null"], "enum": [
+      null,
       "box-sync-home-unproven",
       "box-sync-link-pin-required",
       "box-sync-link-pin-wrong",
       "box-sync-credential-unavailable",
       "box-sync-link-failed"
-    ], "meaning": "The first missing condition, without credentials or raw errors; none indicates success."}
+    ], "meaning": "The first missing condition, without credentials or raw errors; null indicates success."}
   },
   "flags": {"inlet": {"pin": {"type": "string", "secret": true}}}
 }

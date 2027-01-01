@@ -35,11 +35,11 @@
       "type": "integer",
       "meaning": "Remaining catalog entries."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Outcome or refusal signal. The legacy key=value CLI prints it as first_missing_signal. The enum lists fixed literal outcomes. The CLI can print <raw filesystem or SQLite error text>.",
       "enum": [
-        "none",
+        null,
         "caduceus-pjlink-catalog-lock-poisoned",
         "caduceus-public-action-not-allowed",
         "caduceus-carapace-desync"

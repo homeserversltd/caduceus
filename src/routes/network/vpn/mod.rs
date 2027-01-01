@@ -20,12 +20,12 @@ pub fn status_json() -> Result<Value, String> {
         "transmissionStatus": if transmission_running { "running" } else { "stopped" },
         "isEnabled": is_enabled,
         "timestamp": Utc::now().timestamp(),
-        "firstMissingSignal": if !vpn_running {
-            "caduceus-vpn-openvpn-stopped"
+        "first_missing_signal": if !vpn_running {
+            Some("caduceus-vpn-openvpn-stopped")
         } else if !transmission_running {
-            "caduceus-vpn-transmission-stopped"
+            Some("caduceus-vpn-transmission-stopped")
         } else {
-            "none"
+            None
         },
     }))
 }

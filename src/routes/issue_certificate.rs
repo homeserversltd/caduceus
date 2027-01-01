@@ -45,11 +45,11 @@ fn house_ca_crossing(verb: &str, payload: Value, seconds: u64) -> Result<Value, 
 }
 
 fn house_ca_crossing_with_timeout(verb: &str, payload: Value, timeout: Duration) -> Result<Value, Value> {
-    let path = house_ca_stop(verb).ok_or_else(|| json!({"ok":false,"firstMissingSignal":"agathodaimon-house-ca-refused"}))?;
+    let path = house_ca_stop(verb).ok_or_else(|| json!({"ok":false,"first_missing_signal":"agathodaimon-house-ca-refused"}))?;
     let wrapper = crate::gate::snake::crossing_path_with_timeout(path, &payload, timeout)
-        .map_err(|signal| json!({"ok":false,"firstMissingSignal":signal.wire_message()}))?;
+        .map_err(|signal| json!({"ok":false,"first_missing_signal":signal.wire_message()}))?;
     let receipt = wrapper.get("receiptPayload").filter(|v| v.is_object()).cloned()
-        .unwrap_or_else(|| json!({"ok":false,"firstMissingSignal":"caduceus-house-ca-refused"}));
+        .unwrap_or_else(|| json!({"ok":false,"first_missing_signal":"caduceus-house-ca-refused"}));
     if receipt.get("ok").and_then(Value::as_bool) == Some(true) { Ok(receipt) } else { Err(receipt) }
 }
 
@@ -556,7 +556,7 @@ pub fn trust_fetch_json(server: &str, platform: &str, renew: bool) -> Result<Val
                     "server": server,
                     "fingerprint": fingerprint,
                     "state": "bundle_refused",
-                    "firstMissingSignal": "bundle_refused",
+                    "first_missing_signal": "bundle_refused",
                     "reason": reason,
                 }))
             } else {
@@ -583,7 +583,7 @@ pub fn trust_fetch_json(server: &str, platform: &str, renew: bool) -> Result<Val
             "server": server,
             "fingerprint": fingerprint,
             "state": "bundle_refused",
-            "firstMissingSignal": "bundle_refused",
+            "first_missing_signal": "bundle_refused",
             "reason": staff_receipt_reason(&receipt),
         })),
     }
@@ -626,7 +626,7 @@ pub(crate) fn portal_admit_cli_receipt(
     if let Some(value) = max_body_size { payload["max-body-size"] = json!(value); }
     if let Some(value) = read_timeout { payload["read-timeout"] = json!(value); }
     let Some(fields) = payload.as_object_mut() else {
-        return Err(json!({"ok": false, "firstMissingSignal": "caduceus-portal-admit-payload-invalid"}));
+        return Err(json!({"ok": false, "first_missing_signal": "caduceus-portal-admit-payload-invalid"}));
     };
     fields.extend(forwarded);
 

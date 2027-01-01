@@ -9,12 +9,12 @@ fn rust_step_stamp(primitive: &str, payload: &Value) -> Value {
     let ok = payload.get("ok").and_then(Value::as_bool) == Some(true);
     let first_missing = payload
         .receipt_signal()
-        .unwrap_or(if ok { "none" } else { "caduceus-rust-primitive-refused" });
+        .or_else(|| (!ok).then_some("caduceus-rust-primitive-refused"));
     json!({
         "stepReceipt":payload,
         "ok":ok,
         "primitive":primitive,
-        "firstMissingSignal":first_missing
+        "first_missing_signal":first_missing
     })
 }
 
@@ -74,7 +74,7 @@ pub(crate) async fn execute_ordered_serve_observed(
                 "rawChildStdout": result["rawChildStdout"],
                 "ok": result["ok"],
                 "bandPath": result["bandPath"],
-                "firstMissingSignal": result.receipt_signal_field(),
+                "first_missing_signal": result.receipt_signal_field(),
             });
             let stop = Some(band.clone());
             (band, stamp, payload, stop)

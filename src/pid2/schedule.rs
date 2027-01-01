@@ -96,7 +96,7 @@ pub(super) fn fire_deed(
     signal: Option<&str>,
 ) {
     let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(
-        json!({"organ":"pid2","kind":"schedule-fire","level":"info","ok":signal.is_none(),"message":"schedule fire","correlation_id":fire,"attributes_redacted":{"who":"caduceus","verb":"schedule-fire","target":id,"outcome":outcome,"duration_ms":duration_ms,"fire_id":fire,"firstMissingSignal":signal}}),
+        json!({"organ":"pid2","kind":"schedule-fire","level":"info","ok":signal.is_none(),"message":"schedule fire","correlation_id":fire,"attributes_redacted":{"who":"caduceus","verb":"schedule-fire","target":id,"outcome":outcome,"duration_ms":duration_ms,"fire_id":fire,"first_missing_signal":signal}}),
     );
 }
 
@@ -202,7 +202,7 @@ fn fire_json(row: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     Ok(
         json!({"fire_id":row.get::<_,String>(0)?,"trigger":row.get::<_,String>(1)?,"state":row.get::<_,String>(2)?,
         "queued_at":row.get::<_,i64>(3)?,"started_at":row.get::<_,Option<i64>>(4)?,"finished_at":row.get::<_,Option<i64>>(5)?,
-        "duration_ms":row.get::<_,Option<i64>>(6)?,"firstMissingSignal":row.get::<_,Option<String>>(7)?,
+        "duration_ms":row.get::<_,Option<i64>>(6)?,"first_missing_signal":row.get::<_,Option<String>>(7)?,
         "rsync_exit_code":row.get::<_,Option<i64>>(8)?,"final_file_count":row.get::<_,Option<i64>>(9)?,"final_total_bytes":row.get::<_,Option<i64>>(10)?}),
     )
 }

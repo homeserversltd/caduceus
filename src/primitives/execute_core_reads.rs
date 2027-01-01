@@ -9,7 +9,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
             };
             match crate::protocol::profile_routes::tree_for(profile) {
                 Some(tree) => Ok(serde_json::json!({"ok":true,"profile":profile,"tree":tree,"outcome":"ok"})),
-                None => Ok(serde_json::json!({"ok":false,"profile":profile,"firstMissingSignal":"caduceus-profile-unknown","outcome":"not-found"})),
+                None => Ok(serde_json::json!({"ok":false,"profile":profile,"first_missing_signal":"caduceus-profile-unknown","outcome":"not-found"})),
             }
         }
         NativeCommand::CarapaceRead => crate::shared::config::carapace_with_build_identity(),
@@ -23,7 +23,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
         #[cfg(leaf_hermes)]
         NativeCommand::HermesAlive => match crate::routes::leaf_hermes::observation() {
             Ok(value) => Ok(value),
-            Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "failed"})),
+            Err(signal) => Ok(serde_json::json!({"ok": false, "first_missing_signal": signal, "outcome": "failed"})),
         },
         NativeCommand::SchemaList => Ok(crate::protocol::schema::list_json()),
         NativeCommand::SchemaRead => {

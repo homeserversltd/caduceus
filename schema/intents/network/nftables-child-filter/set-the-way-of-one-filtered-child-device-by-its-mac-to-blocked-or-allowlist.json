@@ -144,11 +144,11 @@
       "type": "string",
       "meaning": "Class of an unhandled exception reported by the staff front door, if any."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none means the stop completed. The stop rejects a raw envelope larger than 8192 UTF-8 bytes; a kernel omission names the missing seat keys in order.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null means the stop completed. The stop rejects a raw envelope larger than 8192 UTF-8 bytes; a kernel omission names the missing seat keys in order.",
       "enum": [
-        "none",
+        null,
         "invalid JSON",
         "JSON object required",
         "foreign envelope schema",

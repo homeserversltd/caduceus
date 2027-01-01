@@ -18,6 +18,6 @@
     "id": {"type": "string", "meaning": "Notification identity read back from the door."},
     "state": {"type": "string", "enum": ["pending", "dismissed", "expired"], "meaning": "State returned by the ledger, which can preserve a previously terminal row."},
     "forwarded": {"type": "boolean", "const": true, "meaning": "Present when a non-gateway Caduceus forwarded the post."},
-    "firstMissingSignal": {"type": "string", "meaning": "Local validation or transport refusal, or the decoded Caduceus refusal passed through unchanged.", "enum": ["notify-row-invalid", "notify-door-absent", "notify-door-unavailable", "notify-post-unavailable", "notification-row-invalid", "notification-gateway-unreachable", "notification-state-unavailable", "notification-capacity-full"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Local validation or transport refusal, or the decoded Caduceus refusal passed through unchanged.", "enum": ["notify-row-invalid", "notify-door-absent", "notify-door-unavailable", "notify-post-unavailable", "notification-row-invalid", "notification-gateway-unreachable", "notification-state-unavailable", "notification-capacity-full"]}
   }
 }

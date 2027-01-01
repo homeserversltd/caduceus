@@ -53,7 +53,7 @@ fn declared_pattern(pattern: &str, value: &str) -> bool {
 
 fn report_signal(value: &str) -> &str {
     if matches!(value, "none" | "pull-failed" | "kernel-error-on-backup-drive") { return value; }
-    let allowed = pull_signal_seat().and_then(|seat| seat.pointer("/returns/firstMissingSignal/anyOf"))
+    let allowed = pull_signal_seat().and_then(|seat| seat.pointer("/returns/first_missing_signal/anyOf"))
         .and_then(Value::as_array).is_some_and(|rules| rules.iter().any(|rule| {
             rule.get("enum").and_then(Value::as_array).is_some_and(|items| items.iter().any(|item| item.as_str() == Some(value)))
                 || rule.get("pattern").and_then(Value::as_str).is_some_and(|pattern| declared_pattern(pattern,value))
@@ -374,7 +374,7 @@ async fn request_or_complete(body: Value, peer: Option<ConnectInfo<crate::gate::
     }).await.unwrap_or(false);
     if !cleared { let _ = blocking(|| { record("request", "backup-pair", true, "backup-pair-alert-clear-failed", Instant::now()); Ok(()) }).await; }
     let mut answer = json!({"ok":true,"state":"accepted"});
-    if lock_failed { answer["firstMissingSignal"] = json!("nas-lock-in-unavailable"); }
+    if lock_failed { answer["first_missing_signal"] = json!("nas-lock-in-unavailable"); }
     Ok((answer, true))
 }
 
@@ -705,7 +705,7 @@ async fn revoke(mac: String) -> Result<(Value, bool), Failure> {
         let value = {
             let mut value = value;
             let signal = if crate::routes::leaf_storage_nas_locked_in_list::delete_by_holder(&mac).is_err() { "nas-lock-in-unavailable" } else { "none" };
-            value["firstMissingSignal"] = json!(signal);
+            value["first_missing_signal"] = json!((signal != "none").then_some(signal));
             value
         };
         Ok((value, changed))
@@ -770,7 +770,7 @@ async fn copy_now(mac: String) -> Result<(Value, bool), Failure> {
             "backup-pair-unavailable" => UNAVAILABLE,
             _ => (StatusCode::BAD_GATEWAY, "road-act-failed"),
         })?;
-        Ok((json!({"ok":true,"state":"Queued","mac":mac,"firstMissingSignal":"none"}), true))
+        Ok((json!({"ok":true,"state":"Queued","mac":mac,"first_missing_signal":null}), true))
     }
     #[cfg(not(leaf_ruyi))]
     { let _ = inlet; Err(UNAVAILABLE) }
@@ -780,7 +780,7 @@ async fn copy_now(mac: String) -> Result<(Value, bool), Failure> {
 pub(crate) async fn drive_road_action(mac: &str, thing: &'static str) -> Value {
     fn reply(mac: &str, hostname: Option<&str>, thing: &str, answer: Value, signal: &str) -> Value {
         json!({"ok":signal == "none", "mac":mac, "hostname":hostname, "thing":thing,
-            "answer":answer, "firstMissingSignal":signal})
+            "answer":answer, "first_missing_signal":(signal != "none").then_some(signal)})
     }
     if !valid_mac(mac) {
         return reply(mac, None, thing, Value::Null, "backup-drive-request-invalid");
@@ -941,8 +941,8 @@ pub(crate) async fn handle_named(
     // Detached mutation owns its deed even after a client disconnects.
     let result = if mutation { tokio::spawn(work).await.unwrap_or(Err(UNAVAILABLE)) } else { work.await };
     match result {
-        Ok((mut value, _)) => { if is_request { if let Some(object) = value.as_object_mut() { object.remove("firstMissingSignal"); } } (StatusCode::OK, value) },
-        Err((status,signal)) if dual_refusal_signal => (status, json!({"ok":false,"signal":signal,"firstMissingSignal":signal})),
+        Ok((mut value, _)) => { if is_request { if let Some(object) = value.as_object_mut() { object.remove("first_missing_signal"); } } (StatusCode::OK, value) },
+        Err((status,signal)) if dual_refusal_signal => (status, json!({"ok":false,"signal":signal,"first_missing_signal":signal})),
         Err((status,signal)) => (status, json!({"ok":false,"signal":signal})),
     }
 }

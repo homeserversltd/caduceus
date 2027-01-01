@@ -55,8 +55,8 @@
           "sidecar": {"type": "object", "meaning": "Optional structured sidecar read from <stem>.json beside <stem>.gguf under appliance.local_ai.model_sidecar.v1; omitted when absent or unreadable."},
           "sidecar_signal": {"type": "string", "meaning": "Non-fatal signal when a sibling sidecar was present but unreadable or invalid."},
           "selectable": {"type": "boolean", "meaning": "Whether the save is usable for selection."},
-          "firstMissingSignal": {
-            "type": "string",
+          "first_missing_signal": {
+            "type": ["string", "null"],
             "meaning": "Per-save signal; a broken save does not refuse the whole library.",
             "enum": [
               "local-ai-gguf-array-limit",
@@ -80,7 +80,7 @@
               "local-ai-speech-projector-invalid",
               "local-ai-vision-projector-ambiguous-or-missing",
               "local-ai-vision-projector-invalid",
-              "none"
+              null
             ]
           }
         }
@@ -92,10 +92,10 @@
     "refreshing": {"type": "boolean", "meaning": "Set by Caduceus: true while a background refresh of the stored shelf is in flight. The staff stop never sets it."},
     "formula": {"type": "string", "meaning": "Block accounting formula."},
     "kv_estimate": {"type": "string", "meaning": "KV storage estimate and model-dimension assumptions."},
-    "mutationPerformed": {"type": "boolean", "meaning": "This stop only reads. Where present, no mutation was performed.", "const": false},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "This stop only reads. Where present, no mutation was performed.", "const": false},
     "exceptionType": {"type": "string", "meaning": "Exception class if the front door catches an exception outside the stop's own handler."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Observation failures carry the caught exception class; a foreign reread of the envelope seat names the encountered id. Success omits this field.",
       "anyOf": [
         {

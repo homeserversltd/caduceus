@@ -84,9 +84,9 @@
         },
         "signal": {
           "type": "string",
-          "meaning": "The same signal as firstMissingSignal."
+          "meaning": "The same signal as first_missing_signal."
         },
-        "mutationPerformed": {
+        "mutation_performed": {
           "type": [
             "boolean",
             "null"
@@ -103,7 +103,7 @@
       "type": "string",
       "meaning": "Hostname added by the staff receipt emitter."
     },
-    "mutationPerformed": {
+    "mutation_performed": {
       "type": [
         "boolean",
         "null"
@@ -129,8 +129,8 @@
     "hint": {"type": "string", "meaning": "Optional bounded, credential-scrubbed guidance for resolving a refusal."},
     "forge_message": {"type": "string", "meaning": "Optional bounded, credential-scrubbed message returned by Forgejo."},
     "stderr_tail": {"type": "string", "meaning": "Optional credential-scrubbed stderr tail, bounded to 512 bytes."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Native input, configuration or operation signal. The stop can also name an unknown required field of a different loaded envelope seat.",
       "enum": [
         "thyrsus-disabled",
@@ -140,7 +140,7 @@
         "thyrsus-envelope-invalid",
         "thyrsus-observation-failed",
         "agathodaimon-stop-raised",
-        "none",
+        null,
         "thyrsus-ledger-unavailable",
         "thyrsus-arguments-invalid",
         "thyrsus-repo-not-a-worktree",

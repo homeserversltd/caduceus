@@ -336,7 +336,7 @@ fn scrub_node<'a>(
             for (name, field) in fields {
                 path.push(Segment::Key(name));
                 if structure.register_tail(path).is_none()
-                    && matches!(name.as_str(), "schema" | "transition" | "intent_id" | "firstMissingSignal" | "first_missing_signal")
+                    && matches!(name.as_str(), "schema" | "transition" | "intent_id" | "first_missing_signal")
                 {
                     // Protocol identifiers keep their text outside the public register.
                     if structure.redact(path, field) {

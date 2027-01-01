@@ -135,7 +135,7 @@
     },
     "status": {
       "type": "string",
-      "meaning": "Native status when present; this adapter emits no firstMissingSignal and can also return ok false without a status for an unsuccessful deployment.",
+      "meaning": "Native status when present; this adapter emits no first_missing_signal and can also return ok false without a status for an unsuccessful deployment.",
       "enum": [
         "adapter_error",
         "failed",

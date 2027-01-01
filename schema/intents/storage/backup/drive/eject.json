@@ -24,11 +24,11 @@
     "partition": {"type": ["string", "null"], "meaning": "Backing partition path, or null when unobserved."},
     "mapper": {"type": ["string", "null"], "meaning": "Device mapper, or null when unobserved."},
     "mountpoint": {"type": ["string", "null"], "meaning": "Mountpoint, /mnt/nas_backup when observed, or null when unobserved."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "First missing eject signal; none denotes no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "First missing eject signal; null denotes no missing signal.",
       "enum": [
-        "none",
+        null,
         "backup-drive-absent",
         "backup-drive-eject-busy",
         "backup-drive-mount-busy",

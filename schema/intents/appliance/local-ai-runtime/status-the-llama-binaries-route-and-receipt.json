@@ -13,10 +13,10 @@
     "receiptPresent": {"type": "boolean", "meaning": "Whether the selected runtime receipt can be read."},
     "receiptOk": {"type": "boolean", "meaning": "Whether the readable receipt has boolean ok true."},
     "receiptPath": {"type": "string", "meaning": "Configured runtime receipt path, or the default receipt path."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Fixed runtime or HTTP gate outcome token; none means the route and both binaries are present.",
-      "enum": ["none", "caduceus-harmonia-route-missing:update_module", "local-ai-runtime-incomplete", "local-ai-runtime-missing", "caduceus-public-action-not-allowed", "caduceus-carapace-desync", "caduceus-blocking-task-join-failed"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Fixed runtime or HTTP gate outcome token; null means the route and both binaries are present.",
+      "enum": [null, "caduceus-harmonia-route-missing:update_module", "local-ai-runtime-incomplete", "local-ai-runtime-missing", "caduceus-public-action-not-allowed", "caduceus-carapace-desync", "caduceus-blocking-task-join-failed"]
     }
   }
 }

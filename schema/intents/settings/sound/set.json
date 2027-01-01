@@ -86,16 +86,16 @@
         }
       }
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "False when the stop refuses before constructing the settings receipt; not filled by the receipt builder."
     },
     "exceptionType": {
       "type": "string",
       "meaning": "Exception class when an unexpected fault is reported by the front door instead of the stop."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Absent when the stop emits no signal. The enum lists literal outcomes. Caught command setup or filesystem errors can pass through as exception text. The envelope reader also reports the missing kernel keys by name.",
       "enum": [
         "JSON object required",

@@ -54,10 +54,10 @@
     "browser_trust": {"type": ["boolean", "null", "string"], "meaning": "Browser bridge verdict; null when not applicable and unsupported for a missing bridge."},
     "bridge": {"type": "object", "meaning": "Browser bridge state before the operation, whether attempted, and exit status or null."},
     "proof": {"type": "string", "meaning": "Evidence named by the primitive for this outcome."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none on success. The stop also passes through raw validation, tool and filesystem exception text on some paths; those diagnostics are not fixed tokens.",
-      "enum": ["none", "agathodaimon-cert-bundle-missing", "agathodaimon-cert-bundle-invalid", "agathodaimon-cert-bundle-not-single-ca", "agathodaimon-cert-bundle-not-ca", "agathodaimon-cert-private-key-leaked", "agathodaimon-cert-bundle-fingerprint-mismatch", "agathodaimon-house-ca-root-invalid", "agathodaimon-house-ca-root-fingerprint-missing", "agathodaimon-state-invalid", "bundle_refused", "agathodaimon-state-shape-invalid", "agathodaimon-state-role-inventory-refused", "agathodaimon-state-commit-failed", "agathodaimon-cert-trust-store-refresh-failed", "agathodaimon-cert-trust-store-write-failed", "agathodaimon-cert-trust-store-readback-failed", "agathodaimon-cert-browser-bridge-unsupported", "agathodaimon-cert-browser-bridge-failed", "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null on success. The stop also passes through raw validation, tool and filesystem exception text on some paths; those diagnostics are not fixed tokens.",
+      "enum": [null, "agathodaimon-cert-bundle-missing", "agathodaimon-cert-bundle-invalid", "agathodaimon-cert-bundle-not-single-ca", "agathodaimon-cert-bundle-not-ca", "agathodaimon-cert-private-key-leaked", "agathodaimon-cert-bundle-fingerprint-mismatch", "agathodaimon-house-ca-root-invalid", "agathodaimon-house-ca-root-fingerprint-missing", "agathodaimon-state-invalid", "bundle_refused", "agathodaimon-state-shape-invalid", "agathodaimon-state-role-inventory-refused", "agathodaimon-state-commit-failed", "agathodaimon-cert-trust-store-refresh-failed", "agathodaimon-cert-trust-store-write-failed", "agathodaimon-cert-trust-store-readback-failed", "agathodaimon-cert-browser-bridge-unsupported", "agathodaimon-cert-browser-bridge-failed", "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
     }
   }
 }

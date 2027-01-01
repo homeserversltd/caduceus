@@ -42,8 +42,8 @@
       "type": "array",
       "meaning": "Harmonia stamps."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The handler maps nonzero child and invalid JSON to this fixed literal; successful child JSON has no signal field. A gate refusal is a caduceus.staff.receipt.v1, not the successful leaf response; admission configuration errors are also fixed literals.",
       "enum": [
         "caduceus-harmonia-command-failed",

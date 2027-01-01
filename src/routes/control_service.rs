@@ -76,7 +76,7 @@ fn execute_service_with_mode(metadata: Value) -> Result<Value, String> {
     let signal_field = receipt.receipt_signal_field();
     let projection_invalid = active.is_none() || output.is_none()
         || !signal_field.is_some_and(|value| value.is_null() || value.is_string());
-    let first_missing_signal = receipt.receipt_signal().or_else(|| signal_field.map(|_| "none"));
+    let first_missing_signal = receipt.receipt_signal();
     let crossing_succeeded = crate::gate::receipt_succeeded(&receipt);
     let ok = crossing_succeeded && !projection_invalid;
 
@@ -93,9 +93,9 @@ fn execute_service_with_mode(metadata: Value) -> Result<Value, String> {
         "output": output,
         "active": active,
         "enabled": enabled,
-        "mutationPerformed": action != "status" && ok,
+        "mutation_performed": action != "status" && ok,
         "execution": "systemctl",
-        "firstMissingSignal": first_missing_signal,
+        "first_missing_signal": first_missing_signal,
         "metadata": metadata
     });
     if let Some(object) = receipt.as_object_mut() {
@@ -222,7 +222,7 @@ fn execute_transmission_service(
         failure = Some(TRANSMISSION_START_NOT_ON.into());
     }
     let ok = failure.is_none();
-    let signal = failure.as_deref().unwrap_or("none");
+    let signal = failure.as_deref();
     let native_start = up_receipt.and_then(|up| chord_stage(up, "native-start"));
     let active = native_start
         .and_then(|stage| stage.pointer("/readback/active_state"))
@@ -241,13 +241,13 @@ fn execute_transmission_service(
         "output": native_start.and_then(|stage| stage.get("output")).and_then(Value::as_str),
         "active": active,
         "enabled": native_start.and_then(|stage| stage.get("enabled")).and_then(Value::as_bool),
-        "mutationPerformed": ok,
+        "mutation_performed": ok,
         "execution": execution,
-        "firstMissingSignal": signal,
+        "first_missing_signal": signal,
         "metadata": metadata
     });
     chords.push(receipt);
-    json!({"ok": ok, "firstMissingSignal": signal, "active": projection["active"], "enabled": projection["enabled"], "portalService": projection, "transmissionChords": chords})
+    json!({"ok": ok, "first_missing_signal": signal, "active": projection["active"], "enabled": projection["enabled"], "portalService": projection, "transmissionChords": chords})
 }
 
 pub fn portal_service_allowlist() -> Result<Vec<String>, String> {

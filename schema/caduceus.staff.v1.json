@@ -93,7 +93,7 @@
         "shape": "boolean",
         "absent": "primitive (the intent acts and keeps what it did)",
         "declared_by": "the intent seat's no_clobber: true",
-        "undeclared": "ok false, firstMissingSignal no-clobber-undeclared, before the intent acts",
+        "undeclared": "ok false, first_missing_signal no-clobber-undeclared, before the intent acts",
         "law": [
           "No-clobber is available only for intents that explicitly declare support."
         ]

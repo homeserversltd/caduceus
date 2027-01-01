@@ -22,7 +22,7 @@ pub fn devices_json() -> Result<Value, String> {
         "ok": true,
         "count": devices.len(),
         "devices": devices,
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     }))
 }
 
@@ -115,7 +115,7 @@ pub fn known_products_json() -> Result<Value, String> {
         "catalogPath": crate::stats::db_path().display().to_string(),
         "count": entries.len(),
         "entries": entries,
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     }))
 }
 
@@ -155,7 +155,7 @@ pub fn add_known_product_json(
             "mutation": false,
             "dryRun": true,
             "entry": entry,
-            "firstMissingSignal": "none"
+            "first_missing_signal": null
         }));
     }
     let count = catalog::add(&entry).map_err(|error| error.wire_message().to_owned())?;
@@ -166,7 +166,7 @@ pub fn add_known_product_json(
         "dryRun": false,
         "entry": entry,
         "count": count,
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     }))
 }
 
@@ -179,7 +179,7 @@ pub fn remove_known_product_json(entry_id: &str) -> Result<Value, String> {
         "removed": removed,
         "id": entry_id,
         "count": count,
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     }))
 }
 

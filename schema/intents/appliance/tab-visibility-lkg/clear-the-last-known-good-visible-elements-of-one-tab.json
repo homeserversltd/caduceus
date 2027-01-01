@@ -27,9 +27,9 @@
       "type": "boolean",
       "meaning": "Whether a snapshot was deleted."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "none on success, otherwise the failure signal."
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "null on success, otherwise the failure signal."
     }
   }
 }

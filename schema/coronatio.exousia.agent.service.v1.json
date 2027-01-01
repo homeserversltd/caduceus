@@ -16,7 +16,7 @@
     "ok",
     "success",
     "active",
-    "firstMissingSignal"
+    "first_missing_signal"
   ],
   "fields": {
     "schema": {
@@ -37,9 +37,6 @@
         "boolean",
         "null"
       ]
-    },
-    "firstMissingSignal": {
-      "type": ["string", "null"]
     },
     "first_missing_signal": {"type": ["string", "null"]},
     "service": {

@@ -28,9 +28,9 @@
     }}},
     "next": {"type": ["integer", "null"], "meaning": "Byte cursor for an older page, or null at the end or on a shaped refusal.", "minimum": 0},
     "exceptionType": {"type": "string", "meaning": "The front door names AttributeError when the pinned stop calls the missing shared.log_path helper."},
-    "firstMissingSignal": {
-      "type": "string", "meaning": "Named stop outcome or the front door's uncaught-exception signal. Direct invocation on malformed JSON can additionally return the decoder's unbounded ValueError text; the slash-path front door refuses malformed JSON before it reaches this stop.",
-      "enum": ["none", "request-invalid", "metadata-invalid", "before-invalid", "limit-invalid", "backup-ledger-unavailable", "agathodaimon-stop-raised"]
+    "first_missing_signal": {
+      "type": ["string", "null"], "meaning": "Named stop outcome or the front door's uncaught-exception signal. Direct invocation on malformed JSON can additionally return the decoder's unbounded ValueError text; the slash-path front door refuses malformed JSON before it reaches this stop.",
+      "enum": [null, "request-invalid", "metadata-invalid", "before-invalid", "limit-invalid", "backup-ledger-unavailable", "agathodaimon-stop-raised"]
     }
   }
 }

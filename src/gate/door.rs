@@ -1018,13 +1018,8 @@ pub(crate) fn declared_receipt_change(schema: Option<&str>, stop: Option<&str>, 
                 })
             })
     };
-    let mutation_key = if receipt.get("mutation_performed").is_some() {
-        "mutation_performed"
-    } else {
-        "mutationPerformed"
-    };
     declared_bool("changed").then(|| receipt.get("changed").and_then(Value::as_bool)).flatten()
-        .or_else(|| declared_bool(mutation_key).then(|| receipt.receipt_mutation_performed()).flatten())
+        .or_else(|| declared_bool("mutation_performed").then(|| receipt.receipt_mutation_performed()).flatten())
 }
 
 fn apply_post_refresh_target(target: &str) {

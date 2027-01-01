@@ -22,11 +22,11 @@
     "carry": {"type": "boolean", "meaning": "Whether a move was requested as part of the switch."},
     "socket_source": {"type": "string", "meaning": "Owner session discovery sources."},
     "socket": {"type": "string", "meaning": "Session key with ambiguous socket observations."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Fixed stop outcomes; none denotes success. Dynamic shared-reader diagnostics outside this enum are 'missing envelope kernel keys: <keys>' and 'foreign seat caduceus.staff.v1: <foreign schema repr>'. The stock front door refuses a foreign seat it encounters at startup before invoking this stop.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Fixed stop outcomes; null denotes success. Dynamic shared-reader diagnostics outside this enum are 'missing envelope kernel keys: <keys>' and 'foreign seat caduceus.staff.v1: <foreign schema repr>'. The stock front door refuses a foreign seat it encounters at startup before invoking this stop.",
       "enum": [
-        "none", "invalid JSON", "JSON object required", "foreign envelope schema", "face-workspace-operation-failed",
+        null, "invalid JSON", "JSON object required", "foreign envelope schema", "face-workspace-operation-failed",
         "face-workspace-direction-required", "face-workspace-direction-invalid", "face-workspace-carry-invalid", "face-workspace-ring-invalid",
         "owner-account-missing", "owner-session-identity-refused", "owner-session-socket-ambiguous", "owner-sway-socket-unavailable", "swaymsg-query-failed", "swaymsg-json-invalid",
         "face-workspace-workspaces-shape-invalid", "face-workspace-focused-missing", "face-workspace-focused-num-invalid", "face-workspace-ring-empty",

@@ -16,7 +16,7 @@
     "configured": {"type": "object", "meaning": "Presence booleans carried by the backing status receipt."},
     "changed": {"type": "boolean", "meaning": "On POST, whether the provider file contents changed."},
     "preserved_existing": {"type": "boolean", "meaning": "On POST, whether unsubmitted provider values were retained."},
-    "mutationPerformed": {"type": "boolean", "meaning": "Whether the backing stop performed a write."},
-    "firstMissingSignal": {"type": "string", "meaning": "Named admission or provider failure, including caduceus-games-provider-keys-empty for a save without a nonblank value."}
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Whether the backing stop performed a write."},
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Named admission or provider failure, including caduceus-games-provider-keys-empty for a save without a nonblank value."}
   }
 }

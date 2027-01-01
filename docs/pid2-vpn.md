@@ -14,6 +14,6 @@ A step's deadline bounds PID 2's wait, while a read that outlives it finishes un
     {"kind":"observe-link","netns":"vpn","link":"piawg"},
     {"kind":"observe-file","path":"/run/agathodaimon/transmission/pia.json"},
     {"kind":"observe-file","path":"/etc/appliance/config.json"}],
-    "do":[{"route":"transmission/status","keep":["on","conditions","forwardPort","protocol","firstMissingSignal"]}]}
+    "do":[{"route":"transmission/status","keep":["on","conditions","forwardPort","protocol","first_missing_signal"]}]}
 ]}}
 ```

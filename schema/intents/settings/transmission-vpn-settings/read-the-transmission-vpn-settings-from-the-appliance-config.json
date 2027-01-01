@@ -15,6 +15,6 @@
     }},
     "rescan": {"meaning": "Stored transmission rescan setting or its null default; an existing value is not type-validated here."},
     "command": {"type": "string", "meaning": "Command named on a handler refusal."},
-    "firstMissingSignal": {"type": "string", "meaning": "Literal handler outcomes, with none on success.", "enum": ["none", "caduceus-public-action-not-allowed", "caduceus-carapace-desync", "caduceus-schema-desync", "caduceus-administrative-config-unavailable", "caduceus-administrative-config-invalid", "caduceus-administrative-profile-invalid", "caduceus-administrative-routes-invalid", "caduceus-household-config-unavailable", "caduceus-household-config-invalid"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Literal handler outcomes, with null on success.", "enum": [null, "caduceus-public-action-not-allowed", "caduceus-carapace-desync", "caduceus-schema-desync", "caduceus-administrative-config-unavailable", "caduceus-administrative-config-invalid", "caduceus-administrative-profile-invalid", "caduceus-administrative-routes-invalid", "caduceus-household-config-unavailable", "caduceus-household-config-invalid"]}
   }
 }

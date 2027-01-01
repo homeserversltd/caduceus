@@ -28,11 +28,11 @@
         "meaning": "Known product entry; fields include schema, id, deviceId, host, port, manufacturer, productName, otherInfo, class, source, firstSeenEpoch and lastSeenEpoch."
       }
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The enum lists fixed literal outcomes. The CLI also prints <raw filesystem or SQLite error text>; the HTTP gated read maps errors to the listed tokens.",
       "enum": [
-        "none",
+        null,
         "caduceus-operation-failed",
         "caduceus-public-action-not-allowed",
         "caduceus-carapace-desync",

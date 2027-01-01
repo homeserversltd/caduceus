@@ -330,7 +330,7 @@ fn project_read(family: &str, allowed: &[&str], receipt: &Value) -> Result<Value
         return Err("caduceus-settings-read-field-not-allowed");
     }
     let mut result =
-        json!({"schema":"caduceus.settings.read.v1","ok":true,"family":family,"values":values,"firstMissingSignal":"none"});
+        json!({"schema":"caduceus.settings.read.v1","ok":true,"family":family,"values":values,"first_missing_signal":null});
     if family == "input" {
         for field in ["sources", "base", "override", "devices"] {
             if let Some(value) = receipt.get(field) {

@@ -43,10 +43,10 @@
     "leaf_not_after": {"type": "string", "meaning": "The local HTTPS leaf certificate's notAfter value."},
     "nginx_reloaded": {"type": "boolean", "meaning": "Whether local nginx was reloaded for HTTPS; false in a dry run."},
     "proof": {"type": "string", "meaning": "Evidence named by the primitive for this outcome."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none on success.",
-      "enum": ["none", "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null on success.",
+      "enum": [null, "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
     }
   }
 }

@@ -32,16 +32,16 @@
       ],
       "meaning": "The pre-operation HDMI state on a plan/no-op, or the nidus per-file before/after digest rows after the writer runs. The front door supplies null when the stop refused before providing an observation."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "The writer reported changed files when it completed; false on a read, plan, no-op or a handled refusal."
     },
     "exceptionType": {
       "type": "string",
       "meaning": "Exception class when an unexpected fault is reported by the front door instead of the stop."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Absent when the stop emits no signal. The enum lists literal outcomes. Non-token intake or system exceptions are reported as hdmi-hold-hold-failed:<exception class>.",
       "enum": [
         "agathodaimon-stop-raised",

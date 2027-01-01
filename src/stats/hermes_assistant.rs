@@ -77,7 +77,7 @@ fn crossing(path: &str, input: &Value, timeout: Duration) -> Value {
             }
             payload
         }
-        Err(_) => json!({"ok":false,"firstMissingSignal":"hermes-assistant-status-unavailable"}),
+        Err(_) => json!({"ok":false,"first_missing_signal":"hermes-assistant-status-unavailable"}),
     }
 }
 fn refresh() -> Result<(), ()> {
@@ -141,10 +141,10 @@ pub(crate) fn refresh_now() { trigger(true); }
 #[cfg(leaf_hermes_assistant_status)]
 pub(crate) fn read() -> Result<Value, Value> {
     let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
-    let stored = row(true).map_err(|_| json!({"ok":false,"firstMissingSignal":"caduceus-stats-store-unavailable"}))?;
+    let stored = row(true).map_err(|_| json!({"ok":false,"first_missing_signal":"caduceus-stats-store-unavailable"}))?;
     trigger(false);
     let (at, model, kanban, checkin) = stored.map(|r| (Some(r.at), json!(r.model), json!(r.kanban), json!(r.checkin))).unwrap_or((None, Value::Null, Value::Null, Value::Null));
-    Ok(json!({"ok":true,"rev":REV.load(Ordering::Acquire),"as_of":at,"refreshing":IN_FLIGHT.load(Ordering::Acquire),"model":model,"kanban":kanban,"checkin":checkin,"firstMissingSignal":"none"}))
+    Ok(json!({"ok":true,"rev":REV.load(Ordering::Acquire),"as_of":at,"refreshing":IN_FLIGHT.load(Ordering::Acquire),"model":model,"kanban":kanban,"checkin":checkin,"first_missing_signal":null}))
 }
 pub(crate) fn sample() -> Value {
     if !hermes_present() { return Value::Null; }

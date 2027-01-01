@@ -31,9 +31,9 @@
   "returns": {
     "changed": {"type": "boolean", "meaning": "Reported on success; whether the settings receipt recorded a change."},
     "receipt": {"type": "object", "meaning": "Settings metadata with ok, changed, kind, requested fields, backups and commands; present once the settings receipt is finished."},
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "Explicitly false on early intake or field refusal; not emitted by the finished settings receipt."},
-    "firstMissingSignal": {
-      "type": "string",
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "Explicitly false on early intake or field refusal; not emitted by the finished settings receipt."},
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Present on refusal. A request needs at least one supported field, but no individual field is required. Besides the fixed messages, the stop can return missing envelope kernel keys: <comma-separated keys> or raw validation, OS, decoding or rollback diagnostics.",
       "enum": [
         "invalid JSON", "JSON object required", "foreign envelope schema", "no-fields-supplied",

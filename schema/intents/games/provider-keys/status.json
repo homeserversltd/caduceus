@@ -38,8 +38,8 @@
       ],
       "meaning": "Observed octal mode, or null when the file is absent."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "Status never writes the provider file.",
       "const": false
     }

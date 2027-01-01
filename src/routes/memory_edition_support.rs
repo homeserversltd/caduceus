@@ -9,7 +9,7 @@ type Failure = (StatusCode, Value);
 static EDITION: Mutex<()> = Mutex::new(());
 
 // Registers the HomeSI memory nap routine with the appliance scheduler.
-const NAP_ROUTINE_ENVELOPE: &str = r#"{"schema":"caduceus.pid2.routine.v1","intent_id":"homesi-nap","transition":"enable","version":"1.0.0","timestamp":"2026-11-02T00:00:00Z","routine":{"routine_id":"nap","stages":[{"line":"nap-rested","needs":[{"kind":"observe-file","path":"/var/opt/hermes/mem0/qdrant/storage/collections/mem0/0/newest_clocks.json"}],"do":[{"route":"local-ai/nap","keep":["ok","judged","folded","stale","filtered","gist","firstMissingSignal"],"payload":{}}]}]}}"#;
+const NAP_ROUTINE_ENVELOPE: &str = r#"{"schema":"caduceus.pid2.routine.v1","intent_id":"homesi-nap","transition":"enable","version":"1.0.0","timestamp":"2026-11-02T00:00:00Z","routine":{"routine_id":"nap","stages":[{"line":"nap-rested","needs":[{"kind":"observe-file","path":"/var/opt/hermes/mem0/qdrant/storage/collections/mem0/0/newest_clocks.json"}],"do":[{"route":"local-ai/nap","keep":["ok","judged","folded","stale","filtered","gist","first_missing_signal"],"payload":{}}]}]}}"#;
 
 fn unavailable(signal: &str) -> Failure {
     (StatusCode::SERVICE_UNAVAILABLE, json!({"ok": false, "signal": signal}))

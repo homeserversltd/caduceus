@@ -245,8 +245,8 @@
         "disk-clean-unverified"
       ]
     },
-    "firstMissingField": {
-      "type": "string",
+    "first_missing_field": {
+      "type": ["string", "null"],
       "meaning": "Name of an invalid boolean or null stage witness.",
       "enum": [
         "formatOk",
@@ -266,9 +266,9 @@
       "meaning": "The NAS operation completed but recording its deed failed.",
       "const": "completed-deed-unrecorded"
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none means the stop reported no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null means the stop reported no missing signal.",
       "enum": [
         "agathodaimon-nas-command-group-unreaped",
         "agathodaimon-nas-command-timeout",
@@ -302,7 +302,7 @@
         "agathodaimon-nas-sync-lock-invalid",
         "agathodaimon-nas-sync-lock-unavailable",
         "agathodaimon-nas-transaction-lock-unavailable",
-        "none",
+        null,
         "sync-hold-refused-running"
       ]
     }

@@ -18,7 +18,7 @@
     "profilePresent",
     "statePresent",
     "routePresent",
-    "firstMissingSignal"
+    "first_missing_signal"
   ],
   "fields": {
     "schema": {"type": "string", "const": "caduceus.update.status.v1"},
@@ -26,8 +26,7 @@
     "profilePresent": {"type": "boolean", "description": "Whether the compiled Caduceus carapace is an object."},
     "statePresent": {"type": "boolean", "description": "Whether the Harmonia profile index for the declared appliance profile is a readable file."},
     "routePresent": {"type": "boolean", "description": "Whether the carapace declares the update_now Harmonia route."},
-    "firstMissingSignal": {"type": ["string", "null"], "description": "none when ok is true; caduceus-carapace-desync when the profile is absent, otherwise caduceus-harmonia-route-missing:update_now when the route is absent."},
-    "first_missing_signal": {"type": ["string", "null"]},
+    "first_missing_signal": {"type": ["string", "null"], "description": "null when ok is true; caduceus-carapace-desync when the profile is absent, otherwise caduceus-harmonia-route-missing:update_now when the route is absent."},
     "load_context": {"type": "object", "additionalProperties": true, "description": "Optional HTTP trace response: an appliance.load.context.v1 object or a trace_unavailable diagnostic object."}
   },
   "http": {

@@ -39,8 +39,8 @@
       "type": "object",
       "meaning": "MAC-keyed map of note strings read back from the state file."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "The state file write was performed.",
       "const": true
     },
@@ -53,11 +53,11 @@
       "type": "boolean",
       "meaning": "True when the supplied note was empty."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The outcome token; none means no signal is missing. The enum lists fixed literal outcomes. ",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The outcome token; null means no signal is missing. The enum lists fixed literal outcomes. ",
       "enum": [
-        "none",
+        null,
         "caduceus-network-notes-mac-invalid",
         "caduceus-network-notes-note-invalid",
         "caduceus-network-notes-state-unreadable",

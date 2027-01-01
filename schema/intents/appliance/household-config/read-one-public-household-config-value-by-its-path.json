@@ -37,8 +37,8 @@
     "value": {
       "meaning": "JSON value reached in the public document."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The enum lists fixed literal outcomes; ",
       "enum": [
         "caduceus-public-action-not-allowed",

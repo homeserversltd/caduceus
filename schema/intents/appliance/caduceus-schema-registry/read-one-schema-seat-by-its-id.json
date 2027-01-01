@@ -13,6 +13,6 @@
     "ok": {"type": "boolean", "meaning": "Whether the seat was found."},
     "id": {"type": "string", "meaning": "The id asked."},
     "seat": {"type": "object", "meaning": "The parsed document served by the old schema route."},
-    "firstMissingSignal": {"type": "string", "enum": ["caduceus-schema-absent", "caduceus-schema-id-invalid"]}
+    "first_missing_signal": {"type": ["string", "null"], "enum": ["caduceus-schema-absent", "caduceus-schema-id-invalid"]}
   }
 }

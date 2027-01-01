@@ -22,10 +22,10 @@
     "fingerprint": {"type": "string", "meaning": "Fingerprint read back from the CA-only bundle."},
     "content_base64": {"type": "string", "meaning": "Public CA bundle bytes encoded as Base64, never a private key."},
     "proof": {"type": "string", "meaning": "Evidence named by the primitive for this outcome."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none on success.",
-      "enum": ["none", "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null on success.",
+      "enum": [null, "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
     }
   }
 }

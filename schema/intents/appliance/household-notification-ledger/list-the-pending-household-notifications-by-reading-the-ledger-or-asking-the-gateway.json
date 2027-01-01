@@ -12,6 +12,6 @@
     "notifications": {"type": "array", "meaning": "pending household notification rows whose expiry has not passed, newest first, each carrying a hidden flag, from the local ledger or the gateway"},
     "gateway": {"type": "string", "meaning": "The gateway did not answer.", "const": "unreachable"},
     "ok": {"type": "boolean", "meaning": "False on a locally generated refusal; success need not contain ok.", "const": false},
-    "firstMissingSignal": {"type": "string", "meaning": "Locally generated refusal.", "enum": ["link-up-busy", "notification-state-unavailable"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Locally generated refusal.", "enum": ["link-up-busy", "notification-state-unavailable"]}
   }
 }

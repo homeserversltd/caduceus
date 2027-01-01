@@ -20,9 +20,9 @@
     "returnCode": {"type": "integer", "meaning": "The failed helper's exit status where available."},
     "deedLogSignal": {"type": "string", "const": "agathodaimon-nas-deed-log-unavailable", "meaning": "A failure while building or recording the deed."},
     "mutationOutcome": {"type": "string", "const": "completed-deed-unrecorded", "meaning": "The unassignment completed before the deed failed."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "First unassignment or helper refusal, or none after verified unassignment.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "First unassignment or helper refusal, or null after verified unassignment.",
       "enum": [
         "agathodaimon-nas-request-invalid",
         "agathodaimon-nas-root-required",
@@ -67,7 +67,7 @@
         "agathodaimon-nas-udev-settle-failed",
         "agathodaimon-nas-partlabel-readback-mismatch",
         "agathodaimon-nas-deed-log-unavailable",
-        "none"
+        null
       ]
     }
   }

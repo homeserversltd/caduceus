@@ -1378,7 +1378,7 @@ fn cert_profile_refused(command: &str, primitive: &str) -> serde_json::Value {
         "primitive": primitive,
         "role": role,
         "refused_verb": command,
-        "firstMissingSignal": "profile_refused"
+        "first_missing_signal": "profile_refused"
     })
 }
 

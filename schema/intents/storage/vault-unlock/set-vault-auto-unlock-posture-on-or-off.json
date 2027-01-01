@@ -17,6 +17,6 @@
     "ok": {"type": "boolean"},
     "converged": {"type": "boolean"},
     "auto_decrypt_enabled": {"type": "boolean"},
-    "doorSignal": {"type": "string"}
+    "door_signal": {"type": ["string", "null"]}
   }
 }

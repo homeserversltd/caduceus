@@ -18,10 +18,10 @@
     "activated": {"type": "boolean", "meaning": "Whether Woodpecker activation was confirmed, including an already-active repository."},
     "secret_seeded": {"type": "boolean", "meaning": "Whether the push-only FORGEJO_TOKEN repo secret was set; its value is never returned."},
     "initial_build_triggered": {"type": "boolean", "meaning": "Whether HomeServer triggered the initial Woodpecker build by redelivering the push hook; does not indicate build completion."},
-    "mutationPerformed": {"type": "boolean", "meaning": "Whether the operation changed state, even if a later step failed."},
-    "final": {"type": "object", "meaning": "Contains ok, signal and mutationPerformed."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Whether the operation changed state, even if a later step failed."},
+    "final": {"type": "object", "meaning": "Contains ok, signal and mutation_performed."},
     "timestamp": {"type": "string", "meaning": "UTC ISO timestamp added by the receipt emitter."},
     "host": {"type": "string", "meaning": "Local hostname added by the receipt emitter."},
-    "firstMissingSignal": {"type": "string", "meaning": "Named intake, credential, activation, secret-seeding or deed outcome; none on success."}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Named intake, credential, activation, secret-seeding or deed outcome; null on success."}
   }
 }

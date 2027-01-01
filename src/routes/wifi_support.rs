@@ -92,24 +92,18 @@ pub async fn execute(
             .map_err(|(status, Json(body))| (status, Json(serde_json::json!(body))))?;
             match result {
                 Ok(mut receipt_payload) => {
-                    if let Some(answer) = receipt_payload.as_object_mut().filter(|answer| !shared_staff_receipt(answer)) {
-                        if let Some(canonical_signal) = answer.remove("first_missing_signal") {
-                            answer.insert("firstMissingSignal".into(), canonical_signal);
-                        }
-                    }
                     let success = crate::gate::receipt_succeeded(&receipt_payload);
                     if let Some(answer) = receipt_payload.as_object_mut().filter(|_| success) {
                         // Check every door-owned key before adding any of them.
-                        let status = if ["route", "mutationPerformed", "planned", "result"]
+                        let status = if ["route", "mutation_performed", "planned", "result"]
                             .into_iter()
-                            .any(|key| answer.contains_key(key)) || answer.contains_key("mutation_performed")
+                            .any(|key| answer.contains_key(key))
                         {
                             crate::protocol::receipt_fields::record_door_refusal(answer, "caduceus-wifi-door-words-collision");
                             StatusCode::SERVICE_UNAVAILABLE
                         } else {
                             answer.insert("route".into(), json!(route));
-                            let key = if shared_staff_receipt(answer) { "mutation_performed" } else { "mutationPerformed" };
-                            answer.insert(key.into(), Value::Bool(true));
+                            answer.insert("mutation_performed".into(), Value::Bool(true));
                             answer.insert("planned".into(), Value::Bool(false));
                             answer.insert("result".into(), json!({"action": action, "completed": true}));
                             StatusCode::OK
@@ -140,11 +134,7 @@ pub async fn execute(
         answer.entry("route").or_insert_with(|| Value::String(route.into()));
         answer.entry("action").or_insert_with(|| Value::String(action.into()));
         answer.entry("ok").or_insert(Value::Bool(success));
-        let shared = shared_staff_receipt(&answer);
-        if !shared || answer.receipt_member("mutation_performed").is_none() {
-            let key = if shared { "mutation_performed" } else { "mutationPerformed" };
-            answer.entry(key).or_insert(Value::Bool(mutation && success));
-        }
+        answer.entry("mutation_performed").or_insert(Value::Bool(mutation && success));
         answer.entry("planned").or_insert(Value::Bool(false));
         if let Some(v) = result {
             answer.entry("result").or_insert(v);
@@ -154,9 +144,8 @@ pub async fn execute(
         let stop_explains_refusal = answer.receipt_signal_field().is_some()
             || answer.receipt_door_blocked()
             || answer.get("final_receipt").and_then(Value::receipt_signal).is_some();
-        if !shared || !stop_explains_refusal {
-            let key = if shared { "first_missing_signal" } else { "firstMissingSignal" };
-            answer.entry(key).or_insert_with(|| {
+        if !stop_explains_refusal {
+            answer.entry("first_missing_signal").or_insert_with(|| {
                 Value::String(failure.unwrap_or_else(|| "wifi-nmcli-failed".into()))
             });
         }
@@ -188,10 +177,6 @@ pub async fn execute(
         Json(receipt),
     ))
 }
-fn shared_staff_receipt(fields: &serde_json::Map<String, Value>) -> bool {
-    fields.get("schema").and_then(Value::as_str) == Some("caduceus.staff.receipt.v1")
-}
-
 fn valid_text(v: &str, signal: &str, max: usize) -> Result<String, String> {
     if v.is_empty()
         || v.len() > max

@@ -37,13 +37,13 @@
         }
       }
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The stop’s outcome token. An unreadable guest register can be reported with ok true and a partial list.",
       "enum": [
         "appliance-restartable-request-invalid",
         "appliance-restart-register-unreadable",
-        "none"
+        null
       ]
     }
   }

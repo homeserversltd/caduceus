@@ -26,11 +26,11 @@
     "lock_path": {"type": "string", "meaning": "Owner runtime lock file for this application."},
     "socket_source": {"type": "string", "meaning": "Owner session discovery sources, or not-required."},
     "socket": {"type": "string", "meaning": "Session key with ambiguous socket observations."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Fixed stop outcomes; none denotes success. Dynamic shared-reader diagnostics outside this enum are 'missing envelope kernel keys: <keys>' and 'foreign seat caduceus.staff.v1: <foreign schema repr>'. The stock front door refuses a foreign seat it encounters at startup before invoking this stop.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Fixed stop outcomes; null denotes success. Dynamic shared-reader diagnostics outside this enum are 'missing envelope kernel keys: <keys>' and 'foreign seat caduceus.staff.v1: <foreign schema repr>'. The stock front door refuses a foreign seat it encounters at startup before invoking this stop.",
       "enum": [
-        "none", "invalid JSON", "JSON object required", "foreign envelope schema", "face-app-operation-failed",
+        null, "invalid JSON", "JSON object required", "foreign envelope schema", "face-app-operation-failed",
         "face-app-id-required", "face-app-action-required", "face-app-id-invalid", "face-app-action-invalid",
         "owner-account-missing", "owner-session-identity-refused", "owner-session-socket-ambiguous", "owner-wayland-socket-unavailable",
         "owner-runtime-directory-unavailable", "owner-runtime-directory-unsafe", "owner-runuser-unavailable", "owner-launch-exec-failed",

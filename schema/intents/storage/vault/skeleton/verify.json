@@ -19,11 +19,11 @@
   "returns": {
     "ok": {"type": "boolean", "meaning": "True when the passphrase matches."},
     "matched": {"type": "boolean", "meaning": "Whether the passphrase matches the local skeleton key."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "First missing verification signal; none denotes no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "First missing verification signal; null denotes no missing signal.",
       "enum": [
-        "none",
+        null,
         "skeleton-key-mismatch",
         "skeleton-key-unavailable",
         "skeleton-key-request-invalid"

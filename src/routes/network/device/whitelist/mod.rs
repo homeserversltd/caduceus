@@ -44,7 +44,7 @@ pub fn command_json(intent: Value) -> Result<Value, Value> {
             } else {
                 signal
             };
-            Err(serde_json::json!({"ok":false,"firstMissingSignal":signal}))
+            Err(serde_json::json!({"ok":false,"first_missing_signal":signal}))
         }
     }
 }
@@ -130,7 +130,7 @@ async fn firewall_invoke_http(
 fn firewall_refusal(status: StatusCode, signal: &str) -> (StatusCode, Json<Value>) {
     (
         status,
-        Json(serde_json::json!({"ok": false, "firstMissingSignal": signal})),
+        Json(serde_json::json!({"ok": false, "first_missing_signal": signal})),
     )
 }
 

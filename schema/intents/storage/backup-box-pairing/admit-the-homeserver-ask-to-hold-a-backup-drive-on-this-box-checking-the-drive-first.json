@@ -20,7 +20,7 @@
   "returns": {
     "candidates": {
       "type": "array",
-      "meaning": "Returned when firstMissingSignal is backup-pair-drive-choice-required so the box's face can let the owner pick which removable disk to use; absent otherwise.",
+      "meaning": "Returned when first_missing_signal is backup-pair-drive-choice-required so the box's face can let the owner pick which removable disk to use; absent otherwise.",
       "items": {
         "type": "object",
         "fields": {
@@ -44,9 +44,9 @@
       }
     },
     "flashed": {"type": "boolean", "meaning": "Whether this yes erased and stamped the drive."},
-    "failedStage": {"type": "string", "meaning": "Absent unless a stage of the setup chord refused; the stage as storage/nas/setup names it."},
-    "firstMissingSignal": {
-      "type": "string",
+    "failed_stage": {"type": ["string", "null"], "meaning": "Absent unless a stage of the setup chord refused; the stage as storage/nas/setup names it."},
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Absent on success. The setup chord's own signals pass through unchanged. The yes answers backup-pair-drive-absent, backup-pair-drive-choice-required, backup-pair-drive-needs-format, backup-pair-ask-not-standing and backup-pair-already-accepted, and relays nas-backup-too-small, nas-drive-not-blank, nas-prefire-unavailable, mirror-home-unproven and backup-drive-ask-failed.",
       "signals": {
         "backup-pair-drive-absent": {"meaning": "There is no removable disk to use."},

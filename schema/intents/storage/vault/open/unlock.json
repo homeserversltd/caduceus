@@ -21,10 +21,10 @@
     "rite": {"type": "object", "meaning": "Outcome of the vault initialization script and, on a newly mounted /vault, its NAS attachment results."},
     "nasFirstMissingSignal": {"type": ["string", "null"], "meaning": "First NAS attachment failure from the NAS runtime, separate from the vault verdict."},
     "attachments": {"type": "object", "meaning": "Per-role NAS attachment outcomes when an attachment failed."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Unlock, mount or initialization refusal; none on acceptance.",
-      "enum": ["agathodaimon-vault-open-request-invalid", "agathodaimon-vault-open-key-absent", "agathodaimon-vault-keyman-open-refused", "agathodaimon-vault-unlock-refused", "agathodaimon-vault-mount-refused", "agathodaimon-vault-mountpoint-refused", "agathodaimon-vault-init-failed", "none"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Unlock, mount or initialization refusal; null on acceptance.",
+      "enum": ["agathodaimon-vault-open-request-invalid", "agathodaimon-vault-open-key-absent", "agathodaimon-vault-keyman-open-refused", "agathodaimon-vault-unlock-refused", "agathodaimon-vault-mount-refused", "agathodaimon-vault-mountpoint-refused", "agathodaimon-vault-init-failed", null]
     }
   }
 }

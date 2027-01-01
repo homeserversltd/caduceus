@@ -13,6 +13,6 @@
   "returns": {
     "ok": {"type": "boolean", "meaning": "Whether the acceptance succeeded."},
     "state": {"type": "string", "enum": ["accepted", "pending"], "meaning": "Pairing state."},
-    "firstMissingSignal": {"type": "string", "enum": ["none", "backup-pair-invalid", "backup-pair-unknown", "backup-pair-not-pending", "backup-pair-unavailable", "exousia-pin-required", "exousia-pin-wrong", "backup-pair-box-pin-required", "backup-pair-box-pin-wrong", "backup-pair-box-unreachable", "backup-pair-inlet-name-invalid", "backup-pair-inlet-name-taken", "backup-pair-inlet-store-failed", "backup-pair-enroll-failed"], "meaning": "Acceptance outcome or refusal."}
+    "first_missing_signal": {"type": ["string", "null"], "enum": [null, "backup-pair-invalid", "backup-pair-unknown", "backup-pair-not-pending", "backup-pair-unavailable", "exousia-pin-required", "exousia-pin-wrong", "backup-pair-box-pin-required", "backup-pair-box-pin-wrong", "backup-pair-box-unreachable", "backup-pair-inlet-name-invalid", "backup-pair-inlet-name-taken", "backup-pair-inlet-store-failed", "backup-pair-enroll-failed"], "meaning": "Acceptance outcome or refusal."}
   }
 }

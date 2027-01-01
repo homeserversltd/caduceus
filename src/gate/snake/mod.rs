@@ -477,11 +477,7 @@ fn execute_command_raw(
     };
     let first_missing = payload
         .receipt_signal()
-        .unwrap_or(if ok {
-            "none"
-        } else {
-            "caduceus-agathodaimon-refused"
-        });
+        .or_else(|| (!ok).then_some("caduceus-agathodaimon-refused"));
     // Crossing bookkeeping belongs to the wrapper, not the request.
     Ok(json!({
         "ok":ok,
@@ -494,7 +490,7 @@ fn execute_command_raw(
         "rawEnvelope":forwarded,
         "envelope":forwarded,
         "refusal":refusal,
-        "firstMissingSignal":first_missing
+        "first_missing_signal":first_missing
     }))
 }
 
@@ -836,7 +832,7 @@ pub fn crossing_checked(
                 Err(payload)
             }
         }
-        Err(error) => Err(json!({"ok": false, "firstMissingSignal": error.wire_message()})),
+        Err(error) => Err(json!({"ok": false, "first_missing_signal": error.wire_message()})),
     }
 }
 
@@ -953,15 +949,13 @@ pub(super) fn attach_door_signal(receipt: &mut Value, signal: &str) {
     let Some(object) = receipt.as_object_mut() else { return; };
     crate::protocol::receipt_fields::record_door_refusal(object, signal);
     let signal = object.receipt_door_signal().unwrap_or(signal).to_owned();
-    let shared = matches!(object.get("schema").and_then(Value::as_str),
-        Some("caduceus.staff.receipt.v1" | "caduceus.chord.receipt.v1"));
-    fn mark_failed(object: &mut serde_json::Map<String, Value>, signal: &str, shared: bool) {
+    fn mark_failed(object: &mut serde_json::Map<String, Value>, signal: &str) {
         object.insert("ok".into(), json!(false));
-        crate::protocol::receipt_fields::record_missing_signal(object, signal, shared);
+        crate::protocol::receipt_fields::record_missing_signal(object, signal);
     }
-    mark_failed(object, &signal, shared);
+    mark_failed(object, &signal);
     if let Some(final_receipt) = object.get_mut("final_receipt").and_then(Value::as_object_mut) {
-        mark_failed(final_receipt, &signal, shared);
+        mark_failed(final_receipt, &signal);
     }
 }
 

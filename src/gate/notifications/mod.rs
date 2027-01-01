@@ -82,14 +82,14 @@ pub(crate) fn certificate_portal_admit(
     portal: &str, ip: &str, upstream: &str, aliases: &[String], mac: &str,
     origin: &str, claim_tiles: &[String], dry_run: bool, timeout: Option<Duration>,
 ) -> Result<Value, Value> {
-    let hooks = hooks().ok_or_else(|| json!({"ok":false,"firstMissingSignal":"link-up-portal-admit-unavailable"}))?;
+    let hooks = hooks().ok_or_else(|| json!({"ok":false,"first_missing_signal":"link-up-portal-admit-unavailable"}))?;
     (hooks.portal_owned_admit_receipt)(portal, ip, upstream, aliases, mac, origin, claim_tiles, dry_run, timeout)
 }
 
 pub(crate) fn certificate_portal_retire(
     portal: &str, mac: &str, dry_run: bool, timeout: Option<Duration>,
 ) -> Result<Value, Value> {
-    let hooks = hooks().ok_or_else(|| json!({"ok":false,"firstMissingSignal":"link-up-portal-retire-unavailable"}))?;
+    let hooks = hooks().ok_or_else(|| json!({"ok":false,"first_missing_signal":"link-up-portal-retire-unavailable"}))?;
     (hooks.portal_retire_receipt)(portal, mac, dry_run, timeout)
 }
 
@@ -189,7 +189,7 @@ pub(crate) fn record_stave_failure(stave: Option<&Value>, signal: &'static str) 
     let started = Instant::now();
     let rows = stave.map(|row| candidates(&json!({"staves":[row]}))).unwrap_or_default();
     let id = rows.first().and_then(|row| row["id"].as_str()).unwrap_or("unknown");
-    record(id, "post", &json!({"ok":false,"firstMissingSignal":signal}), started);
+    record(id, "post", &json!({"ok":false,"first_missing_signal":signal}), started);
 }
 
 pub(crate) async fn post_stave(stave: Value) -> Result<(), Failure> {
@@ -259,7 +259,7 @@ pub(crate) async fn signal_child_portals() {
                     Ok(Ok(roster)) => roster,
                     Ok(Err(_)) => continue,
                     Err(_) => {
-                        record("sweep", "auto-bind", &json!({"ok":false,"firstMissingSignal":"link-up-sweep-budget-exhausted"}), deadline - Duration::from_secs(150));
+                        record("sweep", "auto-bind", &json!({"ok":false,"first_missing_signal":"link-up-sweep-budget-exhausted"}), deadline - Duration::from_secs(150));
                         continue;
                     }
                 };
@@ -276,7 +276,7 @@ pub(crate) async fn signal_child_portals() {
                     };
                     if let Err((_, signal)) = result {
                         let id = child["mac"].as_str().unwrap_or("unknown-child");
-                        record(id, "auto-bind", &json!({"ok":false,"firstMissingSignal":signal}), started);
+                        record(id, "auto-bind", &json!({"ok":false,"first_missing_signal":signal}), started);
                         if signal == "link-up-sweep-budget-exhausted" { break; }
                     }
                     if matches!(status, PortalStatus::Invalidated) { break; }
@@ -448,7 +448,7 @@ async fn bind_child_portals_inner(child: &Value, roster: &Value, dry_run: bool, 
                 }
                 Err((_, signal)) => {
                     *status = PortalStatus::Invalidated;
-                    let failure = json!({"portal":name,"ok":false,"firstMissingSignal":signal});
+                    let failure = json!({"portal":name,"ok":false,"first_missing_signal":signal});
                     record(name, "auto-bind-refresh", &failure, started);
                     results.push(failure);
                     break;
@@ -480,7 +480,7 @@ async fn bind_child_portals_inner(child: &Value, roster: &Value, dry_run: bool, 
                     return Err(unavailable("link-up-sweep-budget-exhausted"));
                 }
                 Ok(value) => value,
-                Err((_, signal)) => json!({"ok":false,"firstMissingSignal":signal}),
+                Err((_, signal)) => json!({"ok":false,"first_missing_signal":signal}),
             };
             let succeeded = result["ok"] == true && result["converged"] != false;
             record(&name, "auto-retire", &result, started);
@@ -498,7 +498,7 @@ async fn bind_child_portals_inner(child: &Value, roster: &Value, dry_run: bool, 
                     }
                     Err((_, signal)) => {
                         *status = PortalStatus::Invalidated;
-                        let failure = json!({"portal":name,"ok":false,"firstMissingSignal":signal});
+                        let failure = json!({"portal":name,"ok":false,"first_missing_signal":signal});
                         record(&name, "auto-retire-refresh", &failure, started);
                         results.push(failure);
                         break;
@@ -536,7 +536,7 @@ fn update_check_envelope(envelope: Value, verb: &str) -> bool {
         {
             Ok(thread) => thread.join().unwrap_or(false),
             Err(_) => {
-                record("update-available", verb, &json!({"ok":false,"firstMissingSignal":"notification-runtime-unavailable"}), Instant::now());
+                record("update-available", verb, &json!({"ok":false,"first_missing_signal":"notification-runtime-unavailable"}), Instant::now());
                 false
             }
         }
@@ -566,14 +566,14 @@ fn update_check_envelope_off_runtime(envelope: Value, verb: &str) -> bool {
                     })
                 }
                 Err(error) => {
-                    record("unknown", actual_verb, &json!({"ok":false,"firstMissingSignal":error.1}), started);
+                    record("unknown", actual_verb, &json!({"ok":false,"first_missing_signal":error.1}), started);
                     let _ = verb;
                     false
                 }
             }
         }),
         Err(_) => {
-            record("update-available", verb, &json!({"ok":false,"firstMissingSignal":"notification-runtime-unavailable"}), Instant::now());
+            record("update-available", verb, &json!({"ok":false,"first_missing_signal":"notification-runtime-unavailable"}), Instant::now());
             false
         }
     }

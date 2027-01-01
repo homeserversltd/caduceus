@@ -12,8 +12,8 @@
     "ok": {"type": "boolean", "meaning": "Whether the additive receive completed successfully."},
     "box": {"type": ["string", "null"], "meaning": "Authenticated box identity, or null when unavailable."},
     "destination": {"type": ["string", "null"], "meaning": "Confined NAS destination, or null when unavailable."},
-    "firstMissingSignal": {"type": "string", "enum": [
-      "none",
+    "first_missing_signal": {"type": ["string", "null"], "enum": [
+      null,
       "box-sync-peer-unknown",
       "box-sync-delete-refused",
       "box-sync-nas-unavailable",

@@ -71,8 +71,8 @@
       "type": "object",
       "meaning": "Available output_device and input_device rows, each with value and label. Empty/unread choices are omitted; monitor sources are omitted."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "This stop only reads.",
       "const": false
     },
@@ -80,8 +80,8 @@
       "type": "string",
       "meaning": "Exception class when an unexpected fault is reported by the front door instead of the stop."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Absent when the stop emits no signal. The enum lists literal outcomes. An uncaught read or decoding error handled by the stop can pass through as exception text. The envelope reader also reports the missing kernel keys by name.",
       "enum": [
         "JSON object required",

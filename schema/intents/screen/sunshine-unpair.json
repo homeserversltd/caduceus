@@ -14,10 +14,10 @@
     "ok": {"type": "boolean", "meaning": "Whether the unpair request succeeded."},
     "unpaired": {"type": "boolean", "meaning": "Whether the Moonlight client was unpaired."},
     "uuid": {"type": "string", "meaning": "UUID of the targeted client."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "enum": [
-        "none",
+        null,
         "sunshine-uuid-required",
         "sunshine-service-inactive",
         "sunshine-unreachable",

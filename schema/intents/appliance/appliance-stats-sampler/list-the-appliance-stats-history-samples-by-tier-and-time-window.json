@@ -19,6 +19,6 @@
     "consolidation": {"type": "object", "meaning": "Description of the raw and minute sample consolidation."},
     "window": {"type": "object", "meaning": "Selected tier, since, until and effective per-tier limit."},
     "tiers": {"type": "object", "meaning": "raw, minute and self arrays of selected samples, oldest first."},
-    "firstMissingSignal": {"type": "string", "meaning": "The enum lists the fixed operation outcomes and the gate's normalization of an invalid query. Runtime error text is mapped to a fixed signal, not passed through. Common gate refusals are not listed.", "enum": ["caduceus-request-query-invalid", "caduceus-identity-missing", "caduceus-operation-failed"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "The enum lists the fixed operation outcomes and the gate's normalization of an invalid query. Runtime error text is mapped to a fixed signal, not passed through. Common gate refusals are not listed.", "enum": ["caduceus-request-query-invalid", "caduceus-identity-missing", "caduceus-operation-failed"]}
   }
 }

@@ -27,6 +27,6 @@
         "active": {"type": "boolean", "meaning": "The profile and Rev declare discrete GPU power, even when no sensor is readable."}
       }
     },
-    "firstMissingSignal": {"type": "string", "meaning": "none on success, otherwise the override store read signal."}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "null on success, otherwise the override store read signal."}
   }
 }

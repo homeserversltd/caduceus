@@ -60,7 +60,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             let mac = payload.and_then(|p| p.get("mac")).and_then(serde_json::Value::as_str);
             let note = payload.and_then(|p| p.get("note")).and_then(serde_json::Value::as_str);
             let (Some(mac), Some(note)) = (mac, note) else {
-                return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-request-body-invalid", "outcome": "request-invalid"}));
+                return Ok(serde_json::json!({"ok": false, "first_missing_signal": "caduceus-request-body-invalid", "outcome": "request-invalid"}));
             };
             let context = crate::shared::load_trace::current();
             let invocation = context.as_ref().map(crate::shared::load_trace::begin_invocation);
@@ -76,7 +76,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 Ok(value) => value,
                 Err(signal) => {
                     let outcome = if signal == "caduceus-network-notes-mac-invalid" || signal == "caduceus-network-notes-note-invalid" { "request-invalid" } else { "failed" };
-                    serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome})
+                    serde_json::json!({"ok": false, "first_missing_signal": signal, "outcome": outcome})
                 }
             };
             crate::shared::load_trace::enrich_json(&mut value);

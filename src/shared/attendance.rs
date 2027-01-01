@@ -64,7 +64,7 @@ fn envelope(ok: bool, code: &'static str) -> Value {
         "schema": "caduceus.attendance.v1",
         "ok": ok,
         "code": code,
-        "firstMissingSignal": if ok { "none" } else { code },
+        "first_missing_signal": (!ok).then_some(code),
     })
 }
 
@@ -112,7 +112,7 @@ pub fn pin_mode_json() -> Value {
         "schema": "caduceus.access.pin.mode.v1",
         "ok": mode.is_ok(),
         "pin_required": pin_required,
-        "firstMissingSignal": mode.as_ref().err().map_or("none", CaduceusError::wire_message),
+        "first_missing_signal": mode.as_ref().err().map(CaduceusError::wire_message),
     })
 }
 
@@ -180,7 +180,7 @@ pub fn bind() {
         json!({
             "event": "caduceus-access-bind",
             "posture": posture,
-            "firstMissingSignal": signal,
+            "first_missing_signal": (signal != "none").then_some(signal),
         })
     );
 }

@@ -92,26 +92,26 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
         NativeCommand::CartridgeAdd => {
             let cartridge = envelope.get("payload").cloned().and_then(|payload| serde_json::from_value::<crate::routes::cartridges_shared::Cartridge>(payload).ok());
             let Some(cartridge) = cartridge else {
-                return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-cartridge-request-invalid", "outcome": "request-invalid"}));
+                return Ok(serde_json::json!({"ok": false, "first_missing_signal": "caduceus-cartridge-request-invalid", "outcome": "request-invalid"}));
             };
             match crate::routes::cartridges_shared::admit(cartridge) {
                 Ok(value) => Ok(value),
                 Err(err) => {
                     let outcome = match err.status { 400 => "request-invalid", 409 => "conflict", _ => "failed" };
-                    Ok(serde_json::json!({"ok": false, "firstMissingSignal": err.signal, "outcome": outcome}))
+                    Ok(serde_json::json!({"ok": false, "first_missing_signal": err.signal, "outcome": outcome}))
                 }
             }
         }
         #[cfg(any(leaf_cartridges_admit, leaf_cartridges_list, leaf_cartridges_remove))]
         NativeCommand::CartridgeRemove => {
             let Some(id) = envelope.get("payload").and_then(|p| p.get("id")).and_then(serde_json::Value::as_str) else {
-                return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-cartridge-id-invalid", "outcome": "request-invalid"}));
+                return Ok(serde_json::json!({"ok": false, "first_missing_signal": "caduceus-cartridge-id-invalid", "outcome": "request-invalid"}));
             };
             match crate::routes::cartridges_shared::remove(id) {
                 Ok(value) => Ok(value),
                 Err(err) => {
                     let outcome = match err.status { 400 => "request-invalid", 404 => "not-found", _ => "failed" };
-                    Ok(serde_json::json!({"ok": false, "firstMissingSignal": err.signal, "outcome": outcome}))
+                    Ok(serde_json::json!({"ok": false, "first_missing_signal": err.signal, "outcome": outcome}))
                 }
             }
         }
@@ -146,7 +146,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
         action @ (NativeCommand::ModuleVerify | NativeCommand::ModuleConverge) => {
             let payload = envelope.get("payload");
             let Some(module) = payload.and_then(|p| p.get("target")).and_then(|t| t.get("module")).and_then(serde_json::Value::as_str).filter(|module| !module.is_empty()) else {
-                return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-update-module-target-missing", "outcome": "request-invalid"}));
+                return Ok(serde_json::json!({"ok": false, "first_missing_signal": "caduceus-update-module-target-missing", "outcome": "request-invalid"}));
             };
             let apply = matches!(action, NativeCommand::ModuleConverge);
             // Bare HTTP ingress lifts flags into the carrier; an explicit v1
@@ -154,7 +154,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
             let flags = envelope.get("flags").and_then(|flags| flags.get("apply"))
                 .or_else(|| envelope.pointer("/payload/flags/apply"));
             if apply && flags.and_then(serde_json::Value::as_bool) != Some(true) {
-                return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-update-module-apply-required", "outcome": "request-invalid"}));
+                return Ok(serde_json::json!({"ok": false, "first_missing_signal": "caduceus-update-module-apply-required", "outcome": "request-invalid"}));
             }
             let raw = serde_json::json!({
                 "schema": "caduceus.staff.v1", "intent_id": _name, "transition": "update.module",
@@ -168,7 +168,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
                     }
                     Ok(value)
                 }
-                Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "failed"})),
+                Err(signal) => Ok(serde_json::json!({"ok": false, "first_missing_signal": signal, "outcome": "failed"})),
             }
         }
         _ => unreachable!(),

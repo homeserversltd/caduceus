@@ -42,8 +42,8 @@
         "type": "string"
       }
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "False on the argument-parser refusal.",
       "const": false
     },
@@ -51,8 +51,8 @@
       "type": "string",
       "meaning": "Exception class when the front door catches an unhandled stop exception."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Argument/configuration outcome; OS and UTF-8 decoding exceptions are returned as diagnostic text.",
       "enum": [
         "agathodaimon-update-module-toggle-arguments-invalid",
@@ -64,7 +64,7 @@
         "agathodaimon-harmonia-module-toggle-disabled-modules-invalid",
         "household-config-lock-unavailable",
         "agathodaimon-stop-raised",
-        "none"
+        null
       ],
       "patterns": [
         "^\\[Errno [0-9]+\\] [\\s\\S]+$",

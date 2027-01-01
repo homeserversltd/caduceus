@@ -42,15 +42,15 @@
       "meaning": "Fixed path of the owner sudoers fragment.",
       "const": "/etc/sudoers.d/owner-nopasswd"
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop’s outcome token; none means no signal is missing.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop’s outcome token; null means no signal is missing.",
       "enum": [
         "agathodaimon-sudo-passwordless-payload-invalid",
         "agathodaimon-sudo-passwordless-root-required",
         "agathodaimon-sudo-passwordless-visudo-refused",
         "agathodaimon-sudo-passwordless-write-failed",
-        "none"
+        null
       ]
     }
   }

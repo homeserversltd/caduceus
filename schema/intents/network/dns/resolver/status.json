@@ -74,8 +74,8 @@
       "type": "boolean",
       "meaning": "Whether the systemctl is-active check succeeded."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "This read does not mutate.",
       "const": false
     },
@@ -83,9 +83,9 @@
       "type": "string",
       "meaning": "Exception class named by the front door when the stop raises instead of answering."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop outcome; none names an unblocked result. The envelope reader names missing kernel fields in seat order (the single missing timestamp is listed). An exception that escapes the stop is named by the front door, with its exception type.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop outcome; null names an unblocked result. The envelope reader names missing kernel fields in seat order (the single missing timestamp is listed). An exception that escapes the stop is named by the front door, with its exception type.",
       "enum": [
         "invalid JSON",
         "JSON object required",
@@ -96,7 +96,7 @@
         "resolver-forward-zone-ambiguous",
         "resolver-service-status-unavailable",
         "agathodaimon-stop-raised",
-        "none"
+        null
       ]
     }
   }

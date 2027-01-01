@@ -36,11 +36,11 @@
       "type": ["object", "null"],
       "meaning": "Cached Hermes check-in facts: ok, enabled, frequency, time, days, day_of_month, cron_expr, next_run_at, matrix_ready, and signal; null when unavailable."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The status outcome signal; none on success.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The status outcome signal; null on success.",
       "enum": [
-        "none",
+        null,
         "caduceus-stats-store-unavailable",
         "hermes-assistant-status-unavailable"
       ]

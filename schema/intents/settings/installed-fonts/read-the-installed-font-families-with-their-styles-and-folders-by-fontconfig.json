@@ -7,6 +7,6 @@
   "mutation_allowed": false,
   "returns": {
     "groups": {"type": ["object", "null"], "meaning": "Groups by root, then primary family name, with distinct named styles and file-containing folders; null when fc-list cannot be read."},
-    "firstMissingSignal": {"type": "string", "meaning": "No Caduceus door serves this act yet, so it answers no fixed signal today."}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "No Caduceus door serves this act yet, so it answers no fixed signal today."}
   }
 }

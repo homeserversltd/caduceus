@@ -43,7 +43,7 @@
       "meaning": "Zero or one already-correct PubkeyAuthentication directive with its value."
     },
     "mutation_performed": {
-      "type": "boolean",
+      "type": ["boolean", "null"],
       "meaning": "Whether the stop reports that the configuration changed; snake-case spelling retained."
     },
     "commands": {
@@ -60,8 +60,8 @@
       "type": "string",
       "meaning": "Exception class when the shared front door catches an unhandled stop exception."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The stop’s first outcome signal, when supplied.",
       "enum": [
         "invalid JSON",
@@ -96,7 +96,7 @@
         "agathodaimon-ssh-exposure-config-changed",
         "agathodaimon-ssh-exposure-config-readback-mismatch",
         "agathodaimon-ssh-exposure-config-restore-refused",
-        "none"
+        null
       ],
       "patterns": [
         "^unknown-field:[\\s\\S]*$",

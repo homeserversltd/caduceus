@@ -11,7 +11,7 @@
     "unknown_fields_preserved": true,
     "missing_field_semantics": "Absent configuration values use the declared field default (provider: pia, protocol: openvpn; optional overrides: null)."
   },
-  "required": ["schema", "ok", "vpn", "rescan", "firstMissingSignal"],
+  "required": ["schema", "ok", "vpn", "rescan", "first_missing_signal"],
   "fields": {
     "schema": {"type": "string", "const": "caduceus.transmission.vpn.settings.v1"},
     "ok": {"type": "boolean"},
@@ -28,7 +28,6 @@
       "additionalProperties": true
     },
     "rescan": {"type": ["boolean", "null"], "default": null},
-    "firstMissingSignal": {"type": ["string", "null"]},
     "first_missing_signal": {"type": ["string", "null"]},
     "changed": {"type": ["boolean", "null"]},
     "appliesOnNextStart": {"type": ["boolean", "null"]}

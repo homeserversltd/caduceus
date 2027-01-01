@@ -33,14 +33,14 @@
       "type": "object",
       "meaning": "Settings act metadata: ok, changed, kind, fields, backups and commands. A failure retains metadata about what ran, even after compensation."
     },
-    "mutationPerformed": {"type": "boolean", "meaning": "Whether the stop reports a performed mutation."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Whether the stop reports a performed mutation."},
     "changed": {"type": "boolean", "meaning": "Whether a clock command completed or an applicable config change was recorded."},
     "readback": {
       "type": "object",
       "meaning": "Observed settings when applicable: timezone, automatic_timezone, ntp_enabled, local_time, time_format, waybar_reload and household_zone. It may be partial or empty on failure."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Literal outcomes emitted by the stop and its envelope reader. The envelope reader can also emit missing envelope kernel keys: followed by the comma-joined missing keys. An unrecognized payload key is returned as unknown-field:<key>. Other ValueError text can pass through.",
       "enum": [
         "no-fields-supplied",

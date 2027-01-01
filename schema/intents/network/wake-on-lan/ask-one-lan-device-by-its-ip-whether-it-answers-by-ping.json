@@ -34,11 +34,11 @@
       "type": "string",
       "meaning": "Input diagnostic or ping launch error on refusal."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop's outcome token; none when no signal is missing.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop's outcome token; null when no signal is missing.",
       "enum": [
-        "none",
+        null,
         "wake-envelope-invalid",
         "wake-ip-invalid",
         "wake-probe-failed"

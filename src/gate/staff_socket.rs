@@ -124,7 +124,7 @@ pub fn prepare_staff_socket(path: &Path) -> Result<(UnixListener, SocketIdentity
                     "event": "caduceus-staff-socket-group-unowned",
                     "group": group,
                     "gid": gid,
-                    "firstMissingSignal": "caduceus-staff-socket-group-unowned",
+                    "first_missing_signal": "caduceus-staff-socket-group-unowned",
                 })
             );
         } else {

@@ -74,9 +74,9 @@
     },
     "errorType": {"type": "string", "meaning": "Exception class from a failed child pass."},
     "exceptionType": {"type": "string", "meaning": "Exception class if dispatch escapes to the front door."},
-    "mutationPerformed": {"type": "boolean", "meaning": "Explicit false on the parser’s argument refusal; not a success count."},
-    "firstMissingSignal": {
-      "type": "string",
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Explicit false on the parser’s argument refusal; not a success count."},
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Refusals from the parser, dispatcher or child. A completed successful pass has no signal.",
       "enum": [
         "agathodaimon-local-ai-nap-arguments-invalid",

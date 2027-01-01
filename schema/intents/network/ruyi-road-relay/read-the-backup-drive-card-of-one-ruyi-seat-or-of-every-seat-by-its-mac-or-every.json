@@ -16,8 +16,8 @@
     "seat": {"type": "object", "meaning": "Local MAC and hostname."},
     "thing": {"type": "string", "meaning": "Requested card.", "const": "backup-drive"},
     "answers": {"type": "array", "meaning": "Entries contain mac, hostname, proven, signal and answer."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Top-level road refusal; nested entry signals include timeout, unreachable, too-large, malformed, target-unknown, seat-mac-unknown, seat-mac-mismatch and road-task-failed.",
       "enum": ["target-invalid", "caduceus-ruyi-store-failed", "caduceus-ruyi-row-invalid", "caduceus-blocking-task-join-failed", "caduceus-seat-foreign", "caduceus-schema-desync"]
     }

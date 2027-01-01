@@ -39,13 +39,13 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
         NativeCommand::AttendanceLimitRead => Ok(serde_json::json!({
             "ok": true,
             "seconds": crate::shared::attendance::inactivity_limit_seconds(),
-            "firstMissingSignal": "none"
+            "first_missing_signal": null
         })),
         NativeCommand::ModulesList => match crate::gate::blocking_task(name, crate::routes::leaf_update_modules::modules_json)
             .await.map_err(task_failed)? {
             Ok(value) => Ok(value),
             Err(signal) => {
-                let mut value = serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "refused"});
+                let mut value = serde_json::json!({"ok": false, "first_missing_signal": signal, "outcome": "refused"});
                 crate::shared::load_trace::enrich_json(&mut value);
                 Ok(value)
             }
@@ -55,7 +55,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             let result = match action {
                 NativeCommand::ConfigSet => {
                     let Some(path) = payload.get("path").and_then(serde_json::Value::as_str) else {
-                        return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-household-config-path-invalid", "outcome": "request-invalid"}));
+                        return Ok(serde_json::json!({"ok": false, "first_missing_signal": "caduceus-household-config-path-invalid", "outcome": "request-invalid"}));
                     };
                     let path = path.to_owned();
                     let value = payload.get("value").cloned().unwrap_or(serde_json::Value::Null);
@@ -78,7 +78,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 }
                 Err(signal) => {
                     let outcome = if signal.wire_message().contains("config-path-invalid") { "request-invalid" } else { "forbidden" };
-                    Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal.wire_message(), "outcome": outcome}))
+                    Ok(serde_json::json!({"ok": false, "first_missing_signal": signal.wire_message(), "outcome": outcome}))
                 }
             }
         }
@@ -118,9 +118,9 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             let _ = crate::gate::blocking_task(name, move || crate::shared::hyalos::reflect_json(deed)).await;
             match result {
                 Ok(value) if value.get("ok").and_then(serde_json::Value::as_bool) == Some(true) => Ok(value),
-                Ok(value) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": value.get("code").and_then(serde_json::Value::as_str).unwrap_or("caduceus-attendance-refused"), "outcome": "forbidden"})),
+                Ok(value) => Ok(serde_json::json!({"ok": false, "first_missing_signal": value.get("code").and_then(serde_json::Value::as_str).unwrap_or("caduceus-attendance-refused"), "outcome": "forbidden"})),
                 Err(signal) if signal.signal() == crate::shared::attendance::PIN_RATE_LIMITED => Err(signal),
-                Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal.wire_message(), "outcome": "forbidden"})),
+                Err(signal) => Ok(serde_json::json!({"ok": false, "first_missing_signal": signal.wire_message(), "outcome": "forbidden"})),
             }
         }
         action @ (NativeCommand::ExousiaValidate | NativeCommand::ExousiaChangePin | NativeCommand::ExousiaResetDefaultPin) => {
@@ -135,12 +135,12 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 Ok(mut value) => {
                     if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
                         let signal = value.get("code").and_then(serde_json::Value::as_str).unwrap_or("caduceus-attendance-refused").to_owned();
-                        value["firstMissingSignal"] = serde_json::json!(signal);
+                        value["first_missing_signal"] = serde_json::json!(signal);
                         value["outcome"] = serde_json::json!("forbidden");
                     }
                     Ok(value)
                 }
-                Err(signal) => Ok(serde_json::json!({"ok": false, "code": signal.wire_message(), "firstMissingSignal": signal.wire_message(), "outcome": "forbidden"})),
+                Err(signal) => Ok(serde_json::json!({"ok": false, "code": signal.wire_message(), "first_missing_signal": signal.wire_message(), "outcome": "forbidden"})),
             }
         }
         NativeCommand::SetPinRequiredFlag => {
@@ -149,7 +149,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             match crate::gate::blocking_task(name, move || crate::shared::attendance::set_pin_mode_json(&payload))
                 .await.map_err(task_failed)? {
                 Ok(value) => Ok(value),
-                Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal.wire_message(), "outcome": "forbidden"})),
+                Err(signal) => Ok(serde_json::json!({"ok": false, "first_missing_signal": signal.wire_message(), "outcome": "forbidden"})),
             }
         }
         NativeCommand::ConfigPath | NativeCommand::ConfigShow | NativeCommand::ConfigGet => {
@@ -166,7 +166,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 Ok(value) => Ok(value),
                 Err(signal) => {
                     let outcome = if signal.signal() == "caduceus-household-config-path-invalid" { "request-invalid" } else { "refused" };
-                    let mut value = serde_json::json!({"ok": false, "firstMissingSignal": signal.wire_message(), "outcome": outcome});
+                    let mut value = serde_json::json!({"ok": false, "first_missing_signal": signal.wire_message(), "outcome": outcome});
                     crate::shared::load_trace::enrich_json(&mut value);
                     Ok(value)
                 }
@@ -183,12 +183,12 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
         NativeCommand::SetLogLevel => {
             let payload = envelope.get("payload");
             let Some(payload) = payload.filter(|p| p.get("level").and_then(serde_json::Value::as_i64).is_some()) else {
-                return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-hyalos-level-invalid", "outcome": "request-invalid"}));
+                return Ok(serde_json::json!({"ok": false, "first_missing_signal": "caduceus-hyalos-level-invalid", "outcome": "request-invalid"}));
             };
             let payload = payload.clone();
             match crate::gate::blocking_task(name, move || crate::shared::hyalos::set_level_json(&payload))
                 .await.map_err(task_failed)? {
-                Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": "request-invalid"})),
+                Err(signal) => Ok(serde_json::json!({"ok": false, "first_missing_signal": signal, "outcome": "request-invalid"})),
                 Ok(mut value) => {
                     if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
                         value["outcome"] = serde_json::json!("failed");
@@ -225,13 +225,13 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 None | Some(serde_json::Value::Null) => None,
                 Some(value) => match value.as_i64().or_else(|| value.as_str().and_then(|s| s.parse().ok())) {
                     Some(level) => Some(level),
-                    None => return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-hyalos-read-level-invalid", "outcome": "request-invalid"})),
+                    None => return Ok(serde_json::json!({"ok": false, "first_missing_signal": "caduceus-hyalos-read-level-invalid", "outcome": "request-invalid"})),
                 },
             };
             let include_routine_steps = match field("include_routine_steps") {
                 None | Some(serde_json::Value::Null) => true,
                 Some(serde_json::Value::Bool(include)) => *include,
-                _ => return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-hyalos-read-filter-invalid", "outcome": "request-invalid"})),
+                _ => return Ok(serde_json::json!({"ok": false, "first_missing_signal": "caduceus-hyalos-read-filter-invalid", "outcome": "request-invalid"})),
             };
             let filters = crate::shared::hyalos::LogFilters {
                 kind: string("kind"), organ: string("organ"), verb: string("verb"), level, since: string("since"),
@@ -262,7 +262,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 Ok(value) => Ok(value),
                 Err(signal) => {
                     let outcome = if matches!(signal.as_str(), "hyalos-tail-level-invalid" | "hyalos-tail-world-unavailable") { "request-invalid" } else { "failed" };
-                    Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal, "outcome": outcome}))
+                    Ok(serde_json::json!({"ok": false, "first_missing_signal": signal, "outcome": outcome}))
                 }
             }
         }

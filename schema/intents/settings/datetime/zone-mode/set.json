@@ -19,11 +19,11 @@
       "type": "boolean",
       "meaning": "True when the mode is written; false when it was already explicitly set or the operation was refused."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Literal outcomes emitted by the stop and its envelope reader. The envelope reader can also emit missing envelope kernel keys: followed by the comma-joined missing keys. Unnormalized exception text can also be returned; those values are not a finite enum.",
       "enum": [
-        "none",
+        null,
         "unsupported:homeserver-keeps-house-time",
         "agathodaimon-household-time-profile-unavailable",
         "agathodaimon-zone-mode-config-invalid",

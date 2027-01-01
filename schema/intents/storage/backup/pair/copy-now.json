@@ -14,9 +14,9 @@
     "ok": {"type": "boolean", "meaning": "Whether the box queued the copy."},
     "state": {"type": "string", "const": "Queued", "meaning": "The box has queued its copy."},
     "mac": {"type": "string", "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$", "meaning": "Lower-case address of the box asked to copy."},
-    "firstMissingSignal": {
-      "type": "string",
-      "enum": ["none", "backup-pair-unknown", "backup-copy-night-running", "pin-inlet-missing", "backup-pull-not-enrolled", "pid2-schedule-fire-running", "backup-pair-box-unreachable", "road-act-failed", "backup-pair-unavailable"],
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "enum": [null, "backup-pair-unknown", "backup-copy-night-running", "pin-inlet-missing", "backup-pull-not-enrolled", "pid2-schedule-fire-running", "backup-pair-box-unreachable", "road-act-failed", "backup-pair-unavailable"],
       "meaning": "Copy request outcome or the first missing condition.",
       "signals": {
         "none": {"meaning": "No condition is missing."},

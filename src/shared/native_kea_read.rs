@@ -508,13 +508,13 @@ pub fn response(command: &str) -> Value {
             return json!({
                 "actuatorId": "network.dhcp.read",
                 "command": command,
-                "firstMissingSignal": "caduceus-network-dhcp-read-command-invalid",
+                "first_missing_signal": "caduceus-network-dhcp-read-command-invalid",
                 "ok": false,
                 "payload": {
                     "action": "read",
                     "actuator": "network.dhcp.read",
-                    "firstMissingSignal": "caduceus-network-dhcp-read-command-invalid",
-                    "mutationPerformed": false,
+                    "first_missing_signal": "caduceus-network-dhcp-read-command-invalid",
+                    "mutation_performed": false,
                     "ok": false,
                     "result": Value::Null,
                     "schema": "caduceus.network.dhcp.read.v1"
@@ -524,17 +524,17 @@ pub fn response(command: &str) -> Value {
         }
     };
     let ok = failure.is_none();
-    let signal = failure.as_deref().unwrap_or("none");
+    let signal = failure.as_deref();
     json!({
         "actuatorId": actuator,
         "command": command,
-        "firstMissingSignal": signal,
+        "first_missing_signal": signal,
         "ok": ok,
         "payload": {
             "action": action,
             "actuator": actuator,
-            "firstMissingSignal": signal,
-            "mutationPerformed": false,
+            "first_missing_signal": signal,
+            "mutation_performed": false,
             "ok": ok,
             "result": result,
             "schema": inner_schema

@@ -31,11 +31,11 @@
       "type": "string",
       "meaning": "Raw JSON or key=value child body."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Fixed literal outcomes are enumerated; child first_missing_signal may pass through as <child signal text> and invocation errors as caduceus-harmonia-command-failed:<error text>. Child error text such as interactable-unknown-id <id> may instead be in body. A gate refusal is a caduceus.staff.receipt.v1, not the successful leaf response; admission configuration errors are also fixed literals.",
       "enum": [
-        "none",
+        null,
         "caduceus-harmonia-command-failed",
         "caduceus-blocking-task-join-failed",
         "exousia-pin-required",

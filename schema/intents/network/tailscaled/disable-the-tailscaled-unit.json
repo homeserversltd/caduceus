@@ -18,15 +18,15 @@
       "type": "array",
       "meaning": "Ordered serve and rescue rows with each stage’s outcome and receipt; consult the crossed stage’s own intent seat for its return."
     },
-    "failedStage": {
+    "failed_stage": {
       "type": [
         "string",
         "null"
       ],
       "meaning": "First required stage that refused, or null if none was selected."
     },
-    "firstMissingField": {
-      "type": "string",
+    "first_missing_field": {
+      "type": ["string", "null"],
       "meaning": "The undeclared stage named when dry-run preflight refuses.",
       "const": "unit-disable"
     },
@@ -34,11 +34,11 @@
       "type": "boolean",
       "meaning": "Aggregate mutation observation when known; absent when the mutating stages could not establish it."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Aggregate signal from the first failing stage or from the arpeggio walker. Unit stages keep their snake-case signals inside their receipts.",
       "enum": [
-        "none",
+        null,
         "chord-secret-carrier-refused",
         "chord-stage-invalid",
         "chord-stage-not-snake",

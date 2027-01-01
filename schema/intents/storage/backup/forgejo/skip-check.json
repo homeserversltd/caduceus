@@ -27,15 +27,15 @@
       "type": "boolean",
       "meaning": "Whether the local Forgejo database contains the requested owner or repository; false on a refusal."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome signal emitted by the stop; none denotes no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome signal emitted by the stop; null denotes no missing signal.",
       "enum": [
         "app-ini-unavailable",
         "forgejo-skip-check-database-unavailable",
         "forgejo-skip-check-request-invalid",
         "forgejo-skip-check-root-required",
-        "none",
+        null,
         "postgres-configuration-unsupported",
         "postgres-host-not-local",
         "skip-entry-malformed"

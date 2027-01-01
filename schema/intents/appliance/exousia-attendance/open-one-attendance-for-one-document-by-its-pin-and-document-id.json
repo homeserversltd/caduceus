@@ -18,7 +18,7 @@
     "attendance": {"type": "string", "meaning": "New in-memory attendance identifier on success."},
     "documentId": {"type": "string", "meaning": "Document to which attendance is bound on success."},
     "documentIncarnation": {"type": "string", "meaning": "Document incarnation to which attendance is bound on success."},
-    "firstMissingSignal": {"type": "string", "meaning": "The enum lists fixed literal outcomes of the direct PIN act; common gate refusals may also appear.", "enum": ["none", "caduceus-attendance-documentId-missing", "caduceus-attendance-documentIncarnation-missing", "exousia-pin-required", "exousia-config-unreadable", "exousia-pin-not-yet-provisioned", "exousia-pin-wrong", "caduceus-attendance-unavailable"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "The enum lists fixed literal outcomes of the direct PIN act; common gate refusals may also appear.", "enum": [null, "caduceus-attendance-documentId-missing", "caduceus-attendance-documentIncarnation-missing", "exousia-pin-required", "exousia-config-unreadable", "exousia-pin-not-yet-provisioned", "exousia-pin-wrong", "caduceus-attendance-unavailable"]}
   },
   "forms": {
     "legacy_direct_pin": {

@@ -15,7 +15,7 @@
     "dispatch_in_gateway": {"type": ["boolean", "null"], "meaning": "Hermes config.yaml kanban.dispatch_in_gateway as read after the act; an absent key uses upstream's default, true."},
     "routine_enabled": {"type": ["boolean", "null"], "meaning": "Whether PID 2 routine hermes-kanban-beat is enabled as read after the act."},
     "gateway_restarted": {"type": ["boolean", "null"], "meaning": "Whether the stop restarted the Hermes gateway so its dispatcher reads the new setting."},
-    "mutationPerformed": {"type": "boolean", "meaning": "Whether the act changed anything."},
-    "firstMissingSignal": {"type": "string", "enum": ["none", "hermes-kanban-position-invalid", "hermes-kanban-hermes-absent", "hermes-kanban-config-read-failed", "hermes-kanban-config-write-failed", "hermes-kanban-routine-move-failed", "hermes-kanban-gateway-restart-failed", "hermes-kanban-position-mixed"], "meaning": "The operation outcome or first missing signal."}
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Whether the act changed anything."},
+    "first_missing_signal": {"type": ["string", "null"], "enum": [null, "hermes-kanban-position-invalid", "hermes-kanban-hermes-absent", "hermes-kanban-config-read-failed", "hermes-kanban-config-write-failed", "hermes-kanban-routine-move-failed", "hermes-kanban-gateway-restart-failed", "hermes-kanban-position-mixed"], "meaning": "The operation outcome or first missing signal."}
   }
 }

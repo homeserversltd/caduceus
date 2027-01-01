@@ -199,23 +199,23 @@ async fn search_docs(
         url::form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes()).into_owned().collect();
     let query = params.get("q").map(|s| s.trim()).unwrap_or_default().to_owned();
     if query.is_empty() {
-        return (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "firstMissingSignal": "caduceus-docs-search-query-required"}))).into_response();
+        return (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "first_missing_signal": "caduceus-docs-search-query-required"}))).into_response();
     }
     let scope = params.get("scope").map(String::as_str).unwrap_or("all");
     if !matches!(scope, "all" | "local") {
-        return (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "firstMissingSignal": "caduceus-docs-search-scope-invalid"}))).into_response();
+        return (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "first_missing_signal": "caduceus-docs-search-scope-invalid"}))).into_response();
     }
     let limit = match params.get("limit") {
         Some(value) => match value.parse::<usize>() {
             Ok(value) => value.clamp(1, 20),
-            Err(_) => return (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "firstMissingSignal": "caduceus-docs-search-limit-invalid"}))).into_response(),
+            Err(_) => return (StatusCode::BAD_REQUEST, Json(json!({"ok": false, "first_missing_signal": "caduceus-docs-search-limit-invalid"}))).into_response(),
         },
         None => 5,
     };
     let scope = scope.to_owned();
     match tokio::task::spawn_blocking(move || search::search(query, scope, limit)).await {
         Ok(response) => response,
-        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"ok": false, "firstMissingSignal": "caduceus-docs-search-unavailable"}))).into_response(),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"ok": false, "first_missing_signal": "caduceus-docs-search-unavailable"}))).into_response(),
     }
 }
 
@@ -243,7 +243,7 @@ async fn page(
     match tokio::task::spawn_blocking(move || document_response(&page, all)).await {
         Ok(response) => response,
         Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({
-            "ok": false, "firstMissingSignal": "caduceus-docs-page-unavailable"
+            "ok": false, "first_missing_signal": "caduceus-docs-page-unavailable"
         }))).into_response(),
     }
 }

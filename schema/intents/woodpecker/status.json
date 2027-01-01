@@ -20,10 +20,10 @@
     "commit_status": {"type": ["object", "null"], "meaning": "Forgejo commit status summary when available."},
     "degraded": {"type": "boolean", "meaning": "Whether the result lacks full Woodpecker status, including when it uses the Forgejo fallback."},
     "reason": {"type": ["string", "null"], "meaning": "Reason for degraded or unavailable status, when known."},
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "The status read performs no mutation."},
-    "final": {"type": "object", "meaning": "Contains ok, signal and mutationPerformed."},
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "The status read performs no mutation."},
+    "final": {"type": "object", "meaning": "Contains ok, signal and mutation_performed."},
     "timestamp": {"type": "string", "meaning": "UTC ISO timestamp added by the receipt emitter."},
     "host": {"type": "string", "meaning": "Local hostname added by the receipt emitter."},
-    "firstMissingSignal": {"type": "string", "meaning": "Named input or observation outcome; none on success."}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Named input or observation outcome; null on success."}
   }
 }

@@ -10,6 +10,6 @@
     "profilePresent": {"type": "boolean", "meaning": "Whether the resolved carapace is an object."},
     "statePresent": {"type": "boolean", "meaning": "Whether the Harmonia profile index is a readable file."},
     "routePresent": {"type": "boolean", "meaning": "Whether the update_now route resolves."},
-    "firstMissingSignal": {"type": "string", "meaning": "The enum lists fixed literal outcomes of the status read.", "enum": ["none", "caduceus-carapace-desync", "caduceus-harmonia-route-missing:update_now"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "The enum lists fixed literal outcomes of the status read.", "enum": [null, "caduceus-carapace-desync", "caduceus-harmonia-route-missing:update_now"]}
   }
 }

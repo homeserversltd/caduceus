@@ -10,7 +10,7 @@
     "schema",
     "ok",
     "passwordless_sudo",
-    "firstMissingSignal"
+    "first_missing_signal"
   ],
   "fields": {
     "schema": {
@@ -22,9 +22,6 @@
     },
     "passwordless_sudo": {
       "type": "boolean"
-    },
-    "firstMissingSignal": {
-      "type": ["string", "null"]
     },
     "first_missing_signal": {"type": ["string", "null"]}
   },

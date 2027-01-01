@@ -91,6 +91,6 @@ pub(crate) fn modules_json() -> Result<Value, String> {
                 json!({"id":id,"enabled":enabled,"title":title,"summary":summary,"repo":repo,"in_syzygy":in_syzygy})
             })
             .collect::<Vec<_>>(),
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     }))
 }

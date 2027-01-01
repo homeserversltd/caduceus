@@ -26,11 +26,11 @@
         "failedDimension": {"type": ["string", "null"], "meaning": "Dimension of the transition that failed, or null if none failed."}
       }
     },
-    "mutationPerformed": {"type": "boolean", "meaning": "Whether the request changed the posture."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Transition outcome; none on success.",
-      "enum": ["none", "rebis-binary-missing", "rebis-tailscale-not-running", "rebis-transition-failed", "rebis-output-invalid"]
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Whether the request changed the posture."},
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Transition outcome; null on success.",
+      "enum": [null, "rebis-binary-missing", "rebis-tailscale-not-running", "rebis-transition-failed", "rebis-output-invalid"]
     }
   }
 }

@@ -18,8 +18,8 @@
     "failed": {"type": "integer"},
     "skipped": {"type": "integer"},
     "quarantined": {"type": "array", "items": {"type": "string"}},
-    "firstMissingSignal": {"type": "string", "enum": [
-      "none",
+    "first_missing_signal": {"type": ["string", "null"], "enum": [
+      null,
       "calibre-ingest-library-missing",
       "calibre-ingest-calibredb-unavailable",
       "calibre-ingest-user-missing",

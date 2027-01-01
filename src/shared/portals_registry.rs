@@ -493,9 +493,9 @@ pub(crate) fn factory_names() -> Value {
                 .filter(|portal| !portal.name.trim().is_empty() && !portal.local_url.trim().is_empty())
                 .map(|portal| portal.name)
                 .collect();
-            json!({"ok": true, "names": names, "source": paths::APPLIANCE_FACTORY_CONFIG, "firstMissingSignal": "none"})
+            json!({"ok": true, "names": names, "source": paths::APPLIANCE_FACTORY_CONFIG, "first_missing_signal": null})
         }
-        Ok(None) => json!({"ok": true, "names": [], "source": null, "firstMissingSignal": "none"}),
-        Err(error) => json!({"ok": false, "names": [], "source": null, "firstMissingSignal": error.wire_message()}),
+        Ok(None) => json!({"ok": true, "names": [], "source": null, "first_missing_signal": null}),
+        Err(error) => json!({"ok": false, "names": [], "source": null, "first_missing_signal": error.wire_message()}),
     }
 }

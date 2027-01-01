@@ -15,8 +15,8 @@
     "ok",
     "routine_id",
     "stages",
-    "failedStage",
-    "firstMissingSignal"
+    "failed_stage",
+    "first_missing_signal"
   ],
   "fields": {
     "schema": {"type": "string", "const": "caduceus.chord.receipt.v1"},
@@ -38,11 +38,9 @@
         "additionalProperties": true
       }
     },
-    "failedStage": {"type": ["string", "null"], "description": "First required or finalizer stage that refused, or null."},
-    "firstMissingSignal": {"type": ["string", "null"], "description": "First failure signal, or none on success."},
-    "first_missing_signal": {"type": ["string", "null"], "description": "Canonical snake_case first failure signal, or null on success (supersedes firstMissingSignal)."},
-    "failed_stage": {"type": ["string", "null"], "description": "Canonical snake_case first required or finalizer stage that refused, or null (supersedes failedStage)."},
-    "first_missing_field": {"type": ["string", "null"], "description": "Canonical snake_case undeclared stage named when dry-run preflight refuses, or null (supersedes firstMissingField)."},
+    "first_missing_signal": {"type": ["string", "null"], "description": "First failure signal, or null on success."},
+    "failed_stage": {"type": ["string", "null"], "description": "First required or finalizer stage that refused, or null."},
+    "first_missing_field": {"type": ["string", "null"], "description": "Undeclared stage named when dry-run preflight refuses, or null."},
     "mutation_performed": {"type": ["boolean", "null"], "description": "Canonical snake_case mutation indicator."},
     "observed": {"type": ["object", "null"], "description": "What was observed about the routine and its stage outcomes, or null when unavailable."},
     "could_change_to": {"type": ["object", "null"], "description": "The ordered stages declared for the routine, or null when unavailable."},

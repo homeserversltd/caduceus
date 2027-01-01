@@ -22,6 +22,6 @@
     "stamps": {"type": "array", "meaning": "Prior request stamps followed by the stop's stamp."},
     "staff": {"type": "object", "meaning": "The added verb, outcome and timestamp stamp."},
     "load_context": {"meaning": "The carried trace context when requested and available."},
-    "firstMissingSignal": {"type": "string", "meaning": "Stop signal; none on success.", "enum": ["none", "backblaze-bucket-items-add-envelope-invalid", "backblaze-bucket-items-add-bucket-invalid", "backblaze-bucket-items-add-bucket-not-configured", "backblaze-bucket-items-add-path-invalid", "backblaze-bucket-items-add-config-update-active", "backblaze-bucket-items-add-bucket-run-active", "backblaze-bucket-items-add-expected-mismatch", "backblaze-bucket-items-add-unavailable"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Stop signal; null on success.", "enum": [null, "backblaze-bucket-items-add-envelope-invalid", "backblaze-bucket-items-add-bucket-invalid", "backblaze-bucket-items-add-bucket-not-configured", "backblaze-bucket-items-add-path-invalid", "backblaze-bucket-items-add-config-update-active", "backblaze-bucket-items-add-bucket-run-active", "backblaze-bucket-items-add-expected-mismatch", "backblaze-bucket-items-add-unavailable"]}
   }
 }

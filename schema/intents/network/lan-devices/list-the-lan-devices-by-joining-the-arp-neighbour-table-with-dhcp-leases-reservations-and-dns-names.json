@@ -158,16 +158,16 @@
     },
     "final_receipt": {
       "type": "object",
-      "meaning": "Final ok and firstMissingSignal for the first unavailable source, or none.",
+      "meaning": "Final ok and first_missing_signal for the first unavailable source, or null.",
       "fields": {
         "ok": {
           "type": "boolean",
           "const": true
         },
-        "firstMissingSignal": {
-          "type": "string",
+        "first_missing_signal": {
+          "type": ["string", "null"],
           "enum": [
-            "none",
+            null,
             "neighbour-unavailable",
             "unbound-unavailable",
             "leases-unavailable",
@@ -176,11 +176,11 @@
         }
       }
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The final_receipt firstMissingSignal is the first unavailable source or none; administrative gate failures use their own top-level firstMissingSignal. The enum lists fixed literal outcomes.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The final_receipt first_missing_signal is the first unavailable source or null; administrative gate failures use their own top-level first_missing_signal. The enum lists fixed literal outcomes.",
       "enum": [
-        "none",
+        null,
         "neighbour-unavailable",
         "unbound-unavailable",
         "leases-unavailable",

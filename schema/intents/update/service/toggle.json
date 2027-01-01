@@ -13,10 +13,10 @@
     "active": {"type": "boolean", "meaning": "Whether the timer is active."},
     "output": {"type": "string", "meaning": "Systemctl results and diagnostics."},
     "exceptionType": {"type": "string", "meaning": "Exception class when the stop raises."},
-    "firstMissingSignal": {"type": "string", "meaning": "Stop or crossing outcome signal."},
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Stop or crossing outcome signal."},
     "enabledBool": {"type": ["boolean", "null"], "meaning": "Interpreted enabled state when observed."},
     "timerState": {"type": ["string", "null"], "meaning": "Interpreted timer state when observed."},
-    "doorSignal": {"type": "string", "meaning": "Door verdict when the receipt cannot establish the timer state."},
+    "door_signal": {"type": ["string", "null"], "meaning": "Door verdict when the receipt cannot establish the timer state."},
     "mutation": {"type": ["boolean", "null"], "meaning": "Whether a mutation was attempted, when known."},
     "requestedState": {"type": ["string", "null"], "meaning": "Requested state, when known."}
   }

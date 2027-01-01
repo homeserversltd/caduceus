@@ -16,8 +16,8 @@
       "type": "array",
       "meaning": "Feed receipts."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Fixed refusal from the list handler; a successful raw feed supplies no signal field. A gate refusal is a caduceus.staff.receipt.v1, not the successful leaf response; admission configuration errors are also fixed literals.",
       "enum": [
         "caduceus-harmonia-command-failed",

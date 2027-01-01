@@ -18,14 +18,14 @@
   "exousia": true,
   "mutation_allowed": true,
   "returns": {
-    "mutationPerformed": {"type": ["boolean", "null"], "meaning": "Custody write outcome; can precede the registry write and can be unknown."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Custody write outcome; can precede the registry write and can be unknown."},
     "name": {"type": ["string", "null"], "meaning": "Safe registry name; existing owned entries retain their canonical case."},
     "about": {"type": ["string", "null"], "meaning": "Safe public description, omitted from the value entirely."},
     "replaced": {"type": "boolean", "meaning": "A matching registry entry or owned key already existed at preflight."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The outer stop prefixes its own refusals and the validated custody-child tail; a sensitive tail is replaced by a fixed refusal.",
-      "enum": ["none", "keyman-secret-request-invalid", "keyman-secret-name-invalid", "keyman-secret-about-invalid", "keyman-secret-value-invalid", "keyman-secret-config-invalid", "keyman-secret-config-changed", "keyman-secret-register-invalid", "keyman-secret-name-builtin", "keyman-secret-vault-scratch-context-invalid", "keyman-secret-name-held", "keyman-secret-vault-unobservable", "keyman-secret-vault-root-required", "keyman-secret-config-unavailable", "keyman-secret-vault-receipt-invalid", "keyman-secret-vault-refused", "keyman-secret-vault-backend-unavailable", "keyman-secret-vault-backend-timeout", "keyman-secret-vault-backend-failed", "keyman-secret-vault-backend-output-too-large", "keyman-secret-vault-key-already-exists", "keyman-secret-vault-backend-receipt-invalid", "keyman-secret-vault-staff-failed", "keyman-secret-vault-uninitialized-system", "keyman-secret-vault-malformed-key-file", "keyman-secret-vault-preflight-unobservable", "keyman-secret-vault-keyman-export-lock-timeout", "keyman-secret-vault-exchange-mount-failed", "keyman-secret-vault-exchange-obliteration-failed", "keyman-secret-refused", "keyman-secret-error"]
+      "enum": [null, "keyman-secret-request-invalid", "keyman-secret-name-invalid", "keyman-secret-about-invalid", "keyman-secret-value-invalid", "keyman-secret-config-invalid", "keyman-secret-config-changed", "keyman-secret-register-invalid", "keyman-secret-name-builtin", "keyman-secret-vault-scratch-context-invalid", "keyman-secret-name-held", "keyman-secret-vault-unobservable", "keyman-secret-vault-root-required", "keyman-secret-config-unavailable", "keyman-secret-vault-receipt-invalid", "keyman-secret-vault-refused", "keyman-secret-vault-backend-unavailable", "keyman-secret-vault-backend-timeout", "keyman-secret-vault-backend-failed", "keyman-secret-vault-backend-output-too-large", "keyman-secret-vault-key-already-exists", "keyman-secret-vault-backend-receipt-invalid", "keyman-secret-vault-staff-failed", "keyman-secret-vault-uninitialized-system", "keyman-secret-vault-malformed-key-file", "keyman-secret-vault-preflight-unobservable", "keyman-secret-vault-keyman-export-lock-timeout", "keyman-secret-vault-exchange-mount-failed", "keyman-secret-vault-exchange-obliteration-failed", "keyman-secret-refused", "keyman-secret-error"]
     }
   }
 }

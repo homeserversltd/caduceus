@@ -13,13 +13,13 @@
       "meaning": "Total bytes reported freed by running the operating system journal's declared 300M vacuum once; zero if no amount was reported or the request or command could not be read.",
       "minimum": 0
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop's outcome token; none means no signal is missing.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop's outcome token; null means no signal is missing.",
       "enum": [
         "journal-vacuum-payload-invalid",
         "journal-vacuum-command-failed",
-        "none"
+        null
       ]
     }
   }

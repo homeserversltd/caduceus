@@ -127,7 +127,7 @@ pub(crate) fn read() -> Result<Value, Value> {
     if !refreshing {
         if let Some(refusal) = REFUSAL.lock().unwrap_or_else(|e| e.into_inner()).clone() { return Err(refusal); }
     }
-    Ok(json!({"ok":true,"saves":[],"unavailable_saves":0,"as_of":null,"refreshing":refreshing,"mutationPerformed":false}))
+    Ok(json!({"ok":true,"saves":[],"unavailable_saves":0,"as_of":null,"refreshing":refreshing,"mutation_performed":false}))
 }
 
 pub(crate) fn sample() -> Value {

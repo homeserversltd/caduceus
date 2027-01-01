@@ -19,13 +19,13 @@
       }
     },
     "active_leases_count": {"type": "integer", "meaning": "Number of lease rows returned by the native lease door, without filtering out reserved MACs."},
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "Present on a stop refusal; no mutation occurred."},
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "Present on a stop refusal; no mutation occurred."},
     "exceptionType": {"type": "string", "meaning": "Exception class if the shared front door had to report an unhandled exception."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Fixed outcomes are listed below; none means success. The stop also returns failed to read config <path>: <error>, invalid JSON in DHCP config: <error> and caduceus-leases-unavailable:<transport, decoding, or upstream detail>.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Fixed outcomes are listed below; null means success. The stop also returns failed to read config <path>: <error>, invalid JSON in DHCP config: <error> and caduceus-leases-unavailable:<transport, decoding, or upstream detail>.",
       "enum": [
-        "none",
+        null,
         "invalid-envelope",
         "no JSON object found in DHCP config",
         "invalid DHCP configuration structure",

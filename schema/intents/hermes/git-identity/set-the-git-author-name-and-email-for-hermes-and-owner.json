@@ -32,8 +32,8 @@
       "type": "string",
       "meaning": "Git author email reported by the set."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "Whether the operation changed Git identity configuration."
     },
     "files": {
@@ -43,11 +43,11 @@
       },
       "meaning": "Git configuration file paths reported by the operation."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop's outcome signal; none on success.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop's outcome signal; null on success.",
       "enum": [
-        "none",
+        null,
         "git-identity-input-invalid",
         "git-identity-name-invalid",
         "git-identity-email-invalid",

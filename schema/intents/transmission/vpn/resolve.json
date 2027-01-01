@@ -114,12 +114,12 @@
       "meaning": "RPC port from the Transmission portal row, or null if not read."
     },
     "namespacePresent": {"type": "boolean", "meaning": "Whether the Transmission namespace is listed."},
-    "mutationPerformed": {"type": "boolean", "meaning": "The stop performs no mutation.", "const": false},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop’s outcome token; none when no signal is missing.",
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "The stop performs no mutation.", "const": false},
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop’s outcome token; null when no signal is missing.",
       "enum": [
-        "none",
+        null,
         "provider-not-bound",
         "provider-unknown",
         "transmission-command-timeout",

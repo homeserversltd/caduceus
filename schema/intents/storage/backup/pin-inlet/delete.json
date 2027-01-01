@@ -13,6 +13,6 @@
   "returns": {
     "ok": {"type": "boolean", "meaning": "Whether deletion succeeded."},
     "deleted": {"type": "boolean", "meaning": "Whether a record was deleted; false also when the record belongs to another box."},
-    "firstMissingSignal": {"type": "string", "enum": ["none", "pin-inlet-name-invalid", "pin-inlet-delete-failed", "pin-inlet-username-invalid"], "meaning": "Deletion outcome or refusal."}
+    "first_missing_signal": {"type": ["string", "null"], "enum": [null, "pin-inlet-name-invalid", "pin-inlet-delete-failed", "pin-inlet-username-invalid"], "meaning": "Deletion outcome or refusal."}
   }
 }

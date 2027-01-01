@@ -7,6 +7,6 @@
   "mutation_allowed": false,
   "returns": {
     "seat_port": {"type": ["integer", "null"], "meaning": "The configured non-boolean integer from 1 through 65535; null if invalid or unavailable."},
-    "firstMissingSignal": {"type": "string", "meaning": "No Caduceus door serves this act yet, so it answers no fixed signal today."}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "No Caduceus door serves this act yet, so it answers no fixed signal today."}
   }
 }

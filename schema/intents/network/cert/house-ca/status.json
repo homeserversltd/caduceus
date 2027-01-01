@@ -22,10 +22,10 @@
     "browser_trust": {"type": ["boolean", "string"], "meaning": "For non-HomeServer roles, whether the browser trust bridge is active, or unsupported."},
     "ca_fingerprint": {"type": "string", "meaning": "Fingerprint of the local CA, or the recorded root fingerprint when the file is absent."},
     "ca_not_after": {"type": "string", "meaning": "OpenSSL notAfter text for the House CA certificate."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none on success.",
-      "enum": ["none", "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null on success.",
+      "enum": [null, "agathodaimon-house-ca-refused", "agathodaimon-house-ca-busy", "agathodaimon-house-ca-timeout"]
     }
   }
 }

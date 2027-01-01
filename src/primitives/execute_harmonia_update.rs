@@ -62,7 +62,7 @@ fn update_headline() -> serde_json::Value {
     } else {
         ("current", "Up to date".to_string())
     };
-    json!({"ok": true, "state": state, "headline": headline, "waiting": waiting, "firstMissingSignal": "none"})
+    json!({"ok": true, "state": state, "headline": headline, "waiting": waiting, "first_missing_signal": null})
 }
 
 
@@ -96,12 +96,12 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                     }
                     Ok(serde_json::Value::Object(object))
                 }
-                _ => Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-harmonia-command-failed", "outcome": "refused"})),
+                _ => Ok(serde_json::json!({"ok": false, "first_missing_signal": "caduceus-harmonia-command-failed", "outcome": "refused"})),
             }
         }
         act @ (NativeCommand::InteractableRun | NativeCommand::InteractableSilence | NativeCommand::InteractableUnsilence) => {
             let Some(id) = envelope.get("payload").and_then(|payload| payload.get("id")).and_then(serde_json::Value::as_str) else {
-                return Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-request-payload-invalid", "outcome": "request-invalid"}));
+                return Ok(serde_json::json!({"ok": false, "first_missing_signal": "caduceus-request-payload-invalid", "outcome": "request-invalid"}));
             };
             let route = match act {
                 NativeCommand::InteractableRun => "interactable_run",
@@ -133,7 +133,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                         }
                         Ok(serde_json::Value::Object(object))
                     }
-                    _ => Ok(serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-harmonia-command-failed", "outcome": "refused"})),
+                    _ => Ok(serde_json::json!({"ok": false, "first_missing_signal": "caduceus-harmonia-command-failed", "outcome": "refused"})),
                 }
             }
         }

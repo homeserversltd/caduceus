@@ -46,8 +46,8 @@
       "type": "object",
       "meaning": "Settings act metadata: ok, changed, kind, fields, backups and commands. A failure retains metadata about what ran, even after compensation."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "On a structured failure, true when the stop reports that live state is uncertain after dispatch or rollback."
     },
     "dryRun": {
@@ -56,8 +56,8 @@
       "const": true
     },
     "commands": {"type": "array", "meaning": "Command rows returned by the private environment path."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Literal outcomes emitted by the stop and its envelope reader. The envelope reader can also emit missing envelope kernel keys: followed by the comma-joined missing keys. An unrecognized payload key is returned as unknown-field:<key>. Rollback failures carry a dynamic rollback-failed: prefix. Writer errors can be settings-input-failed:<ExceptionType>; pre-writer system errors can return raw exception text.",
       "enum": [
         "no-fields-supplied",

@@ -21,8 +21,8 @@
     "changed": {"type": "boolean", "meaning": "Whether installation changed the trust store."},
     "proof": {"meaning": "The trust-store readback proof returned by the install."},
     "reason": {"type": ["string", "null"], "meaning": "The install disposition, when provided."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "enum": ["bundle_refused", "caduceus-cert-platform-invalid", "caduceus-cert-trust-fetch-server-invalid", "caduceus-cert-trust-fetch-server-unreachable", "caduceus-cert-trust-fetch-server-refused", "caduceus-cert-trust-fetch-response-invalid", "caduceus-cert-trust-fetch-fingerprint-missing", "caduceus-cert-trust-fetch-bundle-invalid", "caduceus-cert-trust-fetch-tempfile-failed", "caduceus-public-action-not-allowed", "caduceus-blocking-task-join-failed"]
     }
   }

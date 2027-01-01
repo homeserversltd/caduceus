@@ -12,6 +12,6 @@
     "notifications": {"type": "array", "meaning": "Ledger rows on the gateway, including hidden rows and projected expiry; empty off the gateway for all=1."},
     "gateway": {"type": "string", "meaning": "On a non-gateway all=1 request, history-on-homeserver.", "const": "history-on-homeserver"},
     "ok": {"type": "boolean", "meaning": "False on a locally generated refusal; success need not contain ok."},
-    "firstMissingSignal": {"type": "string", "meaning": "Locally generated refusal.", "enum": ["link-up-busy", "link-up-admin-required", "notification-state-unavailable"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Locally generated refusal.", "enum": ["link-up-busy", "link-up-admin-required", "notification-state-unavailable"]}
   }
 }

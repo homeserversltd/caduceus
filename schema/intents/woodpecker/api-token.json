@@ -10,15 +10,15 @@
   "exousia": true,
   "mutation_allowed": true,
   "returns": {
-    "mutationPerformed": {"type": "boolean", "meaning": "Whether the stored credential was replaced, even if recording the deed later failed."},
-    "final": {"type": "object", "meaning": "Contains ok, signal and mutationPerformed, without credential data."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Whether the stored credential was replaced, even if recording the deed later failed."},
+    "final": {"type": "object", "meaning": "Contains ok, signal and mutation_performed, without credential data."},
     "timestamp": {"type": "string", "meaning": "UTC ISO timestamp added by the receipt emitter."},
     "host": {"type": "string", "meaning": "Local hostname added by the receipt emitter."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Profile, intake, vault operation or deed outcome.",
       "enum": [
-        "none",
+        null,
         "woodpecker-profile-unsupported",
         "woodpecker-request-too-large",
         "woodpecker-request-invalid",

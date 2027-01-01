@@ -70,13 +70,13 @@
       ],
       "meaning": "Saved provider file mode (0600)."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "True after replacing the provider file; false on reported intake failure."
     },
     "error": {
       "type": "string",
-      "meaning": "Intake, validation or file error text. Most such failures have no firstMissingSignal."
+      "meaning": "Intake, validation or file error text. Most such failures have no first_missing_signal."
     }
   }
 }

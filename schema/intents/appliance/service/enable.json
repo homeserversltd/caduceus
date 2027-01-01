@@ -34,16 +34,16 @@
       "type": "string",
       "meaning": "Trimmed command stdout, otherwise stderr; may contain a command exception diagnostic, or be empty."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop’s outcome token; none means no signal is missing.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop’s outcome token; null means no signal is missing.",
       "enum": [
         "portal-service-payload-invalid",
         "portal-service-name-invalid",
         "portal-service-registry-unreadable",
         "portal-service-not-allowed",
         "portal-service-systemctl-failed",
-        "none"
+        null
       ]
     }
   }

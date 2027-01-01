@@ -10,6 +10,6 @@
     "state": {"type": "string", "meaning": "The headline state in precedence order.", "enum": ["no-runs", "unavailable", "failed", "waiting", "current"]},
     "headline": {"type": "string", "meaning": "The update headline to display."},
     "waiting": {"type": ["integer", "null"], "meaning": "The number of unsilenced interactable files with an id and target path, or null when the list could not be read."},
-    "firstMissingSignal": {"type": "string", "meaning": "The composition signal; none when the headline was composed.", "enum": ["none"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "The composition signal; null when the headline was composed.", "enum": [null]}
   }
 }

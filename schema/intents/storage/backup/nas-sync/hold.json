@@ -52,9 +52,9 @@
       "meaning": "Operation reported success before a deed logging error.",
       "const": "completed-deed-unrecorded"
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome signal emitted by the stop; none denotes no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome signal emitted by the stop; null denotes no missing signal.",
       "enum": [
         "agathodaimon-nas-command-group-unreaped",
         "agathodaimon-nas-command-timeout",
@@ -73,7 +73,7 @@
         "agathodaimon-nas-sync-lock-readback-mismatch",
         "agathodaimon-nas-sync-lock-unavailable",
         "agathodaimon-nas-sync-lock-unobservable",
-        "none",
+        null,
         "sync-hold-refused-running"
       ]
     },

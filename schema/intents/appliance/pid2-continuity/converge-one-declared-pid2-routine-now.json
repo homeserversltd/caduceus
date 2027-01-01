@@ -39,17 +39,17 @@
       "type": "boolean",
       "meaning": "Whether the requested state changed."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "Whether a PID 2 mutation was performed."
     },
     "readback": {
       "type": "object",
       "meaning": "PID 2 status read back after convergence, when available."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "First missing signal; none means no missing signal. The envelope reader names missing kernel fields in seat order.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "First missing signal; null means no missing signal. The envelope reader names missing kernel fields in seat order.",
       "enum": [
         "invalid JSON",
         "JSON object required",
@@ -63,7 +63,7 @@
         "pid2-enable-failed",
         "pid2-readback-mismatch",
         "agathodaimon-stop-raised",
-        "none"
+        null
       ]
     },
     "observed": {

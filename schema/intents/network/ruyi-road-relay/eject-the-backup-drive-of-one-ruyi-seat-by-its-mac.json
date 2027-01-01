@@ -15,10 +15,10 @@
     "hostname": {"type": ["string", "null"], "meaning": "Hostname of the requested box, or null when unobserved."},
     "thing": {"type": "string", "const": "backup-drive-eject", "meaning": "Requested road action."},
     "answer": {"type": ["object", "null"], "meaning": "The satellite's receipt, or null when unavailable."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "First missing remote eject signal; none denotes no missing signal.",
-      "enum": ["none", "backup-pair-unknown", "pin-inlet-missing", "backup-pair-box-unreachable", "road-act-failed", "backup-drive-eject-unavailable", "backup-drive-request-invalid"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "First missing remote eject signal; null denotes no missing signal.",
+      "enum": [null, "backup-pair-unknown", "pin-inlet-missing", "backup-pair-box-unreachable", "road-act-failed", "backup-drive-eject-unavailable", "backup-drive-request-invalid"]
     }
   }
 }

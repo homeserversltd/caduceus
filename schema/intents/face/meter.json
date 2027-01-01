@@ -16,11 +16,11 @@
     "tooltip": {"type": "string", "meaning": "Percentage plus available temperature or used and total MiB."},
     "class": {"type": "string", "enum": ["low", "medium", "high"], "meaning": "Display class: medium from 60 percent, high from 85 percent."},
     "value": {"type": "integer", "meaning": "Observed usage percentage."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Fixed stop outcomes; none denotes success. Dynamic shared-reader diagnostics outside this enum are 'missing envelope kernel keys: <keys>' and 'foreign seat caduceus.staff.v1: <foreign schema repr>'. The stock front door refuses a foreign seat it encounters at startup before invoking this stop.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Fixed stop outcomes; null denotes success. Dynamic shared-reader diagnostics outside this enum are 'missing envelope kernel keys: <keys>' and 'foreign seat caduceus.staff.v1: <foreign schema repr>'. The stock front door refuses a foreign seat it encounters at startup before invoking this stop.",
       "enum": [
-        "none", "invalid JSON", "JSON object required", "foreign envelope schema", "face-meter-operation-failed",
+        null, "invalid JSON", "JSON object required", "foreign envelope schema", "face-meter-operation-failed",
         "face-meter-kind-required", "face-meter-kind-invalid", "face-meter-cpu-observation-failed", "face-meter-cpu-observation-invalid",
         "face-meter-ram-command-failed", "face-meter-ram-observation-invalid", "face-meter-ram-total-invalid",
         "face-meter-disk-command-failed", "face-meter-disk-observation-invalid", "face-meter-disk-total-invalid"

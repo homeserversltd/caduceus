@@ -80,17 +80,17 @@
       "type": "integer",
       "meaning": "Exit code from the readback after apply."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "Whether apply was attempted. An empty run returns false; a populated run hands control to the engine."
     },
     "exceptionType": {
       "type": "string",
       "meaning": "Exception class if the front door catches an exception outside the stop's own handler."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Observation failures carry the caught exception class; a foreign reread of the envelope seat names the encountered id. Successful apply reports none; an empty run omits this field.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Observation failures carry the caught exception class; a foreign reread of the envelope seat names the encountered id. Successful apply reports null; an empty run omits this field.",
       "anyOf": [
         {
           "enum": [

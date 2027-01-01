@@ -133,12 +133,6 @@
         "type": "string"
       }
     },
-    "firstMissingSignal": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
     "first_missing_signal": {"type": ["string", "null"]},
     "dry_run": {
       "type": [

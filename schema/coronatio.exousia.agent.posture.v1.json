@@ -14,7 +14,7 @@
   "required": [
     "schema",
     "ok",
-    "firstMissingSignal"
+    "first_missing_signal"
   ],
   "fields": {
     "schema": {
@@ -23,9 +23,6 @@
     },
     "ok": {
       "type": "boolean"
-    },
-    "firstMissingSignal": {
-      "type": ["string", "null"]
     },
     "first_missing_signal": {"type": ["string", "null"]},
     "posture": {

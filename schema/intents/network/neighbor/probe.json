@@ -32,20 +32,20 @@
         }
       }
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "No managed mutation is reported; the best-effort unicast ARP refresh is an observation.",
       "const": false
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop's outcome token; none when no signal is missing.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop's outcome token; null when no signal is missing.",
       "enum": [
         "agathodaimon-neighbor-ip-failed",
         "agathodaimon-neighbor-ip-output-invalid",
         "agathodaimon-neighbor-ip-timeout",
         "invalid-envelope",
-        "none"
+        null
       ]
     }
   }

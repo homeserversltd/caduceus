@@ -640,7 +640,7 @@ pub(crate) async fn admit(portal: String, lan_ip: String, upstream: String, alia
             Some(deadline) => {
                 let remaining = deadline.saturating_duration_since(std::time::Instant::now());
                 if remaining.is_zero() {
-                    return json!({"ok":false,"firstMissingSignal":"link-up-sweep-budget-exhausted"});
+                    return json!({"ok":false,"first_missing_signal":"link-up-sweep-budget-exhausted"});
                 }
                 Some(remaining.min(Duration::from_secs(600)))
             }
@@ -662,7 +662,7 @@ pub(crate) async fn retire(portal: String, mac: String, deadline: Option<std::ti
             Some(deadline) => {
                 let remaining = deadline.saturating_duration_since(std::time::Instant::now());
                 if remaining.is_zero() {
-                    return json!({"ok":false,"firstMissingSignal":"link-up-sweep-budget-exhausted"});
+                    return json!({"ok":false,"first_missing_signal":"link-up-sweep-budget-exhausted"});
                 }
                 Some(remaining.min(Duration::from_secs(600)))
             }

@@ -20,7 +20,7 @@
     "mac": {"type": "string", "pattern": "^[0-9a-f]{2}(?::[0-9a-f]{2}){5}$", "meaning": "Lower-case address of the box asked."},
     "signal": {
       "type": "string",
-      "meaning": "Literal handler refusal; absent on success. The door stamp does not copy this value into firstMissingSignal.",
+      "meaning": "Literal handler refusal; absent on success. The door stamp does not copy this value into first_missing_signal.",
       "enum": ["backup-pair-invalid", "backup-pair-already-accepted", "backup-pair-unavailable", "backup-pair-box-pin-required", "backup-pair-box-pin-wrong", "backup-pair-box-unreachable", "backup-pair-inlet-name-invalid", "backup-pair-inlet-name-taken", "backup-pair-inlet-store-failed", "nas-main-size-unknown", "backup-pair-alert-failed"],
       "signals": {
         "backup-pair-invalid": {"meaning": "The pairing request is invalid."},

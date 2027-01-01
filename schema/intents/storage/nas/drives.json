@@ -85,9 +85,9 @@
         }
       }
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none means the stop reported no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null means the stop reported no missing signal.",
       "enum": [
         "agathodaimon-nas-command-group-unreaped",
         "agathodaimon-nas-command-timeout",
@@ -106,7 +106,7 @@
         "agathodaimon-nas-scratch-root-invalid",
         "agathodaimon-nas-scratch-root-unreadable",
         "agathodaimon-nas-space-unavailable",
-        "none"
+        null
       ]
     }
   }

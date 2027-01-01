@@ -35,10 +35,10 @@
         }
       }
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "none means no refusal; nas-main-size-unknown means no primary size is available, nas-backup-too-small means a backup fails sizeBytes >= mainSizeBytes * (1 - 0.0333), and nas-prefire-unavailable means the observation is unavailable.",
-      "enum": ["none", "nas-main-size-unknown", "nas-backup-too-small", "nas-prefire-unavailable"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "null means no refusal; nas-main-size-unknown means no primary size is available, nas-backup-too-small means a backup fails sizeBytes >= mainSizeBytes * (1 - 0.0333), and nas-prefire-unavailable means the observation is unavailable.",
+      "enum": [null, "nas-main-size-unknown", "nas-backup-too-small", "nas-prefire-unavailable"]
     }
   }
 }

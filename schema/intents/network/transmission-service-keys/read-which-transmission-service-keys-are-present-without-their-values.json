@@ -32,14 +32,14 @@
       "type": "array",
       "meaning": "Operation or observation rows, each carrying step, observed, could-change, attempt and finalState."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop’s outcome token; none when no signal is missing.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop’s outcome token; null when no signal is missing.",
       "enum": [
         "daemon",
         "forward",
         "namespace",
-        "none",
+        null,
         "peerPort",
         "provider-unknown",
         "transmission-command-timeout",

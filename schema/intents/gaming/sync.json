@@ -12,8 +12,8 @@
     "artwork": {"type": "array", "meaning": "Per-game artwork and cache metadata."},
     "payload_boundary": {"type": "string", "meaning": "Runtime-content boundary reported by the backing stop."},
     "provider_env_path": {"type": "string", "meaning": "Path to optional provider configuration; no provider value is returned."},
-    "mutationPerformed": {"type": "boolean", "meaning": "When present on refusal, whether a mutation was performed."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "When present on refusal, whether a mutation was performed."},
     "exceptionType": {"type": "string", "meaning": "On a sync failure, the backing stop's exception class."},
-    "firstMissingSignal": {"type": "string", "meaning": "Named admission or sync failure."}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Named admission or sync failure."}
   }
 }

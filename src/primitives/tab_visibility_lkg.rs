@@ -13,7 +13,7 @@ fn tab_visibility_lkg(command: NativeCommand, envelope: &serde_json::Value) -> s
     };
     match command {
         NativeCommand::TabVisibilityLkgRead => match crate::stats::tab_visibility_lkg_read(tab) {
-            Ok(row) => json!({"ok": true, "tab": tab, "present": row.is_some(), "elements": row.unwrap_or_default(), "firstMissingSignal": "none"}),
+            Ok(row) => json!({"ok": true, "tab": tab, "present": row.is_some(), "elements": row.unwrap_or_default(), "first_missing_signal": null}),
             Err(_) => power_calibration_store_unavailable(),
         },
         NativeCommand::TabVisibilityLkgSet => {
@@ -31,7 +31,7 @@ fn tab_visibility_lkg(command: NativeCommand, envelope: &serde_json::Value) -> s
             let result = crate::stats::tab_visibility_lkg_set(tab, &elements);
             tab_visibility_lkg_deed("set", tab, start, result.is_ok());
             match result {
-                Ok(()) => json!({"ok": true, "tab": tab, "elements": elements, "firstMissingSignal": "none"}),
+                Ok(()) => json!({"ok": true, "tab": tab, "elements": elements, "first_missing_signal": null}),
                 Err(_) => power_calibration_store_unavailable(),
             }
         }
@@ -40,7 +40,7 @@ fn tab_visibility_lkg(command: NativeCommand, envelope: &serde_json::Value) -> s
             let result = crate::stats::tab_visibility_lkg_clear(tab);
             if !matches!(result, Ok(false)) { tab_visibility_lkg_deed("clear", tab, start, result.is_ok()); }
             match result {
-                Ok(cleared) => json!({"ok": true, "tab": tab, "cleared": cleared, "firstMissingSignal": "none"}),
+                Ok(cleared) => json!({"ok": true, "tab": tab, "cleared": cleared, "first_missing_signal": null}),
                 Err(_) => power_calibration_store_unavailable(),
             }
         }

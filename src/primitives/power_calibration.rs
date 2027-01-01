@@ -15,9 +15,9 @@ fn power_calibration_read() -> serde_json::Value {
     answer["gpu"] = json!(gpu_power_calibration_snapshot(hardware.as_ref()));
     answer["ok"] = json!(store_readable);
     if store_readable {
-        answer["firstMissingSignal"] = json!("none");
+        answer["first_missing_signal"] = serde_json::Value::Null;
     } else {
-        answer["firstMissingSignal"] = json!("caduceus-stats-store-unavailable");
+        answer["first_missing_signal"] = json!("caduceus-stats-store-unavailable");
         answer["outcome"] = json!("failed");
     }
     answer
@@ -26,7 +26,7 @@ fn power_calibration_read() -> serde_json::Value {
 pub(super) fn power_calibration_store_unavailable() -> serde_json::Value {
     serde_json::json!({
         "ok": false,
-        "firstMissingSignal": "caduceus-stats-store-unavailable",
+        "first_missing_signal": "caduceus-stats-store-unavailable",
         "outcome": "failed"
     })
 }
@@ -48,7 +48,7 @@ fn power_calibration_write_answer(
         "processor": snapshot.processor,
         "known": snapshot.known,
         "overridden": snapshot.overridden,
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     })
 }
 
@@ -72,7 +72,7 @@ fn gpu_power_calibration_write_answer(
         "known": snapshot.known,
         "overridden": snapshot.overridden,
         "gpu": snapshot,
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     })
 }
 
@@ -92,7 +92,7 @@ fn power_calibration_target(envelope: &serde_json::Value) -> Option<PowerCalibra
 }
 
 fn power_calibration_payload_invalid() -> serde_json::Value {
-    serde_json::json!({"ok": false, "firstMissingSignal": "power-calibration-payload-invalid", "outcome": "request-invalid"})
+    serde_json::json!({"ok": false, "first_missing_signal": "power-calibration-payload-invalid", "outcome": "request-invalid"})
 }
 
 fn power_calibration_set(envelope: &serde_json::Value) -> serde_json::Value {
@@ -104,7 +104,7 @@ fn power_calibration_set(envelope: &serde_json::Value) -> serde_json::Value {
         return power_calibration_payload_invalid();
     };
     if !(POWER_CALIBRATION_MIN..=POWER_CALIBRATION_MAX).contains(&number) {
-        return serde_json::json!({"ok": false, "firstMissingSignal": "power-calibration-factor-out-of-range", "outcome": "request-invalid"});
+        return serde_json::json!({"ok": false, "first_missing_signal": "power-calibration-factor-out-of-range", "outcome": "request-invalid"});
     }
     match target {
         PowerCalibrationTarget::Cpu => power_calibration_write_answer(

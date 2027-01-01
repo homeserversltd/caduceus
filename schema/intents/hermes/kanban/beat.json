@@ -16,7 +16,7 @@
     "boards": {"type": "array", "items": {"type": "object", "fields": {"board": {"type": "string", "meaning": "Board slug."}, "ok": {"type": "boolean", "meaning": "Whether this board's beat succeeded."}, "actions": {"type": "array", "items": {"type": "object", "fields": {"action": {"type": "string", "meaning": "Action taken or decided."}, "task_id": {"type": "string", "meaning": "Task the action concerns."}}}, "meaning": "Actions taken or decided on this board."}}}, "meaning": "Per-board results. Today's heartbeat policy applies: summon Asmodeus only at a governance fork, dispatch lawful ready assigned cards, revisit blocked cards, and take at most two actions and twenty turns per board. A beat that changes no card writes no board row. Like local-ai/nap, the beat is pressed by PID 2 in process and by a hand without a PIN, creates no work, and acts only on cards already lawful."},
     "beats": {"type": "integer", "meaning": "Number of beats run."},
     "event_through": {"type": ["integer", "null"], "meaning": "Highest task_events id the beat saw, or null if none was seen."},
-    "mutationPerformed": {"type": "boolean", "meaning": "Whether the beat changed anything."},
-    "firstMissingSignal": {"type": "string", "enum": ["none", "hermes-kanban-hermes-absent", "hermes-kanban-board-list-failed", "hermes-kanban-beat-failed", "hermes-kanban-busy"], "meaning": "The operation outcome or first missing signal; busy means another beat holds the lock and is answered ok with nothing done."}
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Whether the beat changed anything."},
+    "first_missing_signal": {"type": ["string", "null"], "enum": [null, "hermes-kanban-hermes-absent", "hermes-kanban-board-list-failed", "hermes-kanban-beat-failed", "hermes-kanban-busy"], "meaning": "The operation outcome or first missing signal; busy means another beat holds the lock and is answered ok with nothing done."}
   }
 }

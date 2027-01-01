@@ -89,13 +89,13 @@
       "type": "string",
       "meaning": "Observation coverage."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome signal from the gate, JSON child, stats store, or non-JSON fallback wrapper. The enum lists fixed literals. The fallback may additionally carry caduceus-harmonia-command-failed:<error text> or another passed-through child signal. A gate refusal is a caduceus.staff.receipt.v1. The non-JSON wrapper contains schema, route, ok, exitCode, body and firstMissingSignal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome signal from the gate, JSON child, stats store, or non-JSON fallback wrapper. The enum lists fixed literals. The fallback may additionally carry caduceus-harmonia-command-failed:<error text> or another passed-through child signal. A gate refusal is a caduceus.staff.receipt.v1. The non-JSON wrapper contains schema, route, ok, exitCode, body and first_missing_signal.",
       "enum": [
         "caduceus-harmonia-command-failed",
         "caduceus-blocking-task-join-failed",
-        "none",
+        null,
         "caduceus-administrative-config-unavailable",
         "caduceus-administrative-config-invalid",
         "caduceus-administrative-profile-invalid",

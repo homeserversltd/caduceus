@@ -24,9 +24,9 @@
     "ioErrorCount": {"type": ["integer", "null"], "meaning": "Whole-disk I/O error count from sysfs when readable, independently of SMART; otherwise null."},
     "summary": {"type": "string", "meaning": "Plain-language summary of the SMART result and any observed I/O errors."},
     "checkedAt": {"type": ["string", "null"], "format": "date-time", "meaning": "UTC RFC3339 timestamp when this health check was recorded in stats.sqlite3, or null."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "First refusal or observation command failure; none for a completed lookup, including a failed SMART result or a drive that does not expose SMART.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "First refusal or observation command failure; null for a completed lookup, including a failed SMART result or a drive that does not expose SMART.",
       "enum": [
         "agathodaimon-disk-request-invalid",
         "agathodaimon-disk-device-invalid",
@@ -37,7 +37,7 @@
         "agathodaimon-disk-command-start-refused",
         "agathodaimon-disk-command-timeout",
         "agathodaimon-disk-command-failed",
-        "none"
+        null
       ]
     }
   }

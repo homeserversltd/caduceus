@@ -25,13 +25,13 @@
       "type": "boolean",
       "meaning": "Whether the requested state changed."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "Whether a mutation was performed, including an attempt later restored."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "First missing signal; none means no missing signal. The envelope reader names missing kernel fields in seat order.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "First missing signal; null means no missing signal. The envelope reader names missing kernel fields in seat order.",
       "enum": [
         "invalid JSON",
         "JSON object required",
@@ -46,7 +46,7 @@
         "resolv-conf-readback-mismatch",
         "resolv-conf-restore-failed",
         "agathodaimon-stop-raised",
-        "none"
+        null
       ]
     },
     "observed": {

@@ -25,14 +25,7 @@
         "null"
       ]
     },
-    "firstMissingSignal": {
-      "type": [
-        "string",
-        "null"
-      ],
-      "description": "Named staff refusal is preserved unchanged"
-    },
-    "first_missing_signal": {"type": ["string", "null"]},
+    "first_missing_signal": {"type": ["string", "null"], "description": "Named staff refusal is preserved unchanged"},
     "merged_sha": {
       "type": [
         "string",
@@ -75,14 +68,7 @@
             "null"
           ]
         },
-        "firstMissingSignal": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Named staff refusal is preserved unchanged"
-        },
-        "first_missing_signal": {"type": ["string", "null"]},
+        "first_missing_signal": {"type": ["string", "null"], "description": "Named staff refusal is preserved unchanged"},
         "merged_sha": {
           "type": [
             "string",

@@ -15,10 +15,10 @@
     "auth_required": {"type": "boolean", "meaning": "Whether Sunshine rejected the credential and requires the owner's current password."},
     "pending_pairings": {"type": "array", "items": {"type": "object"}, "meaning": "Pending Moonlight pairing requests, each with a pairing ID."},
     "paired_clients": {"type": "array", "items": {"type": "object"}, "meaning": "Paired Moonlight clients, each with a name and UUID."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "enum": [
-        "none",
+        null,
         "sunshine-service-inactive",
         "sunshine-unreachable",
         "sunshine-auth-required",

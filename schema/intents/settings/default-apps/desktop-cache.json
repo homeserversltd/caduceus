@@ -44,12 +44,12 @@
         }
       }
     },
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "Explicitly false on argument refusal only."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The argument or refresh outcome; none when no required domain failed. The stop also forwards raw OS or subprocess exception text; that diagnostic surface is not a closed token set.",
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "Explicitly false on argument refusal only."},
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The argument or refresh outcome; null when no required domain failed. The stop also forwards raw OS or subprocess exception text; that diagnostic surface is not a closed token set.",
       "enum": [
-        "none", "agathodaimon-settings-default-apps-desktop-cache-arguments-invalid",
+        null, "agathodaimon-settings-default-apps-desktop-cache-arguments-invalid",
         "agathodaimon-desktop-cache-user-missing", "agathodaimon-desktop-cache-user-switch-refused",
         "agathodaimon-desktop-cache-home-invalid", "agathodaimon-desktop-cache-state-invalid", "agathodaimon-desktop-cache-cache-invalid", "agathodaimon-desktop-cache-runtime-invalid",
         "agathodaimon-desktop-cache-domain-duplicate", "agathodaimon-desktop-cache-desktop-entry-database-input-missing",

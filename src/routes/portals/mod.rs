@@ -19,7 +19,7 @@ fn registry_answer(result: Result<Value, CaduceusError>) -> (StatusCode, Value) 
 }
 
 fn deed(verb: &'static str, started: Instant, result: Result<Value, CaduceusError>) -> (StatusCode, Value) {
-    let signal = result.as_ref().err().map(CaduceusError::wire_message).unwrap_or("none");
+    let signal = result.as_ref().err().map(CaduceusError::wire_message);
     let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
         "organ":"portals", "kind":verb, "ok":result.is_ok(),
         "level":if result.is_ok() { "info" } else { "error" },

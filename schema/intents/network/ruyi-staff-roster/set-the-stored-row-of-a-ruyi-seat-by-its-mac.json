@@ -290,8 +290,8 @@
       "type": "integer",
       "meaning": "Returned stored row field last_seen."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Fixed literal outcomes are enumerated; Success may have no signal.",
       "enum": [
         "caduceus-ruyi-row-invalid",

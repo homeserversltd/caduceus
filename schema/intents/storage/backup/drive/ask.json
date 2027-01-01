@@ -30,8 +30,8 @@
         }
       }
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Pairing request failed; omitted on success.",
       "enum": [
         "backup-drive-ask-failed"

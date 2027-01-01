@@ -55,7 +55,6 @@
         "additionalProperties": true
       }
     },
-    "firstMissingSignal": {"type": ["string", "null"]},
     "first_missing_signal": {"type": ["string", "null"]},
     "stale": {"type": "boolean"},
     "blockDevices": {"type": "array", "items": {"type": "object"}},

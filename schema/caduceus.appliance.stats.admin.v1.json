@@ -21,7 +21,6 @@
         "watts": {"type": ["number", "null"]},
         "sources": {"type": "array"},
         "ts": {"type": "integer"},
-        "firstMissingSignal": {"type": ["string", "null"]},
         "first_missing_signal": {"type": ["string", "null"]}
       }
     },
@@ -34,17 +33,15 @@
         "isEnabled": {"type": ["boolean", "null"]},
         "enabledFirstMissingSignal": {"type": ["string", "null"]},
         "ts": {"type": "integer"},
-        "firstMissingSignal": {"type": ["string", "null"]},
         "first_missing_signal": {"type": ["string", "null"]}
       }
     },
     "internet": {
       "type": "object",
-      "description": "Before a readable perspective has been seen, publicIp is null with firstMissingSignal caduceus-stats-public-ip-awaiting-the-house for at most 15 minutes. A non-gateway body with a house seat reports null publicIp with firstMissingSignal caduceus-stats-public-ip-held-by-the-house.",
+      "description": "Before a readable perspective has been seen, publicIp is null with first_missing_signal caduceus-stats-public-ip-awaiting-the-house for at most 15 minutes. A non-gateway body with a house seat reports null publicIp with first_missing_signal caduceus-stats-public-ip-held-by-the-house.",
       "fields": {
         "publicIp": {"type": ["string", "null"]},
         "ts": {"type": "integer"},
-        "firstMissingSignal": {"type": ["string", "null"]},
         "first_missing_signal": {"type": ["string", "null"]}
       }
     },
@@ -58,13 +55,11 @@
             "fields": {
               "unit": {"type": "string"},
               "enabled": {"type": ["boolean", "null"]},
-              "firstMissingSignal": {"type": ["string", "null"]},
               "first_missing_signal": {"type": ["string", "null"]}
             }
           }
         },
         "ts": {"type": "integer"},
-        "firstMissingSignal": {"type": ["string", "null"]},
         "first_missing_signal": {"type": ["string", "null"]}
       }
     },
@@ -74,7 +69,6 @@
         "transmissionUnit": {"type": ["string", "null"]},
         "enabled": {"type": ["boolean", "null"]},
         "ts": {"type": "integer"},
-        "firstMissingSignal": {"type": ["string", "null"]},
         "first_missing_signal": {"type": ["string", "null"]}
       }
     }

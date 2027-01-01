@@ -52,7 +52,7 @@ pub fn dry_form() -> Result<Value, String> {
                 "action": dependent.action,
                 "status": "planned",
                 "result": "not-attempted",
-                "mutationPerformed": false
+                "mutation_performed": false
             })
         })
         .collect::<Vec<_>>();
@@ -63,7 +63,7 @@ pub fn dry_form() -> Result<Value, String> {
     );
     receipt.insert("attempts".into(), json!(attempts));
     receipt.insert("final".into(), json!("planned"));
-    receipt.insert("mutationPerformed".into(), json!(false));
+    receipt.insert("mutation_performed".into(), json!(false));
     Ok(Value::Object(receipt))
 }
 
@@ -110,7 +110,7 @@ where
                     "action": dependent.action,
                     "status": "attempted",
                     "result": "succeeded",
-                    "mutationPerformed": true
+                    "mutation_performed": true
                 })
             }
             CommandResult::Absent => json!({
@@ -118,7 +118,7 @@ where
                 "action": dependent.action,
                 "status": "absent-on-this-body",
                 "result": "absent",
-                "mutationPerformed": false
+                "mutation_performed": false
             }),
             CommandResult::Failed => {
                 failed = true;
@@ -127,7 +127,7 @@ where
                     "action": dependent.action,
                     "status": "attempted",
                     "result": "failed",
-                    "mutationPerformed": false
+                    "mutation_performed": false
                 })
             }
         };
@@ -137,7 +137,7 @@ where
         "attempts": attempts,
         "final": if failed { "failed" } else { "completed" },
         "ok": !failed,
-        "mutationPerformed": mutated
+        "mutation_performed": mutated
     })
 }
 
@@ -171,11 +171,11 @@ where
         };
         let attempts = dependents
             .iter()
-            .map(|dependent| json!({"service": dependent.service, "action": dependent.action, "status": status, "result": result, "mutationPerformed": false}))
+            .map(|dependent| json!({"service": dependent.service, "action": dependent.action, "status": status, "result": result, "mutation_performed": false}))
             .collect::<Vec<_>>();
         dependent_receipt.insert("attempts".into(), json!(attempts));
         dependent_receipt.insert("final".into(), json!(status));
-        dependent_receipt.insert("mutationPerformed".into(), json!(false));
+        dependent_receipt.insert("mutation_performed".into(), json!(false));
     }
     let dependent_failed = dependent_receipt.get("ok").and_then(Value::as_bool) == Some(false);
     if let Value::Object(ref mut object) = receipt {
@@ -183,7 +183,7 @@ where
         if dependent_failed {
             object.insert("ok".into(), json!(false));
             object.insert(
-                "firstMissingSignal".into(),
+                "first_missing_signal".into(),
                 json!("caduceus-cert-dependent-reload-failed"),
             );
         }

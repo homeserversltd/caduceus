@@ -43,15 +43,15 @@
       "pattern": "^/mnt/nas/boxes/[0-9a-f]{2}(-[0-9a-f]{2}){5}$",
       "meaning": "Destination directory on the HomeServer NAS where this box's chosen folders are stored (/mnt/nas/boxes/<mac-with-dashes>), or null when this box's MAC is unobserved."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "enum": [
-        "none",
+        null,
         "box-sync-folders-request-invalid",
         "box-sync-folders-path-invalid",
         "box-sync-folders-unavailable"
       ],
-      "meaning": "Outcome signal; none indicates success."
+      "meaning": "Outcome signal; null indicates success."
     }
   }
 }

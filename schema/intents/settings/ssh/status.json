@@ -137,8 +137,8 @@
         }
       }
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The stop’s first outcome signal, when supplied.",
       "enum": [
         "invalid JSON",
@@ -163,7 +163,7 @@
         "agathodaimon-ssh-exposure-config-read-refused",
         "agathodaimon-ssh-exposure-directive-ambiguous",
         "agathodaimon-ssh-exposure-service-missing",
-        "none"
+        null
       ]
     }
   }

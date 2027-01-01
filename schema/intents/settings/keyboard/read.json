@@ -26,9 +26,9 @@
       }
     },
     "options": {"type": "object", "meaning": "Choices for keyboard_layout, keyboard_variant (filtered to the active layout), and caps_lock_behavior when available."},
-    "mutationPerformed": {"type": "boolean", "meaning": "The observation does not mutate.", "const": false},
-    "firstMissingSignal": {
-      "type": "string",
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "The observation does not mutate.", "const": false},
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Literal outcomes emitted by the stop and its envelope reader. The envelope reader can also emit missing envelope kernel keys: followed by the comma-joined missing keys. Unnormalized exception text can also be returned; those values are not a finite enum.",
       "enum": ["invalid JSON", "JSON object required", "foreign envelope schema"]
     }

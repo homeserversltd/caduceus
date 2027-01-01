@@ -19,10 +19,10 @@
     "fstab_changed": {"type": "boolean", "meaning": "Whether the fstab write changed it."},
     "crypttabRestored": {"type": "boolean", "meaning": "Whether crypttab compensation restored the prior bytes, when attempted."},
     "fstabRestored": {"type": "boolean", "meaning": "Whether fstab compensation restored the prior bytes, when attempted."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Policy write or compensation signal; none after the policy was installed.",
-      "enum": ["vault-policy-mapper-invalid", "vault-policy-unlock-invalid", "vault-crypttab-keyfile-invalid", "vault-policy-mapper-not-open", "vault-policy-mountpoint-ambiguous", "vault-policy-document-invalid", "vault-policy-document-encoding-failed", "vault-crypttab-read-failed", "vault-fstab-read-failed", "vault-fstab-target-missing", "vault-fstab-target-ambiguous", "vault-fstab-target-invalid", "vault-crypttab-device-ambiguous", "vault-crypttab-uuid-missing", "vault-crypttab-document-changed", "vault-crypttab-write-failed", "vault-fstab-document-changed", "vault-fstab-write-failed", "vault-policy-document-changed", "vault-policy-write-failed", "none"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Policy write or compensation signal; null after the policy was installed.",
+      "enum": ["vault-policy-mapper-invalid", "vault-policy-unlock-invalid", "vault-crypttab-keyfile-invalid", "vault-policy-mapper-not-open", "vault-policy-mountpoint-ambiguous", "vault-policy-document-invalid", "vault-policy-document-encoding-failed", "vault-crypttab-read-failed", "vault-fstab-read-failed", "vault-fstab-target-missing", "vault-fstab-target-ambiguous", "vault-fstab-target-invalid", "vault-crypttab-device-ambiguous", "vault-crypttab-uuid-missing", "vault-crypttab-document-changed", "vault-crypttab-write-failed", "vault-fstab-document-changed", "vault-fstab-write-failed", "vault-policy-document-changed", "vault-policy-write-failed", null]
     }
   }
 }

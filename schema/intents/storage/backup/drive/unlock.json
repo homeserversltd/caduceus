@@ -34,11 +34,11 @@
     "partition": {"type": ["string", "null"], "meaning": "Backing partition path, or null when unobserved."},
     "mapper": {"type": ["string", "null"], "meaning": "Open device mapper, or null when unobserved."},
     "mountpoint": {"type": ["string", "null"], "meaning": "Mountpoint, /mnt/nas_backup on success, or null when unobserved."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "First missing unlock signal; none denotes no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "First missing unlock signal; null denotes no missing signal.",
       "enum": [
-        "none",
+        null,
         "backup-drive-absent",
         "backup-drive-choice-required",
         "backup-drive-partlabel-mismatch",

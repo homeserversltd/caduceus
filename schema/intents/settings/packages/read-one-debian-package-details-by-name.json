@@ -175,11 +175,11 @@
         }
       }
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "First missing or refusal signal; none indicates no missing signal. The documented values are not exhaustive.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "First missing or refusal signal; null indicates no missing signal. The documented values are not exhaustive.",
       "enum": [
-        "none",
+        null,
         "invalid-package-name",
         "package-not-found",
         "protected-os-spine-refused",

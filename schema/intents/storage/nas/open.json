@@ -178,9 +178,9 @@
       "meaning": "The NAS operation completed but recording its deed failed.",
       "const": "completed-deed-unrecorded"
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none means the stop reported no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null means the stop reported no missing signal.",
       "enum": [
         "agathodaimon-nas-block-device-required",
         "agathodaimon-nas-block-graph-incomplete",
@@ -228,7 +228,7 @@
         "agathodaimon-nas-sync-lock-invalid",
         "agathodaimon-nas-sync-lock-unavailable",
         "agathodaimon-nas-vault-not-mounted",
-        "none",
+        null,
         "sync-hold-refused-running"
       ]
     }

@@ -195,13 +195,13 @@ pub fn list() -> Result<Value, CaduceusError> {
     let mut bands = index_entries(&shelf_root())?;
     bands.retain(|v| profile_allows(v, p));
     Ok(
-        json!({"schema":"caduceus.staff.library.list.v1","ok":true,"profile":p,"bands":bands,"count":bands.len(),"firstMissingSignal":"none"}),
+        json!({"schema":"caduceus.staff.library.list.v1","ok":true,"profile":p,"bands":bands,"count":bands.len(),"first_missing_signal":null}),
     )
 }
 pub fn status(band: Option<&str>) -> Value {
     let root = shelf_root();
     let cli = cli_path();
-    let mut body = json!({"schema":"caduceus.staff.library.status.v1","ok":true,"profile":active_profile(),"shelfRoot":root,"shelfPresent":root.is_dir(),"cliEntry":cli,"cliEntryResolved":cli.is_file(),"firstMissingSignal":"none"});
+    let mut body = json!({"schema":"caduceus.staff.library.status.v1","ok":true,"profile":active_profile(),"shelfRoot":root,"shelfPresent":root.is_dir(),"cliEntry":cli,"cliEntryResolved":cli.is_file(),"first_missing_signal":null});
     if let Ok(es) = index_entries(&root) {
         body["indexedBands"] = json!(es);
         if let Some(b) = band.and_then(|b| safe_band_path(b).ok()) {
@@ -219,7 +219,7 @@ pub fn status(band: Option<&str>) -> Value {
             }
         }
     } else {
-        body["firstMissingSignal"] = json!("caduceus-agathodaimon-index-missing");
+        body["first_missing_signal"] = json!("caduceus-agathodaimon-index-missing");
     }
     body
 }

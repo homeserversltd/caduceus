@@ -15,8 +15,8 @@
     "foldersSynced": {"type": "array", "items": {"type": "string"}, "meaning": "Directory paths relative to /home/owner that were synced."},
     "fileCount": {"type": ["integer", "null"], "meaning": "File count when measured; otherwise null."},
     "totalBytes": {"type": ["integer", "null"], "meaning": "Byte count when measured; otherwise null."},
-    "firstMissingSignal": {"type": "string", "enum": [
-      "none",
+    "first_missing_signal": {"type": ["string", "null"], "enum": [
+      null,
       "box-sync-no-folders",
       "box-sync-home-unproven",
       "box-sync-credential-unavailable",

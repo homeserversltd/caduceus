@@ -160,14 +160,14 @@
             ],
             "meaning": "The stage receipt with the echoed envelope and raw envelope removed."
           },
-          "firstMissingSignal": {
-            "type": "string",
+          "first_missing_signal": {
+            "type": ["string", "null"],
             "meaning": "Interruption signal when the walker interrupted this stage."
           }
         }
       }
     },
-    "failedStage": {
+    "failed_stage": {
       "type": [
         "string",
         "null"
@@ -178,13 +178,13 @@
       "type": "boolean",
       "meaning": "Known change result. Omitted when the walker cannot determine it."
     },
-    "firstMissingField": {
-      "type": "string",
+    "first_missing_field": {
+      "type": ["string", "null"],
       "meaning": "Stage id whose dry-run declaration is missing, when that preflight refuses."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "First blocking walker or stage outcome; none means no missing signal was reported.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "First blocking walker or stage outcome; null means no missing signal was reported.",
       "enum": [
         "agathodaimon-envelope-invocation-failed",
         "agathodaimon-nas-attach-aborted",
@@ -353,7 +353,7 @@
         "chord-stage-receipt-invalid",
         "chord-stage-receipt-schema-mismatch",
         "chord-stage-refused",
-        "none",
+        null,
         "sync-hold-refused-running"
       ]
     }

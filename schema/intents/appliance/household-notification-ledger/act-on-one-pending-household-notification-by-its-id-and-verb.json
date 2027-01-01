@@ -16,8 +16,8 @@
     "ok": {"type": "boolean", "meaning": "Success or refusal of the action."},
     "id": {"type": "string", "meaning": "Notification identifier."},
     "state": {"type": "string", "meaning": "The resulting or prior notification state."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "A fixed refusal from the notification action or the named door.",
       "enum": ["notification-act-on-homeserver", "link-up-admin-required", "link-up-busy", "notification-absent", "notification-not-pending", "notification-verb-unknown", "notification-state-unavailable", "notification-row-invalid", "caduceus-config-target-symlink"]
     }

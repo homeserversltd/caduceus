@@ -79,8 +79,8 @@
       ],
       "meaning": "Phase that stopped the operation, if named."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "Whether a directory or permissions change was performed."
     },
     "paths": {
@@ -285,9 +285,9 @@
       "meaning": "The NAS operation completed but recording its deed failed.",
       "const": "completed-deed-unrecorded"
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none means the stop reported no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null means the stop reported no missing signal.",
       "enum": [
         "agathodaimon-nas-block-device-required",
         "agathodaimon-nas-block-graph-incomplete",
@@ -359,7 +359,7 @@
         "agathodaimon-nas-scratch-root-unreadable",
         "agathodaimon-nas-scratch-stat-fixture-invalid",
         "agathodaimon-nas-seat-aborted",
-        "none"
+        null
       ]
     }
   }

@@ -67,10 +67,7 @@ pub(crate) fn call(namespace: &str, payload: Option<&Value>, keep: &[String], se
             let mut kept=Map::new();
             for key in keep {
                 if matches!(key.as_str(),"receiptPayload"|"rawEnvelope"|"rawChildStdout"|"rawChildStderr"|"raw_envelope"|"stamped_envelope") {return Err("pid2-route-keep-forbidden".into());}
-                let value = if matches!(answer.get("schema").and_then(Value::as_str),
-                    Some("caduceus.staff.receipt.v1" | "caduceus.chord.receipt.v1")) {
-                    answer.receipt_member(key)
-                } else { answer.get(key) };
+                let value = answer.get(key);
                 kept.insert(key.clone(), value.cloned().unwrap_or(Value::Null));
             }
             if forbidden(&Value::Object(kept.clone())) {return Err("pid2-route-keep-forbidden".into());}

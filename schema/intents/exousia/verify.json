@@ -26,11 +26,11 @@
       "type": "string",
       "meaning": "Exception class when the front door catches an unhandled stop exception."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Why no comparison ran, or none when there is no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Why no comparison ran, or null when there is no missing signal.",
       "enum": [
-        "none",
+        null,
         "exousia-pin-required",
         "exousia-pin-not-yet-provisioned",
         "agathodaimon-staff-root-required",

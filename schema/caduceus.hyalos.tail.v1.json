@@ -10,7 +10,7 @@
     "schema",
     "ok",
     "channelPath",
-    "firstMissingSignal",
+    "first_missing_signal",
     "count",
     "filters",
     "events",
@@ -27,9 +27,6 @@
     },
     "channelPath": {
       "type": "string"
-    },
-    "firstMissingSignal": {
-      "type": ["string", "null"]
     },
     "first_missing_signal": {"type": ["string", "null"]},
     "count": {

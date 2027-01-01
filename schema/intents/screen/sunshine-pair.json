@@ -17,10 +17,10 @@
     "paired": {"type": "boolean", "meaning": "Whether the Moonlight client was paired."},
     "name": {"type": "string", "meaning": "Label of the Moonlight client."},
     "pairing_id": {"type": "string", "meaning": "ID of the selected pairing request."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "enum": [
-        "none",
+        null,
         "sunshine-pin-invalid",
         "sunshine-service-inactive",
         "sunshine-unreachable",

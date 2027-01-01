@@ -42,8 +42,8 @@
       "meaning": "Service identity.",
       "const": "caduceus"
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Fixed literal outcomes are enumerated; The enum lists fixed top-level refusal tokens. Peer stats signals may also have the open form refused-<HTTP status>.",
       "enum": [
         "caduceus-ruyi-store-failed",

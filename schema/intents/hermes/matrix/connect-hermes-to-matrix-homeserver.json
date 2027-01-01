@@ -82,19 +82,19 @@
       "type": "boolean",
       "meaning": "Whether the Hermes runtime has the mautrix dependency."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "Whether the operation performed a mutation."
     },
     "gateway_restarted": {
       "type": "boolean",
       "meaning": "Whether the operation restarted the Hermes gateway."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop's outcome signal; none on success.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop's outcome signal; null on success.",
       "enum": [
-        "none",
+        null,
         "hermes-matrix-input-invalid",
         "hermes-matrix-homeserver-invalid",
         "hermes-matrix-token-missing",

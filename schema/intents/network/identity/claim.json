@@ -31,16 +31,16 @@
     "dns_verified": {"type": "object", "meaning": "DNS writer outcome and verification."},
     "restoration": {"type": "object", "meaning": "Verified DHCP and DNS restoration after a compensated refusal."},
     "rollback_error": {"type": "string", "meaning": "Rollback diagnostic if restoring the preimages failed."},
-    "mutationPerformed": {"type": "boolean", "meaning": "Whether the coordinator reached a recorded mutation; true also on compensated and failed rollback outcomes. Absent when the front door alone reports an exception."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Whether the coordinator reached a recorded mutation; true also on compensated and failed rollback outcomes. Absent when the front door alone reports an exception."},
     "exceptionType": {"type": "string", "meaning": "Exception class only when an uncaught error reaches the front door."},
     "first_failing_boundary": {
       "type": "string",
-      "meaning": "Claim detail; none on success. Missing or nonstring MAC or hostname is blocked with claim-mac-and-hostname-required in both this field and firstMissingSignal. Nonboolean auto-ip is blocked with claim-auto-ip-must-be-boolean here and claim-auto-ip-invalid in firstMissingSignal. Coordinator and helper diagnostics, including values and paths, can also be carried verbatim here."
+      "meaning": "Claim detail; none on success. Missing or nonstring MAC or hostname is blocked with claim-mac-and-hostname-required in both this field and first_missing_signal. Nonboolean auto-ip is blocked with claim-auto-ip-must-be-boolean here and claim-auto-ip-invalid in first_missing_signal. Coordinator and helper diagnostics, including values and paths, can also be carried verbatim here."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The mapped claim outcome or the front door's caught-exception signal; none on success.",
-      "enum": ["none", "claim-mac-invalid", "claim-envelope-invalid", "claim-failed", "agathodaimon-stop-raised", "claim-mac-and-hostname-required", "claim-auto-ip-invalid"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The mapped claim outcome or the front door's caught-exception signal; null on success.",
+      "enum": [null, "claim-mac-invalid", "claim-envelope-invalid", "claim-failed", "agathodaimon-stop-raised", "claim-mac-and-hostname-required", "claim-auto-ip-invalid"]
     }
   }
 }

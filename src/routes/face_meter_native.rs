@@ -9,7 +9,7 @@ pub async fn read_meter(envelope: &Value) -> Value {
         Ok(receipt) => receipt,
         Err(signal) => json!({
             "ok": false,
-            "firstMissingSignal": signal
+            "first_missing_signal": signal
         }),
     };
     if let Some(fields) = receipt.as_object_mut() {
@@ -183,7 +183,7 @@ fn unknown(label: &str, tooltip: &str) -> Value {
 fn success(text: String, tooltip: String, class: &str, value: Value) -> Value {
     json!({
         "ok": true,
-        "firstMissingSignal": "none",
+        "first_missing_signal": null,
         "text": text,
         "tooltip": tooltip,
         "class": class,

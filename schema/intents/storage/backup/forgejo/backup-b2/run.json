@@ -35,9 +35,9 @@
       "type": "string",
       "meaning": "Unprefixed refusal reason, when named."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome signal emitted by the stop; none denotes no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome signal emitted by the stop; null denotes no missing signal.",
       "enum": [
         "forgejo-backup-b2-run-backblaze-backup-disabled",
         "forgejo-backup-b2-run-backup-already-active",
@@ -59,7 +59,7 @@
         "forgejo-backup-b2-run-skip-entry-malformed",
         "forgejo-backup-b2-run-systemd-state-unavailable",
         "forgejo-backup-b2-run-systemd-unavailable",
-        "none"
+        null
       ]
     }
   }

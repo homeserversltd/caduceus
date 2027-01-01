@@ -37,10 +37,10 @@
       }
     },
     "partUuid": {"type": ["string", "null"], "meaning": "PARTUUID of the role-labelled partition, or null when none stands."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "none means no refusal; nas-prefire-device-invalid means the device is invalid, nas-prefire-device-unobservable means it cannot be observed, and nas-prefire-command-failed means an observation command failed.",
-      "enum": ["none", "nas-prefire-device-invalid", "nas-prefire-device-unobservable", "nas-prefire-command-failed"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "null means no refusal; nas-prefire-device-invalid means the device is invalid, nas-prefire-device-unobservable means it cannot be observed, and nas-prefire-command-failed means an observation command failed.",
+      "enum": [null, "nas-prefire-device-invalid", "nas-prefire-device-unobservable", "nas-prefire-command-failed"]
     }
   }
 }

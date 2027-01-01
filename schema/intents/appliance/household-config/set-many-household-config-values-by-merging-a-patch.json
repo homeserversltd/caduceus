@@ -50,11 +50,11 @@
         "type": "string"
       }
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The enum lists fixed literal outcomes; The enum lists fixed literals only; an operating-system error string from symlink metadata may also be forwarded.",
       "enum": [
-        "none",
+        null,
         "caduceus-public-action-not-allowed",
         "caduceus-carapace-desync",
         "caduceus-blocking-task-join-failed",

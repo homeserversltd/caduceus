@@ -20,7 +20,7 @@
         }
       }
     },
-    "firstMissingSignal": {"type": "string", "meaning": "None on success; manual-front-undeclared when this profile has no manual_front or its seat is unreadable; manual-profile-unknown when the profile file is unreadable or no profile declaration exists for its name; manual-root-unavailable when the docs root is unavailable. Each of the last three answers ok false with pages [].", "enum": ["none", "manual-front-undeclared", "manual-profile-unknown", "manual-root-unavailable"]},
-    "mutationPerformed": {"type": "boolean", "meaning": "This read never mutates.", "const": false}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "null on success; manual-front-undeclared when this profile has no manual_front or its seat is unreadable; manual-profile-unknown when the profile file is unreadable or no profile declaration exists for its name; manual-root-unavailable when the docs root is unavailable. Each of the last three answers ok false with pages [].", "enum": [null, "manual-front-undeclared", "manual-profile-unknown", "manual-root-unavailable"]},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "This read never mutates.", "const": false}
   }
 }

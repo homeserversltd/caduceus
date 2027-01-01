@@ -53,7 +53,7 @@ fn perform_update_check(daily: bool) -> Option<Value> {
     if daily && !update_check_due() { return None; }
     let state = match update_check_state() {
         Ok(state) => state,
-        Err(error) => return Some(json!({"ok":false,"firstMissingSignal":"caduceus-stats-store-unavailable","error":error})),
+        Err(error) => return Some(json!({"ok":false,"first_missing_signal":"caduceus-stats-store-unavailable","error":error})),
     };
     let (code, body) = crate::gate::harmonia::invoke("update_check", &[], false);
     UPDATE_CHECK_LAST_ATTEMPT.store(now().max(0) as u64, Ordering::Release);
@@ -70,7 +70,7 @@ fn perform_update_check(daily: bool) -> Option<Value> {
     })();
     if let Err(error) = persisted {
         eprintln!("harmonia check store outcome=failed signal={error}");
-        return Some(json!({"ok":false,"firstMissingSignal":"caduceus-stats-store-unavailable"}));
+        return Some(json!({"ok":false,"first_missing_signal":"caduceus-stats-store-unavailable"}));
     }
     *state.lock().unwrap_or_else(|e| e.into_inner()) = Some((checked_at, answer.clone()));
     if answer.get("pending").and_then(Value::as_bool) == Some(true) {

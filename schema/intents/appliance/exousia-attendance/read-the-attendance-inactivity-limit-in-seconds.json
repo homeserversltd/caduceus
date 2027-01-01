@@ -7,6 +7,6 @@
   "returns": {
     "ok": {"type": "boolean", "meaning": "Whether the attendance inactivity limit was read."},
     "seconds": {"type": "integer", "meaning": "The inactivity limit in seconds after which an attendance with no touch lapses."},
-    "firstMissingSignal": {"type": "string", "meaning": "none on success."}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "null on success."}
   }
 }

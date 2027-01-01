@@ -24,11 +24,11 @@
       "meaning": "Observed journal disk usage in bytes, or null when unread.",
       "minimum": 0
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop's outcome token; none means no signal is missing.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop's outcome token; null means no signal is missing.",
       "enum": [
-        "none",
+        null,
         "journal-vacuum-payload-invalid",
         "journal-vacuum-usage-unread"
       ]

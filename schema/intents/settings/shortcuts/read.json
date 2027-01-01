@@ -31,9 +31,9 @@
         "include_present": {"type": "boolean", "meaning": "Whether the override is referenced from the loaded configuration."}
       }
     },
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "This stop only observes."},
-    "firstMissingSignal": {
-      "type": "string",
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "This stop only observes."},
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Present on refusal. Besides the fixed messages, observation can return missing envelope kernel keys: <comma-separated keys> or raw ValueError, OSError or TypeError diagnostics.",
       "enum": ["invalid JSON", "JSON object required", "foreign envelope schema", "shortcuts-include-cycle", "shortcuts-override-invalid"]
     }

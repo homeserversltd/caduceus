@@ -90,23 +90,23 @@
             }
           }
         },
-        "mutationPerformed": {
-          "type": "boolean",
+        "mutation_performed": {
+          "type": ["boolean", "null"],
           "meaning": "Whether the owned-name transaction changed bytes or metadata."
         }
       }
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "Whether the stop reports a mutation."
     },
     "exceptionType": {
       "type": "string",
       "meaning": "Exception class named by the front door when the stop raises instead of answering."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop outcome; none names an unblocked result. The envelope reader names missing kernel fields in seat order (the single missing timestamp is listed). The stop can also carry an owned-include read or OS diagnostic, or a serialized compensation object with config_valid, reload_outcome, live_query_readback, mutationPerformed, first_failing_boundary, candidate (restored or restore-failed) and, on failed restoration, rollback_error. Those variable strings are not fixed enum values. Config-read failures may carry a dynamic dns-root-config-unreadable: or dns-config-unreadable: message with path and error text. An exception that escapes the stop is named by the front door, with its exception type.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop outcome; null names an unblocked result. The envelope reader names missing kernel fields in seat order (the single missing timestamp is listed). The stop can also carry an owned-include read or OS diagnostic, or a serialized compensation object with config_valid, reload_outcome, live_query_readback, mutation_performed, first_failing_boundary, candidate (restored or restore-failed) and, on failed restoration, rollback_error. Those variable strings are not fixed enum values. Config-read failures may carry a dynamic dns-root-config-unreadable: or dns-config-unreadable: message with path and error text. An exception that escapes the stop is named by the front door, with its exception type.",
       "enum": [
         "invalid JSON",
         "JSON object required",
@@ -125,7 +125,7 @@
         "dns-gateway-apex-address-mismatch",
         "identity-lock-unavailable:network-identity-claim",
         "agathodaimon-stop-raised",
-        "none"
+        null
       ]
     }
   }

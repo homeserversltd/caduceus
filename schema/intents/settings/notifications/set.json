@@ -12,9 +12,9 @@
   "returns": {
     "changed": {"type": "boolean", "const": false, "meaning": "Reported on success. This branch dispatches dunstctl but does not mark a change in the settings receipt."},
     "receipt": {"type": "object", "meaning": "Settings metadata with ok, changed, kind, requested fields, backups and commands; present once the settings receipt is finished."},
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "Explicitly false on early intake or field refusal; not emitted by the finished settings receipt."},
-    "firstMissingSignal": {
-      "type": "string",
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "Explicitly false on early intake or field refusal; not emitted by the finished settings receipt."},
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Present on refusal. Besides the fixed messages, the stop can return missing envelope kernel keys: <comma-separated keys> or raw exception diagnostics.",
       "enum": [
         "invalid JSON", "JSON object required", "foreign envelope schema", "no-fields-supplied",

@@ -16,13 +16,13 @@
   "mutation_allowed": true,
   "returns": {
     "result": {"type": "boolean", "const": true, "meaning": "The boundary transaction returned successfully; this is not a change flag."},
-    "mutationPerformed": {"type": "boolean", "meaning": "On refusal, the manager's write observation, or false if it never ran."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "On refusal, the manager's write observation, or false if it never ran."},
     "exceptionType": {"type": "string", "meaning": "Exception class if the shared front door had to report an unhandled exception."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Fixed outcomes are listed below; none means success. The stop also returns cannot set max reservations below current count (<count>); existing reservation <address> is outside new reserved range; failed to read config <path>: <error>; invalid JSON in DHCP config: <error>; caduceus-leases-unavailable:<transport, decoding, or upstream detail>; and writer or command errors with an optional restore failed suffix.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Fixed outcomes are listed below; null means success. The stop also returns cannot set max reservations below current count (<count>); existing reservation <address> is outside new reserved range; failed to read config <path>: <error>; invalid JSON in DHCP config: <error>; caduceus-leases-unavailable:<transport, decoding, or upstream detail>; and writer or command errors with an optional restore failed suffix.",
       "enum": [
-        "none",
+        null,
         "invalid-envelope",
         "max_reservations must be an integer",
         "identity-lock-unavailable:network-identity-claim",

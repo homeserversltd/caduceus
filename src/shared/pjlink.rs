@@ -30,7 +30,7 @@ pub struct PjlinkReceipt {
     pub mutation: bool,
     pub dry_run: bool,
     pub response: Option<String>,
-    pub first_missing_signal: String,
+    pub first_missing_signal: Option<String>,
 }
 
 fn default_port() -> u16 {
@@ -70,7 +70,7 @@ pub fn run_power(device: &PjlinkDevice, state: &str, dry_run: bool) -> PjlinkRec
             mutation: false,
             dry_run: true,
             response: None,
-            first_missing_signal: "none".to_string(),
+            first_missing_signal: None,
         };
     }
     exchange(
@@ -113,9 +113,9 @@ fn exchange(
             first_missing_signal: if response.starts_with("%1POWR=")
                 || response.starts_with("%1POWR ")
             {
-                "none".to_string()
+                None
             } else {
-                "caduceus-pjlink-unexpected-response".to_string()
+                Some("caduceus-pjlink-unexpected-response".to_string())
             },
             response: Some(response),
         },
@@ -147,7 +147,7 @@ fn failure(
         mutation: false,
         dry_run,
         response: None,
-        first_missing_signal,
+        first_missing_signal: Some(first_missing_signal),
     }
 }
 
@@ -227,7 +227,7 @@ pub struct PjlinkProductScanReceipt {
     pub port: u16,
     pub dry_run: bool,
     pub product: Option<PjlinkProductInfo>,
-    pub first_missing_signal: String,
+    pub first_missing_signal: Option<String>,
 }
 
 pub fn info_commands() -> BTreeMap<&'static str, &'static str> {
@@ -253,7 +253,7 @@ pub fn run_product_scan(
             port: device.port,
             dry_run: true,
             product: dry_run_product,
-            first_missing_signal: "none".to_string(),
+            first_missing_signal: None,
         };
     }
     match query_product(device) {
@@ -265,7 +265,7 @@ pub fn run_product_scan(
             port: device.port,
             dry_run: false,
             product: Some(product),
-            first_missing_signal: "none".to_string(),
+            first_missing_signal: None,
         },
         Err(err) => PjlinkProductScanReceipt {
             schema: "caduceus.pjlink.product-scan.v1",
@@ -275,7 +275,7 @@ pub fn run_product_scan(
             port: device.port,
             dry_run: false,
             product: None,
-            first_missing_signal: err,
+            first_missing_signal: Some(err),
         },
     }
 }

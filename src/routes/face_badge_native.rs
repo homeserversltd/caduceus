@@ -143,7 +143,7 @@ pub(crate) async fn read_badge(name: &str) -> Value {
         .await
         .unwrap_or(Err(OBSERVATION_FAILED));
     let mut badge =
-        result.unwrap_or_else(|signal| json!({"ok": false, "firstMissingSignal": signal}));
+        result.unwrap_or_else(|signal| json!({"ok": false, "first_missing_signal": signal}));
     badge["verb"] = json!("badge");
     badge["host"] = json!(hostname());
     let now = chrono::Utc::now();
@@ -346,7 +346,7 @@ fn compute(inputs: &Inputs, hotfixes: &[PathBuf]) -> Result<Value, &'static str>
         ("good", "Up to date".to_owned())
     };
     Ok(json!({
-        "ok": true, "firstMissingSignal": "none", "text": "󰚰", "class": class,
+        "ok": true, "first_missing_signal": null, "text": "󰚰", "class": class,
         "tooltip": tooltip, "pending_count": pending.len(), "hotfix_count": hotfix_count,
         "failed_module_count": failed_module_count,
     }))

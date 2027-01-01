@@ -7,7 +7,7 @@
   "returns": {
     "action": {"type": "string", "const": "file-ingress", "meaning": "The operation this stop handled."},
     "planned": {"type": "boolean", "meaning": "Whether only a plan was returned."},
-    "mutationPerformed": {"type": "boolean", "meaning": "True when the stop reports a file installation, including a final readback mismatch."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "True when the stop reports a file installation, including a final readback mismatch."},
     "commands": {"type": "array", "meaning": "Copy, chmod and chown operation descriptions as argument vectors, not a shell execution trace."},
     "target": {"type": "string", "meaning": "Resolved destination file."},
     "spoolPath": {"type": "string", "meaning": "Resolved source spool file in a plan."},
@@ -16,10 +16,10 @@
     "gid": {"type": "integer", "meaning": "Planned or observed group ID."},
     "size": {"type": "integer", "meaning": "Observed byte length of the installed file, on verified application."},
     "error": {"type": "string", "meaning": "Input or filesystem error detail on validation failure."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Validation or final filesystem readback failure; none when accepted. Validation requires a legacy metadata object at the envelope root, not in payload.",
-      "enum": ["file_ingress.validation", "file_ingress.readback_mismatch", "none"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Validation or final filesystem readback failure; null when accepted. Validation requires a legacy metadata object at the envelope root, not in payload.",
+      "enum": ["file_ingress.validation", "file_ingress.readback_mismatch", null]
     }
   }
 }

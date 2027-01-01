@@ -32,7 +32,7 @@ pub fn status_json() -> Result<Value, String> {
         "portForwardingProcessPresent": probe.port_forwarding_process_present,
         "tailscalePresent": probe.tailscale_present,
         "tailscaleHasAddress": probe.tailscale_has_address,
-        "firstMissingSignal": first_missing_signal
+        "first_missing_signal": first_missing_signal
     }))
 }
 
@@ -53,19 +53,19 @@ fn probe_network() -> NetworkProbe {
     }
 }
 
-fn first_missing_signal(probe: &NetworkProbe) -> &'static str {
+fn first_missing_signal(probe: &NetworkProbe) -> Option<&'static str> {
     if !probe.openvpn_present {
-        "caduceus-network-openvpn-interface-missing"
+        Some("caduceus-network-openvpn-interface-missing")
     } else if !probe.openvpn_has_address {
-        "caduceus-network-openvpn-address-missing"
+        Some("caduceus-network-openvpn-address-missing")
     } else if !probe.port_forwarding_process_present {
-        "caduceus-network-port-forwarding-process-missing"
+        Some("caduceus-network-port-forwarding-process-missing")
     } else if !probe.tailscale_present {
-        "caduceus-network-tailscale-interface-missing"
+        Some("caduceus-network-tailscale-interface-missing")
     } else if !probe.tailscale_has_address {
-        "caduceus-network-tailscale-address-missing"
+        Some("caduceus-network-tailscale-address-missing")
     } else {
-        "none"
+        None
     }
 }
 
@@ -370,7 +370,7 @@ pub(crate) fn invoke_with_origin(command: &ReadCommand) -> Result<(Value, bool),
         "command": command.command,
         "actuatorId": command.actuator_id,
         "payload": payload,
-        "firstMissingSignal": "none"
+        "first_missing_signal": null
     }), false))
 }
 

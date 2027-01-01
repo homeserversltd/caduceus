@@ -100,11 +100,11 @@
       "type": "string",
       "meaning": "Diagnostic present on database read failure."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The enum lists fixed literal outcomes. ",
       "enum": [
-        "none",
+        null,
         "caduceus-blocking-task-join-failed",
         "caduceus-hyalos-read-level-invalid",
         "caduceus-hyalos-read-filter-invalid",

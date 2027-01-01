@@ -580,7 +580,7 @@ fn run_inner(operation: Operation) -> Result<i32, &'static str> {
             "vault-operation-refused"
         });
     if success {
-        println!("{}", json!({"ok": true, "firstMissingSignal": signal}));
+        println!("{}", json!({"ok": true, "first_missing_signal": null}));
     } else {
         print_refusal(signal);
     }
@@ -588,7 +588,7 @@ fn run_inner(operation: Operation) -> Result<i32, &'static str> {
 }
 
 fn print_refusal(signal: &str) {
-    println!("{}", json!({"ok": false, "firstMissingSignal": signal,
+    println!("{}", json!({"ok": false, "first_missing_signal": signal,
         "next_commands": ["caduceus vault --help", "caduceus vault status"]}));
 }
 

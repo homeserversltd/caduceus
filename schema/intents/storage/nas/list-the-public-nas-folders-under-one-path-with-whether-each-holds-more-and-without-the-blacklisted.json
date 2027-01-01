@@ -40,9 +40,9 @@
       "type": "boolean",
       "meaning": "Whether more than 500 public folders matched."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none means the stop reported no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null means the stop reported no missing signal.",
       "enum": [
         "agathodaimon-nas-block-device-required",
         "agathodaimon-nas-block-graph-empty",
@@ -76,7 +76,7 @@
         "agathodaimon-nas-scratch-root-unreadable",
         "agathodaimon-nas-scratch-stat-fixture-invalid",
         "upload-path-blacklisted",
-        "none"
+        null
       ]
     }
   }

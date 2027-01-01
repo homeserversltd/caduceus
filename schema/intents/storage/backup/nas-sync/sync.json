@@ -57,8 +57,8 @@
       "meaning": "This stop runs the sync, never a planned-only call.",
       "const": false
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "Rsync was dispatched; this does not assert successful completion."
     },
     "reason": {
@@ -198,8 +198,8 @@
       "type": "integer",
       "meaning": "Reported command or internal failure status, when explicitly set."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Outcome signal. The enum lists literal results; the alternatives carry the stop’s actual tool errors, paths and rsync results.",
       "anyOf": [
         {

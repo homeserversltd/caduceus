@@ -27,8 +27,8 @@
       "type": "string",
       "meaning": "Exception class when the front door catches an unhandled stop exception."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The child binding refusal passed back in JSON, or the front-door exception signal. Omitted on success.",
       "enum": [
         "agathodaimon-staff-root-required",

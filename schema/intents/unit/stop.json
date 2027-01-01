@@ -40,11 +40,11 @@
         "unit_file_state": {"type": ["string", "null"]}
       }
     },
-    "mutation_performed": {"type": "boolean", "meaning": "True when stop was dispatched from active, reloading, or activating; not confirmation of success."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop's outcome token, with none on success.",
-      "enum": ["invalid-envelope", "invalid-deadline", "invalid-unit", "invalid-scope", "hermes-scope-not-permitted", "unit-not-found", "unit-load-state-read-failed", "unit-not-loaded", "unit-active-state-read-failed", "unit-command-failed", "unit-readback-failed", "unit-readback-not-loaded", "none"]
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "True when stop was dispatched from active, reloading, or activating; not confirmation of success."},
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop's outcome token, with null on success.",
+      "enum": ["invalid-envelope", "invalid-deadline", "invalid-unit", "invalid-scope", "hermes-scope-not-permitted", "unit-not-found", "unit-load-state-read-failed", "unit-not-loaded", "unit-active-state-read-failed", "unit-command-failed", "unit-readback-failed", "unit-readback-not-loaded", null]
     }
   }
 }

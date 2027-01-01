@@ -78,8 +78,8 @@
       "type": "string",
       "meaning": "Diagnostic detail (OS, JSON, or validation error text) accompanying a refusal signal."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Named outcome or refusal signal; diagnostic error text rides in detail.",
       "enum": [
         "agathodaimon-source-map-missing",
@@ -88,7 +88,7 @@
         "agathodaimon-lib-source-map-arguments-invalid",
         "agathodaimon-source-map-command-invalid",
         "agathodaimon-stop-raised",
-        "none"
+        null
       ]
     }
   }

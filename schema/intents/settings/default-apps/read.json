@@ -26,9 +26,9 @@
     "details": {"type": "object", "meaning": "By row, {name, icon, agrees, differs, own, fell_back_from}: name and icon identify the current program, or are null; agrees is true when every other kind answers the same program as the primary; differs counts the other kinds answering another program; own is {value, label, icon} for the unit's own choice when a pick stands in front of it, otherwise null; fell_back_from is {value, label} for a program named by a pick that is no longer installed, otherwise null."},
     "applications": {"type": "array", "meaning": "Every program shown in menus, sorted by label, as {value, label, icon, comment}: desktop-entry id, localized name, theme icon name or absolute file path or null, and one-line comment or null."},
     "native_tool": {"type": "boolean", "meaning": "Whether KDE's Default Applications tool is installed on this unit."},
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "This stop only observes."},
-    "firstMissingSignal": {
-      "type": "string",
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "This stop only observes."},
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Present on refusal. Besides the fixed intake messages, the reader reports missing envelope kernel keys: <comma-separated keys> and can return a raw ValueError diagnostic.",
       "enum": ["invalid JSON", "JSON object required", "foreign envelope schema"]
     }

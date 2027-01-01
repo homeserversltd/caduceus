@@ -35,13 +35,13 @@
       }
     },
     "changed": {"type": "boolean", "meaning": "Whether the Kea configuration was changed; present on success."},
-    "mutationPerformed": {"type": "boolean", "meaning": "On refusal, the manager's write observation, or false if it never ran."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "On refusal, the manager's write observation, or false if it never ran."},
     "exceptionType": {"type": "string", "meaning": "Exception class if the shared front door had to report an unhandled exception."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Fixed outcomes are listed below; none means success. The stop also returns open diagnostic text: invalid MAC address: <input>; IP address is outside the reserved range (<start> - <end>); failed to read config <path>: <error>; invalid JSON in DHCP config: <error>; caduceus-leases-unavailable:<transport, decoding, or upstream detail>; dns-root-config-unreadable: <path>; dns-config-unreadable: <path>: <error>; raw DNS file errors; and writer or command errors with an optional restore failed suffix.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Fixed outcomes are listed below; null means success. The stop also returns open diagnostic text: invalid MAC address: <input>; IP address is outside the reserved range (<start> - <end>); failed to read config <path>: <error>; invalid JSON in DHCP config: <error>; caduceus-leases-unavailable:<transport, decoding, or upstream detail>; dns-root-config-unreadable: <path>; dns-config-unreadable: <path>: <error>; raw DNS file errors; and writer or command errors with an optional restore failed suffix.",
       "enum": [
-        "none",
+        null,
         "invalid-envelope",
         "hw_address must be a string",
         "ip_address must be a string",

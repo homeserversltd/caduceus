@@ -16,6 +16,6 @@
   "mutation_allowed": true,
   "returns": {
     "ok": {"type": "boolean", "meaning": "Whether the report was accepted."},
-    "firstMissingSignal": {"type": "string", "enum": ["none", "backup-pair-invalid", "backup-pair-unknown", "backup-pair-unavailable"], "meaning": "Report outcome or refusal."}
+    "first_missing_signal": {"type": ["string", "null"], "enum": [null, "backup-pair-invalid", "backup-pair-unknown", "backup-pair-unavailable"], "meaning": "Report outcome or refusal."}
   }
 }

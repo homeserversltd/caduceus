@@ -48,8 +48,8 @@
       "type": "string",
       "meaning": "Exception class when the shared front door catches an unhandled stop exception."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The stop’s first outcome signal, when supplied.",
       "enum": [
         "invalid JSON",
@@ -74,7 +74,7 @@
         "agathodaimon-stop-raised",
         "agathodaimon-ssh-exposure-config-read-refused",
         "agathodaimon-ssh-exposure-directive-ambiguous",
-        "none"
+        null
       ],
       "patterns": [
         "^unknown-field:[\\s\\S]*$",

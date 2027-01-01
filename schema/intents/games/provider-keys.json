@@ -58,8 +58,8 @@
     "mode": {"type": ["string", "null"], "meaning": "Status reports observed octal mode or null when absent; save reports 0600."},
     "changed": {"type": "boolean", "meaning": "On save, whether the new text differs from the former file; save also enforces mode 0600."},
     "preserved_existing": {"type": "boolean", "const": true, "meaning": "On save, values for unsubmitted providers were retained."},
-    "mutationPerformed": {"type": "boolean", "meaning": "True after replacing the file, false on a status read or reported intake failure."},
-    "error": {"type": "string", "meaning": "Intake, validation or file error text. Most such failures have no firstMissingSignal."},
-    "firstMissingSignal": {"type": "string", "meaning": "Named argument or empty-envelope-payload refusal; no token is added on success.", "enum": ["provider-keys-arguments-invalid", "agathodaimon-provider-keys-payload-required"]}
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "True after replacing the file, false on a status read or reported intake failure."},
+    "error": {"type": "string", "meaning": "Intake, validation or file error text. Most such failures have no first_missing_signal."},
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Named argument or empty-envelope-payload refusal; no token is added on success.", "enum": ["provider-keys-arguments-invalid", "agathodaimon-provider-keys-payload-required"]}
   }
 }

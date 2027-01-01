@@ -113,11 +113,11 @@
     "namespacePreserved": {"type": "boolean", "meaning": "Whether the namespace remains after stop."},
     "hostVethPresent": {"type": "boolean", "meaning": "Whether the host veth remains after stop."},
     "tunnelInterfacePresent": {"type": "boolean", "meaning": "Whether the tunnel interface remains on a failed final readback."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop’s outcome token; none when no signal is missing.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop’s outcome token; null when no signal is missing.",
       "enum": [
-        "none",
+        null,
         "provider-not-bound",
         "provider-unknown",
         "transmission-command-timeout",

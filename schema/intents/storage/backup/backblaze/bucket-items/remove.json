@@ -22,6 +22,6 @@
     "stamps": {"type": "array", "meaning": "Prior request stamps followed by the stop's stamp."},
     "staff": {"type": "object", "meaning": "The added verb, outcome and timestamp stamp."},
     "load_context": {"meaning": "The carried trace context when requested and available."},
-    "firstMissingSignal": {"type": "string", "meaning": "Stop signal; none on success.", "enum": ["none", "backblaze-bucket-items-remove-envelope-invalid", "backblaze-bucket-items-remove-bucket-invalid", "backblaze-bucket-items-remove-bucket-not-configured", "backblaze-bucket-items-remove-path-invalid", "backblaze-bucket-items-remove-config-update-active", "backblaze-bucket-items-remove-bucket-run-active", "backblaze-bucket-items-remove-expected-mismatch", "backblaze-bucket-items-remove-unavailable"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Stop signal; null on success.", "enum": [null, "backblaze-bucket-items-remove-envelope-invalid", "backblaze-bucket-items-remove-bucket-invalid", "backblaze-bucket-items-remove-bucket-not-configured", "backblaze-bucket-items-remove-path-invalid", "backblaze-bucket-items-remove-config-update-active", "backblaze-bucket-items-remove-bucket-run-active", "backblaze-bucket-items-remove-expected-mismatch", "backblaze-bucket-items-remove-unavailable"]}
   }
 }

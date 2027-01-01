@@ -1437,20 +1437,11 @@ fn row_json(row: &Row<'_>) -> StoreResult<Value> {
         SqlValue::Text(ms) => Some(ms.parse::<u64>().map_err(|_| "sqlite-deed-row-invalid")?),
         _ => return Err("sqlite-deed-row-invalid"),
     };
-    let mut families = text("families")?
+    let families = text("families")?
         .as_deref()
         .map(serde_json::from_str::<Map<String, Value>>)
         .transpose()
         .map_err(|_| "sqlite-deed-row-invalid")?;
-    if let Some(arpeggio) = families.as_mut().and_then(|families| families.get_mut("arpeggio"))
-        .and_then(Value::as_object_mut)
-    {
-        // Old SQLite rows remain unchanged; project their stage under the current wire name.
-        let legacy = arpeggio.remove("failedStage");
-        arpeggio.entry("failed_stage").or_insert_with(|| legacy
-            .filter(|value| !matches!(value.as_str(), Some("" | "none")))
-            .unwrap_or(Value::Null));
-    }
     Ok(json!({
         "id": integer("id")?, "schema": text("schema")?, "kind": text("kind")?,
         "at": text("at")?, "level": integer("level")?, "routine": text("routine")?,

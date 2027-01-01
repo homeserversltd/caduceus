@@ -22,13 +22,13 @@
     "observed": {"type": "null", "meaning": "No initial observation supplied by the stop."},
     "attempt": {"type": "object", "meaning": "Reports dispatched as a boolean."},
     "attempted-operation": {"type": "string", "const": "newkey", "meaning": "Present after dispatch."},
-    "mutationPerformed": {"type": ["boolean", "null"], "meaning": "True on confirmed write, false if known not to have written, null where custody is unknown."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "True on confirmed write, false if known not to have written, null where custody is unknown."},
     "final": {"type": "object", "meaning": "Native ok and signal, with state unknown when a dispatched operation fails."},
     "backendReceipt": {"type": "object", "meaning": "Scrubbed custody answer when accepted; binds operation and service and reports secret_free."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Native intake, custody or backend outcome before value-dependent wire scrubbing; a root re-exec passes through the bound child answer.",
-      "enum": ["none", "keyman-newkey-argv-required", "keyman-newkey-arguments-invalid", "keyman-newkey-service-invalid", "keyman-newkey-username-invalid", "keyman-newkey-password-on-argv-refused", "keyman-newkey-password-source-missing", "keyman-newkey-password-source-unreadable", "keyman-newkey-password-invalid", "keyman-newkey-password-mismatch", "keyman-newkey-root-required", "keyman-newkey-backend-unavailable", "keyman-newkey-backend-timeout", "keyman-newkey-backend-failed", "keyman-newkey-backend-output-too-large", "keyman-newkey-key-already-exists", "keyman-newkey-backend-receipt-invalid", "keyman-newkey-staff-failed", "keyman-newkey-scratch-context-invalid", "keyman-newkey-uninitialized-system", "keyman-newkey-malformed-key-file", "keyman-newkey-preflight-unobservable", "keyman-newkey-keyman-export-lock-timeout", "keyman-newkey-exchange-mount-failed", "keyman-newkey-exchange-obliteration-failed"]
+      "enum": [null, "keyman-newkey-argv-required", "keyman-newkey-arguments-invalid", "keyman-newkey-service-invalid", "keyman-newkey-username-invalid", "keyman-newkey-password-on-argv-refused", "keyman-newkey-password-source-missing", "keyman-newkey-password-source-unreadable", "keyman-newkey-password-invalid", "keyman-newkey-password-mismatch", "keyman-newkey-root-required", "keyman-newkey-backend-unavailable", "keyman-newkey-backend-timeout", "keyman-newkey-backend-failed", "keyman-newkey-backend-output-too-large", "keyman-newkey-key-already-exists", "keyman-newkey-backend-receipt-invalid", "keyman-newkey-staff-failed", "keyman-newkey-scratch-context-invalid", "keyman-newkey-uninitialized-system", "keyman-newkey-malformed-key-file", "keyman-newkey-preflight-unobservable", "keyman-newkey-keyman-export-lock-timeout", "keyman-newkey-exchange-mount-failed", "keyman-newkey-exchange-obliteration-failed"]
     }
   }
 }

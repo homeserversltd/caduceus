@@ -34,10 +34,10 @@
       },
       "required": ["at", "outcome", "signal", "durationMs"]
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome signal; none indicates the record was read.",
-      "enum": ["none", "box-sync-last-copy-unavailable"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome signal; null indicates the record was read.",
+      "enum": [null, "box-sync-last-copy-unavailable"]
     }
   }
 }

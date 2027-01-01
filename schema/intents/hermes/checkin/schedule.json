@@ -22,7 +22,7 @@
     "cron_expr": {"type": ["string", "null"], "meaning": "The managed job's cron expression, or null when unavailable."},
     "next_run_at": {"type": ["string", "null"], "meaning": "The managed job's next run time, or null when unavailable."},
     "matrix_ready": {"type": ["boolean", "null"], "meaning": "Whether Matrix is configured for delivery, or null when unavailable."},
-    "mutationPerformed": {"type": "boolean", "meaning": "Whether the operation changed anything."},
-    "firstMissingSignal": {"type": "string", "enum": ["none", "hermes-checkin-invalid-schedule", "hermes-checkin-matrix-not-configured", "hermes-checkin-hermes-absent", "hermes-checkin-read-failed", "hermes-checkin-write-failed"], "meaning": "The operation outcome or first missing signal."}
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Whether the operation changed anything."},
+    "first_missing_signal": {"type": ["string", "null"], "enum": [null, "hermes-checkin-invalid-schedule", "hermes-checkin-matrix-not-configured", "hermes-checkin-hermes-absent", "hermes-checkin-read-failed", "hermes-checkin-write-failed"], "meaning": "The operation outcome or first missing signal."}
   }
 }

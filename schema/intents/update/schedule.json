@@ -44,16 +44,16 @@
       "type": "boolean",
       "meaning": "Whether the schedule changed."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "Whether the stop performed a write."
     },
     "exceptionType": {
       "type": "string",
       "meaning": "Exception class when the front door catches a raised stop."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Argument, configuration, or timer outcome; OS and UTF-8 decoding exceptions are returned as diagnostic text.",
       "enum": [
         "agathodaimon-update-schedule-arguments-invalid",
@@ -66,7 +66,7 @@
         "agathodaimon-update-schedule-timer-reload-failed",
         "household-config-lock-unavailable",
         "agathodaimon-stop-raised",
-        "none"
+        null
       ],
       "patterns": [
         "^\\[Errno [0-9]+\\] [\\s\\S]+$",

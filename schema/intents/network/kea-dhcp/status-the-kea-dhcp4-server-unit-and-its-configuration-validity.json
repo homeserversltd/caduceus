@@ -22,12 +22,12 @@
         "details": {"type": "string", "meaning": "Stripped concatenation of systemctl status stdout and stderr."}
       }
     },
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "Present on a stop refusal; no mutation occurred."},
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "Present on a stop refusal; no mutation occurred."},
     "exceptionType": {"type": "string", "meaning": "Exception class if the shared front door had to report an unhandled exception."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Fixed outcomes are listed below; none means the observation completed. The stop also returns command failed: <argv>: <error> when a command cannot run.",
-      "enum": ["none", "invalid-envelope", "kea-executable-unavailable:kea-dhcp4", "agathodaimon-stop-raised"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Fixed outcomes are listed below; null means the observation completed. The stop also returns command failed: <argv>: <error> when a command cannot run.",
+      "enum": [null, "invalid-envelope", "kea-executable-unavailable:kea-dhcp4", "agathodaimon-stop-raised"]
     }
   }
 }

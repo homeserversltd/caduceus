@@ -20,7 +20,7 @@
     "final_receipt": {"type": "object", "meaning": "The final ingress receipt, when reported."},
     "action": {"type": "string", "const": "file-ingress", "meaning": "The operation the ingress stop handled."},
     "planned": {"type": "boolean", "meaning": "Whether only a plan was returned."},
-    "mutationPerformed": {"type": "boolean", "meaning": "Whether the stop reports an installation, including a final readback mismatch."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Whether the stop reports an installation, including a final readback mismatch."},
     "commands": {"type": "array", "meaning": "Copy, chmod and chown operation descriptions as argument vectors."},
     "target": {"type": "string", "meaning": "Resolved destination file."},
     "spoolPath": {"type": "string", "meaning": "Resolved source spool file in a plan."},
@@ -36,7 +36,7 @@
     "bytes": {"type": "integer", "meaning": "Session byte count added by the ingress wrapper."},
     "hyalos": {"type": "null", "meaning": "Standing field added without reporting the deed's disposition."},
     "bandPath": {"type": "string", "meaning": "The ingress stop's band path."},
-    "doorSignal": {"type": "string", "meaning": "An independent door or spool cleanup signal, when present."},
-    "firstMissingSignal": {"type": "string", "meaning": "The enum lists literal handler and ingress-stop outcomes. The crossing can also pass through a staff error or signal, including open forms caduceus-index-child-missing:<detail>, caduceus-index-child-invalid:<detail>, protocol-kernel-definition-missing:<index>, protocol-kernel-field-missing:<field>, and caduceus-agathodaimon-output-too-large bound=<n> read=<n>.", "enum": ["caduceus-public-action-not-allowed", "caduceus-carapace-desync", "caduceus-file-ingress-upload-id-unknown", "caduceus-attendance-not-current", "caduceus-file-ingress-size-incomplete", "caduceus-file-ingress-spool-fsync-failed", "caduceus-file-ingress-complete-task-failed", "caduceus-file-ingress-spool-cleanup-failed", "caduceus-file-ingress-request-invalid", "file_ingress.validation", "file_ingress.readback_mismatch", "none"]}
+    "door_signal": {"type": ["string", "null"], "meaning": "An independent door or spool cleanup signal, when present."},
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "The enum lists literal handler and ingress-stop outcomes. The crossing can also pass through a staff error or signal, including open forms caduceus-index-child-missing:<detail>, caduceus-index-child-invalid:<detail>, protocol-kernel-definition-missing:<index>, protocol-kernel-field-missing:<field>, and caduceus-agathodaimon-output-too-large bound=<n> read=<n>.", "enum": ["caduceus-public-action-not-allowed", "caduceus-carapace-desync", "caduceus-file-ingress-upload-id-unknown", "caduceus-attendance-not-current", "caduceus-file-ingress-size-incomplete", "caduceus-file-ingress-spool-fsync-failed", "caduceus-file-ingress-complete-task-failed", "caduceus-file-ingress-spool-cleanup-failed", "caduceus-file-ingress-request-invalid", "file_ingress.validation", "file_ingress.readback_mismatch", null]}
   }
 }

@@ -71,11 +71,11 @@
       "type": "object",
       "meaning": "SQL row count, size, and output-limit diagnostics."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The enum lists fixed literal outcomes. ",
       "enum": [
-        "none",
+        null,
         "caduceus-blocking-task-join-failed",
         "sqlite-read-open-failed",
         "sqlite-busy-timeout-failed",

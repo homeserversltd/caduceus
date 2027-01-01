@@ -171,8 +171,8 @@
       "type": "boolean",
       "meaning": "Whether the stage reached mapper-open or mount work."
     },
-    "firstMissingField": {
-      "type": "string",
+    "first_missing_field": {
+      "type": ["string", "null"],
       "meaning": "The missing or invalid format partition witness.",
       "const": "createdPartitionIdentity"
     },
@@ -190,9 +190,9 @@
       "meaning": "The NAS operation completed but recording its deed failed.",
       "const": "completed-deed-unrecorded"
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none means the stop reported no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null means the stop reported no missing signal.",
       "enum": [
         "agathodaimon-nas-attach-aborted",
         "agathodaimon-nas-attach-not-transaction-owned",
@@ -311,7 +311,7 @@
         "agathodaimon-nas-vault-not-mounted",
         "agathodaimon-nas-vault-source-not-block",
         "agathodaimon-nas-whole-disk-required",
-        "none",
+        null,
         "sync-hold-refused-running"
       ]
     }

@@ -91,6 +91,6 @@ fn status(state: &str, interface: bool, ok: bool, first_missing_signal: &str) ->
         "status": state,
         "interface": interface,
         "timestamp": Utc::now().timestamp(),
-        "firstMissingSignal": first_missing_signal,
+        "first_missing_signal": (first_missing_signal != "none").then_some(first_missing_signal),
     })
 }

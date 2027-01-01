@@ -8,13 +8,13 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
             let query = serde_json::from_value::<crate::stats::HistoryQuery>(payload);
             let query = match query {
                 Ok(_) if has_null_field => {
-                    let mut value = serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-request-query-invalid", "outcome": "request-invalid"});
+                    let mut value = serde_json::json!({"ok": false, "first_missing_signal": "caduceus-request-query-invalid", "outcome": "request-invalid"});
                     crate::shared::load_trace::enrich_json(&mut value);
                     return Ok(value);
                 }
                 Ok(query) => query,
                 Err(_) => {
-                    let mut value = serde_json::json!({"ok": false, "firstMissingSignal": "caduceus-request-query-invalid", "outcome": "request-invalid"});
+                    let mut value = serde_json::json!({"ok": false, "first_missing_signal": "caduceus-request-query-invalid", "outcome": "request-invalid"});
                     crate::shared::load_trace::enrich_json(&mut value);
                     return Ok(value);
                 }
@@ -36,7 +36,7 @@ pub(super) async fn execute(_name: &str, command: NativeCommand, envelope: &serd
                     Ok(value)
                 }
                 Ok(Err(error)) => {
-                    let mut value = serde_json::json!({"ok": false, "firstMissingSignal": error.signal()});
+                    let mut value = serde_json::json!({"ok": false, "first_missing_signal": error.signal()});
                     crate::shared::load_trace::enrich_json(&mut value);
                     Ok(value)
                 }

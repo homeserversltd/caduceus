@@ -67,11 +67,11 @@
     },
     "harmoniaReceipt": {
       "type": "object",
-      "meaning": "Wrapped child response, including its own firstMissingSignal. When a non-raw invocation is used the body stamps mutation=true even for the observe-only act."
+      "meaning": "Wrapped child response, including its own first_missing_signal. When a non-raw invocation is used the body stamps mutation=true even for the observe-only act."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outer route or gate refusal signal. On JSON child output, the child signal is projected here and in harmoniaReceipt.firstMissingSignal; open forms include module-unregistered-<id>, module-invalid <detail>, or <module_id>-<operation_id>-failed. On non-JSON output the outer signal is none or caduceus-harmonia-command-failed; harmoniaReceipt can preserve additional child diagnostic text. Gate refusal uses a caduceus.staff.receipt.v1. The HTTP leaf is selected on homeconsole and specula; homeserver, homesi and hometv return caduceus-http-route-not-found without invoking the child.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outer route or gate refusal signal. On JSON child output, the child signal is projected here and in harmoniaReceipt.first_missing_signal; open forms include module-unregistered-<id>, module-invalid <detail>, or <module_id>-<operation_id>-failed. On non-JSON output the outer signal is null or caduceus-harmonia-command-failed; harmoniaReceipt can preserve additional child diagnostic text. Gate refusal uses a caduceus.staff.receipt.v1. The HTTP leaf is selected on homeconsole and specula; homeserver, homesi and hometv return caduceus-http-route-not-found without invoking the child.",
       "enum": [
         "caduceus-update-module-target-missing",
         "caduceus-blocking-task-join-failed",
@@ -80,7 +80,7 @@
         "caduceus-administrative-config-invalid",
         "caduceus-administrative-profile-invalid",
         "caduceus-administrative-routes-invalid",
-        "none",
+        null,
         "caduceus-harmonia-command-failed"
       ]
     }

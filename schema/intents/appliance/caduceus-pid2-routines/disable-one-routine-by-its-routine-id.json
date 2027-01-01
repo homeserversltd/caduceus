@@ -29,11 +29,11 @@
       "type": "object",
       "meaning": "The routine status read back after disabling."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The enum lists fixed literal outcomes. Open forms can also appear: pid2-invalid-json: <parser message>, protocol-kernel-definition-missing:<index>, protocol-kernel-field-missing:<field>, pid2-lock-directory: <OS error>, pid2-lock-open: <OS error>, pid2-walk-lock: <OS error>, pid2-action-lock: <OS error>, pid2-command-wake-persist-failed: <detail>, <raw SQLite or stored-envelope parser error text>. On success the final receipt reports none.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The enum lists fixed literal outcomes. Open forms can also appear: pid2-invalid-json: <parser message>, protocol-kernel-definition-missing:<index>, protocol-kernel-field-missing:<field>, pid2-lock-directory: <OS error>, pid2-lock-open: <OS error>, pid2-walk-lock: <OS error>, pid2-action-lock: <OS error>, pid2-command-wake-persist-failed: <detail>, <raw SQLite or stored-envelope parser error text>. On success the final receipt reports null.",
       "enum": [
-        "none",
+        null,
         "pid2-door-busy",
         "pid2-door-task-failed",
         "protocol-envelope-not-object",

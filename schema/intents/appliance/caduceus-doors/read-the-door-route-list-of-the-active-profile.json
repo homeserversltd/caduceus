@@ -28,6 +28,6 @@
         }
       }
     },
-    "firstMissingSignal": {"type": "string", "meaning": "The act has no fixed outcome signal of its own; common gate refusals are not listed."}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "The act has no fixed outcome signal of its own; common gate refusals are not listed."}
   }
 }

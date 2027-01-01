@@ -24,10 +24,10 @@
   "mutation_allowed": true,
   "returns": {
     "changed": {"type": "boolean", "meaning": "Whether the override changed on success; false for an unchanged request or a wrapped failure."},
-    "mutationPerformed": {"type": "boolean", "meaning": "False for no-ops and early refusals, equal to changed on success; on a failed rollback it can be true when the file had changed."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "False for no-ops and early refusals, equal to changed on success; on a failed rollback it can be true when the file had changed."},
     "receipt": {"type": "object", "meaning": "Settings metadata with ok, changed, kind, requested fields, backups and commands, including Sway reload when attempted."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Present on refusal. Computed messages include unknown-field:<key>, shortcuts-key-taken:<label-or-default-keys>, rollback-failed:<rollback-error>:<first-error> and missing envelope kernel keys: <comma-separated keys>. Raw exception diagnostics are not a closed set.",
       "enum": [
         "invalid JSON", "JSON object required", "foreign envelope schema", "invalid:request", "unknown:from", "invalid:to",

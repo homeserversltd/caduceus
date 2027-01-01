@@ -40,11 +40,11 @@
       "type": ["string", "null"],
       "meaning": "The model seated in the local brain slot, or null when the slot is empty."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop's outcome signal; none on success.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop's outcome signal; null on success.",
       "enum": [
-        "none",
+        null,
         "hermes-local-brain-read-failed"
       ]
     }

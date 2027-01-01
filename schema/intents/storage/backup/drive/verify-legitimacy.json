@@ -74,11 +74,11 @@
       },
       "required": ["partlabel", "luks2", "unlocked", "xfs", "mountedRw"]
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "First missing verification signal; none denotes no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "First missing verification signal; null denotes no missing signal.",
       "enum": [
-        "none",
+        null,
         "backup-drive-absent",
         "backup-drive-partlabel-mismatch",
         "backup-drive-not-luks2",

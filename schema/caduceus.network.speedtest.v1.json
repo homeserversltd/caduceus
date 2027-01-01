@@ -17,9 +17,7 @@
     "download": {"type": "number", "description": "Download throughput in decimal megabits per second, rounded to one decimal place."},
     "upload": {"type": "number", "description": "Upload throughput in decimal megabits per second, rounded to one decimal place."},
     "latency": {"type": ["number", "null"], "description": "Ping in milliseconds, rounded to one decimal place; null if that rounding overflows to a non-finite number."},
-    "mutationPerformed": {"type": "boolean", "const": false},
     "mutation_performed": {"type": ["boolean", "null"], "enum": [false, null]},
-    "firstMissingSignal": {"type": ["string", "null"]},
     "first_missing_signal": {"type": ["string", "null"]},
     "load_context": {"type": "object", "schema_ref": "appliance.load.context.v1"}
   },
@@ -27,7 +25,7 @@
   "error_responses": {
     "schema_ref": "caduceus.staff.receipt.v1",
     "403": "The administrative or command gate refused the request; the receipt names the gate signal.",
-    "503": "The measurement did not complete: unavailable launcher, failed or empty output, invalid JSON, or a missing or non-numeric download, upload or ping. The gate maps worker errors to its firstMissingSignal (normally caduceus-operation-failed), not to a speedtest reply with missing measurements. Worker join failure is also a staff receipt."
+    "503": "The measurement did not complete: unavailable launcher, failed or empty output, invalid JSON, or a missing or non-numeric download, upload or ping. The gate maps worker errors to its first_missing_signal (normally caduceus-operation-failed), not to a speedtest reply with missing measurements. Worker join failure is also a staff receipt."
   },
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."
 }

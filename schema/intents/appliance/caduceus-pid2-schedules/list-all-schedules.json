@@ -15,11 +15,11 @@
         "type": "object"
       }
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The enum lists fixed literal outcomes. Open forms can also appear: <raw SQLite or filesystem error text> and <stored JSON parser error text>.",
       "enum": [
-        "none",
+        null,
         "pid2-door-busy",
         "pid2-door-task-failed",
         "pid2-schedule-seat-absent",

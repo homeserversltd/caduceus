@@ -26,11 +26,11 @@
       "type": "boolean",
       "meaning": "True only when the operation returned success; it is not a change flag."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop's outcome token; none when no signal is missing.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop's outcome token; null when no signal is missing.",
       "enum": [
-        "none",
+        null,
         "wifi-input-invalid",
         "wifi-interface-invalid",
         "wifi-interface-required",

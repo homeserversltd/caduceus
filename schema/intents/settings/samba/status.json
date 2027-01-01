@@ -144,8 +144,8 @@
       "type": "string",
       "meaning": "Exception class when the shared front door catches an unhandled stop exception."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The stop’s first outcome signal, when supplied.",
       "enum": [
         "agathodaimon-settings-samba-smbd-load-state-launch-failed",
@@ -164,7 +164,7 @@
         "agathodaimon-settings-samba-nmbd-enabled-state-unusable",
         "agathodaimon-settings-samba-envelope-read-failed",
         "agathodaimon-stop-raised",
-        "none"
+        null
       ]
     }
   }

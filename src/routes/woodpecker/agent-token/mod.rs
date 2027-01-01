@@ -20,7 +20,7 @@ impl Drop for Secret {
 }
 
 fn refusal(signal: &'static str) -> Value {
-    json!({"ok": false, "firstMissingSignal": signal})
+    json!({"ok": false, "first_missing_signal": signal})
 }
 
 fn request(mut body: Value) -> Result<(Secret, Secret), &'static str> {
@@ -76,19 +76,19 @@ fn project(value: Value, exited_ok: bool, secret: &Secret) -> Result<Value, &'st
         if !signal.is_null() {
             let signal = signal.as_str().ok_or("woodpecker-agent-token-staff-receipt-invalid")?;
             if signal.len() > 160
-                || !(matches!(signal, "" | "none") || signal.starts_with("woodpecker-"))
+                || !(signal.starts_with("woodpecker-"))
                 || !signal.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
                 || signal.as_bytes().windows(secret.0.len()).any(|bytes| bytes == secret.0)
             {
                 return Err("woodpecker-agent-token-staff-receipt-invalid");
             }
         }
-        result.insert("firstMissingSignal".into(), signal.clone());
+        result.insert("first_missing_signal".into(), signal.clone());
     }
     if !exited_ok {
         result.insert("ok".into(), json!(false));
         if result.receipt_signal().is_none() {
-            result.insert("firstMissingSignal".into(), json!("woodpecker-agent-token-staff-refused"));
+            result.insert("first_missing_signal".into(), json!("woodpecker-agent-token-staff-refused"));
         }
     }
     Ok(Value::Object(result))

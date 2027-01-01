@@ -15,7 +15,7 @@
   "body": "required",
   "deadline_seconds": 60,
   "receipt": "caduceus.staff.receipt.v1",
-  "status_field": "firstMissingSignal",
+  "status_field": "first_missing_signal",
   "status_table": {
     "ok": 200,
     "request-invalid": 400,

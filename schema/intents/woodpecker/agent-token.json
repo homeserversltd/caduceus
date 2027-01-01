@@ -11,10 +11,10 @@
     "file": {"type": ["string", "null"], "meaning": "Logical token path once replaced, not its contents."},
     "restart": {"type": ["object", "string", "null"], "meaning": "The unit-control receipt, skipped under scratch, or null before restart."},
     "restarted": {"type": "boolean", "meaning": "The live agent restart was confirmed; false in scratch mode."},
-    "mutationPerformed": {"type": "boolean", "meaning": "Whether the token file was replaced, even if restart or deed later fails."},
-    "final": {"type": "object", "meaning": "Contains ok, signal and mutationPerformed. The front door stamps the stop receipt."},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Whether the token file was replaced, even if restart or deed later fails."},
+    "final": {"type": "object", "meaning": "Contains ok, signal and mutation_performed. The front door stamps the stop receipt."},
     "timestamp": {"type": "string", "meaning": "UTC ISO timestamp added by the receipt emitter."},
     "host": {"type": "string", "meaning": "Local hostname added by the receipt emitter."},
-    "firstMissingSignal": {"type": "string", "meaning": "Intake, file operation, restart or deed outcome.", "enum": ["none", "woodpecker-request-too-large", "woodpecker-request-invalid", "woodpecker-token-invalid", "woodpecker-operation-failed", "woodpecker-unit-restart-failed", "woodpecker-ledger-unavailable"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Intake, file operation, restart or deed outcome.", "enum": [null, "woodpecker-request-too-large", "woodpecker-request-invalid", "woodpecker-token-invalid", "woodpecker-operation-failed", "woodpecker-unit-restart-failed", "woodpecker-ledger-unavailable"]}
   }
 }

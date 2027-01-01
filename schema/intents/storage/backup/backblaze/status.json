@@ -21,6 +21,6 @@
       "items": {"type": "array", "meaning": "Configured local backup paths; non-secret.", "items": {"type": "object", "fields": {"path": {"type": "string", "meaning": "Configured local backup path."}}}}
     }}},
     "step": {"type": "string", "meaning": "Failing phase, present on the stop's refusal.", "enum": ["shape", "config", "scratch", "status", "request"]},
-    "reason": {"type": "string", "meaning": "Legacy refusal token, not firstMissingSignal.", "enum": ["actuator-envelope-invalid", "metadata-invalid", "request-too-large", "request-invalid", "request-unavailable", "request-deadline-exceeded", "config-unavailable", "config-invalid", "scratch-root-invalid", "bucket-invalid", "buckets-invalid", "systemd-unavailable"]}
+    "reason": {"type": "string", "meaning": "Legacy refusal token, not first_missing_signal.", "enum": ["actuator-envelope-invalid", "metadata-invalid", "request-too-large", "request-invalid", "request-unavailable", "request-deadline-exceeded", "config-unavailable", "config-invalid", "scratch-root-invalid", "bucket-invalid", "buckets-invalid", "systemd-unavailable"]}
   }
 }

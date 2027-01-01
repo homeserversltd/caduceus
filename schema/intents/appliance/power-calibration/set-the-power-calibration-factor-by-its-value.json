@@ -20,6 +20,6 @@
     "target": {"type": "string", "enum": ["gpu"], "meaning": "Present for GPU writes only; CPU replies retain their original shape."},
     "rev": {"type": "string", "meaning": "For GPU writes, resolved hardware Rev, or empty when unavailable."},
     "gpu": {"type": "object", "meaning": "On GPU success, the GPU calibration object from the read door: factor, default, rev, known, overridden, minimum, maximum, active."},
-    "firstMissingSignal": {"type": "string", "meaning": "none on success, otherwise the payload, range, or override store write signal."}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "null on success, otherwise the payload, range, or override store write signal."}
   }
 }

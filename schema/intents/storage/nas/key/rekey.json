@@ -48,11 +48,11 @@
     "keptSlot": {"type": ["integer", "null"], "minimum": 2, "maximum": 31, "meaning": "Slot retaining the old password, or null if none was retained."},
     "ownSlots": {"type": "array", "meaning": "Slots that hold this box's key when the act ends.", "items": {"type": "integer", "minimum": 0, "maximum": 31}},
     "changed": {"type": "boolean", "meaning": "Whether the act changed the drive."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none means the stop reported no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null means the stop reported no missing signal.",
       "enum": [
-        "none",
+        null,
         "nas-rekey-request-invalid",
         "nas-rekey-root-required",
         "nas-rekey-partition-invalid",

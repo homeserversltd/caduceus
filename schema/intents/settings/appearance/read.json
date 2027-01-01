@@ -23,9 +23,9 @@
     },
     "options": {"type": "object", "meaning": "Available icon_theme and cursor_theme choices as arrays of {value, label} strings; unavailable or empty lists are omitted."},
     "drop_in_paths": {"type": "object"},
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "This stop only observes."},
-    "firstMissingSignal": {
-      "type": "string",
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "This stop only observes."},
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Present on refusal. Besides the fixed intake messages, the reader reports missing envelope kernel keys: <comma-separated keys> and can return a raw ValueError diagnostic.",
       "enum": ["invalid JSON", "JSON object required", "foreign envelope schema"]
     }

@@ -14,6 +14,6 @@
     "internet": {"type": "object", "meaning": "Attended public IP indicator."},
     "services": {"type": "object", "meaning": "Attended service indicator."},
     "vpn": {"type": "object", "meaning": "Attended VPN indicator."},
-    "firstMissingSignal": {"type": "string", "meaning": "The enum lists fixed attendance and operation refusals; the handler requires document and attendance headers. Runtime collector errors are mapped to a fixed signal, not passed through. Successful samples carry individual indicator signals inside their blocks. Common gate refusals are not listed.", "enum": ["caduceus-attendance-not-current", "caduceus-identity-missing", "caduceus-operation-failed"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "The enum lists fixed attendance and operation refusals; the handler requires document and attendance headers. Runtime collector errors are mapped to a fixed signal, not passed through. Successful samples carry individual indicator signals inside their blocks. Common gate refusals are not listed.", "enum": ["caduceus-attendance-not-current", "caduceus-identity-missing", "caduceus-operation-failed"]}
   }
 }

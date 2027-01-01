@@ -35,19 +35,19 @@
       "type": "integer",
       "meaning": "Number of rollback shadow directories removed for the named run."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "Whether the stop reports a mutation."
     },
     "exceptionType": {
       "type": "string",
       "meaning": "Exception class when the front door catches a raised stop."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The first missing signal for the dismissal; none means no signal is missing.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The first missing signal for the dismissal; null means no signal is missing.",
       "enum": [
-        "none",
+        null,
         "agathodaimon-update-rollback-dismiss-arguments-invalid",
         "agathodaimon-update-rollback-dismiss-run-id-invalid",
         "rollback-dismiss-absent",

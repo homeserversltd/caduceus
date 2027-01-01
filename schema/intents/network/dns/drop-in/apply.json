@@ -75,17 +75,17 @@
         "failed"
       ]
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "Whether the stop reports a mutation."
     },
     "exceptionType": {
       "type": "string",
       "meaning": "Exception class named by the front door when the stop raises instead of answering."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop outcome; none names an unblocked result. The envelope reader names missing kernel fields in seat order (the single missing timestamp is listed). Variable diagnostics include dns-root-config-unreadable:, command failed:, reload-command-failed:unbound:, OS errors, and an appended dns-rollback-failed: cause when restoration fails. An exception that escapes the stop is named by the front door, with its exception type.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop outcome; null names an unblocked result. The envelope reader names missing kernel fields in seat order (the single missing timestamp is listed). Variable diagnostics include dns-root-config-unreadable:, command failed:, reload-command-failed:unbound:, OS errors, and an appended dns-rollback-failed: cause when restoration fails. An exception that escapes the stop is named by the front door, with its exception type.",
       "enum": [
         "invalid JSON",
         "JSON object required",
@@ -103,7 +103,7 @@
         "identity-lock-unavailable:network-identity-claim",
         "agathodaimon-dry-run-invalid",
         "agathodaimon-stop-raised",
-        "none"
+        null
       ]
     }
   }

@@ -62,8 +62,8 @@
       "type": "object",
       "meaning": "Shared and intent seat startup census."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Fixed literal outcomes are enumerated; Success may have no signal.",
       "enum": [
         "caduceus-ruyi-store-failed",

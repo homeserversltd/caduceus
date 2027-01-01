@@ -31,6 +31,6 @@
       }
     },
     "level": {"type": ["integer", "null"], "meaning": "Body log level, or null when unavailable."},
-    "firstMissingSignal": {"type": "string", "meaning": "The enum lists the history read's fixed failure signal; successful history JSON has no such field before the common door stamp.", "enum": ["caduceus-update-history-log-unreadable"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "The enum lists the history read's fixed failure signal; successful history JSON has no such field before the common door stamp.", "enum": ["caduceus-update-history-log-unreadable"]}
   }
 }

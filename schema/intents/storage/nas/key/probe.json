@@ -72,9 +72,9 @@
       "type": "integer",
       "meaning": "Exit status of the failed host command, when known."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none means the stop reported no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null means the stop reported no missing signal.",
       "enum": [
         "agathodaimon-nas-block-device-required",
         "agathodaimon-nas-command-group-unreaped",
@@ -103,7 +103,7 @@
         "agathodaimon-nas-scratch-stat-fixture-invalid",
         "agathodaimon-nas-sync-lock-invalid",
         "agathodaimon-nas-sync-lock-unavailable",
-        "none",
+        null,
         "sync-hold-refused-running"
       ]
     }

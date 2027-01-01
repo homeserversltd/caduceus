@@ -52,9 +52,9 @@
       "type": "string",
       "meaning": "Trimmed systemctl output or diagnostic."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none on success.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null on success.",
       "enum": [
         "portal-service-payload-invalid",
         "portal-service-action-invalid",
@@ -62,7 +62,7 @@
         "portal-service-registry-unreadable",
         "portal-service-not-allowed",
         "portal-service-systemctl-failed",
-        "none"
+        null
       ]
     }
   }

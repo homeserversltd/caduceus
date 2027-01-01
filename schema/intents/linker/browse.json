@@ -20,7 +20,7 @@
     "operation": {"type": "string", "meaning": "The selected Linker operation.", "const": "browse"},
     "planned": {"type": "boolean", "meaning": "The stop does not offer a planning return.", "const": false},
     "changed": {"type": "boolean", "meaning": "This operation only reads.", "const": false},
-    "mutationPerformed": {"type": "boolean", "meaning": "This operation only reads.", "const": false},
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "This operation only reads.", "const": false},
     "details": {
       "type": ["object", "null"],
       "meaning": "Operation-specific result; null before there is a result.",
@@ -76,9 +76,9 @@
         }
       }
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop’s outcome token; none when no signal is missing.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop’s outcome token; null when no signal is missing.",
       "enum": [
         "agathodaimon-seat-foreign",
         "agathodaimon-stop-raised",
@@ -99,7 +99,7 @@
         "linker-request-unreadable",
         "linker-scratch-root-invalid",
         "linker-staff-operation-failed",
-        "none"
+        null
       ]
     }
   }

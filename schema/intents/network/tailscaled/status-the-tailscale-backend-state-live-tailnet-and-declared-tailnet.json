@@ -28,11 +28,11 @@
     },
     "connected": {"type": "boolean", "meaning": "Connection flag copied from final when available."},
     "loginUrl": {"type": ["string", "null"], "meaning": "Login URL copied from final when available."},
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "Status never performs a mutation."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Live status probe outcome. A successful read, including a disconnected state, answers none.",
-      "enum": ["none", "tailscale-envelope-invalid", "tailscale-status-failed", "tailscale-status-launch-or-timeout", "tailscale-status-command-failed", "tailscale-status-output-too-large", "tailscale-status-json-invalid", "tailscale-status-shape-invalid", "tailscale-status-state-unusable"]
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "Status never performs a mutation."},
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Live status probe outcome. A successful read, including a disconnected state, answers null.",
+      "enum": [null, "tailscale-envelope-invalid", "tailscale-status-failed", "tailscale-status-launch-or-timeout", "tailscale-status-command-failed", "tailscale-status-output-too-large", "tailscale-status-json-invalid", "tailscale-status-shape-invalid", "tailscale-status-state-unusable"]
     }
   }
 }

@@ -52,11 +52,11 @@
       "type": "boolean",
       "meaning": "Whether the Matrix connection is established."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The stop's outcome signal; none on success.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The stop's outcome signal; null on success.",
       "enum": [
-        "none",
+        null,
         "hermes-matrix-read-failed"
       ]
     }

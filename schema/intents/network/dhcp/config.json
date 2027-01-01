@@ -16,12 +16,12 @@
         }
       }
     },
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "Present on a stop refusal; no mutation occurred."},
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "Present on a stop refusal; no mutation occurred."},
     "exceptionType": {"type": "string", "meaning": "Exception class if the shared front door had to report an unhandled exception."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Fixed outcomes are listed below; none means success. The stop also returns failed to read config <path>: <error> and invalid JSON in DHCP config: <error>.",
-      "enum": ["none", "invalid-envelope", "no JSON object found in DHCP config", "invalid DHCP configuration structure", "agathodaimon-stop-raised"]
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Fixed outcomes are listed below; null means success. The stop also returns failed to read config <path>: <error> and invalid JSON in DHCP config: <error>.",
+      "enum": [null, "invalid-envelope", "no JSON object found in DHCP config", "invalid DHCP configuration structure", "agathodaimon-stop-raised"]
     }
   }
 }

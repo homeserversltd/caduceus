@@ -17,8 +17,8 @@
         "unknown"
       ]
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Pairing lookup failure; omitted when the lookup answers a state.",
       "enum": [
         "backup-drive-not-asked",

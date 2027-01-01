@@ -20,8 +20,8 @@
       "type": "boolean",
       "meaning": "The front-door receipt does not observe copy changes."
     },
-    "mutationPerformed": {
-      "type": "boolean",
+    "mutation_performed": {
+      "type": ["boolean", "null"],
       "meaning": "The front-door receipt does not confirm a copy was performed."
     },
     "started": {
@@ -87,9 +87,9 @@
       "meaning": "The deed could not be recorded.",
       "const": "agathodaimon-nas-deed-log-unavailable"
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none means the stop reported no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null means the stop reported no missing signal.",
       "enum": [
         "agathodaimon-drive-block-census-failed",
         "agathodaimon-drive-device-form-refused",
@@ -151,7 +151,7 @@
         "agathodaimon-nas-scratch-stat-fixture-invalid",
         "agathodaimon-nas-sync-lock-invalid",
         "agathodaimon-nas-sync-lock-unavailable",
-        "none",
+        null,
         "sync-hold-refused-running"
       ]
     }

@@ -23,9 +23,9 @@
       "meaning": "Matrix and Cinny substrate result.",
       "enum": ["current", "stale", "applied", "failed"]
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "The first missing signal; none names an unblocked result. The envelope reader names missing kernel fields in seat order, and the front door names an escaped stop exception.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "The first missing signal; null names an unblocked result. The envelope reader names missing kernel fields in seat order, and the front door names an escaped stop exception.",
       "enum": [
         "invalid JSON",
         "JSON object required",
@@ -33,7 +33,7 @@
         "missing envelope kernel keys: timestamp",
         "matrix-floor-missing:agora-web-client",
         "agathodaimon-stop-raised",
-        "none"
+        null
       ]
     },
     "observed": {"type": ["array", "null"], "meaning": "Observations made by the stop, or null when unavailable.", "items": {"type": "object"}},

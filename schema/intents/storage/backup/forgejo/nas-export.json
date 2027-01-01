@@ -35,11 +35,11 @@
       "type": "string",
       "meaning": "Unprefixed refusal or failure reason, when named."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome signal emitted by the stop; none denotes no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome signal emitted by the stop; null denotes no missing signal.",
       "enum": [
-        "none",
+        null,
         "forgejo-nas-export-busy",
         "forgejo-nas-export-nas-not-mounted",
         "forgejo-nas-export-stop-failed",

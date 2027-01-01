@@ -17,11 +17,11 @@
     "durationMs": {"type": ["integer", "null"], "meaning": "Sync duration in milliseconds, or null when unobserved."},
     "outcome": {"type": ["string", "null"], "meaning": "Sync outcome, or null when unobserved."},
     "reportPosted": {"type": "boolean", "meaning": "Whether the completion report was posted to the HomeServer."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "First missing sync signal; none denotes no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "First missing sync signal; null denotes no missing signal.",
       "enum": [
-        "none",
+        null,
         "backup-drive-not-legit",
         "backup-drive-not-paired",
         "backup-drive-sync-busy",

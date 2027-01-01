@@ -9,7 +9,7 @@
   "mutation_allowed": false,
   "returns": {
     "ok": {"type": "boolean", "meaning": "Whether the pairs were listed."},
-    "firstMissingSignal": {"type": "string", "enum": ["none", "backup-pair-unavailable"], "meaning": "List outcome or the first missing condition."},
+    "first_missing_signal": {"type": ["string", "null"], "enum": [null, "backup-pair-unavailable"], "meaning": "List outcome or the first missing condition."},
     "pairs": {
       "type": "array",
       "meaning": "Paired boxes and their most recent copy reports.",

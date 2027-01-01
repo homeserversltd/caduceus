@@ -39,8 +39,8 @@
       "type": "boolean",
       "meaning": "On set, whether the config changed."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "The enum lists fixed literal outcomes. Set can also pass through configuration-update error text from the config writer.",
       "enum": [
         "caduceus-blocking-task-join-failed",

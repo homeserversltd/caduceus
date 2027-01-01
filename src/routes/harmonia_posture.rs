@@ -142,9 +142,9 @@ pub(crate) fn refresh_now() { trigger(true); }
 pub(crate) fn read() -> Result<Value, Value> {
     let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
     // Never initialize the database from the HTTP read path.
-    let stored = row(false).map_err(|_| json!({"ok":false,"firstMissingSignal":"caduceus-stats-store-unavailable"}))?;
+    let stored = row(false).map_err(|_| json!({"ok":false,"first_missing_signal":"caduceus-stats-store-unavailable"}))?;
     trigger(false);
     let (at, waiting, service, modules, schedule) = stored.map(|r| (Some(r.at), json!(r.facts.waiting_count), json!(r.facts.service), json!(r.facts.module_mode), json!(r.facts.schedule)))
         .unwrap_or((None, Value::Null, Value::Null, Value::Null, Value::Null));
-    Ok(json!({"ok":true,"rev":REV.load(Ordering::Acquire),"as_of":at,"refreshing":IN_FLIGHT.load(Ordering::Acquire),"waiting_count":waiting,"service":service,"module_mode":modules,"schedule":schedule,"firstMissingSignal":"none"}))
+    Ok(json!({"ok":true,"rev":REV.load(Ordering::Acquire),"as_of":at,"refreshing":IN_FLIGHT.load(Ordering::Acquire),"waiting_count":waiting,"service":service,"module_mode":modules,"schedule":schedule,"first_missing_signal":null}))
 }

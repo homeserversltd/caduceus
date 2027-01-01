@@ -36,10 +36,10 @@ pub fn runtime_status_json() -> Result<Value, String> {
         .unwrap_or(false);
     let installed = server_present && cli_present;
     let first_missing_signal = match (installed, route_ok) {
-        (true, true) => "none",
-        (true, false) => "caduceus-harmonia-route-missing:update_module",
-        (false, true) if receipt.is_some() && !receipt_ok => "local-ai-runtime-incomplete",
-        (false, _) => "local-ai-runtime-missing",
+        (true, true) => None,
+        (true, false) => Some("caduceus-harmonia-route-missing:update_module"),
+        (false, true) if receipt.is_some() && !receipt_ok => Some("local-ai-runtime-incomplete"),
+        (false, _) => Some("local-ai-runtime-missing"),
     };
     Ok(json!({
         "schema": "caduceus.local_ai.runtime.status.v1",
@@ -50,7 +50,7 @@ pub fn runtime_status_json() -> Result<Value, String> {
         "receiptPresent": receipt.is_some(),
         "receiptOk": receipt_ok,
         "receiptPath": receipt_path,
-        "firstMissingSignal": first_missing_signal,
+        "first_missing_signal": first_missing_signal,
         "ok": true
     }))
 }

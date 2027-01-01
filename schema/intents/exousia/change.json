@@ -44,8 +44,8 @@
       "type": "string",
       "meaning": "Exception class when the front door catches an unhandled stop exception."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Named refusal from input, config update or signer rebind. Omitted on success; a failed rebind does not undo an update.",
       "enum": [
         "exousia-change-argument-extra",

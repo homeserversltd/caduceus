@@ -39,7 +39,7 @@ pub fn status_json() -> Result<Value, CaduceusError> {
         "declaration": declaration.get("profile").cloned().unwrap_or(Value::Null),
         "bandCount": band_count,
         "cliProbe": cli_probe,
-        "firstMissingSignal": if ok { "none" } else { "caduceus-crossings-probe-failed" }
+        "first_missing_signal": (!ok).then_some("caduceus-crossings-probe-failed")
     }))
 }
 

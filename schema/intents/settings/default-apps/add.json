@@ -16,7 +16,7 @@
     "changed": {"type": "boolean", "meaning": "Whether the request changed the setting."},
     "program": {"type": "object", "meaning": "The program as {value, label, icon}: desktop-entry id, name, and theme icon name or absolute file path or null."},
     "receipt": {"type": "object", "meaning": "The settings receipt for the request."},
-    "mutationPerformed": {"type": "boolean", "meaning": "Whether a mutation was performed."},
-    "firstMissingSignal": {"type": "string", "meaning": "Present on refusal: unknown-row, invalid:name, invalid:command, program-not-found, launcher-not-ours:<file>, program-not-installed:<row>, verify-failed:<row>, or unknown-field:<key>."}
+    "mutation_performed": {"type": ["boolean", "null"], "meaning": "Whether a mutation was performed."},
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Present on refusal: unknown-row, invalid:name, invalid:command, program-not-found, launcher-not-ours:<file>, program-not-installed:<row>, verify-failed:<row>, or unknown-field:<key>."}
   }
 }

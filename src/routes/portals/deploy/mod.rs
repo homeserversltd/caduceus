@@ -51,7 +51,7 @@ fn upload_sessions() -> &'static tokio::sync::Mutex<HashMap<String, UploadSessio
 }
 
 fn upload_error(status: StatusCode, signal: &str) -> (StatusCode, Value) {
-    (status, json!({"ok": false, "firstMissingSignal": signal}))
+    (status, json!({"ok": false, "first_missing_signal": signal}))
 }
 
 fn staff_admitted() -> Result<(), (StatusCode, Value)> {

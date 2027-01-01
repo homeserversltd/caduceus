@@ -34,8 +34,8 @@
       ],
       "meaning": "gateway or pools after writing the sources; null on write failure and absent when the envelope is refused."
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Includes warnings on a successful pools fallback and the missing-key messages for the seated five-field kernel. A foreign installed seat is refused by the front door before the stop; the underlying reader's foreign-seat diagnostic includes that seat's identity.",
       "enum": [
         "JSON object required",
@@ -61,7 +61,7 @@
         "missing envelope kernel keys: intent_id,version,timestamp",
         "missing envelope kernel keys: transition,version,timestamp",
         "missing envelope kernel keys: intent_id,transition,version,timestamp",
-        "none"
+        null
       ]
     }
   }

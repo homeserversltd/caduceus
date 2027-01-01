@@ -19,11 +19,11 @@
         "installed": {"type": "boolean", "meaning": "Whether the Rebis binary is installed."}
       }
     },
-    "mutationPerformed": {"type": "boolean", "const": false, "meaning": "Status never changes posture."},
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Status outcome; none on a successful read.",
-      "enum": ["none", "rebis-binary-missing", "rebis-status-failed", "rebis-output-invalid"]
+    "mutation_performed": {"type": ["boolean", "null"], "const": false, "meaning": "Status never changes posture."},
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Status outcome; null on a successful read.",
+      "enum": [null, "rebis-binary-missing", "rebis-status-failed", "rebis-output-invalid"]
     }
   }
 }

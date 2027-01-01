@@ -48,7 +48,7 @@
         "config": ["path", "from", "to", "keys"],
         "diagnostic": ["first_missing_field"],
         "maintenance": ["freed_bytes", "rotated"],
-        "arpeggio": ["stages", "failedStage", "failed_stage"],
+        "arpeggio": ["stages",  "failed_stage"],
         "dictate": ["state", "chars"],
         "harmonia": ["profile", "finished_at", "module_count", "updated_count", "updated", "updated_more", "failures", "failures_more"],
         "backup": ["added_bytes", "total_bytes"],

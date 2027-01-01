@@ -198,7 +198,7 @@ fn project_attributes(event: &ChannelEvent, run_profile: bool) -> Result<Value, 
             .and_then(Value::as_u64),
         "signal": metadata_alias(source, &["signal"], signal_limit)
             .or_else(|| metadata_text(source.receipt_signal_field().filter(|_| source.receipt_signal().is_some()), signal_limit)),
-        "first_missing_field": metadata_text(source.receipt_member("first_missing_field").filter(|_| source.receipt_missing_field().is_some()), 32)
+        "first_missing_field": metadata_text(source.get("first_missing_field").filter(|_| source.receipt_missing_field().is_some()), 32)
             .or_else(|| metadata_alias(source, &["field"], 32)),
     });
     if event.organ == "harmonia" {
@@ -840,7 +840,7 @@ pub(crate) const LEVEL_INVALID: &str = "caduceus-hyalos-level-invalid";
 pub(crate) type DoorResult = Result<Value, &'static str>; // Err means a malformed request.
 
 pub(crate) fn door_error(signal: &str) -> Value {
-    json!({"ok": false, "firstMissingSignal": signal})
+    json!({"ok": false, "first_missing_signal": signal})
 }
 
 fn record_hyalos_change(kind: &str, mut attributes: Value, mode: OfferMode, started: Instant) {
@@ -900,7 +900,7 @@ pub(crate) async fn clear_json(body: &Value, flags: Option<&Value>) -> DoorResul
                 Ok(false) => return Err(CLEAR_INVALID),
                 Err(signal) => {
                     return Ok(if no_clobber {
-                        json!({"ok": false, "deleted": 0, "restored": true, "changed": false, "firstMissingSignal": signal})
+                        json!({"ok": false, "deleted": 0, "restored": true, "changed": false, "first_missing_signal": signal})
                     } else {
                         door_error(signal)
                     });
@@ -924,7 +924,7 @@ pub(crate) async fn clear_json(body: &Value, flags: Option<&Value>) -> DoorResul
             "deleted": deleted,
             "restored": restored,
             "changed": false,
-            "firstMissingSignal": signal,
+            "first_missing_signal": (signal != "none").then_some(signal),
         }));
     }
 
@@ -952,7 +952,7 @@ pub(crate) async fn clear_json(body: &Value, flags: Option<&Value>) -> DoorResul
     Ok(json!({
         "ok": interruption.is_none(),
         "deleted": deleted,
-        "firstMissingSignal": interruption.unwrap_or("none"),
+        "first_missing_signal": interruption,
     }))
 }
 

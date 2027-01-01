@@ -15,6 +15,6 @@
     "bandPath": {"type": "string", "meaning": "Matched active-profile band, when present."},
     "facePath": {"type": ["string", "null"], "meaning": "Matched band's face path, when present."},
     "bandPresent": {"type": "boolean", "meaning": "Whether the matched face is a file."},
-    "firstMissingSignal": {"type": "string", "meaning": "Status or blocking-task outcome.", "enum": ["none", "caduceus-agathodaimon-index-missing", "caduceus-blocking-task-join-failed"]}
+    "first_missing_signal": {"type": ["string", "null"], "meaning": "Status or blocking-task outcome.", "enum": [null, "caduceus-agathodaimon-index-missing", "caduceus-blocking-task-join-failed"]}
   }
 }

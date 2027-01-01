@@ -28,13 +28,13 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 };
                 match result {
                     Ok((enabled, receipt)) => Ok(serde_json::json!({"ok": true, "routine_enabled": enabled, "changed": receipt.get("changed").and_then(serde_json::Value::as_bool)})),
-                    Err(_) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": "hermes-kanban-routine-move-failed"})),
+                    Err(_) => Ok(serde_json::json!({"ok": false, "first_missing_signal": "hermes-kanban-routine-move-failed"})),
                 }
             }
             #[cfg(not(leaf_pid2))]
             {
                 let _ = (action, envelope);
-                Ok(serde_json::json!({"ok": false, "firstMissingSignal": "hermes-kanban-routine-move-failed"}))
+                Ok(serde_json::json!({"ok": false, "first_missing_signal": "hermes-kanban-routine-move-failed"}))
             }
         }
         NativeCommand::HermesUpdateAwaitStillness => {
@@ -202,7 +202,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
         }
         NativeCommand::StaffLibraryList => match crate::gate::snake::list() {
             Ok(value) => Ok(value),
-            Err(signal) => Ok(serde_json::json!({"ok": false, "firstMissingSignal": signal.wire_message(), "outcome": "failed"})),
+            Err(signal) => Ok(serde_json::json!({"ok": false, "first_missing_signal": signal.wire_message(), "outcome": "failed"})),
         },
         NativeCommand::StaffLibraryStatus => {
             let band = envelope.get("payload").and_then(|payload| payload.get("bandPath")).and_then(serde_json::Value::as_str);

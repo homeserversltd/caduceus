@@ -159,9 +159,9 @@
         "type": "string"
       }
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome token; none means the stop reported no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome token; null means the stop reported no missing signal.",
       "enum": [
         "agathodaimon-nas-block-census-failed",
         "agathodaimon-nas-block-census-invalid",
@@ -232,7 +232,7 @@
         "agathodaimon-nas-vault-not-mounted",
         "agathodaimon-nas-vault-source-not-block",
         "agathodaimon-nas-whole-disk-required",
-        "none"
+        null
       ]
     }
   }

@@ -82,7 +82,7 @@
   "error_responses": {
     "400": {"content_type": "text/plain", "description": "Axum's query extraction rejection for malformed query parameters, not a history reply."},
     "403": {"schema_ref": "caduceus.staff.receipt.v1", "description": "The command gate refused or its carapace was not readable."},
-    "503": {"schema_ref": "caduceus.staff.receipt.v1", "description": "An unsupported tier, raw inflate/UTF-8 error or SQLite read error is mapped to the gate's firstMissingSignal (normally caduceus-operation-failed). A worker join failure reports caduceus-blocking-task-join-failed. No partial history reply is emitted."}
+    "503": {"schema_ref": "caduceus.staff.receipt.v1", "description": "An unsupported tier, raw inflate/UTF-8 error or SQLite read error is mapped to the gate's first_missing_signal (normally caduceus-operation-failed). A worker join failure reports caduceus-blocking-task-join-failed. No partial history reply is emitted."}
   },
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes."
 }

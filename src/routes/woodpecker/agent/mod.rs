@@ -41,7 +41,7 @@ async fn posture() -> Response {
 }
 
 fn refusal(status: StatusCode, signal: &'static str) -> Response {
-    (status, Json(json!({"ok": false, "firstMissingSignal": signal}))).into_response()
+    (status, Json(json!({"ok": false, "first_missing_signal": signal}))).into_response()
 }
 
 pub fn register(router: axum::Router) -> axum::Router {

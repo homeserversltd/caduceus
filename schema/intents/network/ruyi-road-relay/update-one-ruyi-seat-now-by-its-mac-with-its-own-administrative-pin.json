@@ -25,8 +25,8 @@
     "success": {"type": "boolean", "meaning": "Whether the human line reports success."},
     "line": {"type": "string", "meaning": "Human-readable update outcome."},
     "pinRequired": {"type": "boolean", "meaning": "Whether the target's PIN is wanted."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Top-level road refusal; nested entry signals include target-unknown, timeout, unreachable, seat-mac-unknown, seat-mac-mismatch and act-door-absent.",
       "enum": ["road-act-body-invalid", "road-act-pin-carrier-duplicated", "exousia-pin-required", "exousia-pin-wrong", "exousia-pin-not-yet-provisioned", "payload-invalid", "thing-undeclared", "pid2-unavailable", "caduceus-ruyi-store-failed", "caduceus-ruyi-row-invalid", "caduceus-blocking-task-join-failed", "caduceus-seat-foreign", "caduceus-schema-desync"]
     }

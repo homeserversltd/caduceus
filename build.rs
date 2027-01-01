@@ -313,7 +313,9 @@ fn walk_json_leaves(root: &Path) -> Vec<serde_json::Value> {
 fn has_legacy_signal_key(value: &serde_json::Value) -> bool {
     match value {
         serde_json::Value::Object(fields) => {
-            fields.contains_key("first_missing_signal") || fields.values().any(has_legacy_signal_key)
+            fields.keys().any(|key| matches!(key.as_str(),
+                "firstMissingSignal" | "mutationPerformed" | "doorSignal" | "failedStage" | "firstMissingField"
+            )) || fields.values().any(has_legacy_signal_key)
         }
         serde_json::Value::Array(items) => items.iter().any(has_legacy_signal_key),
         _ => false,
@@ -321,9 +323,6 @@ fn has_legacy_signal_key(value: &serde_json::Value) -> bool {
 }
 
 fn check_intent_signal_keys(root: &Path, visit: &mut impl FnMut(&Json)) {
-    // This intent returns the profile's opaque JSON without renaming its fields.
-    const OPAQUE_PROFILE: &str = "schema/intents/appliance/appliance-identity/read-the-appliance-identity-from-its-profile-file.json";
-
     for entry in fs::read_dir(root)
         .unwrap_or_else(|error| panic!("intent-schema-directory:{}:{error}", root.display()))
     {
@@ -352,8 +351,8 @@ fn check_intent_signal_keys(root: &Path, visit: &mut impl FnMut(&Json)) {
                 "intent-schema-exousia:{}: expected a boolean", path.display()
             );
             assert!(
-                path == Path::new(OPAQUE_PROFILE) || !has_legacy_signal_key(&schema),
-                "intent-schema-canonical-signal:{}: use firstMissingSignal instead of first_missing_signal",
+                !has_legacy_signal_key(&schema),
+                "intent-schema-canonical-signal:{}: use first_missing_signal, mutation_performed, door_signal, failed_stage, or first_missing_field",
                 path.display()
             );
             if let Some(signals) = schema.get("optional_precondition_signals") {

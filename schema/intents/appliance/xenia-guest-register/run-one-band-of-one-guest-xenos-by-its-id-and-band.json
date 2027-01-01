@@ -17,8 +17,8 @@
     "stdout": {"type": "string", "meaning": "Guest stdout, decoded as UTF-8 with replacement on decoding errors."},
     "stderr": {"type": "string", "meaning": "Guest stderr, decoded as UTF-8 with replacement on decoding errors."},
     "exceptionType": {"type": "string", "meaning": "Uncaught launcher or request fault projected by the front door."},
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Local request and launcher outcomes or the named launcher response. Missing-kernel text is composed from the shared envelope seat; guest diagnostics are separate stdout and stderr fields.",
       "enum": ["invalid JSON", "JSON object required", "foreign envelope schema", "xenos-id-missing", "xenos-band-missing", "xenos-run-launcher-unavailable", "xenos-run-launcher-response-invalid", "xenos-run-launcher-exit-nonzero", "xenos-run-root-required", "xenos-id-invalid", "xenos-clone-missing", "xenos-clone-invalid", "xenos-band-invalid", "xenos-staff-cli-missing", "xenos-staff-cli-invalid", "xenos-staff-identity-missing", "xenos-xenia-group-missing", "xenos-band-launch-failed", "xenos-run-timeout", "xenos-band-exit-nonzero", "agathodaimon-stop-raised"],
       "additionalPatterns": ["^missing envelope kernel keys: "]

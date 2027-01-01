@@ -29,12 +29,12 @@ pub(crate) fn read_filtered(offset: usize, limit: usize, filters: LogFilters) ->
                 "file_size": page.file_size,
                 "file_path": LOG_PATH,
                 "last_rotation_timestamp": null,
-                "firstMissingSignal": "none",
+                "first_missing_signal": null,
             })
         }
         Err(signal @ "caduceus-hyalos-read-level-invalid") => json!({
             "ok": false,
-            "firstMissingSignal": signal,
+            "first_missing_signal": signal,
             "outcome": "request-invalid",
         }),
         Err(signal) => json!({
@@ -52,7 +52,7 @@ pub(crate) fn read_filtered(offset: usize, limit: usize, filters: LogFilters) ->
             "file_size": 0,
             "file_path": LOG_PATH,
             "last_rotation_timestamp": null,
-            "firstMissingSignal": "caduceus-appliance-log-unavailable",
+            "first_missing_signal": "caduceus-appliance-log-unavailable",
         }),
     }
 }

@@ -150,7 +150,7 @@ fn response(document: &Value, seat: &Value, changed: Option<bool>) -> Result<Val
     let mut result = Map::new();
     if let Some(transmission) = transmission {
         for (name, value) in transmission {
-            if crate::protocol::receipt_fields::receipt_member_names(name).is_none() && !matches!(
+            if !matches!(
                 name.as_str(),
                 "schema"
                     | "ok"
@@ -158,6 +158,11 @@ fn response(document: &Value, seat: &Value, changed: Option<bool>) -> Result<Val
                     | "rescan"
                     | "changed"
                     | "appliesOnNextStart"
+                    | "first_missing_signal"
+                    | "mutation_performed"
+                    | "door_signal"
+                    | "failed_stage"
+                    | "first_missing_field"
             ) {
                 result.insert(name.clone(), value.clone());
             }

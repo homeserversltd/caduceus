@@ -67,9 +67,9 @@
       "type": "string",
       "meaning": "Unprefixed refusal reason, when named."
     },
-    "firstMissingSignal": {
-      "type": "string",
-      "meaning": "Outcome signal emitted by the stop; none denotes no missing signal.",
+    "first_missing_signal": {
+      "type": ["string", "null"],
+      "meaning": "Outcome signal emitted by the stop; null denotes no missing signal.",
       "enum": [
         "forgejo-backup-b2-plan-app-ini-unavailable",
         "forgejo-backup-b2-plan-attachment-stat-unavailable",
@@ -99,7 +99,7 @@
         "forgejo-backup-b2-plan-request-deadline-exceeded",
         "forgejo-backup-b2-plan-scratch-root-invalid",
         "forgejo-backup-b2-plan-skip-entry-malformed",
-        "none"
+        null
       ]
     }
   }

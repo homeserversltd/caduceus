@@ -475,7 +475,7 @@ fn build_snapshot(run_id: &str) -> Value {
             }
         }
     }
-    json!({"schema":SCHEMA,"ok":true,"capturedAt":Utc::now().to_rfc3339(),"runId":run_id,"categoryCount":groups.len(),"rootCount":roots.len(),"totalBytes":total_bytes,"fileCount":file_count,"categories":groups,"syncManifest":{"available":manifest_path.is_some(),"path":manifest_path,"entries":manifest},"diagnostics":{"missingRoots":missing,"permissionErrors":permission,"scanErrors":errors},"firstMissingSignal":"none"})
+    json!({"schema":SCHEMA,"ok":true,"capturedAt":Utc::now().to_rfc3339(),"runId":run_id,"categoryCount":groups.len(),"rootCount":roots.len(),"totalBytes":total_bytes,"fileCount":file_count,"categories":groups,"syncManifest":{"available":manifest_path.is_some(),"path":manifest_path,"entries":manifest},"diagnostics":{"missingRoots":missing,"permissionErrors":permission,"scanErrors":errors},"first_missing_signal":null})
 }
 pub fn scan_json() -> Result<Value, String> {
     let started = Instant::now();

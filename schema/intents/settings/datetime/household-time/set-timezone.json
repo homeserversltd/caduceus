@@ -56,11 +56,11 @@
         }
       }
     },
-    "firstMissingSignal": {
-      "type": "string",
+    "first_missing_signal": {
+      "type": ["string", "null"],
       "meaning": "Literal outcomes emitted by the stop and its envelope reader. The envelope reader can also emit missing envelope kernel keys: followed by the comma-joined missing keys. Unnormalized exception text can also be returned; those values are not a finite enum.",
       "enum": [
-        "none",
+        null,
         "agathodaimon-household-time-profile-unavailable",
         "agathodaimon-household-time-homeserver-utc-only",
         "agathodaimon-household-time-timezone-invalid",
