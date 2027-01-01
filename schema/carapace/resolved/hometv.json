@@ -256,6 +256,8 @@
     "settings/ssh/config/set",
     "settings/ssh/off",
     "settings/ssh/on",
+    "settings/ssh/password/off",
+    "settings/ssh/password/on",
     "settings/ssh/status",
     "settings/ssh/unit/resolve",
     "settings/ssh/verify",

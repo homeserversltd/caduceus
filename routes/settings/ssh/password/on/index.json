@@ -3,7 +3,7 @@
   "admittance": "open",
   "serve": [{"snake": "settings/ssh/password/on"}],
   "commands": ["staff intent"],
-  "needs": ["gateway"],
+  "needs": ["all"],
   "http_method": "POST",
   "http_path": "/api/v1/settings/ssh/password/on",
   "body": "optional",
