@@ -1,7 +1,7 @@
 use serde::Serialize;
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::{Error, ErrorKind},
     net::Ipv4Addr,
@@ -276,16 +276,47 @@ pub(crate) fn valid_peer_beam(response: &[u8]) -> bool {
 }
 
 pub(super) async fn probe_peer(
-    row: RuyiRow,
+    mut row: RuyiRow,
+    lease_ip: Option<Ipv4Addr>,
     include_stats: bool,
 ) -> Option<(RuyiRow, PeerReadback)> {
-    let host = if row.ipv4.parse::<Ipv4Addr>().is_ok() {
+    let port = row.caduceus_port.unwrap_or_else(peer_probe_port);
+    let started = Instant::now();
+    let deadline = started + RUYI_PEER_TIMEOUT;
+    let stored_ip = row.ipv4.parse::<Ipv4Addr>().ok();
+    if let Some(ip) = lease_ip.filter(|ip| Some(*ip) != stored_ip) {
+        let host = ip.to_string();
+        // Reserve part of the existing peer budget for the stored address if the lease stalls.
+        let lease_deadline = started + RUYI_PEER_TIMEOUT / 2;
+        if let Some(mut peer) = probe_peer_at(&row, &host, port, lease_deadline).await {
+            if include_stats {
+                (peer.stats, peer.stats_signal) =
+                    fetch_peer_stats_before(&host, port, deadline).await;
+            }
+            row.ipv4 = host;
+            // The answering lease address did not come from the stored DNS projection.
+            row.ipv4_source = Some("declared".to_owned());
+            return Some((row, peer));
+        }
+    }
+    let host = if stored_ip.is_some() {
         row.ipv4.as_str()
     } else {
         row.canonical_name.as_str()
     };
-    let port = row.caduceus_port.unwrap_or_else(peer_probe_port);
-    let deadline = Instant::now() + RUYI_PEER_TIMEOUT;
+    let mut peer = probe_peer_at(&row, host, port, deadline).await?;
+    if include_stats {
+        (peer.stats, peer.stats_signal) = fetch_peer_stats_before(host, port, deadline).await;
+    }
+    Some((row, peer))
+}
+
+async fn probe_peer_at(
+    row: &RuyiRow,
+    host: &str,
+    port: u16,
+    deadline: Instant,
+) -> Option<PeerReadback> {
     let response = timeout_at(deadline, fetch_peer(host, port, PEER_BEAM_PATH))
         .await
         .ok()?
@@ -320,21 +351,13 @@ pub(super) async fn probe_peer(
         .unwrap_or(&row.hostname)
         .to_owned();
     let canonical_name = crate::shared::seat_identity::resolver_target(&hostname)?;
-    let (stats, stats_signal) = if include_stats {
-        fetch_peer_stats_before(host, port, deadline).await
-    } else {
-        (None, None)
-    };
-    Some((
-        row,
-        PeerReadback {
-            hostname,
-            canonical_name,
-            beam: BeamOverlay::from_json(&beam),
-            stats,
-            stats_signal,
-        },
-    ))
+    Some(PeerReadback {
+        hostname,
+        canonical_name,
+        beam: BeamOverlay::from_json(&beam),
+        stats: None,
+        stats_signal: None,
+    })
 }
 
 pub(crate) async fn fetch_peer_stats(host: &str, port: u16) -> (Option<Value>, Option<String>) {
@@ -397,6 +420,7 @@ pub(crate) fn normalized_mac(value: &str) -> Option<String> {
 pub(crate) struct KeaCandidate {
     mac: String,
     pub(crate) address: Ipv4Addr,
+    from_lease: bool,
     pub(crate) hostname: String,
     pub(crate) fallback_hostname: Option<String>,
 }
@@ -410,6 +434,28 @@ struct KeaRow {
 
 pub(super) type Candidates = BTreeMap<String, KeaCandidate>;
 pub(super) type DnsView = Vec<(String, String, Ipv4Addr)>;
+
+pub(super) fn split_stored_leases(
+    candidates: &mut Candidates,
+    announced: &[RuyiRow],
+    self_mac: Option<&str>,
+) -> BTreeMap<String, Ipv4Addr> {
+    let stored_macs: BTreeSet<_> = announced.iter().map(|row| row.mac.as_str()).collect();
+    let mut stored_leases = BTreeMap::new();
+    candidates.retain(|mac, candidate| {
+        if Some(mac.as_str()) == self_mac {
+            return false;
+        }
+        if stored_macs.contains(mac.as_str()) {
+            if candidate.from_lease {
+                stored_leases.insert(mac.clone(), candidate.address);
+            }
+            return false;
+        }
+        true
+    });
+    stored_leases
+}
 
 fn merge_kea_candidates(
     leases: impl IntoIterator<Item = KeaRow>,
@@ -425,6 +471,7 @@ fn merge_kea_candidates(
                 KeaCandidate {
                     mac,
                     address,
+                    from_lease: true,
                     hostname: lease.hostname,
                     fallback_hostname: None,
                 },
@@ -439,6 +486,7 @@ fn merge_kea_candidates(
                     entry.insert(KeaCandidate {
                         mac,
                         address,
+                        from_lease: false,
                         hostname: reservation.hostname,
                         fallback_hostname: None,
                     });

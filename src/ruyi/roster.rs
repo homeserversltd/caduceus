@@ -12,7 +12,8 @@ use tokio::{task::JoinSet, time::Instant};
 
 use super::peers::{
     discovery_sources, local_stats_on_worker, peer_probe_port, probe_candidate, probe_peer,
-    unbound_dns_view, unbound_ipv4_for_hostname, BeamOverlay, DiscoveredRuyiRow, PeerReadback,
+    split_stored_leases, unbound_dns_view, unbound_ipv4_for_hostname, BeamOverlay, DiscoveredRuyiRow,
+    PeerReadback,
 };
 use super::perspectives::{load_snapshot, validated_perspective};
 use super::trust::derive;
@@ -498,12 +499,7 @@ pub(crate) async fn list_roster(seat: bool, include_stats: bool) -> Result<RuyiL
     let (self_beam_hostname, self_beam) = super::beam::beam_body().await?.into_roster_parts();
     let (dns, mut candidates) = discovery_sources(None).await?;
     let dns = Arc::new(dns);
-    let stored_macs: BTreeSet<_> = announced
-        .iter()
-        .map(|row| row.mac.to_ascii_lowercase())
-        .collect();
-    candidates
-        .retain(|mac, _| !stored_macs.contains(mac) && self_mac.as_deref() != Some(mac.as_str()));
+    let stored_leases = split_stored_leases(&mut candidates, &announced, self_mac.as_deref());
     let local_row = self_mac
         .as_ref()
         .and_then(|mac| announced.iter().find(|row| &row.mac == mac));
@@ -533,7 +529,8 @@ pub(crate) async fn list_roster(seat: bool, include_stats: bool) -> Result<RuyiL
         .filter(|row| self_mac.as_deref() != Some(row.mac.as_str()))
         .cloned()
     {
-        probes.spawn(async move { (probe_peer(row, include_stats).await, None) });
+        let lease_ip = stored_leases.get(&row.mac).copied();
+        probes.spawn(async move { (probe_peer(row, lease_ip, include_stats).await, None) });
     }
     let peer_port = peer_probe_port();
     for candidate in candidates.into_values() {

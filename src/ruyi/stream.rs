@@ -12,6 +12,7 @@ use tokio::{
 
 use super::peers::{
     discovery_sources, local_stats_on_worker, peer_probe_port, probe_candidate, probe_peer,
+    split_stored_leases,
 };
 use super::perspectives::load_snapshot;
 use super::roster::{server_now, RuyiListBody, RuyiSeat, RuyiStaff};
@@ -117,12 +118,7 @@ pub(crate) async fn stream_roster(
     let (self_beam_hostname, self_beam) = super::beam::beam_body().await?.into_roster_parts();
     let (dns, mut candidates) = discovery_sources(Some(deadline)).await?;
     let dns = Arc::new(dns);
-    let stored_macs: BTreeSet<_> = announced
-        .iter()
-        .map(|row| row.mac.to_ascii_lowercase())
-        .collect();
-    candidates
-        .retain(|mac, _| !stored_macs.contains(mac) && self_mac.as_deref() != Some(mac.as_str()));
+    let stored_leases = split_stored_leases(&mut candidates, &announced, self_mac.as_deref());
     let candidates = candidates.into_values().collect::<Vec<_>>();
     let local_row = self_mac
         .as_ref()
@@ -238,7 +234,8 @@ pub(crate) async fn stream_roster(
             .filter(|row| self_mac.as_deref() != Some(row.mac.as_str()))
             .cloned()
         {
-            probes.spawn(async move { (probe_peer(row, include_stats).await, None) });
+            let lease_ip = stored_leases.get(&row.mac).copied();
+            probes.spawn(async move { (probe_peer(row, lease_ip, include_stats).await, None) });
         }
         let peer_port = peer_probe_port();
         for candidate in candidates {
