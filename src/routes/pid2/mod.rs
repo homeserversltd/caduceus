@@ -101,7 +101,12 @@ pub(crate) async fn command_payload(verb: String, payload: Value, request: Value
                 required("line", "pid2-line-required")?,
                 required("value", "pid2-value-required")?,
             ),
-            "start" | "stop" | "restart" => crate::pid2::request_unit(&verb, target("pid2-unit-required")?),
+            "start" | "stop" | "restart" => {
+                let unit = payload.get("routine_id").or_else(|| payload.get("unit"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| Pid2Error::bad_request("pid2-unit-required"))?;
+                crate::pid2::request_unit(&verb, unit)
+            },
             _ => Err(Pid2Error::hold("pid2-action-unknown")),
         }
     }).await;
