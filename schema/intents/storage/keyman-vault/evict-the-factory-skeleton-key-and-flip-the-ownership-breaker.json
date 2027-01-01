@@ -1,0 +1,88 @@
+{
+  "schema": "caduceus.staff.v1",
+  "intent": "storage/keyman-vault/evict-the-factory-skeleton-key-and-flip-the-ownership-breaker",
+  "payload": {
+    "fields": {
+      "owner_password": {
+        "type": "string",
+        "meaning": "Current personal owner password supplied through protected input for Keyman verification; not the factory Skeleton Key.",
+        "secret": true
+      },
+      "confirm_evict_factory_skeleton_key": {
+        "type": "boolean",
+        "meaning": "Explicit owner confirmation; must be true before Keyman may evict the factory Skeleton Key from host custody."
+      },
+      "planned": {
+        "type": [
+          "boolean",
+          "null"
+        ],
+        "meaning": "Optional plan request without mutation; null or absent becomes false.",
+        "default": false
+      }
+    },
+    "required": [
+      "owner_password",
+      "confirm_evict_factory_skeleton_key"
+    ]
+  },
+  "exousia": true,
+  "mutation_allowed": true,
+  "returns": {
+    "backend": {
+      "type": "string",
+      "meaning": "Custody adapter identifier.",
+      "const": "keyman-rust-crown"
+    },
+    "command": {
+      "type": "string",
+      "meaning": "The requested Keyman vault verb."
+    },
+    "changed": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "meaning": "Backend-reported change, or null when unknown."
+    },
+    "mutation_performed": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "meaning": "Backend-reported change, or null when unknown."
+    },
+    "details": {
+      "meaning": "Scrubbed backend details, or null."
+    },
+    "observed": {
+      "meaning": "Scrubbed backend observation, or null."
+    },
+    "could_change_to": {
+      "meaning": "Backend affordance or a default array containing the operation."
+    },
+    "attempt": {
+      "meaning": "Backend attempt or the adapter default."
+    },
+    "final_receipt": {
+      "meaning": "Backend final result or the adapter default."
+    },
+    "firstMissingSignal": {
+      "type": ["string", "null"],
+      "meaning": "Null on success. The enum lists literal adapter outcomes. The backend may also pass through its own signal: a nonempty lowercase-or-digit-starting token of at most 128 bytes using lowercase letters, digits, underscore, period, colon or hyphen.",
+      "enum": [
+        null,
+        "keyman-field-invalid",
+        "keyman-request-too-large",
+        "keyman-crown-timeout-or-unavailable",
+        "keyman-crown-command-failed",
+        "keyman-crown-output-too-large",
+        "keyman-crown-receipt-invalid",
+        "keyman-crown-command-refused",
+        "keyman-planned-mutation-reported",
+        "caduceus-carapace-desync",
+        "caduceus-public-action-not-allowed"
+      ]
+    }
+  }
+}
