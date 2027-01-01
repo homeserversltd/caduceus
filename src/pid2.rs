@@ -1125,7 +1125,6 @@ pub(crate) fn swap_lease() -> Result<std::fs::File, String> {
     swap_lease_typed().map_err(String::from)
 }
 
-mod unit_control;
 
 #[cfg(all(leaf_pid2, any(
     leaf_xenia_validate,

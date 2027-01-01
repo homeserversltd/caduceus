@@ -167,10 +167,32 @@ fn unit_call_timeout(
     {
         return Err(Pid2Error::hold("pid2-unit-observe-only"));
     }
-    let result = super::unit_control::unit_control_with_timeout(
-        &json!({"action":action,"unit":unit,"scope":scope}),
-        timeout,
-    );
+    let result = (|| {
+        let band = match action {
+            "start" => "unit/start",
+            "stop" => "unit/stop",
+            "restart" => "unit/restart",
+            "enable" => "unit/enable",
+            "disable" => "unit/disable",
+            _ => return Err(Pid2Error::hold("pid2-action-unknown")),
+        };
+        let reply = crate::gate::snake::crossing_path_with_timeout(
+            band,
+            &json!({"unit":unit,"scope":scope}),
+            timeout,
+        ).map_err(|error| Pid2Error::runtime(String::from(error)))?;
+        let receipt = reply.get("receiptPayload").cloned().unwrap_or(Value::Null);
+        if reply.get("ok").and_then(Value::as_bool) != Some(true)
+            || receipt.get("ok").and_then(Value::as_bool) != Some(true)
+            || reply.get("converged").and_then(Value::as_bool) == Some(false)
+            || receipt.get("converged").and_then(Value::as_bool) == Some(false)
+        {
+            return Err(Pid2Error::runtime(receipt.receipt_signal()
+                .or_else(|| reply.receipt_signal())
+                .unwrap_or("pid2-unit-control-refused").to_owned()));
+        }
+        Ok(receipt)
+    })();
     deed(
         action,
         unit,
@@ -2076,26 +2098,12 @@ fn stage_inner(
                     .get("payload")
                     .filter(|v| v.is_object())
                     .ok_or_else(|| Pid2Error::hold("pid2-staff-payload-invalid"))?;
-                // Keep legacy registrations readable while pressing one fixed stop.
                 let safe_band = crate::gate::snake::safe_band_path(band).map_err(|error| Pid2Error::hold(String::from(error)))?;
-                let action = if safe_band == "unit/control" {
-                    payload.get("action").and_then(Value::as_str)
-                } else {
-                    safe_band.strip_prefix("unit/")
-                };
-                let unit_verb = action.filter(|v| {
-                    matches!(
-                        *v,
-                        "start" | "stop" | "restart" | "enable" | "disable" | "status"
-                    )
+                let unit_verb = safe_band.strip_prefix("unit/").filter(|verb| {
+                    matches!(*verb, "start" | "stop" | "restart" | "enable" | "disable" | "status")
                 });
-                if safe_band == "unit/control" && unit_verb.is_none() {
-                    return Err(Pid2Error::hold("pid2-action-unknown"));
-                }
                 let mut status_read = None;
-                let mut translated_band = None;
-                let mut translated_payload = None;
-                if safe_band == "unit/control" || unit_verb.is_some() {
+                if unit_verb.is_some() {
                     let unit = payload
                         .get("unit")
                         .and_then(Value::as_str)
@@ -2112,12 +2120,6 @@ fn stage_inner(
                         == Some(true)
                     {
                         return Err(Pid2Error::hold("pid2-unit-observe-only"));
-                    }
-                    if safe_band == "unit/control" {
-                        if let Some(verb) = unit_verb {
-                            translated_band = Some(format!("unit/{verb}"));
-                            translated_payload = Some(json!({"unit":unit,"scope":scope}));
-                        }
                     }
                 } else if crate::protocol::selected::selected_declaration(safe_band.as_str()).is_none() {
                     return Err(Pid2Error::hold("pid2-staff-unselected"));
@@ -2140,8 +2142,8 @@ fn stage_inner(
                         .map(|receipt| json!({"ok":true,"converged":true,"receiptPayload":receipt}))
                 } else {
                     crate::gate::snake::crossing_path_with_timeout(
-                        translated_band.as_deref().unwrap_or(band),
-                        translated_payload.as_ref().unwrap_or(payload),
+                        band,
+                        payload,
                         std::time::Duration::from_secs(seconds),
                     ).map_err(|error| Pid2Error::runtime(String::from(error)))
                 };

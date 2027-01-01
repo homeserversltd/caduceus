@@ -22,13 +22,13 @@ Register this routine with `caduceus enable` on standard input or with an attend
       ], "actions": [{"unit": "sddm.service"}]},
       {"line": "sunshine-keyed", "needs": [
         {"kind": "await-line", "line": "sway-released", "value": "true"},
-        {"kind": "await-ready", "unit": "hometv-sway-session.target"}
+        {"kind": "await-ready", "unit": "hs-sway-session.target"}
       ], "actions": [{"unit": "sunshine@screen.service"}]}
     ]
   }
 }
 ```
 
-This example waits for a connected display; it has no headless branch. It uses the active state of `hometv-sway-session.target` as its Sway readiness signal and observes that target without starting it. If the target is inactive or its state is unavailable, the routine waits rather than starting Sunshine.
+This example waits for a connected display; it has no headless branch. It uses the active state of `hs-sway-session.target` as its Sway readiness signal and observes that target without starting it. If the target is inactive or its state is unavailable, the routine waits rather than starting Sunshine.
 
 The PID-2 HTTP read doors use POST: `/api/v1/appliance/caduceus-pid2-routines/list-all-routine-registrations-and-unit-programs` and `/api/v1/appliance/caduceus-pid2-routines/status-one-routine-by-its-routine-id`. Administrative POST mutations use the individual routes under `/api/v1/appliance/caduceus-pid2-routines/` for routine registration, disable, hold, release and answers, and `/api/v1/appliance/caduceus-pid2-unit-programs/` for unit start, stop and restart. The CLI exposes `enable`, `disable`, `hold`, `release`, `start`, `stop`, `restart`, `status`, and `list` on HomeSI and HomeServer. A successful queue receipt is not evidence that a unit is running: readback reports the row and the separately observed staff state.

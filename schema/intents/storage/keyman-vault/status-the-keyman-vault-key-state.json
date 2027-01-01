@@ -11,19 +11,16 @@
         "pattern": "^/dev/[A-Za-z0-9][A-Za-z0-9_.:@+-]{0,254}(?:/[A-Za-z0-9][A-Za-z0-9_.:@+-]{0,254})*$",
         "meaning": "Optional absolute device path under /dev/. Absent or null requests status without a device filter."
       },
-      "planned": {
-        "type": [
-          "boolean",
-          "null"
-        ],
-        "meaning": "Optional boolean or null, absent and null are false. The adapter does not send this flag to the status child; it requires the returned planned value to match, and refuses a reported change when planned is true.",
-        "default": false
+      "dry-run": {
+        "type": "boolean",
+        "meaning": "Optional boolean; omission defaults to false. The adapter does not send this flag to the status child; it requires the returned planning status to match, and refuses a reported change when dry-run is true."
       }
     },
     "required": []
   },
   "exousia": true,
   "mutation_allowed": false,
+  "dry-run": true,
   "returns": {
     "backend": {
       "type": "string",

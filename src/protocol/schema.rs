@@ -474,7 +474,7 @@ fn parse_embedded_intent(id: &str, bytes: &str) -> Result<IntentSeat, CaduceusEr
     {
         return Err(desync(id, "identity or declaration shape is invalid"));
     }
-    for field in ["exousia", "mutation_allowed", "dry-run", "dry_run"] {
+    for field in ["exousia", "mutation_allowed", "dry-run"] {
         if declaration
             .get(field)
             .is_some_and(|value| !(value.is_boolean() || field == "mutation_allowed" && value.is_null()))
@@ -502,9 +502,7 @@ fn parse_embedded_intent(id: &str, bytes: &str) -> Result<IntentSeat, CaduceusEr
         bytes: bytes.to_owned(),
         exousia: declaration.get("exousia").and_then(Value::as_bool),
         mutation_allowed: declaration.get("mutation_allowed").and_then(Value::as_bool),
-        dry_run: ["dry-run", "dry_run"]
-            .iter()
-            .any(|field| declaration.get(*field).and_then(Value::as_bool) == Some(true)),
+        dry_run: declaration.get("dry-run").and_then(Value::as_bool) == Some(true),
         required_payload,
         declaration,
     })
@@ -768,16 +766,6 @@ pub(crate) fn read_json(id: &str) -> Value {
         return json!({"ok": true, "id": id, "seat": seat.declaration});
     }
     json!({"ok": false, "firstMissingSignal": "caduceus-schema-absent", "outcome": "not-found"})
-}
-
-/// Parse a canonical dry-run request with one compatibility spelling. A bad
-/// value or disagreement must never turn a requested preview into a live act.
-pub(crate) fn compatible_dry_run(payload: &Value, legacy: &str) -> Result<bool, &'static str> {
-    let read = |key: &str| payload.get(key).map(|value| value.as_bool().ok_or("caduceus-dry-run-invalid")).transpose();
-    match (read("dry-run")?, read(legacy)?) {
-        (Some(canonical), Some(old)) if canonical != old => Err("caduceus-dry-run-conflict"),
-        (canonical, old) => Ok(canonical.or(old).unwrap_or(false)),
-    }
 }
 
 fn registry_refusal(error: &CaduceusError) -> Value {

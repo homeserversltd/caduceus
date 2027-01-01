@@ -55,11 +55,16 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             let entry_id = payload.get("entry_id").and_then(serde_json::Value::as_str).unwrap_or("");
             let state = payload.get("state").and_then(serde_json::Value::as_str).unwrap_or("");
             let dry_run = if matches!(action, NativeCommand::PjScan | NativeCommand::PjAdd | NativeCommand::PjPowerSet) {
-                match crate::protocol::schema::compatible_dry_run(payload, "dryRun") {
-                    Ok(dry_run) => dry_run,
-                    Err(signal) => return Ok(serde_json::json!({
-                        "ok": false, "mutation": false, "firstMissingSignal": signal, "outcome": "request-invalid",
-                    })),
+                let invalid_dry_run = || Ok(serde_json::json!({
+                    "ok": false, "mutation": false, "firstMissingSignal": "caduceus-dry-run-invalid", "outcome": "request-invalid",
+                }));
+                if payload.get("dryRun").is_some() {
+                    return invalid_dry_run();
+                }
+                match payload.get("dry-run") {
+                    None => false,
+                    Some(serde_json::Value::Bool(value)) => *value,
+                    Some(_) => return invalid_dry_run(),
                 }
             } else { false };
             let from_profile = payload.get("fromProfile").and_then(serde_json::Value::as_bool).unwrap_or(false);

@@ -170,7 +170,15 @@ fn device_valid(s: &str) -> bool {
     (!s.is_empty() && s.len() <= 128 && first(s.as_bytes()[0]) && s.bytes().all(token)) || s.strip_prefix("/dev/").is_some_and(|p| p.split('/').all(segment))
 }
 fn plan(verb: &str, payload: &Value) -> Result<(Vec<String>, Option<Value>, bool), CaduceusError> {
-    let planned = match payload.get("planned") { None | Some(Value::Null) => false, Some(Value::Bool(b)) => *b, _ => return Err(invalid_field()) };
+    // Refuse a retired preview request before deciding whether to dispatch a write.
+    if payload.get("planned").is_some() {
+        return Err(invalid_field());
+    }
+    let planned = match payload.get("dry-run") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return Err(invalid_field()),
+    };
     let strategy = || -> Result<&str, CaduceusError> { let s = valid_string(payload, "strategy")?; if matches!(s, "safe_rotation" | "replace_primary" | "flexible_addition") { Ok(s) } else { Err(invalid_field()) } };
     match verb {
         "key-status" => match payload.get("device") {
@@ -275,7 +283,7 @@ impl LowerOrDigit for u8 { fn is_ascii_lowercase_or_digit(&self) -> bool { self.
 pub fn execute(verb: &str, envelope: &Value, timeout: Duration) -> Result<Value, CaduceusError> {
     let started = Instant::now();
     let payload = &envelope["payload"];
-    let planned = payload.get("planned").and_then(Value::as_bool) == Some(true);
+    let planned = payload.get("dry-run").and_then(Value::as_bool) == Some(true);
     let result = execute_inner(verb, envelope, timeout);
     if !planned && matches!(verb, "create-key" | "update-key" | "admin-password" | "flip-breaker") {
         let (_, secrets) = redact_with_secrets(envelope, intent(verb));

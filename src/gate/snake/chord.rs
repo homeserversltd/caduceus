@@ -110,9 +110,7 @@ fn stage_supports_dry_run(step: &Value) -> bool {
     // PID 2 coordination currently performs the act directly; it has no
     // rehearsal mode. A declarative marker cannot make that implementation safe.
     if step.get("native").is_some() { return false; }
-    let declares_dry_run = |value: &Value| ["dry-run", "dry_run"].iter().any(|field| {
-        value.get(*field).and_then(Value::as_bool) == Some(true)
-    });
+    let declares_dry_run = |value: &Value| value.get("dry-run").and_then(Value::as_bool) == Some(true);
     declares_dry_run(step) || step.get("snake").or_else(|| step.get("rust"))
         .and_then(Value::as_str).is_some_and(|target| {
             crate::gate::declared_routes::selected_route_declarations().get(target)

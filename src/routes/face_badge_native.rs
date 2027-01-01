@@ -209,7 +209,7 @@ fn pending_paths(feed_path: Option<&Path>) -> Result<Vec<String>, &'static str> 
         fs::read(path).map_err(|_| OBSERVATION_FAILED)?
     } else {
         let mut command = Command::new(crate::shared::paths::HARMONIA_BIN);
-        command.args(["interactable", "list", "--json"]);
+        command.args(["interactable", "list"]);
         let output = crate::shared::command::capture_sync(
             &mut command,
             None,

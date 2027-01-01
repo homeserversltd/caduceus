@@ -10,7 +10,7 @@
     "law": "additive-only",
     "unknown_fields_skipped": true,
     "unknown_fields_preserved": true,
-    "missing_field_semantics": "Missing optional fields mean null; missing request names uses the face declaration; dry_run missing or null means execute after admission"
+    "missing_field_semantics": "Missing optional fields mean null; missing request names uses the face declaration; absent request dry-run means execute after admission; present request dry-run must be boolean"
   },
   "required": [
     "schema"
@@ -180,7 +180,8 @@
     },
     "accept": {
       "required": [],
-      "description": "names omitted or null selects declared names. Unknown fields are skipped. Optional dry_run validates names and returns the exact caduceus cert portal-admit argv without invoking the staff."
+      "fields": {"dry-run": {"type": "boolean"}},
+      "description": "names omitted or null selects declared names. When dry-run is true, validate names and return the exact caduceus cert portal-admit argv without invoking the staff."
     },
     "dismiss": {
       "required": []

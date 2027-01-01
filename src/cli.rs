@@ -1625,7 +1625,7 @@ fn print_intent_help(command: &str, namespace: &str, declaration: &serde_json::V
             _ => "null",
         }
     };
-    let dry_run = intent.get("dry_run").or_else(|| intent.get("dry-run")).unwrap_or(&Value::Null);
+    let dry_run = intent.get("dry-run").unwrap_or(&Value::Null);
     println!("Posture: method={method} path={path} | mutating={} | exousia={} | dry_run={}",
         posture("mutation_allowed", &intent["mutation_allowed"]), posture("administrative", &intent["exousia"]),
         posture("dry_run", dry_run));

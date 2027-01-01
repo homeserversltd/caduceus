@@ -1320,7 +1320,7 @@ pub fn execute(id: &str) -> Result<bool, Pid2Error> {
         } else if nas_sync {
             json!({"baseline":baseline,"accept-shrink":false})
         } else {
-            json!({"action":action,"baseline":baseline,"acceptShrink":false,"dryRun":false})
+            json!({"action":action,"baseline":baseline,"acceptShrink":false,"dry-run":false})
         };
         if !forgejo {
             if let Some(payload) = envelope
@@ -1333,7 +1333,7 @@ pub fn execute(id: &str) -> Result<bool, Pid2Error> {
                 for (key, value) in payload {
                     if !matches!(
                         key.as_str(),
-                        "action" | "baseline" | "acceptShrink" | "dryRun"
+                        "action" | "baseline" | "acceptShrink" | "dry-run" | "dryRun"
                     ) && !(nas_sync && key == "accept-shrink")
                     {
                         target.insert(key.clone(), value.clone());

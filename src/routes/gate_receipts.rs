@@ -123,17 +123,13 @@ pub fn disk_wipe_payload(metadata: &Value, require_action: bool) -> Result<Value
         None if require_action => return Err(gate_error("agathodaimon-disk-action-invalid")),
         _ => {}
     }
-    let mut planned = false;
-    let mut present = false;
-    for key in ["dryRun", "planned", "dry-run"] {
-        if let Some(value) = metadata.get(key) {
-            present = true;
-            planned |= value.as_bool().ok_or_else(|| gate_error("agathodaimon-disk-planned-invalid".to_string()))?;
-        }
+    let invalid_dry_run = || gate_error("agathodaimon-disk-planned-invalid");
+    if ["dryRun", "planned"].iter().any(|key| metadata.get(key).is_some()) {
+        return Err(invalid_dry_run());
     }
     let mut payload = selected_fields(metadata, &["device"]);
-    if present {
-        payload["dry-run"] = json!(planned);
+    if let Some(value) = metadata.get("dry-run") {
+        payload["dry-run"] = json!(value.as_bool().ok_or_else(invalid_dry_run)?);
     }
     Ok(payload)
 }

@@ -282,9 +282,14 @@ pub(crate) async fn accept_named(id: String, headers: HeaderMap, body: Value) ->
     // Acceptance is never forwarded; a satellite refusal must leave its cache alone.
     if !gateway { return refusal((StatusCode::FORBIDDEN, if id.starts_with("link-up:") { "link-up-accept-on-homeserver" } else { "notification-act-on-homeserver" })); }
     if let Err(error) = admin(&headers) { return refusal(error); }
-    let dry_run = match crate::protocol::schema::compatible_dry_run(&body, "dry_run") {
-        Ok(dry_run) => dry_run,
-        Err(signal) => return refusal((StatusCode::BAD_REQUEST, signal)),
+    let invalid_dry_run = || refusal((StatusCode::BAD_REQUEST, "caduceus-dry-run-invalid"));
+    if body.get("dry_run").is_some() {
+        return invalid_dry_run();
+    }
+    let dry_run = match body.get("dry-run") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return invalid_dry_run(),
     };
     let key = id.clone();
     match tokio::task::spawn_blocking(move || ledger::get(&key)).await {

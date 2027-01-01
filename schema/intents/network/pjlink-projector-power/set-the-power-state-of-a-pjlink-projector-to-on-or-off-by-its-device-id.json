@@ -17,7 +17,7 @@
       },
       "dry-run": {
         "type": "boolean",
-        "meaning": "When true, return the planned power command without a projector exchange or receipt-store write; Omission defaults to false. The legacy dryRun spelling is accepted for compatibility; conflicting or non-boolean values are refused.",
+        "meaning": "When true, return the planned power command without a projector exchange or receipt-store write. Omission defaults to false; a supplied value must be boolean.",
         "default": false
       }
     },
@@ -78,7 +78,6 @@
       "enum": [
         "none",
         "caduceus-dry-run-invalid",
-        "caduceus-dry-run-conflict",
         "caduceus-pjlink-device-missing",
         "caduceus-pjlink-resolve-empty",
         "caduceus-pjlink-password-required",

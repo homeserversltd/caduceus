@@ -43,13 +43,9 @@
         "secret": true,
         "additionalProperties": {"type": "string"}
       },
-      "planned": {
-        "type": [
-          "boolean",
-          "null"
-        ],
-        "meaning": "Optional plan request; null or absent becomes false. The child is still dispatched; a reported planned mutation is refused.",
-        "default": false
+      "dry-run": {
+        "type": "boolean",
+        "meaning": "Optional plan request; omission defaults to false. The child is still dispatched; a reported planned mutation is refused."
       }
     },
     "required": [
@@ -60,6 +56,7 @@
   },
   "exousia": true,
   "mutation_allowed": true,
+  "dry-run": true,
   "returns": {
     "backend": {
       "type": "string",

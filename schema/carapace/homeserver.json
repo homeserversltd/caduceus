@@ -15,8 +15,7 @@
       "args": [
         "interactable",
         "list",
-        "--all",
-        "--json"
+        "--all"
       ],
       "raw_json": true
     },

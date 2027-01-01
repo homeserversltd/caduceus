@@ -1,7 +1,7 @@
 {
   "schema": "xenia.events.v1",
   "schema_version": "1.0.0",
-  "role": "Public Xenia event-stream lease envelope",
+  "role": "Public Xenia event-stream envelope",
   "authority": {
     "owner": "caduceus",
     "path": "schema/xenia.events.v1.json"
@@ -20,13 +20,6 @@
     "streamId": {
       "type": "string"
     },
-    "leaseSeconds": {
-      "type": "integer",
-      "minimum": 1
-    },
-    "renewRoute": {
-      "type": "string"
-    },
     "route": {
       "type": "string"
     },
@@ -36,9 +29,6 @@
         "renewed",
         "expired"
       ]
-    },
-    "nextRenewalBeforeSeconds": {
-      "type": "integer"
     }
   },
   "required": [
@@ -46,30 +36,15 @@
     "streamId"
   ],
   "optional": [
-    "leaseSeconds",
-    "renewRoute",
     "route",
-    "status",
-    "nextRenewalBeforeSeconds"
+    "status"
   ],
   "canonical_bytes": "UTF-8 JSON, two-space indentation and one trailing LF. GET schema serves these exact file bytes.",
   "forms": {
     "open": {
       "required": [
         "schema",
-        "streamId",
-        "leaseSeconds",
-        "renewRoute"
-      ]
-    },
-    "renewal": {
-      "required": [
-        "schema",
-        "streamId",
-        "route",
-        "leaseSeconds",
-        "status",
-        "nextRenewalBeforeSeconds"
+        "streamId"
       ]
     },
     "expired": {

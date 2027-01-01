@@ -12,13 +12,9 @@
         "type": "boolean",
         "meaning": "Explicit owner confirmation; must be true before Keyman may evict the factory Skeleton Key from host custody."
       },
-      "planned": {
-        "type": [
-          "boolean",
-          "null"
-        ],
-        "meaning": "Optional plan request without mutation; null or absent becomes false.",
-        "default": false
+      "dry-run": {
+        "type": "boolean",
+        "meaning": "Optional plan request without mutation; omission defaults to false."
       }
     },
     "required": [
@@ -28,6 +24,7 @@
   },
   "exousia": true,
   "mutation_allowed": true,
+  "dry-run": true,
   "returns": {
     "backend": {
       "type": "string",

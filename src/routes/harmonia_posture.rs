@@ -81,7 +81,7 @@ fn refresh() -> Result<(), ()> {
         enabled: service_value.get("enabledBool").and_then(Value::as_bool),
         timer_state: service_value.get("timerState").and_then(Value::as_str).map(str::to_owned),
     };
-    let modules = crossing("update/module-mode");
+    let modules = crossing("update/module-mode/read");
     let mut safe_modules = modules.get("safe_modules").and_then(Value::as_array).and_then(|values| {
         values.iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()
     });
