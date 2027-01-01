@@ -5,25 +5,29 @@
     "fields": {
       "server": {"type": "string", "meaning": "Peer address, with or without a port."},
       "platform": {"type": "string", "meaning": "Platform selecting the bundle, defaulting to linux.", "default": "linux"},
-      "renew": {"type": "boolean", "meaning": "Permit replacement of a different ledger pin.", "default": false}
+      "renew": {"type": "boolean", "meaning": "Permit replacement of a different ledger pin.", "default": false},
+      "dry_run": {"type": "boolean", "meaning": "Preview the trust installation without applying it. Conflicting or non-boolean dry-run values are refused with caduceus-cert-trust-fetch-request-invalid.", "default": false},
+      "dry-run": {"type": "boolean", "meaning": "Alias for dry_run. Conflicting or non-boolean dry-run values are refused with caduceus-cert-trust-fetch-request-invalid.", "default": false}
     },
     "required": ["server"]
   },
   "exousia": true,
   "mutation_allowed": true,
+  "dry-run": true,
   "returns": {
     "schema": {"type": "string", "meaning": "The trust-fetch receipt schema on an install result."},
     "ok": {"type": "boolean", "meaning": "Whether the bundle was installed."},
     "server": {"type": "string", "meaning": "The peer address on an install result."},
     "fingerprint": {"type": "string", "meaning": "The fingerprint supplied by the peer."},
-    "state": {"type": "string", "enum": ["installed", "bundle_refused"]},
-    "convergence": {"type": "string", "enum": ["installed", "already_current"]},
+    "dry_run": {"type": "boolean", "meaning": "Whether the trust-fetch returned a dry-run receipt."},
+    "state": {"type": "string", "enum": ["installed", "bundle_refused", "dry_run"]},
+    "convergence": {"type": "string", "enum": ["installed", "already_current", "would_install"]},
     "changed": {"type": "boolean", "meaning": "Whether installation changed the trust store."},
     "proof": {"meaning": "The trust-store readback proof returned by the install."},
     "reason": {"type": ["string", "null"], "meaning": "The install disposition, when provided."},
     "first_missing_signal": {
       "type": ["string", "null"],
-      "enum": ["bundle_refused", "caduceus-cert-platform-invalid", "caduceus-cert-trust-fetch-server-invalid", "caduceus-cert-trust-fetch-server-unreachable", "caduceus-cert-trust-fetch-server-refused", "caduceus-cert-trust-fetch-response-invalid", "caduceus-cert-trust-fetch-fingerprint-missing", "caduceus-cert-trust-fetch-bundle-invalid", "caduceus-cert-trust-fetch-tempfile-failed", "caduceus-public-action-not-allowed", "caduceus-blocking-task-join-failed"]
+      "enum": ["bundle_refused", "caduceus-cert-platform-invalid", "caduceus-cert-trust-fetch-server-invalid", "caduceus-cert-trust-fetch-server-unreachable", "caduceus-cert-trust-fetch-server-refused", "caduceus-cert-trust-fetch-response-invalid", "caduceus-cert-trust-fetch-fingerprint-missing", "caduceus-cert-trust-fetch-bundle-invalid", "caduceus-cert-trust-fetch-tempfile-failed", "caduceus-public-action-not-allowed", "caduceus-blocking-task-join-failed", "caduceus-cert-trust-fetch-request-invalid"]
     }
   }
 }

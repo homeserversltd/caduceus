@@ -1,6 +1,7 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "update/rollback-dismiss",
+  "optional_precondition_signals": ["rollback-dismiss-absent"],
   "payload": {
     "fields": {
       "run_id": {
