@@ -1216,6 +1216,119 @@ fn staff_mount_targets(stage: &Value) -> impl Iterator<Item = &str> {
         })
 }
 
+const NAS_ATTACH: &str = "storage/nas/attach";
+const NAS_KEY_REJECTED: &str = "agathodaimon-nas-key-rejected";
+
+fn has_nas_attach(stage: &Value) -> bool {
+    stage.get("do").and_then(Value::as_array).into_iter().flatten().any(|step| {
+        step.get("staff").and_then(Value::as_str)
+            .and_then(|band| crate::gate::snake::safe_band_path(band).ok())
+            .is_some_and(|band| band == NAS_ATTACH)
+    })
+}
+
+use super::events::vault_mount_identity;
+
+// Only follow producers in the attach's declared prerequisite chain.
+fn nas_device_needs<'a>(
+    stages: &'a BTreeMap<LineKey, Value>, routine: &str, stage: &'a Value,
+) -> Vec<&'a Value> {
+    let mut needs = Vec::new();
+    let mut seen = HashSet::new();
+    let mut pending = vec![(routine.to_owned(), stage)];
+    while let Some((routine, producer)) = pending.pop() {
+        for need in producer.get("needs").and_then(Value::as_array).into_iter().flatten() {
+            match need.get("kind").and_then(Value::as_str) {
+                Some("await-device") => needs.push(need),
+                Some("await-line") => {
+                    let r = need.get("routine_id").and_then(Value::as_str).unwrap_or(&routine);
+                    if let Some(line) = need.get("line").and_then(Value::as_str) {
+                        let key = (r.to_owned(), line.to_owned());
+                        if seen.insert(key.clone()) {
+                            if let Some(parent) = stages.get(&key) {
+                                pending.push((key.0, parent));
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    needs
+}
+
+fn block_identity(facts: &[(String, String)]) -> Option<String> {
+    let get = |name| facts.iter().find(|(k, _)| k == name).map(|(_, value)| value.as_str());
+    let number = format!("{}:{}", get("MAJOR")?, get("MINOR")?);
+    if !real_device_number(&number) {
+        return None;
+    }
+    Some(format!("{number} {}", get("ID_PART_ENTRY_UUID").or_else(|| get("DISKSEQ")).unwrap_or("")))
+}
+
+fn nas_device(needs: &[&Value]) -> Option<(String, String)> {
+    if needs.is_empty() {
+        return None;
+    }
+    let mut matches = HashSet::new();
+    for entry in std::fs::read_dir("/sys/class/block").ok()?.flatten() {
+        let facts: Vec<_> = device_facts(&entry.path(), &entry.file_name().to_string_lossy(), "block", "b")
+            .into_iter().collect();
+        if needs.iter().any(|need| positive_device_match(need, &facts)) {
+            if let (Some((_, path)), Some(identity)) = (facts.iter().find(|(k, _)| k == "DEVPATH"), block_identity(&facts)) {
+                matches.insert((path.clone(), identity));
+            }
+        }
+    }
+    // A boolean await may match multiple devices. Don't pretend we know which.
+    if matches.len() == 1 { matches.into_iter().next() } else { None }
+}
+
+fn record_nas_rejection(
+    routine: &str, line: &str, role: &str, device: Option<(String, String)>,
+    vault: Option<String>, before: (usize, u64),
+) -> Result<(), Pid2Error> {
+    use crate::gate::keyman::{nas_key_generation_for_role, NasKeyGeneration};
+    let mut state = super::nas_key_writes();
+    let overlaps = |state: &super::NasKeyWriteState| before.0 != 0 || state.in_flight != 0 || state.epoch != before.1;
+    if !overlaps(&state) {
+        drop(state);
+        let generation = nas_key_generation_for_role(role);
+        state = super::nas_key_writes();
+        if !overlaps(&state) {
+            let (known, generation) = match generation {
+                NasKeyGeneration::Observed(value) => (true, value),
+                NasKeyGeneration::Unavailable => (false, None),
+            };
+            let (devpath, identity) = device.unwrap_or_default();
+            let vault = vault.as_deref().unwrap_or("unavailable");
+            initialized_db()?.execute(
+                "INSERT INTO pid2_nas_key_latches(routine_id,line,role,devpath,device_identity,key_generation_known,key_generation,vault_mount_identity,latched_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9) ON CONFLICT(routine_id,line) DO UPDATE SET
+                 role=excluded.role,devpath=excluded.devpath,device_identity=excluded.device_identity,
+                 key_generation_known=excluded.key_generation_known,key_generation=excluded.key_generation,
+                 vault_mount_identity=excluded.vault_mount_identity,latched_at=excluded.latched_at",
+                params![routine,line,role,devpath,identity,known,generation,vault,now()],
+            ).map_err(Pid2Error::from)?;
+            return Ok(());
+        }
+    }
+    // Commit the exact clear before the last writer can acquire the handoff.
+    {
+        let mut db = initialized_db()?;
+        let tx = db.transaction().map_err(Pid2Error::from)?;
+        super::clear_nas_retry_line(&tx, routine, line)?;
+        tx.commit().map_err(Pid2Error::from)?;
+    }
+    if state.in_flight != 0 {
+        state.pending_retries.insert((routine.to_owned(), line.to_owned()));
+        return Ok(());
+    }
+    drop(state);
+    super::events::notify_nas_retry(routine, line)
+}
+
 fn staff_completed(routine: &str, name: &str) -> Result<bool, Pid2Error> {
     let db = initialized_db()?;
     db.query_row(
@@ -1232,6 +1345,8 @@ struct Visiting<'a> {
     latching_units: HashMap<String, HashSet<String>>,
     block_add: HashMap<LineKey, String>,
     mounts: MountBacking<'a>,
+    stages: &'a BTreeMap<LineKey, Value>,
+    nas_parked: HashSet<LineKey>,
 }
 fn resolve_line(
     routine: &str,
@@ -1594,6 +1709,11 @@ fn stage(
         return Err(Pid2Error::hold("pid2-dependency-depth-exceeded"));
     }
     let key = (routine.to_owned(), name.to_owned());
+    if visiting.nas_parked.contains(&key)
+        || (has_nas_attach(stage) && super::nas_key_writes().pending_retries.contains(&key))
+    {
+        return Ok(());
+    }
     if !visiting.active.insert(key.clone()) {
         return Err(Pid2Error::hold("pid2-dependency-cycle"));
     }
@@ -2009,6 +2129,12 @@ fn stage_inner(
                 if !(1..=600).contains(&seconds) {
                     return Err(Pid2Error::hold("pid2-staff-deadline-out-of-range"));
                 }
+                let nas = (safe_band == NAS_ATTACH).then(|| {
+                    let device = nas_device(&nas_device_needs(visiting.stages, routine, stage));
+                    let vault = vault_mount_identity(mounts.mountinfo);
+                    let state = super::nas_key_writes();
+                    (device, vault, (state.in_flight, state.epoch))
+                });
                 let result = if let Some(status) = status_read {
                     status
                         .map(|receipt| json!({"ok":true,"converged":true,"receiptPayload":receipt}))
@@ -2054,6 +2180,14 @@ fn stage_inner(
                         params![routine, name, now()],
                     )
                     .map_err(Pid2Error::from)?;
+                    drop(db);
+                    if reason == NAS_KEY_REJECTED {
+                        if let Some((device, vault, before)) = nas {
+                            let role = payload.get("role").and_then(Value::as_str).unwrap_or("primary");
+                            record_nas_rejection(routine, name, role, device, vault, before)?;
+                            visiting.nas_parked.insert((routine.to_owned(), name.to_owned()));
+                        }
+                    }
                     return Ok(());
                 }
                 let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
@@ -2085,6 +2219,7 @@ fn stage_inner(
             .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
         let tx = db.transaction().map_err(Pid2Error::from)?;
         tx.execute("INSERT OR IGNORE INTO pid2_completed(routine_id,line) SELECT ?1,?2 WHERE NOT EXISTS(SELECT 1 FROM pid2_holds WHERE routine_id=?1)",params![routine,name]).map_err(Pid2Error::from)?;
+        tx.execute("DELETE FROM pid2_nas_key_latches WHERE routine_id=?1 AND line=?2", params![routine, name]).map_err(Pid2Error::from)?;
         tx.execute(
             "DELETE FROM pid2_crossings WHERE routine_id=?1 AND line=?2",
             params![routine, name],
@@ -2577,6 +2712,83 @@ fn block_add_dependents(
     targets
 }
 
+struct NasLatch {
+    line: LineKey,
+    role: String,
+    devpath: String,
+    identity: String,
+    known: bool,
+    generation: Option<String>,
+    vault: String,
+}
+
+fn select_nas_retries(
+    keys: &[super::events::DirtyKey], stages: &BTreeMap<LineKey, Value>, mountinfo: &Path,
+) -> Result<(HashSet<LineKey>, HashSet<LineKey>), Pid2Error> {
+    use super::events::{DeviceState, DirtyKey};
+    use crate::gate::keyman::{nas_key_generation_for_role, NasKeyGeneration};
+    let mut retry = keys.iter().filter_map(|key| match key {
+        DirtyKey::NasRetry(id, line) => Some((id.clone(), line.clone())),
+        _ => None,
+    }).filter(|line| stages.get(line).is_some_and(has_nas_attach)).collect::<HashSet<_>>();
+    let latches = {
+        let db = initialized_db()?;
+        let mut query = db.prepare("SELECT routine_id,line,role,devpath,device_identity,key_generation_known,key_generation,vault_mount_identity FROM pid2_nas_key_latches")
+            .map_err(Pid2Error::from)?;
+        let rows = query.query_map([], |row| Ok(NasLatch {
+            line: (row.get(0)?, row.get(1)?), role: row.get(2)?, devpath: row.get(3)?,
+            identity: row.get(4)?, known: row.get(5)?, generation: row.get(6)?, vault: row.get(7)?,
+        })).map_err(Pid2Error::from)?.collect::<Result<Vec<_>, _>>().map_err(Pid2Error::from)?;
+        rows
+    };
+    let mut parked = HashSet::new();
+    let keyman = keys.contains(&DirtyKey::Keyman);
+    let vault = keys.iter().any(|key| matches!(key, DirtyKey::Mount(path) if path == Path::new("/vault")))
+        .then(|| vault_mount_identity(mountinfo)).flatten();
+    for latch in latches {
+        let Some(stage) = stages.get(&latch.line).filter(|stage| has_nas_attach(stage)) else { continue };
+        let block = keys.iter().any(|key| {
+            let DirtyKey::Device(subsystem, path, _, after, added) = key else { return false };
+            if subsystem != "block" || matches!(after, DeviceState::Absent) {
+                return false;
+            }
+            let same_path = !latch.devpath.is_empty() && path == &latch.devpath;
+            let DeviceState::Known { facts, .. } = after else { return *added && same_path };
+            let matches_needs = nas_device_needs(stages, &latch.line.0, stage).iter()
+                .any(|need| positive_device_match(need, facts));
+            let replaced = block_identity(facts).is_some_and(|identity| identity != latch.identity);
+            (same_path || matches_needs) && (*added || replaced)
+        });
+        let mut release = retry.contains(&latch.line) || block || vault.as_ref().is_some_and(|v| *v != latch.vault);
+        if !release && keyman {
+            let epoch = {
+                let state = super::nas_key_writes();
+                (state.in_flight == 0).then_some(state.epoch)
+            };
+            if let Some(epoch) = epoch {
+                let generation = nas_key_generation_for_role(&latch.role);
+                let state = super::nas_key_writes();
+                release = state.in_flight == 0 && state.epoch == epoch
+                    && matches!(generation, NasKeyGeneration::Observed(value) if !latch.known || value != latch.generation);
+            }
+        }
+        if release {
+            retry.insert(latch.line);
+        } else {
+            parked.insert(latch.line);
+        }
+    }
+    if !retry.is_empty() {
+        let mut db = initialized_db()?;
+        let tx = db.transaction().map_err(Pid2Error::from)?;
+        for (routine, line) in &retry {
+            super::clear_nas_retry_line(&tx, routine, line)?;
+        }
+        tx.commit().map_err(Pid2Error::from)?;
+    }
+    Ok((retry, parked))
+}
+
 fn stage_matches(routine: &str, stage: &Value, key: &super::events::DirtyKey) -> bool {
     use super::events::DirtyKey;
     match key {
@@ -2812,6 +3024,7 @@ fn reconcile_with_mounts(
             stages.insert(line, stage.clone());
         }
     }
+    let (nas_retries, nas_parked) = select_nas_retries(&keys, &stages, mountinfo)?;
     // Hermes changes, and the waiting fire's exact line look, are observations.
     // A Line key for such a producer must not also select its action consumers.
     let inputs: Vec<_> = keys
@@ -2827,9 +3040,9 @@ fn reconcile_with_mounts(
             (key, look, observation)
         })
         .collect();
-    let mut queued = HashSet::new();
-    let mut retry = HashSet::new();
-    let mut actionable = HashSet::new();
+    let mut queued: HashSet<_> = nas_retries.iter().filter(|line| stages.contains_key(*line)).cloned().collect();
+    let mut retry = queued.clone();
+    let mut actionable = queued.clone();
     for (line, stage) in &stages {
         for &(key, look, observation) in &inputs {
             if look && !matches!(key,DirtyKey::Line(id,name) if id==&line.0 && name==&line.1) {
@@ -2941,6 +3154,8 @@ fn reconcile_with_mounts(
         latching_units: latches,
         block_add,
         mounts,
+        stages: &stages,
+        nas_parked,
     };
     let mut remaining = stages.len().saturating_mul(64).max(1);
     while let Some(line) = queue.pop_front() {
@@ -2958,7 +3173,7 @@ fn reconcile_with_mounts(
             write_line(&line.0, &line.1, None, "Held", Some(error.as_str()))?;
         }
         let after = line_snapshot(&line.0, &line.1)?;
-        if before != after && !observe_only {
+        if before != after && !observe_only && !nas_retries.contains(&line) {
             // A changed result dirties its consumers, not its own input.  A
             // second visit to this line requires a new key that it names.
             if let Some(children) = reverse.get(&line) {

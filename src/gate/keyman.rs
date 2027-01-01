@@ -10,6 +10,55 @@ const REDACTED: &str = "[REDACTED]";
 const RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
 const KEYMAN_RECEIPT_SCHEMA: &str = "keyman.receipt.v1";
 
+#[cfg(leaf_pid2)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NasKeyGeneration {
+    Observed(Option<String>),
+    Unavailable,
+}
+
+fn crown_command(override_bin: Option<std::ffi::OsString>) -> Command {
+    if let Some(path) = override_bin {
+        Command::new(path)
+    } else {
+        let mut command = Command::new("/usr/bin/sudo");
+        command.arg("-n").arg("/vault/keyman/keyman");
+        command
+    }
+}
+
+/// Read the opaque per-role NAS key generation without exposing key material.
+#[cfg(leaf_pid2)]
+pub(crate) fn nas_key_generation_for_role(role: &str) -> NasKeyGeneration {
+    use crate::shared::command::{run_sync, Stream};
+    let mut command = crown_command(std::env::var_os("CADUCEUS_KEYMAN_BIN"));
+    command.arg("key-status");
+    let Ok(output) = run_sync(&mut command, None, Instant::now() + Duration::from_secs(15), Stream::Sensitive(LIMIT), Stream::Discard) else {
+        return NasKeyGeneration::Unavailable;
+    };
+    let Ok(stdout) = output.stdout else { return NasKeyGeneration::Unavailable };
+    if stdout.truncated() { return NasKeyGeneration::Unavailable; }
+    let Ok(receipt) = serde_json::from_slice::<Value>(stdout.as_bytes()) else {
+        return NasKeyGeneration::Unavailable;
+    };
+    if receipt.get("schema").and_then(Value::as_str) != Some(KEYMAN_RECEIPT_SCHEMA)
+        || receipt.get("command").and_then(Value::as_str) != Some("key-status")
+        || receipt.get("first_missing_signal").and_then(Value::as_str) == Some("keyman-key-generation-observation-failed")
+    {
+        return NasKeyGeneration::Unavailable;
+    }
+    let details = receipt.get("details").or_else(|| receipt.pointer("/payload/details"));
+    match details.and_then(|v| v.get("nas_key_generations")).and_then(|v| v.get(role)) {
+        Some(Value::Null) => NasKeyGeneration::Observed(None),
+        Some(Value::String(generation))
+            if generation.len() == 64 && generation.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
+        {
+            NasKeyGeneration::Observed(Some(generation.clone()))
+        }
+        _ => NasKeyGeneration::Unavailable,
+    }
+}
+
 // The serialized stdin buffer and working copies of request secrets never
 // survive the operation, including early returns.
 struct Wipe<T: AsMut<[u8]>>(T);
@@ -243,11 +292,17 @@ fn execute_inner(verb: &str, envelope: &Value, timeout: Duration) -> Result<Valu
         bytes
     }).unwrap_or_default());
     if input.0.len() > INPUT_LIMIT { return answer(failure(verb,"keyman-request-too-large",Value::Null,json!(false),false)); }
+    #[cfg(leaf_pid2)]
+    let _nas_key_write = if !planned && matches!(verb, "create-key" | "update-key") {
+        Some(crate::pid2::begin_nas_key_write())
+    } else {
+        None
+    };
     let override_bin = std::env::var_os("CADUCEUS_KEYMAN_BIN");
     let timeout = if override_bin.is_some() {
         std::env::var("CADUCEUS_KEYMAN_FAKE_TIMEOUT_MS").ok().and_then(|s| s.parse::<u64>().ok()).filter(|v| *v > 0 && *v <= timeout.as_millis() as u64).map(Duration::from_millis).unwrap_or(timeout)
     } else { timeout };
-    let mut command = if let Some(path) = override_bin { Command::new(path) } else { let mut c = Command::new("/usr/bin/sudo"); c.arg("-n").arg("/vault/keyman/keyman"); c };
+    let mut command = crown_command(override_bin);
     use crate::shared::command::{run_sync, RunError, Stream};
     command.arg(verb).args(&args);
     let command_failed = || answer(failure(verb, "keyman-crown-command-failed",

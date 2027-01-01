@@ -88,6 +88,87 @@ pub mod schedule;
 pub mod solver;
 
 
+#[derive(Default)]
+struct NasKeyWriteState {
+    in_flight: usize,
+    epoch: u64,
+    pending_retries: HashSet<(String, String)>,
+}
+
+static NAS_KEY_WRITES: OnceLock<Mutex<NasKeyWriteState>> = OnceLock::new();
+
+fn nas_key_writes() -> MutexGuard<'static, NasKeyWriteState> {
+    NAS_KEY_WRITES.get_or_init(Mutex::default).lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Covers the local invocation, not a remote worker after transport failure.
+pub(crate) struct NasKeyWriteGuard(());
+
+pub(crate) fn begin_nas_key_write() -> NasKeyWriteGuard {
+    let mut state = nas_key_writes();
+    state.in_flight += 1;
+    state.epoch = state.epoch.wrapping_add(1);
+    NasKeyWriteGuard(())
+}
+
+impl Drop for NasKeyWriteGuard {
+    fn drop(&mut self) {
+        let (retries, has_latches) = {
+            let mut state = nas_key_writes();
+            state.epoch = state.epoch.wrapping_add(1);
+            state.in_flight -= 1;
+            if state.in_flight != 0 {
+                return;
+            }
+            let has_latches = initialized_db().and_then(|db| {
+                db.query_row("SELECT EXISTS(SELECT 1 FROM pid2_nas_key_latches)", [], |r| r.get::<_, bool>(0))
+                    .map_err(Pid2Error::from)
+            });
+            (std::mem::take(&mut state.pending_retries), has_latches)
+        };
+        for (routine, line) in retries {
+            if let Err(error) = events::notify_nas_retry(&routine, &line) {
+                eprintln!("pid2-nas-retry-wake-failed: {error}");
+            }
+        }
+        match has_latches {
+            Ok(true) => {
+                if let Err(error) = events::notify_keyman() {
+                    eprintln!("pid2-keyman-wake-failed: {error}");
+                }
+            }
+            Ok(false) => {}
+            Err(error) => eprintln!("pid2-nas-latch-read-failed: {error}"),
+        }
+    }
+}
+
+fn clear_nas_retry_line(
+    tx: &rusqlite::Transaction<'_>, routine: &str, line: &str,
+) -> Result<(), Pid2Error> {
+    tx.execute("DELETE FROM pid2_nas_key_latches WHERE routine_id=?1 AND line=?2", params![routine, line])
+        .map_err(Pid2Error::from)?;
+    tx.execute("DELETE FROM pid2_attempts WHERE routine_id=?1 AND line=?2", params![routine, line])
+        .map_err(Pid2Error::from)?;
+    Ok(())
+}
+
+fn queue_nas_operator_retries(tx: &rusqlite::Transaction<'_>, id: &str) -> Result<bool, Pid2Error> {
+    let lines = {
+        let mut statement = tx.prepare("SELECT line FROM pid2_nas_key_latches WHERE routine_id=?1 ORDER BY line")
+            .map_err(Pid2Error::from)?;
+        let lines = statement.query_map([id], |row| row.get::<_, String>(0))
+            .map_err(Pid2Error::from)?.collect::<Result<Vec<_>, _>>().map_err(Pid2Error::from)?;
+        lines
+    };
+    for line in &lines {
+        clear_nas_retry_line(tx, id, line)?;
+        events::queue_nas_retry(tx, id, line)?;
+    }
+    Ok(!lines.is_empty())
+}
+
 const SCHEMA: &str = "caduceus.pid2.routine.v1";
 const STILLNESS_ROUTINE: &str = "hermes-stillness";
 const STILLNESS_SCHEDULE: &str = "hermes-update-at-stillness";
@@ -177,6 +258,7 @@ fn migrate_tables(db: &rusqlite::Connection) -> Result<(), Pid2Error> {
         CREATE TABLE IF NOT EXISTS pid2_holds (routine_id TEXT PRIMARY KEY, held_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS pid2_completed (routine_id TEXT NOT NULL, line TEXT NOT NULL, PRIMARY KEY(routine_id,line));
         CREATE TABLE IF NOT EXISTS pid2_attempts (routine_id TEXT NOT NULL, line TEXT NOT NULL, attempted_at INTEGER NOT NULL, PRIMARY KEY(routine_id,line));
+        CREATE TABLE IF NOT EXISTS pid2_nas_key_latches (routine_id TEXT NOT NULL, line TEXT NOT NULL, role TEXT NOT NULL, devpath TEXT NOT NULL, device_identity TEXT NOT NULL, key_generation_known INTEGER NOT NULL, key_generation TEXT, vault_mount_identity TEXT NOT NULL, latched_at INTEGER NOT NULL, PRIMARY KEY(routine_id,line));
         CREATE TABLE IF NOT EXISTS pid2_elections (routine_id TEXT NOT NULL, line TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(routine_id,line));
         CREATE TABLE IF NOT EXISTS pid2_crossings (routine_id TEXT NOT NULL, line TEXT NOT NULL, step_index INTEGER NOT NULL, PRIMARY KEY(routine_id,line,step_index));
         CREATE TABLE IF NOT EXISTS pid2_route_steps (routine_id TEXT NOT NULL, line TEXT NOT NULL, step_index INTEGER NOT NULL, route TEXT NOT NULL, response_status INTEGER, ok INTEGER, first_missing_signal TEXT, kept TEXT NOT NULL, needs_token TEXT NOT NULL, deadline INTEGER, recorded_at INTEGER NOT NULL, PRIMARY KEY(routine_id,line,step_index));
@@ -308,6 +390,8 @@ pub fn reset_gate() -> Result<bool, Pid2Error> {
             .map_err(Pid2Error::from)?;
         tx.execute("DELETE FROM pid2_attempts", [])
             .map_err(Pid2Error::from)?;
+        tx.execute("DELETE FROM pid2_nas_key_latches", []).map_err(Pid2Error::from)?;
+        events::clear_nas_retry_wakes(&tx)?;
         tx.execute("DELETE FROM pid2_elections", [])
             .map_err(Pid2Error::from)?;
         tx.execute("DELETE FROM pid2_crossings", [])
@@ -527,6 +611,7 @@ fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, Pid2Error> {
             .map_err(Pid2Error::from)?;
         tx.execute("DELETE FROM pid2_crossings WHERE routine_id=?1", [id])
             .map_err(Pid2Error::from)?;
+        tx.execute("DELETE FROM pid2_nas_key_latches WHERE routine_id=?1", [id]).map_err(Pid2Error::from)?;
         removed_routes = tx
             .execute("DELETE FROM pid2_route_steps WHERE routine_id=?1", [id])
             .map_err(Pid2Error::from)?;
@@ -555,6 +640,7 @@ fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, Pid2Error> {
                 .map_err(Pid2Error::from)?;
         }
     }
+    let nas_retry = activate && !declared_changed && queue_nas_operator_retries(&tx, id)?;
     tx.commit().map_err(Pid2Error::from)?;
     if let Some(units) = removed_units.as_mut() {
         units.clear();
@@ -569,11 +655,14 @@ fn register_envelope(raw: &[u8], activate: bool) -> Result<Value, Pid2Error> {
     if (activate && changed != 0) || (enabled && declared_changed) || retired_programs != 0 {
         events::notify_routine(id)?;
     }
-    if activate && changed != 0 {
+    if nas_retry {
+        events::signal_durable_wakes()?;
+    }
+    if activate && (changed != 0 || nas_retry) {
         solver::deed("enable", id, "success", None);
     }
     Ok(
-        json!({"ok":true,"routine_id":id,"enabled":enabled,"changed":changed!=0,"readback":status_typed(id)?}),
+        json!({"ok":true,"routine_id":id,"enabled":enabled,"changed":changed!=0 || nas_retry,"readback":status_typed(id)?}),
     )
 }
 
@@ -655,7 +744,7 @@ fn set_routine_program_intent(
 }
 
 /// Hold and release serialize with the solver's staff actions.
-fn change_hold(id: &str, hold: bool) -> Result<Value, Pid2Error> {
+fn change_hold(id: &str, hold: bool, operator: bool) -> Result<Value, Pid2Error> {
     if id.is_empty() {
         return Err(Pid2Error::bad_request("pid2-routine-id-unavailable"));
     }
@@ -725,6 +814,7 @@ fn change_hold(id: &str, hold: bool) -> Result<Value, Pid2Error> {
                     .map_err(Pid2Error::from)?;
                 tx.execute("DELETE FROM pid2_attempts WHERE routine_id=?1", [id])
                     .map_err(Pid2Error::from)?;
+                tx.execute("DELETE FROM pid2_nas_key_latches WHERE routine_id=?1", [id]).map_err(Pid2Error::from)?;
                 tx.execute("DELETE FROM pid2_elections WHERE routine_id=?1", [id])
                     .map_err(Pid2Error::from)?;
                 tx.execute("DELETE FROM pid2_crossings WHERE routine_id=?1", [id])
@@ -734,16 +824,22 @@ fn change_hold(id: &str, hold: bool) -> Result<Value, Pid2Error> {
             n != 0
         }
     };
+    let nas_retry = operator && !hold && registered && !was_held && queue_nas_operator_retries(&tx, id)?;
     tx.commit().map_err(Pid2Error::from)?;
     drop(db);
     drop(process_guard);
     drop(guard);
     if changed {
         events::notify_routine(id)?;
+    }
+    if nas_retry {
+        events::signal_durable_wakes()?;
+    }
+    if changed || nas_retry {
         solver::deed(if hold { "hold" } else { "release" }, id, "success", None);
     }
     Ok(
-        json!({"ok":true,"routine_id":id,"held":hold && registered,"changed":changed,"acquired":hold && registered && !was_held}),
+        json!({"ok":true,"routine_id":id,"held":hold && registered,"changed":changed || nas_retry,"acquired":hold && registered && !was_held}),
     )
 }
 pub(crate) fn hold_typed(id: &str) -> Result<Value, Pid2Error> {
@@ -752,10 +848,10 @@ pub(crate) fn hold_typed(id: &str) -> Result<Value, Pid2Error> {
     } else {
         None
     };
-    change_hold(id, true)
+    change_hold(id, true, true)
 }
 fn hold_from_swap_typed(id: &str) -> Result<Value, Pid2Error> {
-    change_hold(id, true)
+    change_hold(id, true, false)
 }
 pub(crate) fn release_typed(id: &str) -> Result<Value, Pid2Error> {
     let _swap_guard = if matches!(id, "nas" | "nas-backup") {
@@ -763,10 +859,10 @@ pub(crate) fn release_typed(id: &str) -> Result<Value, Pid2Error> {
     } else {
         None
     };
-    change_hold(id, false)
+    change_hold(id, false, true)
 }
 fn release_from_swap_typed(id: &str) -> Result<Value, Pid2Error> {
-    change_hold(id, false)
+    change_hold(id, false, false)
 }
 fn held_at(db: &rusqlite::Connection, id: &str) -> Result<Option<i64>, Pid2Error> {
     if !table_exists(db, "pid2_holds")? {

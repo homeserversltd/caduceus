@@ -7,7 +7,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     io::{Read, Seek, SeekFrom, Write},
     os::fd::{AsFd, OwnedFd},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex, OnceLock, RwLock,
@@ -57,7 +57,19 @@ pub(super) enum DirtyKey {
     Offline(String),
     Unavailable(String),
     WaitingLook(std::collections::BTreeSet<(String, String)>),
+    NasRetry(String, String),
+    Keyman,
     Hermes,
+}
+fn preserve_with_all(key: &DirtyKey) -> bool {
+    matches!(
+        key,
+        DirtyKey::NasRetry(_, _)
+            | DirtyKey::Keyman
+            | DirtyKey::Offline(_)
+            | DirtyKey::Unavailable(_)
+    ) || matches!(key, DirtyKey::Device(subsystem, _, _, _, _) if subsystem == "block")
+        || matches!(key, DirtyKey::Mount(path) if path == Path::new("/vault"))
 }
 #[derive(Default)]
 struct Pending {
@@ -68,6 +80,7 @@ impl Pending {
     fn over_limit(&self, key: &DirtyKey) -> bool {
         // A single coalesced Hermes observation must not turn into an All walk.
         *key != DirtyKey::Hermes
+            && !preserve_with_all(key)
             && self.keys.len() >= 512 + usize::from(self.keys.contains(&DirtyKey::Hermes))
             && !self.keys.contains(key)
     }
@@ -86,15 +99,18 @@ impl Wake {
     fn retain(&self, keys: Vec<DirtyKey>) {
         if let Ok(mut pending) = self.pending.lock() {
             for key in keys {
-                if pending.full {
-                    break;
-                }
                 if key == DirtyKey::All {
                     pending.full = true;
-                    pending.keys.clear();
+                    pending.keys.retain(preserve_with_all);
+                } else if preserve_with_all(&key) {
+                    // These keys carry event-specific evidence that a broad
+                    // walk cannot reconstruct, so keep them beside All.
+                    pending.keys.insert(key);
+                } else if pending.full {
+                    continue;
                 } else if pending.over_limit(&key) {
                     pending.full = true;
-                    pending.keys.clear();
+                    pending.keys.retain(preserve_with_all);
                     super::solver::deed("dirty-overflow", "pid2", "full-walk", None);
                 } else {
                     pending.keys.insert(key);
@@ -110,17 +126,19 @@ impl Wake {
             self.reconfigure.send_replace(());
         }
         if let Ok(mut pending) = self.pending.lock() {
-            if !pending.full {
-                if key == DirtyKey::All {
-                    pending.full = true;
-                    pending.keys.clear();
-                } else if pending.over_limit(&key) {
-                    pending.full = true;
-                    pending.keys.clear();
-                    super::solver::deed("dirty-overflow", "pid2", "full-walk", None);
-                } else {
-                    pending.keys.insert(key);
-                }
+            if key == DirtyKey::All {
+                pending.full = true;
+                pending.keys.retain(preserve_with_all);
+            } else if preserve_with_all(&key) {
+                pending.keys.insert(key);
+            } else if pending.full {
+                // All already covers this observation.
+            } else if pending.over_limit(&key) {
+                pending.full = true;
+                pending.keys.retain(preserve_with_all);
+                super::solver::deed("dirty-overflow", "pid2", "full-walk", None);
+            } else {
+                pending.keys.insert(key);
             }
         }
         let _ = self.tx.try_send(());
@@ -1638,12 +1656,66 @@ fn wake_address() -> Result<std::os::unix::net::SocketAddr, Pid2Error> {
 static LOCAL_WAKE: OnceLock<Wake> = OnceLock::new();
 // The datagram is only a hint. Separate processes keep a bounded coalesced
 // dirty set in PID 2's SQLite until serve collects it on a wake or heartbeat.
-fn persist_wake(key: &DirtyKey) -> Result<(), Pid2Error> {
-    let mut encoded = serde_json::to_string(key).map_err(|e| Pid2Error::storage(e.to_string()))?;
-    if encoded.len() > 4096 {
-        encoded = serde_json::to_string(&DirtyKey::All).map_err(|e| Pid2Error::storage(e.to_string()))?;
+fn encoded_key(key: &DirtyKey) -> Result<String, Pid2Error> {
+    serde_json::to_string(key).map_err(|e| Pid2Error::storage(e.to_string()))
+}
+
+fn durable_preserved_rows(
+    tx: &rusqlite::Transaction<'_>,
+) -> Result<Vec<String>, Pid2Error> {
+    let rows = {
+        let mut query = tx
+            .prepare("SELECT key FROM pid2_dirty_wakes")
+            .map_err(Pid2Error::from)?;
+        let rows = query
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(Pid2Error::from)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(Pid2Error::from)?;
+        rows
+    };
+    Ok(rows
+        .into_iter()
+        .filter(|raw| {
+            serde_json::from_str::<DirtyKey>(raw)
+                .is_ok_and(|key| preserve_with_all(&key))
+        })
+        .collect())
+}
+
+fn insert_durable_key(
+    tx: &rusqlite::Transaction<'_>,
+    encoded: &str,
+) -> Result<(), Pid2Error> {
+    tx.execute(
+        "INSERT OR REPLACE INTO pid2_dirty_wakes(key,queued_at) VALUES(?1,?2)",
+        rusqlite::params![encoded, super::now()],
+    )
+    .map_err(Pid2Error::from)?;
+    Ok(())
+}
+
+fn collapse_durable_wakes_to_all(
+    tx: &rusqlite::Transaction<'_>,
+    all: &str,
+) -> Result<(), Pid2Error> {
+    let preserved = durable_preserved_rows(tx)?;
+    tx.execute("DELETE FROM pid2_dirty_wakes", [])
+        .map_err(Pid2Error::from)?;
+    insert_durable_key(tx, all)?;
+    for key in preserved {
+        insert_durable_key(tx, &key)?;
     }
-    let all = serde_json::to_string(&DirtyKey::All).map_err(|e| Pid2Error::storage(e.to_string()))?;
+    Ok(())
+}
+
+fn persist_wake(key: &DirtyKey) -> Result<(), Pid2Error> {
+    let preserved = preserve_with_all(key);
+    let mut encoded = encoded_key(key)?;
+    if encoded.len() > 4096 && !preserved {
+        encoded = encoded_key(&DirtyKey::All)?;
+    }
+    let all = encoded_key(&DirtyKey::All)?;
     let mut db = super::initialized_db()?;
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -1665,24 +1737,18 @@ fn persist_wake(key: &DirtyKey) -> Result<(), Pid2Error> {
             |r| r.get(0),
         )
         .map_err(Pid2Error::from)?;
-    let overflow = encoded != all && !is_all && !already && count >= 512;
+    let overflow = encoded != all && !preserved && !is_all && !already && count >= 512;
     if encoded == all || overflow {
-        tx.execute("DELETE FROM pid2_dirty_wakes", [])
-            .map_err(Pid2Error::from)?;
-        tx.execute(
-            "INSERT INTO pid2_dirty_wakes(key,queued_at) VALUES(?1,?2)",
-            rusqlite::params![all, super::now()],
-        )
-        .map_err(Pid2Error::from)?;
+        collapse_durable_wakes_to_all(&tx, &all)?;
     } else {
-        let key = if is_all { &all } else { &encoded };
+        let key = if is_all && !preserved {
+            &all
+        } else {
+            &encoded
+        };
         // REPLACE allocates a new AUTOINCREMENT id. An acknowledgement of an
         // older snapshot cannot delete a later occurrence of the same key.
-        tx.execute(
-            "INSERT OR REPLACE INTO pid2_dirty_wakes(key,queued_at) VALUES(?1,?2)",
-            rusqlite::params![key, super::now()],
-        )
-        .map_err(Pid2Error::from)?;
+        insert_durable_key(&tx, key)?;
     }
     tx.commit().map_err(Pid2Error::from)?;
     drop(db);
@@ -1690,6 +1756,70 @@ fn persist_wake(key: &DirtyKey) -> Result<(), Pid2Error> {
         super::solver::deed("dirty-overflow", "pid2", "full-walk", None);
     }
     Ok(())
+}
+
+/// Queue the exact NAS retry key in the caller's transaction. The caller must
+/// commit before calling `signal_durable_wakes`.
+pub(super) fn queue_nas_retry(
+    tx: &rusqlite::Transaction<'_>,
+    routine: &str,
+    line: &str,
+) -> Result<(), Pid2Error> {
+    let key = encoded_key(&DirtyKey::NasRetry(routine.to_owned(), line.to_owned()))?;
+    insert_durable_key(tx, &key)
+}
+
+/// Remove only NAS retry discriminators as part of boot cleanup.
+pub(super) fn clear_nas_retry_wakes(
+    tx: &rusqlite::Transaction<'_>,
+) -> Result<(), Pid2Error> {
+    let rows = {
+        let mut query = tx
+            .prepare("SELECT id,key FROM pid2_dirty_wakes")
+            .map_err(Pid2Error::from)?;
+        let rows = query
+            .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))
+            .map_err(Pid2Error::from)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(Pid2Error::from)?;
+        rows
+    };
+    for (id, raw) in rows {
+        if serde_json::from_str::<DirtyKey>(&raw)
+            .is_ok_and(|key| matches!(key, DirtyKey::NasRetry(_, _)))
+        {
+            tx.execute("DELETE FROM pid2_dirty_wakes WHERE id=?1", [id])
+                .map_err(Pid2Error::from)?;
+        }
+    }
+    Ok(())
+}
+
+/// Send a hint after a durable wake transaction has committed.
+pub(super) fn signal_durable_wakes() -> Result<(), Pid2Error> {
+    if let Some(local) = LOCAL_WAKE.get() {
+        let _ = local.tx.try_send(());
+        return Ok(());
+    }
+    let addr = wake_address()?;
+    let socket = std::os::unix::net::UnixDatagram::unbound().map_err(Pid2Error::from)?;
+    // The committed row is authoritative even if serve has not bound yet.
+    if let Err(error) = socket.send_to_addr(b"durable", &addr) {
+        eprintln!("pid2-command-wake-undelivered: {error}");
+    }
+    Ok(())
+}
+
+pub(super) fn notify_nas_retry(routine: &str, line: &str) -> Result<(), Pid2Error> {
+    persist_wake(&DirtyKey::NasRetry(routine.to_owned(), line.to_owned()))
+        .map_err(|error| Pid2Error::storage(format!("pid2-command-wake-persist-failed: {error}")))?;
+    signal_durable_wakes()
+}
+
+pub(super) fn notify_keyman() -> Result<(), Pid2Error> {
+    persist_wake(&DirtyKey::Keyman)
+        .map_err(|error| Pid2Error::storage(format!("pid2-command-wake-persist-failed: {error}")))?;
+    signal_durable_wakes()
 }
 fn pending_wakes() -> Result<Vec<(i64, DirtyKey)>, Pid2Error> {
     let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
@@ -1876,9 +2006,9 @@ async fn watch_fd(
         tokio::time::sleep(Duration::from_secs(300)).await;
     }
 }
-// The cache contains only mountpoint names, not the mountinfo body.  Its
+// The cache retains only mountpoint identities, not the mountinfo body. Its
 // fixed byte bound prevents retaining an unbounded kernel snapshot.
-fn mount_snapshot(file: &std::fs::File) -> Result<HashSet<PathBuf>, Pid2Error> {
+fn mount_snapshot(file: &std::fs::File) -> Result<HashMap<PathBuf, String>, Pid2Error> {
     let mut file = file;
     file.seek(SeekFrom::Start(0))
         .map_err(|e| Pid2Error::runtime(format!("pid2-mountinfo-seek: {e}")))?;
@@ -1889,18 +2019,52 @@ fn mount_snapshot(file: &std::fs::File) -> Result<HashSet<PathBuf>, Pid2Error> {
     if content.len() > 16 * 1024 * 1024 {
         return Err(Pid2Error::runtime("pid2-mountinfo-too-large"));
     }
-    Ok(content
-        .lines()
-        .filter_map(|line| line.split_whitespace().nth(4))
-        .map(|path| {
-            PathBuf::from(
-                path.replace("\\040", " ")
-                    .replace("\\011", "\t")
-                    .replace("\\012", "\n")
-                    .replace("\\134", "\\"),
-            )
-        })
-        .collect())
+    let mut mounts = HashMap::new();
+    for line in content.lines() {
+        let mut fields = line.split_whitespace();
+        let Some(mount_id) = fields.next().and_then(|value| value.parse::<u64>().ok()) else {
+            continue;
+        };
+        let Some(_parent_id) = fields.next() else {
+            continue;
+        };
+        let Some(device) = fields.next() else {
+            continue;
+        };
+        let Some((major, minor)) = device.split_once(':') else {
+            continue;
+        };
+        if major.parse::<u32>().is_err() || minor.parse::<u32>().is_err() {
+            continue;
+        }
+        let Some(_root) = fields.next() else {
+            continue;
+        };
+        let Some(mountpoint) = fields.next() else {
+            continue;
+        };
+        let mountpoint = PathBuf::from(
+            mountpoint
+                .replace("\\040", " ")
+                .replace("\\011", "\t")
+                .replace("\\012", "\n")
+                .replace("\\134", "\\"),
+        );
+        mounts.insert(mountpoint, format!("{mount_id} {major}:{minor}"));
+    }
+    Ok(mounts)
+}
+
+/// Return the `/vault` mount ID and major:minor identity from a mountinfo file.
+pub(super) fn vault_mount_identity(mountinfo: &Path) -> Option<String> {
+    let file = std::fs::File::open(mountinfo).ok()?;
+    let mounts = mount_snapshot(&file).ok()?;
+    Some(
+        mounts
+            .get(Path::new("/vault"))
+            .cloned()
+            .unwrap_or_else(|| "absent".into()),
+    )
 }
 
 async fn watch_mounts(tx: Wake, mounts: Arc<RwLock<Option<HashSet<PathBuf>>>>) {
@@ -1910,10 +2074,11 @@ async fn watch_mounts(tx: Wake, mounts: Arc<RwLock<Option<HashSet<PathBuf>>>>) {
     })();
     let result: Result<(), Pid2Error> = async {
         let fd = watched?;
-        let initial = mount_snapshot(fd.get_ref())?;
+        let mut identities = mount_snapshot(fd.get_ref())?;
         *mounts
             .write()
-            .map_err(|_| Pid2Error::runtime("pid2-mount-cache-lock-poisoned"))? = Some(initial);
+            .map_err(|_| Pid2Error::runtime("pid2-mount-cache-lock-poisoned"))? =
+            Some(identities.keys().cloned().collect());
         sense(&tx, "mount");
         loop {
             let mut ready = fd
@@ -1921,22 +2086,23 @@ async fn watch_mounts(tx: Wake, mounts: Arc<RwLock<Option<HashSet<PathBuf>>>>) {
                 .await
                 .map_err(Pid2Error::from)?;
             let next = mount_snapshot(fd.get_ref())?;
-            let watched = super::solver::watched_mounts()?;
-            let changed = {
-                let mut cache = mounts
-                    .write()
-                    .map_err(|_| Pid2Error::runtime("pid2-mount-cache-lock-poisoned"))?;
-                let changed: Vec<_> = watched
-                    .into_iter()
-                    .filter(|path| {
-                        cache
-                            .as_ref()
-                            .is_none_or(|old| old.contains(path) != next.contains(path))
-                    })
-                    .collect();
-                *cache = Some(next);
-                changed
-            };
+            let mut watched = super::solver::watched_mounts()?;
+            watched.insert(PathBuf::from("/vault"));
+            let changed: Vec<_> = watched
+                .into_iter()
+                .filter(|path| {
+                    if path == Path::new("/vault") {
+                        identities.get(path) != next.get(path)
+                    } else {
+                        identities.contains_key(path) != next.contains_key(path)
+                    }
+                })
+                .collect();
+            *mounts
+                .write()
+                .map_err(|_| Pid2Error::runtime("pid2-mount-cache-lock-poisoned"))? =
+                Some(next.keys().cloned().collect());
+            identities = next;
             ready.clear_ready();
             tx.mount_event.send_replace(());
             for path in changed {
@@ -2101,8 +2267,12 @@ pub async fn run() {
                     worker_wake.offline.swap(0, Ordering::AcqRel);
                     if pending.full {
                         pending.full = false;
-                        pending.keys.clear();
-                        vec![DirtyKey::All]
+                        let preserved = pending
+                            .keys
+                            .drain()
+                            .filter(preserve_with_all)
+                            .collect::<Vec<_>>();
+                        std::iter::once(DirtyKey::All).chain(preserved).collect()
                     } else {
                         pending.keys.drain().collect()
                     }

@@ -133,6 +133,14 @@ fn execute_command(
     allow_crossing_socket: bool,
     output_bound: usize,
 ) -> Result<Value, CaduceusError> {
+    #[cfg(leaf_pid2)]
+    let _nas_key_write = if matches!(band,
+        "storage/nas/key/rekey" | "storage/backup/drive/unlock" | "keyman/newkey")
+    {
+        Some(crate::pid2::begin_nas_key_write())
+    } else {
+        None
+    };
     let Some(context) = crate::shared::load_trace::current() else {
         let mut appended_staff_stamps = 0;
         return execute_command_raw(

@@ -139,6 +139,8 @@ async fn setup_route(
                 }
             }
             let crossed = crate::gate::blocking_task(COMMAND, move || {
+                #[cfg(leaf_pid2)]
+                let _nas_key_write = crate::pid2::begin_nas_key_write();
                 crate::shared::load_trace::with_blocking_context(context, || {
                     crate::gate::snake::crossing_path_with_chord_grace(
                         "storage/nas/setup",
