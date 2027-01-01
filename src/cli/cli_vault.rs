@@ -8,9 +8,13 @@ use std::os::fd::AsRawFd;
 use std::time::Duration;
 
 const REPLY_LIMIT: usize = 4 * 1024 * 1024;
+// The breaker door allows 300 seconds for the full Backblaze and Keyman flow.
+const VAULT_REPLY_TIMEOUT: Duration = Duration::from_secs(330);
 const GATE: &str = "/api/v1/access/gate";
 const UNLOCK: &str = "/api/v1/storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it";
 const AUTO: &str = "/api/v1/storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off";
+const BREAKER: &str = "/api/v1/storage/keyman-vault/evict-the-factory-skeleton-key-and-flip-the-ownership-breaker";
+const BREAKER_CONFIRMATION: &str = "FLIP THE BREAKER";
 
 struct EchoGuard {
     tty: std::fs::File,
@@ -84,6 +88,39 @@ fn secret(prompt: &str) -> Result<String, &'static str> {
     String::from_utf8(bytes).map_err(|_| "vault-input-invalid")
 }
 
+fn confirm_breaker() -> Result<(), &'static str> {
+    eprintln!("WARNING: Flipping the breaker permanently removes factory recovery.");
+    eprintln!("The physical Appliance Skeleton Key sticker will no longer work as the root password or vault recovery key.");
+    eprintln!("HOMESERVER LLC cannot recover this device if you forget the Owner Password.");
+    eprintln!("Configured HomeServer Backblaze B2 Restic backups are automatically rekeyed in place to the Owner Password. Update your offline recovery records.");
+    eprintln!("Change any HomeServer web app accounts still using the initial sticker password inside each app.");
+
+    let mut line = String::new();
+    if io::stdin().is_terminal() {
+        let mut tty = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/tty")
+            .map_err(|_| "vault-terminal-unavailable")?;
+        write!(tty, "Type {BREAKER_CONFIRMATION} to continue: ")
+            .and_then(|_| tty.flush())
+            .map_err(|_| "vault-terminal-unavailable")?;
+        io::BufReader::new(tty)
+            .read_line(&mut line)
+            .map_err(|_| "vault-input-unreadable")?;
+    } else {
+        eprintln!("Type {BREAKER_CONFIRMATION} to continue:");
+        io::stdin()
+            .lock()
+            .read_line(&mut line)
+            .map_err(|_| "vault-input-unreadable")?;
+    }
+    if line.trim() != BREAKER_CONFIRMATION {
+        return Err("vault-flip-breaker-cancelled");
+    }
+    Ok(())
+}
+
 fn explicit_endpoint() -> Result<Option<SocketAddr>, &'static str> {
     if let Some(base) = std::env::var_os("CADUCEUS_URL") {
         let base = base.to_str().ok_or("vault-local-url-invalid")?;
@@ -125,7 +162,7 @@ fn exchange_tcp(
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2))
         .map_err(|_| "vault-serve-unavailable")?;
     stream
-        .set_read_timeout(Some(Duration::from_secs(330)))
+        .set_read_timeout(Some(VAULT_REPLY_TIMEOUT))
         .map_err(|_| "vault-serve-unavailable")?;
     stream
         .set_write_timeout(Some(Duration::from_secs(30)))
@@ -179,7 +216,7 @@ impl Carrier {
                     serde_json::to_vec(body).map_err(|_| "vault-request-invalid")?
                 };
                 let (status, bytes) = exchange_unix(
-                    method, path, &payload, Duration::from_secs(330), REPLY_LIMIT, dispatched,
+                    method, path, &payload, VAULT_REPLY_TIMEOUT, REPLY_LIMIT, dispatched,
                 ).map_err(|error| match error.signal() {
                     "caduceus-serve-response-invalid" => "vault-response-invalid",
                     "caduceus-serve-response-too-large" => "vault-response-too-large",
@@ -218,6 +255,7 @@ enum Operation {
     Status,
     Unlock,
     AutoUnlock(bool),
+    FlipBreaker,
 }
 
 struct Command {
@@ -242,6 +280,10 @@ const COMMANDS: &[Command] = &[
     Command {
         words: &["auto-unlock", "off"],
         operation: Operation::AutoUnlock(false),
+    },
+    Command {
+        words: &["flip-breaker"],
+        operation: Operation::FlipBreaker,
     },
 ];
 
@@ -453,7 +495,20 @@ fn invalid(args: &[String]) -> i32 {
     )
 }
 
+fn pin_required(status: &Value) -> Result<bool, &'static str> {
+    if status.pointer("/pin/readable").and_then(Value::as_bool) != Some(true) {
+        return Err("vault-pin-status-unreadable");
+    }
+    status
+        .pointer("/pin/pin_required")
+        .and_then(Value::as_bool)
+        .ok_or("vault-pin-status-unreadable")
+}
+
 fn run_inner(operation: Operation) -> Result<i32, &'static str> {
+    if matches!(operation, Operation::FlipBreaker) {
+        confirm_breaker()?;
+    }
     let (carrier, status) = gate()?;
     let (path, body, secrets) = match operation {
         Operation::Status => {
@@ -465,13 +520,7 @@ fn run_inner(operation: Operation) -> Result<i32, &'static str> {
             (UNLOCK, json!({"password": password}), vec![password])
         }
         Operation::AutoUnlock(enabled) => {
-            if status.pointer("/pin/readable").and_then(Value::as_bool) != Some(true) {
-                return Err("vault-pin-status-unreadable");
-            }
-            let pin_required = status
-                .pointer("/pin/pin_required")
-                .and_then(Value::as_bool)
-                .ok_or("vault-pin-status-unreadable")?;
+            let pin_required = pin_required(&status)?;
             let mut body = json!({"enabled": enabled});
             let mut secrets = Vec::new();
             if pin_required {
@@ -485,6 +534,31 @@ fn run_inner(operation: Operation) -> Result<i32, &'static str> {
                 secrets.push(passphrase);
             }
             (AUTO, body, secrets)
+        }
+        Operation::FlipBreaker => {
+            let pin = if pin_required(&status)? {
+                let pin = secret("Appliance PIN")?;
+                if pin.is_empty() {
+                    return Err("exousia-pin-required");
+                }
+                Some(pin)
+            } else {
+                None
+            };
+            let password = secret("Current Owner Password")?;
+            if password.is_empty() {
+                return Err("vault-owner-password-required");
+            }
+            let mut body = json!({
+                "owner_password": password,
+                "confirm_evict_factory_skeleton_key": true,
+            });
+            let mut secrets = vec![password];
+            if let Some(pin) = pin {
+                body["flags"] = json!({"exousia": {"pin": pin}});
+                secrets.push(pin);
+            }
+            (BREAKER, body, secrets)
         }
     };
     let (http, receipt) = carrier.exchange("POST", path, &body, &mut false)?;
@@ -519,7 +593,19 @@ fn print_refusal(signal: &str) {
 }
 
 pub(crate) fn run(args: &[String]) -> i32 {
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+    let is_help = |arg: &String| matches!(arg.as_str(), "--help" | "-h");
+    let first_command = args.get(..1).and_then(exact_command);
+    if let Some(command) =
+        first_command.filter(|cmd| matches!(cmd.operation, Operation::FlipBreaker))
+    {
+        if args.len() == 2 && is_help(&args[1]) {
+            println!("{}", command_line(command));
+            println!("Permanently remove the factory Skeleton Key from root and vault recovery.");
+            println!("Type {BREAKER_CONFIRMATION} to confirm. Enter the Appliance PIN (if required)");
+            println!("and the current Owner Password when prompted. Never pass credentials in argv.");
+            return 0;
+        }
+    } else if args.iter().any(is_help) {
         print_help();
         return 0;
     }
