@@ -308,41 +308,6 @@ pub fn power_status(device_id: &str) -> i32 {
     }
 }
 
-pub(crate) fn import_catalog_at_serve_start() {
-    // The importer owns its deed and stream fallback. Import errors keep reads
-    // import-required; neither those nor an unavailable deed stop the listeners.
-    let _ = catalog::import_legacy();
-}
-
-pub fn import_known_catalog_json() -> Result<Value, String> {
-    catalog::import_legacy().map(|(changed, signal)| {
-        json!({
-            "ok": true,
-            "changed": changed,
-            "outcome": if changed { "applied" } else { "unchanged" },
-            "signal": signal,
-            "firstMissingSignal": "none"
-        })
-    }).map_err(|error| format!("caduceus-pjlink-catalog-import-failed: {}", error.wire_message()))
-}
-
-pub fn import_known_catalog() -> i32 {
-    match catalog::import_legacy() {
-        Ok((changed, signal)) => {
-            println!("command=pjlink catalog import");
-            println!("changed={changed}");
-            println!("ok=true");
-            println!("outcome={}", if changed { "applied" } else { "unchanged" });
-            println!("signal={signal}");
-            0
-        }
-        Err(error) => {
-            eprintln!("caduceus-pjlink-catalog-import-failed: {}", error.wire_message());
-            1
-        }
-    }
-}
-
 pub fn known_products() -> i32 {
     match known_products_json() {
         Ok(value) => {

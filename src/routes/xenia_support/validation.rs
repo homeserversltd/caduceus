@@ -2,10 +2,7 @@ use crate::shared::paths;
 use super::{observation, observe, remote, seat, store, Refusal, Result, VERDICT, XENIA};
 use crate::shared::policy;
 use serde_json::{json, Value};
-use std::fs;
 use crate::shared::command::{run_sync, Stream};
-use std::net::ToSocketAddrs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -125,17 +122,14 @@ fn declaration_equal(existing: &Value, entry: &Value) -> Result<bool> {
     Ok(existing == entry)
 }
 
-fn source(manifest: &Value) -> Result<bool> {
+fn source(manifest: &Value) -> Result<()> {
     let source = &manifest["source"];
-    if source["kind"].as_str() == Some("clone") {
-        return Err(refuse("E", "manifest.source.kind", "clone-road-retired"));
-    }
     if source["kind"].as_str() == Some("own-service") {
         seat::field(XENIA, "source", source, "E", "manifest.source")?;
         if ["repo", "release_repo", "ref", "candidates", "url"].iter().any(|key| source.get(*key).is_some()) {
             return Err(refuse("E", "manifest.source", "own-service-source-fields-forbidden"));
         }
-        return Ok(false);
+        return Ok(());
     }
     if let Some(candidates) = source.get("candidates").filter(|value| !value.is_null()) {
         let candidates = candidates.as_array().filter(|items| (1..=4).contains(&items.len()))
@@ -174,45 +168,6 @@ fn source(manifest: &Value) -> Result<bool> {
         "E",
         "manifest.source",
     )?;
-    if source["kind"].as_str() == Some("clone") {
-        let repo = source["repo"]
-            .as_str()
-            .ok_or_else(|| refuse("E", "manifest.source.repo", "clone-repo-required"))?;
-        let parts: Vec<_> = repo.split('/').collect();
-        if parts.len() != 2
-            || parts.iter().any(|p| {
-                p.is_empty()
-                    || *p == "."
-                    || *p == ".."
-                    || !p
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
-            })
-        {
-            return Err(refuse("E", "manifest.source.repo", "clone-repo-required"));
-        }
-        let reference = source["ref"]
-            .as_str()
-            .ok_or_else(|| refuse("E", "manifest.source.ref", "clone-ref-required"))?;
-        if reference.is_empty() || reference.chars().any(char::is_whitespace) {
-            return Err(refuse("E", "manifest.source.ref", "clone-ref-required"));
-        }
-        // Clone repos use the body's one reachable Forgejo host. This is a
-        // bounded DNS observation only: validation never fetches or runs git.
-        if ("git.home.arpa", 443)
-            .to_socket_addrs()
-            .ok()
-            .and_then(|mut addresses| addresses.next())
-            .is_none()
-        {
-            return Err(observation(
-                "E",
-                "manifest.source.repo",
-                "clone-host-unreachable",
-            ));
-        }
-        return Ok(true);
-    }
     let repo = source["release_repo"]
         .as_str()
         .ok_or_else(|| refuse("E", "manifest.source.release_repo", "release-road-required"))?;
@@ -236,7 +191,7 @@ fn source(manifest: &Value) -> Result<bool> {
     if source.get("url").is_some() {
         return Err(refuse("E", "manifest.source.ref", "release-ref-required"));
     }
-    Ok(false)
+    Ok(())
 }
 
 fn inventory_claims(value: &Value, path: &str) -> Result<()> {
@@ -280,119 +235,6 @@ fn inside(path: &str, root: &str) -> bool {
         && !path
             .components()
             .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
-}
-
-fn check_permissions(id: &str) -> Result<()> {
-    let seat_root = format!("{}/{id}", paths::XENIA_STATE_DIR);
-    let path = crate::shared::config::path(&format!("{seat_root}/permissions/xenia"));
-    let metadata = match fs::symlink_metadata(&path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(_) => {
-            return Err(refuse(
-                "F",
-                &format!("{seat_root}/permissions/xenia"),
-                "permissions-visudo-refused",
-            ));
-        }
-    };
-    if metadata.file_type().is_symlink() {
-        return Err(refuse(
-            "F",
-            &format!("{seat_root}/permissions/xenia"),
-            "permissions-file-symlink",
-        ));
-    }
-    #[cfg(unix)]
-    if metadata.permissions().mode() & 0o022 != 0 {
-        return Err(refuse(
-            "F",
-            &format!("{seat_root}/permissions/xenia"),
-            "permissions-file-writable",
-        ));
-    }
-    let contents = fs::read_to_string(&path).map_err(|_| {
-        refuse(
-            "F",
-            &format!("{seat_root}/permissions/xenia"),
-            "permissions-visudo-refused",
-        )
-    })?;
-    for line in contents.lines() {
-        let line = line.split('#').next().unwrap_or("").trim();
-        if line.is_empty() {
-            continue;
-        }
-        if line.split_whitespace().next() != Some("caduceus") {
-            return Err(refuse(
-                "F",
-                &format!("{seat_root}/permissions/xenia"),
-                "permissions-grantee-refused",
-            ));
-        }
-        if line.contains('*') {
-            return Err(refuse(
-                "F",
-                &format!("{seat_root}/permissions/xenia"),
-                "permissions-wildcard-refused",
-            ));
-        }
-        let Some(commands) = line.split_once("NOPASSWD:").map(|(_, value)| value.trim()) else {
-            return Err(refuse(
-                "F",
-                &format!("{seat_root}/permissions/xenia"),
-                "permissions-grantee-refused",
-            ));
-        };
-        if commands.is_empty() {
-            return Err(refuse(
-                "F",
-                &format!("{seat_root}/permissions/xenia"),
-                "permissions-grantee-refused",
-            ));
-        }
-        for command in commands.split(',') {
-            let command = command.split_whitespace().next().unwrap_or("");
-            if command == "ALL" {
-                return Err(refuse(
-                    "F",
-                    &format!("{seat_root}/permissions/xenia"),
-                    "permissions-wildcard-refused",
-                ));
-            }
-            if !inside(command, &format!("{seat_root}/")) {
-                return Err(refuse(
-                    "F",
-                    &format!("{seat_root}/permissions/xenia"),
-                    "permissions-path-outside-seat",
-                ));
-            }
-        }
-    }
-    let visudo = ["/usr/sbin/visudo", "/usr/bin/visudo"]
-        .iter()
-        .find(|candidate| Path::new(candidate).is_file())
-        .ok_or_else(|| {
-            refuse(
-                "F",
-                &format!("{seat_root}/permissions/xenia"),
-                "visudo-absent",
-            )
-        })?;
-    let mut command = Command::new(visudo);
-    command.args(["-c", "-f"]).arg(&path);
-    let valid = run_sync(&mut command, None, Instant::now() + Duration::from_secs(5),
-        Stream::Capture(65_536), Stream::Discard).is_ok_and(|output| {
-            output.status.success() && output.stdout.is_ok_and(|bytes| !bytes.truncated())
-        });
-    if !valid {
-        return Err(refuse(
-            "F",
-            &format!("{seat_root}/permissions/xenia"),
-            "permissions-visudo-refused",
-        ));
-    }
-    Ok(())
 }
 
 fn install(manifest: &Value, id: &str) -> Result<()> {
@@ -708,17 +550,8 @@ pub fn validate(body: &Value) -> Result<Candidate> {
     validate_only(body)
 }
 
-fn translate_source(normalized: &mut Value, translated: &mut Vec<&'static str>, ref_translated: &mut bool) -> Result<()> {
+fn normalize_source_ref(normalized: &mut Value, translated: &mut Vec<&'static str>, ref_translated: &mut bool) {
     if let Some(source) = normalized.get_mut("source").and_then(Value::as_object_mut) {
-        let was_clone = source.get("kind").and_then(Value::as_str) == Some("clone");
-        if was_clone {
-            let repo = source.get("repo").and_then(Value::as_str).filter(|repo| !repo.is_empty())
-                .ok_or_else(|| refuse("E", "manifest.source.kind", "clone-road-retired"))?.to_owned();
-            source.remove("kind");
-            source.remove("repo");
-            source.insert("release_repo".into(), json!(repo));
-            translated.push("source-clone-to-release");
-        }
         if source.get("kind").and_then(Value::as_str) != Some("own-service") {
             let reference = source.get("ref").and_then(Value::as_str);
             let reason = if source.get("ref").is_none() || reference == Some("") {
@@ -733,14 +566,13 @@ fn translate_source(normalized: &mut Value, translated: &mut Vec<&'static str>, 
             }
         }
     }
-    Ok(())
 }
 
 pub fn validate_only(body: &Value) -> Result<Candidate> {
     let mut normalized = body.get("manifest").cloned().unwrap_or(Value::Null);
     let mut translated = Vec::new();
     let mut ref_translated = false;
-    translate_source(&mut normalized, &mut translated, &mut ref_translated)?;
+    normalize_source_ref(&mut normalized, &mut translated, &mut ref_translated);
     seat::startup().map_err(|e| observation("A", "schema", e))?;
     // A: snapshot lock ends before the first HTTP read.
     let house = store::snapshot()?;
@@ -778,9 +610,10 @@ pub fn validate_only(body: &Value) -> Result<Candidate> {
         requested_source = Some(lookup["source"].clone());
         fetched_release = Some(release);
         translated.push("manifest-from-release");
-        translate_source(&mut normalized, &mut translated, &mut ref_translated)?;
+        normalize_source_ref(&mut normalized, &mut translated, &mut ref_translated);
     }
     if let Some(source) = requested_source {
+        seat::field(XENIA, "source", &normalized["source"], "E", "manifest.source")?;
         if normalized.pointer("/source/release_repo") != source.get("release_repo") {
             return Err(refuse("E", "manifest.source.release_repo", "release-repo-mismatch"));
         }
@@ -938,8 +771,8 @@ pub fn validate_only(body: &Value) -> Result<Candidate> {
             return Err(refuse("D", "id", "native-or-shipped-id-collision"));
         }
     }
-    // E and F: the clone road declares a repository; it never executes git.
-    let clone = source(manifest)?;
+    // E and F: validate the source and inventory before resolving the Release.
+    source(manifest)?;
     forbidden(
         manifest,
         policy_keys("forbidden_instructions")?,
@@ -951,17 +784,6 @@ pub fn validate_only(body: &Value) -> Result<Candidate> {
             "F",
             "manifest.install.unit",
             "manifest-unit-forbidden",
-        ));
-    }
-    let clone_digest_placeholder = "0".repeat(64);
-    if clone
-        && manifest["content_inventory_digest"].as_str()
-            != Some(clone_digest_placeholder.as_str())
-    {
-        return Err(refuse(
-            "F",
-            "manifest.content_inventory_digest",
-            "clone-digest-not-applicable",
         ));
     }
     if !is_own_service || manifest.get("content_inventory_digest").is_some() {
@@ -977,13 +799,8 @@ pub fn validate_only(body: &Value) -> Result<Candidate> {
     if let Some(inventory) = manifest.get("inventory") {
         inventory_claims(inventory, "manifest.inventory")?;
     }
-    if clone {
-        check_permissions(id)?;
-    }
     let release = if is_own_service {
         json!({"road": "own-service", "release": null})
-    } else if clone {
-        json!({"road": "clone", "host": "git.home.arpa", "release": null})
     } else {
         match fetched_release {
             Some(release) => release,

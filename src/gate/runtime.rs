@@ -7,7 +7,6 @@ pub(crate) type RegisterRoutes = fn(Router) -> Result<Router, CaduceusError>;
 
 pub(crate) struct Serve {
     pub(crate) register: RegisterRoutes,
-    pub(crate) import_projector_catalog: Option<fn()>,
     pub(crate) start_stats: fn(),
     pub(crate) stop_stats: fn() -> Result<(), CaduceusError>,
     #[cfg(leaf_pid2)]

@@ -61,7 +61,6 @@
   {
     "cfg": "any(leaf_display_projector_power, leaf_display_projector_products, leaf_display_projector_scan)",
     "prefixes": [
-      "pjlink catalog import",
       "pjlink devices",
       "pjlink known add",
       "pjlink known remove",

@@ -49,7 +49,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             )?;
             value_with_status_outcome(status, value)
         }
-        action @ (NativeCommand::PjDevices | NativeCommand::PjScan | NativeCommand::PjProducts | NativeCommand::PjAdd | NativeCommand::PjRemove | NativeCommand::PjImport | NativeCommand::PjPowerRead | NativeCommand::PjPowerSet) => {
+        action @ (NativeCommand::PjDevices | NativeCommand::PjScan | NativeCommand::PjProducts | NativeCommand::PjAdd | NativeCommand::PjRemove | NativeCommand::PjPowerRead | NativeCommand::PjPowerSet) => {
             let payload = envelope.get("payload").unwrap_or(&serde_json::Value::Null);
             let device_id = payload.get("deviceId").and_then(serde_json::Value::as_str).unwrap_or("");
             let entry_id = payload.get("entry_id").and_then(serde_json::Value::as_str).unwrap_or("");
@@ -69,7 +69,6 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 NativeCommand::PjProducts => crate::routes::control_projector::known_products_json(),
                 NativeCommand::PjAdd => crate::routes::control_projector::add_known_product_json(device_id, dry_run, from_profile),
                 NativeCommand::PjRemove => crate::routes::control_projector::remove_known_product_json(entry_id),
-                NativeCommand::PjImport => crate::routes::control_projector::import_known_catalog_json(),
                 NativeCommand::PjPowerRead => crate::routes::control_projector::power_status_json(device_id),
                 NativeCommand::PjPowerSet => crate::routes::control_projector::power_json(device_id, state, dry_run),
                 _ => unreachable!(),

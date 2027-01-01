@@ -50,20 +50,15 @@
     },
     "source": {
       "type": "object",
+      "forbidden": ["repo"],
       "fields": {
         "kind": {
           "type": "string",
           "enum": [
-            "clone",
             "release",
             "own-service"
           ],
-          "description": "own-service names an existing unit and loopback listener; absent or release selects the release road. Existing clone entries remain readable but new clone admissions are retired."
-        },
-        "repo": {
-          "type": "string",
-          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
-          "description": "Forgejo owner/repo for the clone road; the appliance's reachable Forgejo host is fixed by the body."
+          "description": "own-service names an existing unit and loopback listener; absent or release selects the release road."
         },
         "release_repo": {
           "type": [
@@ -105,7 +100,7 @@
           "description": "A full commit or branch. On the release road an absent or empty manifest ref defaults to main; the admitted entry writes that ref explicitly."
         }
       },
-      "description": "own-service declares only kind and no release or repository fields. Existing clone entries remain readable. The release road requires release_repo; an absent or empty input ref selects main, explicitly written in the entry."
+      "description": "own-service declares only kind and no release or repository fields. The release road requires release_repo; an absent or empty input ref selects main, explicitly written in the entry."
     },
     "install": {
       "type": [
@@ -242,7 +237,7 @@
     "content_inventory_digest": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$",
-      "description": "Release road SHA-256 of the sorted content inventory, exactly 64 lowercase hexadecimal characters. Clone road requires the exact sixty-four-zero placeholder because this door does not compute a clone tree digest; the checked-out sha is the identity of record."
+      "description": "Release road SHA-256 of the sorted content inventory, exactly 64 lowercase hexadecimal characters."
     },
     "enabled": {
       "type": "boolean",

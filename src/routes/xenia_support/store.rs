@@ -790,7 +790,7 @@ pub fn remove(id: &str) -> Result<Value> {
                 json!({"changed": false, "seat_retained": true, "final": {"entry_present": false, "native_row_preserved": true, "converged": true}}),
             );
         };
-        let uses_launcher = !matches!(entry.pointer("/source/kind").and_then(Value::as_str), Some("own-service" | "clone"));
+        let uses_launcher = !matches!(entry.pointer("/source/kind").and_then(Value::as_str), Some("own-service"));
         (entry, current.config["tabs"].get(id).cloned(), uses_launcher)
     };
 

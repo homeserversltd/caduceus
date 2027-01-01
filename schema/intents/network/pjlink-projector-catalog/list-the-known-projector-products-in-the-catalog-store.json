@@ -33,13 +33,11 @@
       "meaning": "The enum lists fixed literal outcomes. The CLI also prints <raw filesystem or SQLite error text>; the HTTP gated read maps errors to the listed tokens.",
       "enum": [
         "none",
-        "caduceus-pjlink-catalog-import-required",
         "caduceus-operation-failed",
         "caduceus-public-action-not-allowed",
         "caduceus-carapace-desync",
         "caduceus-blocking-task-join-failed",
-        "caduceus-pjlink-catalog-schema-desync",
-        "caduceus-pjlink-catalog-unreadable"
+        "caduceus-pjlink-catalog-schema-desync"
       ]
     }
   }

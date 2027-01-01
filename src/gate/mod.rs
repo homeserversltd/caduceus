@@ -156,9 +156,7 @@ pub(crate) fn api_error(command: &str) -> (StatusCode, Json<ApiErrorBody>) {
 }
 // Compatibility only for untouched readers that still return free-form diagnostics.
 pub(crate) fn missing_signal(err: &str) -> &'static str {
-    if err == "caduceus-pjlink-catalog-import-required" {
-        "caduceus-pjlink-catalog-import-required"
-    } else if err.contains("identity") {
+    if err.contains("identity") {
         "caduceus-identity-missing"
     } else {
         "caduceus-operation-failed"
@@ -395,7 +393,7 @@ async fn answer_client_refusal(request: Request<Body>, next: middleware::Next) -
     let path = request.uri().path();
     let raw = matches!(*request.method(), Method::GET | Method::HEAD)
         && (matches!(path, "/health" | "/api/v1/schema" | "/api/v1/carapace"
-            | "/api/v1/log/tail" | "/api/v1/hyalos/tail")
+            | "/api/v1/log/tail")
             || path.starts_with("/api/v1/schema/")
             || (path.starts_with("/api/v1/docs/") && !matches!(path, "/api/v1/docs/seal" | "/api/v1/docs/search")));
     let command = request.extensions().get::<MatchedPath>()
@@ -565,9 +563,6 @@ async fn run_async(serve: Serve) -> i32 {
     let socket_path = PathBuf::from(
         env::var("CADUCEUS_STAFF_SOCKET").unwrap_or_else(|_| paths::STAFF_SOCKET.into()),
     );
-    if let Some(import) = serve.import_projector_catalog {
-        import();
-    }
     let tcp = match TcpListener::bind(addr).await {
         Ok(value) => value,
         Err(error) => {

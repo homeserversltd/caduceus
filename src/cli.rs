@@ -139,22 +139,8 @@ fn carapace_cli(args: &[String]) -> i32 {
 }
 
 fn serve() -> i32 {
-    #[cfg(any(
-        leaf_display_projector_power,
-        leaf_display_projector_products,
-        leaf_display_projector_scan
-    ))]
-    let import_projector_catalog = Some(pjlink::import_catalog_at_serve_start as fn());
-    #[cfg(not(any(
-        leaf_display_projector_power,
-        leaf_display_projector_products,
-        leaf_display_projector_scan
-    )))]
-    let import_projector_catalog = None;
-
     crate::gate::run(crate::gate::Serve {
         register: crate::routes::register_selected,
-        import_projector_catalog,
         start_stats: || crate::stats::start(crate::routes::harmonia_posture::warm_once),
         stop_stats: crate::stats::stop,
         #[cfg(leaf_pid2)]
@@ -827,12 +813,6 @@ fn dispatch_field_projector(args: &[String]) -> Option<i32> {
         [domain, verb] if domain == "pjlink" && verb == "devices" => {
             dispatch_read("pjlink devices", pjlink::devices)
         }
-        [domain, object, verb] if domain == "pjlink" && object == "catalog" && verb == "import" => {
-            match require_policy("pjlink catalog import", &[]) {
-                Ok(_) => pjlink::import_known_catalog(),
-                Err(code) => code,
-            }
-        }
         [domain, verb] if domain == "pjlink" && verb == "known-products" => {
             dispatch_read("pjlink known-products", pjlink::known_products)
         }
@@ -993,8 +973,6 @@ const NATIVE_CLI_SPECS: &[NativeCliSpec] = &[
         "List configured PJLink projectors.", "", ""),
     native!("pjlink known-products", Walk(0, 0, 0), [], [],
         "List known projector products.", "", ""),
-    native!("pjlink catalog import", Walk(0, 0, 0), [], [],
-        "Import the projector product catalog.", "", ""),
     native!("pjlink scan", Walk(1, 1, 1), ["--dry-run"], [],
         "Inspect a projector and derive its product profile.", "DEVICE [--dry-run]", "projector --dry-run"),
     native!("pjlink known add", Walk(1, 1, 1), ["--dry-run", "--from-profile"], [],

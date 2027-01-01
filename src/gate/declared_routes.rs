@@ -246,26 +246,14 @@ pub(super) fn declared_http_route(method: &str, path: &str) -> Option<Value> {
             declared == method || (method == "HEAD" && declared == "GET")
         })
     };
-    // The hand-written Hyalos tail is served under a different namespace.
-    let mut candidate = Some(match namespace {
-        "hyalos/tail" => "log/tail",
-        name => name,
-    });
+    let mut candidate = Some(namespace);
     let declarations = selected_route_declarations();
     while let Some(name) = candidate {
         if let Some(value) = declarations.get(name) {
             if generic_http_route_matches(name, value, method, path) {
                 return Some(value.clone());
             }
-            let path_matches = if name == "log/tail" {
-                value["http_path"].as_str() == Some(path)
-                    || value["http_aliases"].as_array().is_some_and(|aliases| {
-                        aliases.iter().any(|alias| alias.as_str() == Some(path))
-                    })
-            } else {
-                name == namespace
-            };
-            if !generic_http_declaration(value) && path_matches && method_matches(value) {
+            if !generic_http_declaration(value) && name == namespace && method_matches(value) {
                 return Some(value.clone());
             }
             if let Some(operations) = value.get("operations").and_then(Value::as_array) {

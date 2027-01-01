@@ -17,7 +17,6 @@ pub const STORAGE_CATEGORIES_STATE: &str = "/var/lib/caduceus/state/storage-cate
 pub const CADUCEUS_STATE: &str = "/var/lib/caduceus/state.json";
 pub const FILE_INGRESS_SPOOL: &str = "/var/lib/caduceus/spool/file-ingress";
 pub const PID2_LOCK: &str = "/var/lib/caduceus/pid2.lock";
-pub const PJLINK_LEGACY_CATALOG_STEM: &str = "/var/lib/caduceus/pjlink-known-products";
 pub const NETWORK_FIXTURE_DIR: &str = "/var/lib/caduceus/network";
 pub const BANDWIDTH_PYTHON: &str = "/var/lib/caduceus/venv/bin/python3";
 pub const HARMONIA_TRANSCRIPTS: &str = "/var/lib/caduceus/harmonia-transcripts";
