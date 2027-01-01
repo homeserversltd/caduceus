@@ -62,7 +62,6 @@
     {"unit": "navidrome.service", "scope": "system"},
     {"unit": "filebrowser.service", "scope": "system"},
     {"unit": "calibre-web.service", "scope": "system"},
-    {"unit": "calibre-simple-watch.service", "scope": "system"},
     {"unit": "transmissionVPN.service", "scope": "system"},
     {"unit": "sddm.service", "scope": "system"},
     {"unit": "sunshine.service", "scope": "owner"},

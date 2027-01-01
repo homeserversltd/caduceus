@@ -22,7 +22,6 @@ pub const BANDWIDTH_PYTHON: &str = "/var/lib/caduceus/venv/bin/python3";
 pub const HARMONIA_TRANSCRIPTS: &str = "/var/lib/caduceus/harmonia-transcripts";
 pub const STAFF_SOCKET: &str = "/run/caduceus/staff.sock";
 pub const AGATHODAIMON_CROSSING_SOCKET: &str = "/run/agathodaimon-crossing/agathodaimon-crossing.sock";
-pub const AGATHODAIMON_CROSSING_SOCKET_LEGACY: &str = "/run/caduceus/agathodaimon-crossing.sock";
 pub const HARMONIA_UPDATE_HANDOFF_LOCK: &str = "/run/caduceus/harmonia-update-now-launch.lock";
 pub const SCHEMA_DIR: &str = "/opt/caduceus/source/schema";
 pub const AGATHODAIMON_CROSSINGS_DIR: &str = "/usr/local/sbin/agathodaimon/crossings";

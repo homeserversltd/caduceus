@@ -351,7 +351,7 @@ pub(super) fn record_admission_refusal(method: &str, path: &str, signal: &str, s
 pub(super) fn intent_seat_administrative(method: &str, path: &str) -> Option<bool> {
     static TABLE: OnceLock<HashMap<(String, String), Option<bool>>> = OnceLock::new();
     const FUSED: &[&str] = &[
-        "local-ai/slot", "transmission/keys", "appliance/sudo-passwordless",
+        "local-ai/slot", "transmission/keys",
     ];
     let table = TABLE.get_or_init(|| {
         let mut candidates: HashMap<(String, String), Vec<(&str, &Value)>> = HashMap::new();

@@ -11,7 +11,7 @@ The NAS role-swap chord holds both routines before its staff stages and releases
    {"line":"nas-formatted","needs":[{"kind":"await-line","line":"drive-detected","value":"true"},{"kind":"await-device","properties":{"SUBSYSTEM":"block","ID_PART_ENTRY_NAME":"homeserver-primary-nas","ID_FS_TYPE":"crypto_LUKS"}}]},
    {"line":"nas-attached","needs":[{"kind":"await-line","line":"nas-formatted","value":"true"}],"do":[{"staff":"storage/nas/attach","payload":{"role":"primary"},"deadline_seconds":180}],"until":[{"kind":"await-mount","path":"/mnt/nas"}]},
    {"line":"folders-seated","needs":[{"kind":"await-line","line":"nas-attached","value":"true"}],"do":[{"staff":"storage/nas/folders","payload":{"role":"primary"},"deadline_seconds":180}]},
-   {"line":"services-released","needs":[{"kind":"await-line","line":"folders-seated","value":"true"}],"actions":[{"unit":"jellyfin.service"},{"unit":"navidrome.service"},{"unit":"filebrowser.service"},{"unit":"calibre-web.service"},{"unit":"calibre-simple-watch.service"},{"unit":"transmissionVPN.service"}]}
+   {"line":"services-released","needs":[{"kind":"await-line","line":"folders-seated","value":"true"}],"actions":[{"unit":"jellyfin.service"},{"unit":"navidrome.service"},{"unit":"filebrowser.service"},{"unit":"calibre-web.service"},{"unit":"transmissionVPN.service"}]}
   ]}}
 ```
 
