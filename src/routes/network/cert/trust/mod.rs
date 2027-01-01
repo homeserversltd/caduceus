@@ -3,6 +3,7 @@ pub use crate::routes::issue_certificate::{trust_fetch_json, trust_install_json}
 pub(crate) async fn trust_fetch_values(
     server: String,
     platform: String,
+    dry_run: bool,
     renew: bool,
 ) -> Result<
     (axum::http::StatusCode, serde_json::Value),
@@ -12,7 +13,7 @@ pub(crate) async fn trust_fetch_values(
         return Err(crate::gate::api_error("cert trust-install"));
     }
     let result = crate::gate::blocking_task("cert trust-fetch", move || {
-        trust_fetch_json(&server, &platform, renew)
+        trust_fetch_json(&server, &platform, dry_run, renew)
     })
     .await?;
     result

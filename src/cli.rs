@@ -641,7 +641,7 @@ fn dispatch_field_cert(args: &[String]) -> Option<i32> {
         }
         [domain, verb, rest @ ..] if domain == "cert" && verb == "trust-fetch" => {
             cert_command("cert trust-fetch", "trust_fetch", &["cert trust-install"], || {
-                let switches = &["--renew"];
+                let switches = &["--renew", "--dry-run"];
                 let tokens = match walk_flags(rest, switches, &[]) {
                     Ok(tokens) => tokens,
                     Err((index, reason)) => return argument_refusal(args, 2, 2 + index, switches, &[], reason),
@@ -649,8 +649,9 @@ fn dispatch_field_cert(args: &[String]) -> Option<i32> {
                 let Some(server) = tokens.iter().find_map(|(_, word)| word.positional()) else {
                     return argument_refusal(args, 2, args.len(), switches, &[], "missing-argument");
                 };
-                cert_print("cert trust-fetch", crate::routes::install_trust::trust_fetch_json(server, "linux",
-                    tokens.iter().any(|(_, word)| matches!(word, CliWord::Flag("--renew", None)))))
+                let dry_run = tokens.iter().any(|(_, word)| matches!(word, CliWord::Flag("--dry-run", None)));
+                let renew = tokens.iter().any(|(_, word)| matches!(word, CliWord::Flag("--renew", None)));
+                cert_print("cert trust-fetch", crate::routes::install_trust::trust_fetch_json(server, "linux", dry_run, renew))
             })
         }
         [domain, verb, rest @ ..] if domain == "cert" && verb == "trust-install" => {
@@ -957,8 +958,8 @@ const NATIVE_CLI_SPECS: &[NativeCliSpec] = &[
         "Bind a portal name to a LAN constituent.", "PORTAL LAN-IP [--dry-run]", "demo.home.arpa 192.0.2.10 --dry-run"),
     native!("cert apply-nginx", Walk(4, 4, 4), ["--dry-run"], [],
         "Configure nginx for a portal and certificate.", "PORTAL UPSTREAM CERT KEY [--dry-run]", "demo.home.arpa http://192.0.2.10:8080 leaf.pem leaf.key --dry-run"),
-    native!("cert trust-fetch", Walk(1, 1, 1), ["--renew"], [],
-        "Fetch the trust bundle from a household server.", "SERVER [--renew]", "home.arpa"),
+    native!("cert trust-fetch", Walk(1, 1, 1), ["--renew", "--dry-run"], [],
+        "Fetch the trust bundle from a household server.", "SERVER [--renew] [--dry-run]", "home.arpa --dry-run"),
     native!("cert trust-install", Walk(1, 1, 1), ["--dry-run"], ["--platform"],
         "Install a household trust bundle.", "BUNDLE [--platform NAME] [--dry-run]", "bundle.json --dry-run"),
     native!("cert portal-retire", Walk(2, 2, 0), ["--dry-run"], [],

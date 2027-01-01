@@ -522,7 +522,7 @@ fn fetched_bundle_path() -> Result<PathBuf, CaduceusError> {
 
 /// Fetches a public house bundle and delegates all CA/fingerprint/store validation
 /// to the existing trust-install primitive. The fetched bytes are never retained.
-pub fn trust_fetch_json(server: &str, platform: &str, renew: bool) -> Result<Value, CaduceusError> {
+pub fn trust_fetch_json(server: &str, platform: &str, dry_run: bool, renew: bool) -> Result<Value, CaduceusError> {
     let (bytes, fingerprint) = fetch_bundle_http(server, platform)?;
     let path = fetched_bundle_path()?;
     let write_result = fs::write(&path, &bytes);
@@ -531,7 +531,7 @@ pub fn trust_fetch_json(server: &str, platform: &str, renew: bool) -> Result<Val
             path.to_str().unwrap_or(""),
             platform,
             &fingerprint,
-            false,
+            dry_run,
             renew,
         ),
         Err(_) => Err(Value::Null),
@@ -549,7 +549,7 @@ pub fn trust_fetch_json(server: &str, platform: &str, renew: bool) -> Result<Val
                 .get("ca_fingerprint")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            if !successful || !installed || actual != fingerprint {
+            if !successful || (!dry_run && !installed) || actual != fingerprint {
                 Ok(json!({
                     "schema": "caduceus.cert.trust_fetch.v1",
                     "ok": false,
@@ -557,6 +557,19 @@ pub fn trust_fetch_json(server: &str, platform: &str, renew: bool) -> Result<Val
                     "fingerprint": fingerprint,
                     "state": "bundle_refused",
                     "first_missing_signal": "bundle_refused",
+                    "reason": reason,
+                }))
+            } else if dry_run {
+                Ok(json!({
+                    "schema": "caduceus.cert.trust_fetch.v1",
+                    "ok": true,
+                    "dry_run": true,
+                    "server": server,
+                    "fingerprint": fingerprint,
+                    "state": "dry_run",
+                    "convergence": if installed { "already_current" } else { "would_install" },
+                    "changed": false,
+                    "proof": receipt.get("proof").cloned().unwrap_or(json!("trust-store-dry-run")),
                     "reason": reason,
                 }))
             } else {
