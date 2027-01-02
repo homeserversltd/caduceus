@@ -16,10 +16,28 @@ static IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 static PENDING_RECHECK: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
 static REV: AtomicU64 = AtomicU64::new(1);
-static CONTROL: Mutex<Control> = Mutex::new(Control { last_probe: None, last_failure: None });
+static CONTROL: Mutex<Control> = Mutex::new(Control { last_probe: None, last_failure: None, last_error_at: None, signal: None });
 // Keep the stored row and its in-process revision consistent for readers.
 static SNAPSHOT: Mutex<()> = Mutex::new(());
-struct Control { last_probe: Option<Instant>, last_failure: Option<Instant> }
+struct Control {
+    last_probe: Option<Instant>,
+    last_failure: Option<Instant>,
+    last_error_at: Option<i64>,
+    signal: Option<&'static str>,
+}
+
+impl Control {
+    fn finish(&mut self, signal: Option<&'static str>) {
+        if self.signal != signal { REV.fetch_add(1, Ordering::AcqRel); }
+        self.signal = signal;
+        self.last_failure = signal.map(|_| Instant::now());
+        self.last_error_at = signal.map(|_| epoch_seconds());
+    }
+}
+
+fn epoch_seconds() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
+}
 
 #[derive(PartialEq, Serialize)]
 struct Service { ok: bool, enabled: Option<bool>, timer_state: Option<String> }
@@ -62,7 +80,7 @@ fn crossing(path: &str) -> Value {
         _ => Value::Null,
     }
 }
-fn refresh() -> Result<(), ()> {
+fn probe() -> Facts {
     let (code, body) = crate::gate::harmonia::invoke("interactable_list", &[], false);
     let list = serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
     // Match the existing headline's definition of a waiting interactable.
@@ -89,13 +107,23 @@ fn refresh() -> Result<(), ()> {
     let module_mode = ModuleMode { ok: modules.get("ok").and_then(Value::as_bool) == Some(true) && safe_modules.is_some(), safe_modules: safe_modules.unwrap_or_default() };
     let schedule_value = crossing("update/schedule");
     let schedule = Schedule { ok: schedule_value.get("ok").and_then(Value::as_bool) == Some(true), calendar: schedule_value.get("calendar").and_then(Value::as_str).map(str::to_owned) };
-    let facts = Facts { waiting_count_ok: waiting.is_some(), waiting_count: waiting, service, module_mode, schedule };
-    if !facts.waiting_count_ok && !facts.service.ok && !facts.module_mode.ok && !facts.schedule.ok { return Err(()); }
+    Facts { waiting_count_ok: waiting.is_some(), waiting_count: waiting, service, module_mode, schedule }
+}
+
+fn signal(facts: &Facts) -> Option<&'static str> {
+    if !facts.waiting_count_ok { Some("harmonia-posture-interactables-unavailable") }
+    else if !facts.service.ok { Some("harmonia-posture-service-unavailable") }
+    else if !facts.module_mode.ok { Some("harmonia-posture-module-mode-unavailable") }
+    else if !facts.schedule.ok { Some("harmonia-posture-schedule-unavailable") }
+    else { None }
+}
+
+fn store(facts: Facts) -> Result<(), ()> {
     let fingerprint = format!("{:x}", md5::compute(serde_json::to_vec(&facts).map_err(|_| ())?));
-    let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+    // The worker holds SNAPSHOT from this write through its freshness update.
     let old = row(true).map_err(|_| ())?;
     if old.as_ref().is_some_and(|old| old.fingerprint == fingerprint && old.facts == facts) { return Ok(()); }
-    let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let at = epoch_seconds();
     let mut db = stats::open_db().map_err(|_| ())?.lock().map_err(|_| ())?;
     let tx = db.transaction().map_err(|_| ())?;
     tx.execute("INSERT INTO harmonia_posture (id,fingerprint,updated_at,waiting_count_ok,waiting_count,service_ok,service_enabled,timer_state,module_mode_ok,schedule_ok,schedule_calendar) VALUES (1,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) ON CONFLICT(id) DO UPDATE SET fingerprint=excluded.fingerprint,updated_at=excluded.updated_at,waiting_count_ok=excluded.waiting_count_ok,waiting_count=excluded.waiting_count,service_ok=excluded.service_ok,service_enabled=excluded.service_enabled,timer_state=excluded.timer_state,module_mode_ok=excluded.module_mode_ok,schedule_ok=excluded.schedule_ok,schedule_calendar=excluded.schedule_calendar", params![fingerprint, at, facts.waiting_count_ok, facts.waiting_count, facts.service.ok, facts.service.enabled, facts.service.timer_state, facts.module_mode.ok, facts.schedule.ok, facts.schedule.calendar]).map_err(|_| ())?;
@@ -109,7 +137,6 @@ fn refresh() -> Result<(), ()> {
 }
 fn trigger(force: bool) {
     let mut state = CONTROL.lock().unwrap_or_else(|e| e.into_inner());
-    if force { state.last_probe = None; state.last_failure = None; }
     if IN_FLIGHT.load(Ordering::Acquire) {
         if force { PENDING_RECHECK.store(true, Ordering::Release); }
         return;
@@ -119,11 +146,21 @@ fn trigger(force: bool) {
     IN_FLIGHT.store(true, Ordering::Release);
     if thread::Builder::new().name("caduceus-harmonia-posture".into()).spawn(|| {
         loop {
-            let failed = std::panic::catch_unwind(refresh).unwrap_or(Err(())).is_err();
+            let result = std::panic::catch_unwind(probe);
+            let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+            let failure = match result {
+                Ok(facts) => {
+                    let missing = signal(&facts);
+                    if !facts.waiting_count_ok && !facts.service.ok && !facts.module_mode.ok && !facts.schedule.ok {
+                        missing
+                    } else if store(facts).is_err() { Some("caduceus-stats-store-unavailable") }
+                    else { missing }
+                }
+                Err(_) => Some("harmonia-posture-refresh-failed"),
+            };
             let mut state = CONTROL.lock().unwrap_or_else(|e| e.into_inner());
-            state.last_failure = failed.then(Instant::now);
+            state.finish(failure);
             if PENDING_RECHECK.swap(false, Ordering::AcqRel) {
-                state.last_failure = None;
                 state.last_probe = Some(Instant::now());
                 continue;
             }
@@ -131,7 +168,7 @@ fn trigger(force: bool) {
             break;
         }
     }).is_err() {
-        state.last_failure = Some(Instant::now());
+        state.finish(Some("harmonia-posture-refresh-failed"));
         IN_FLIGHT.store(false, Ordering::Release);
     }
 }
@@ -144,7 +181,9 @@ pub(crate) fn read() -> Result<Value, Value> {
     // Never initialize the database from the HTTP read path.
     let stored = row(false).map_err(|_| json!({"ok":false,"first_missing_signal":"caduceus-stats-store-unavailable"}))?;
     trigger(false);
+    let state = CONTROL.lock().unwrap_or_else(|e| e.into_inner());
+    let signal = state.signal.or_else(|| stored.as_ref().map_or(Some("harmonia-posture-unprimed"), |row| signal(&row.facts)));
     let (at, waiting, service, modules, schedule) = stored.map(|r| (Some(r.at), json!(r.facts.waiting_count), json!(r.facts.service), json!(r.facts.module_mode), json!(r.facts.schedule)))
         .unwrap_or((None, Value::Null, Value::Null, Value::Null, Value::Null));
-    Ok(json!({"ok":true,"rev":REV.load(Ordering::Acquire),"as_of":at,"refreshing":IN_FLIGHT.load(Ordering::Acquire),"waiting_count":waiting,"service":service,"module_mode":modules,"schedule":schedule,"first_missing_signal":null}))
+    Ok(json!({"ok":signal.is_none(),"stale":signal.is_some(),"last_error_at":state.last_error_at,"rev":REV.load(Ordering::Acquire),"as_of":at,"refreshing":IN_FLIGHT.load(Ordering::Acquire),"waiting_count":waiting,"service":service,"module_mode":modules,"schedule":schedule,"first_missing_signal":signal}))
 }

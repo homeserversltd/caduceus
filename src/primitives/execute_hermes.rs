@@ -188,14 +188,19 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
             Ok(value)
         }
         NativeCommand::ApplianceHealth => {
-            let mut value = match crate::routes::leaf_appliance_report::read_json() {
-                Ok(mut value) => {
-                    if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
-                        value["outcome"] = serde_json::json!("profile-absent");
+            use serde_json::json;
+            let read = crate::gate::blocking_task(name, crate::routes::leaf_appliance_report::read_json).await;
+            let mut value = match read {
+                Ok(Ok(mut value)) => {
+                    if value["profilePresent"] == false {
+                        value["outcome"] = json!("profile-absent");
                     }
                     value
                 }
-                Err(_) => native_read_failure("caduceus-operation-failed"),
+                failure => {
+                    let signal = if failure.is_err() { "caduceus-blocking-task-join-failed" } else { "caduceus-health-read-failed" };
+                    json!({"schema":"caduceus.health.v1","ok":false,"first_missing_signal":signal,"error":signal,"outcome":"failed"})
+                }
             };
             crate::shared::load_trace::enrich_json(&mut value);
             Ok(value)

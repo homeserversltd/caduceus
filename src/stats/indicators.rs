@@ -1760,12 +1760,37 @@ fn knock_remaining(deadline: Instant) -> Option<Duration> {
         .filter(|time| !time.is_zero())
 }
 
-// One request, and only its status line. All I/O spends the same deadline.
-fn http_socket_status(mut stream: TcpStream, host: &str, path: &str, deadline: Instant) -> Option<bool> {
+// Charge each underlying I/O operation to the same deadline, including
+// individual TLS handshake records and any partial HTTP reads or writes.
+struct KnockStream(TcpStream, Instant);
+impl KnockStream {
+    fn remaining(&self) -> io::Result<Duration> {
+        knock_remaining(self.1).ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))
+    }
+}
+impl Read for KnockStream {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.0.set_read_timeout(Some(self.remaining()?))?;
+        self.0.read(buffer)
+    }
+}
+impl Write for KnockStream {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.set_write_timeout(Some(self.remaining()?))?;
+        self.0.write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> { self.0.flush() }
+}
+
+fn http_socket_status(stream: TcpStream, host: &str, path: &str, deadline: Instant) -> Option<bool> {
+    http_status(KnockStream(stream, deadline), host, path)
+}
+
+// One request, and only its status line.
+fn http_status(mut stream: impl Read + Write, host: &str, path: &str) -> Option<bool> {
     let request = format!("HEAD {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
     let mut pending = request.as_bytes();
     while !pending.is_empty() {
-        stream.set_write_timeout(Some(knock_remaining(deadline)?)).ok()?;
         let written = stream.write(pending).ok()?;
         if written == 0 {
             return None;
@@ -1775,7 +1800,6 @@ fn http_socket_status(mut stream: TcpStream, host: &str, path: &str, deadline: I
     let mut line = [0; 1024];
     let mut filled = 0usize;
     while filled < line.len() {
-        stream.set_read_timeout(Some(knock_remaining(deadline)?)).ok()?;
         let start = filled.saturating_sub(1);
         match stream.read(&mut line[filled..]) {
             Ok(count) if count > 0 => filled += count,
@@ -1884,12 +1908,25 @@ fn portal_health_row(name: String, url: Option<url::Url>) -> PortalObservation {
     };
     let deadline = Instant::now() + super::MODEL_LANE_TIMEOUT;
     let up = connect_portal_health(&url, deadline).is_some_and(|stream| {
-        if url.scheme() == "https" {
-            return true; // TCP reachability only, no TLS or HTTP bytes.
-        }
         let host = &url[url::Position::BeforeHost..url::Position::AfterPort];
         let path = &url[url::Position::BeforePath..url::Position::AfterQuery];
-        http_socket_status(stream, host, path, deadline).unwrap_or(false)
+        if url.scheme() == "https" {
+            use openssl::ssl::{SslConnector, SslMethod};
+            static CONNECTOR: OnceLock<Option<SslConnector>> = OnceLock::new();
+            let connector = CONNECTOR.get_or_init(|| SslConnector::builder(SslMethod::tls_client()).ok().map(|builder| builder.build()));
+            // OpenSSL uses the appliance trust store and verifies both the
+            // peer certificate and the URL host (SNI for a DNS name).
+            let server = match url.host() {
+                Some(url::Host::Domain(name)) => name.to_owned(),
+                Some(url::Host::Ipv4(address)) => address.to_string(),
+                Some(url::Host::Ipv6(address)) => address.to_string(),
+                None => return false,
+            };
+            connector.as_ref().and_then(|connector| connector.connect(&server, KnockStream(stream, deadline)).ok())
+                .and_then(|stream| http_status(stream, host, path)).unwrap_or(false)
+        } else {
+            http_socket_status(stream, host, path, deadline).unwrap_or(false)
+        }
     });
     socket_status_row(name, up && knock_remaining(deadline).is_some())
 }

@@ -822,6 +822,54 @@ pub fn list() -> Result<Value, Pid2Error> {
     Ok(json!({"registrations":out,"programs":programs}))
 }
 
+/// Read the sequencer's health inputs without initializing or walking it.
+pub(crate) fn health_rollup() -> Result<(Vec<Value>, Vec<Value>, Vec<String>), Pid2Error> {
+    let mut programs = Vec::new();
+    let mut holds = Vec::new();
+    if let Some(mut db) = read_db()? {
+        let tx = db.transaction().map_err(Pid2Error::from)?;
+        if table_exists(&tx, "pid2_programs")? {
+            let mut query = tx.prepare("SELECT unit,scope,routine_id FROM pid2_programs WHERE life='Failed' ORDER BY unit,scope,routine_id").map_err(Pid2Error::from)?;
+            let rows = query.query_map([], |r| Ok(json!({"unit":r.get::<_, String>(0)?,"scope":r.get::<_, String>(1)?,"routine_id":r.get::<_, String>(2)?}))).map_err(Pid2Error::from)?;
+            for row in rows { programs.push(row.map_err(Pid2Error::from)?); }
+        }
+        if table_exists(&tx, "pid2_holds")? {
+            let mut query = tx.prepare("SELECT routine_id FROM pid2_holds ORDER BY routine_id").map_err(Pid2Error::from)?;
+            let rows = query.query_map([], |r| Ok(json!({"routine_id":r.get::<_, String>(0)?,"reason":"explicit-routine-hold","lawful":true}))).map_err(Pid2Error::from)?;
+            for row in rows { holds.push(row.map_err(Pid2Error::from)?); }
+        }
+        if table_exists(&tx, "pid2_lines")? {
+            let mut query = tx.prepare("SELECT routine_id,line,reason FROM pid2_lines WHERE state='Held' ORDER BY routine_id,line").map_err(Pid2Error::from)?;
+            let mut waiting_for_owner = None;
+            let rows = query.query_map([], |r| {
+                let reason: Option<String> = r.get(2)?;
+                // Exact named signals only: an unrelated failure that mentions
+                // a vault or an unlock must not be excused.
+                let lawful = match reason.as_deref() {
+                    Some("vault-locked" | "vault-not-unlocked" | "awaiting-owner-unlock" |
+                        "vault-awaiting-owner-unlock" | "vault-unlock-required" |
+                        "transmission-vault-locked" | "thyrsus-vault-locked" | "woodpecker-vault-locked") => true,
+                    // The NAS stop names an unmounted vault, which may also be
+                    // a real mount failure. Excuse it only when the existing
+                    // native posture confirms manual unlock is expected.
+                    Some("agathodaimon-nas-vault-not-mounted") => *waiting_for_owner.get_or_insert_with(|| {
+                        #[cfg(leaf_storage_vault_unlock)]
+                        { crate::routes::open_vault::gate_posture_read().ok().flatten()
+                            .is_some_and(|p| p.present && !p.mounted && !p.auto_decrypt_enabled) }
+                        #[cfg(not(leaf_storage_vault_unlock))]
+                        { false }
+                    }),
+                    _ => false,
+                };
+                Ok(json!({"routine_id":r.get::<_, String>(0)?,"line":r.get::<_, String>(1)?,"reason":reason,"lawful":lawful}))
+            }).map_err(Pid2Error::from)?;
+            for row in rows { holds.push(row.map_err(Pid2Error::from)?); }
+        }
+        tx.commit().map_err(Pid2Error::from)?;
+    }
+    Ok((programs, holds, events::offline_senses()))
+}
+
 fn read_db() -> Result<Option<rusqlite::Connection>, Pid2Error> {
     let path = crate::stats::db_path();
     if !path.exists() {

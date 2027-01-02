@@ -18,10 +18,28 @@ static PENDING_RECHECK: AtomicBool = AtomicBool::new(false);
 static REV: AtomicU64 = AtomicU64::new(1);
 static STARTED: AtomicBool = AtomicBool::new(false);
 // Serializes refresh requests and the worker's handoff, preventing a lost recheck.
-static CONTROL: Mutex<Control> = Mutex::new(Control { last_probe: None, last_failure: None });
+static CONTROL: Mutex<Control> = Mutex::new(Control { last_probe: None, last_failure: None, last_error_at: None, signal: None });
 // Keeps the database row and its process revision consistent to readers.
 static SNAPSHOT: Mutex<()> = Mutex::new(());
-struct Control { last_probe: Option<Instant>, last_failure: Option<Instant> }
+struct Control {
+    last_probe: Option<Instant>,
+    last_failure: Option<Instant>,
+    last_error_at: Option<i64>,
+    signal: Option<&'static str>,
+}
+
+impl Control {
+    fn finish(&mut self, signal: Option<&'static str>) {
+        if self.signal != signal { REV.fetch_add(1, Ordering::AcqRel); }
+        self.signal = signal;
+        self.last_failure = signal.map(|_| Instant::now());
+        self.last_error_at = signal.map(|_| epoch_seconds());
+    }
+}
+
+fn epoch_seconds() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64
+}
 
 #[derive(Clone, PartialEq, Serialize)]
 struct Model {
@@ -80,20 +98,30 @@ fn crossing(path: &str, input: &Value, timeout: Duration) -> Value {
         Err(_) => json!({"ok":false,"first_missing_signal":"hermes-assistant-status-unavailable"}),
     }
 }
-fn refresh() -> Result<(), ()> {
+fn probe() -> (Model, Kanban, Checkin) {
     let m = crossing("hermes/model/read-hermes-local-brain", &json!({}), Duration::from_secs(15));
     let k = crossing("hermes/kanban/manager", &json!({"position":null}), Duration::from_secs(30));
     let c = crossing("hermes/checkin/schedule", &json!({}), Duration::from_secs(15));
     let model = Model { ok:boolean(&m,"ok") == Some(true), use_local_brain:boolean(&m,"use_local_brain"), provider:string(&m,"provider"), model:string(&m,"model"), base_url:string(&m,"base_url"), auth_present:boolean(&m,"auth_present"), saved_config_present:boolean(&m,"saved_config_present"), brain_slot_model:string(&m,"brain_slot_model"), signal:m.receipt_signal().map(str::to_owned) };
     let kanban = Kanban { ok:boolean(&k,"ok") == Some(true), position:string(&k,"position"), dispatch_in_gateway:boolean(&k,"dispatch_in_gateway"), routine_enabled:boolean(&k,"routine_enabled"), signal:k.receipt_signal().map(str::to_owned) };
     let checkin = Checkin { ok:boolean(&c,"ok") == Some(true), enabled:boolean(&c,"enabled"), frequency:string(&c,"frequency"), time:string(&c,"time"), days:c.get("days").and_then(|value| serde_json::from_value(value.clone()).ok()), day_of_month:c.get("day_of_month").and_then(Value::as_u64).and_then(|value| u8::try_from(value).ok()), cron_expr:string(&c,"cron_expr"), next_run_at:string(&c,"next_run_at"), matrix_ready:boolean(&c,"matrix_ready"), signal:c.receipt_signal().map(str::to_owned) };
-    if !model.ok && !kanban.ok && !checkin.ok { return Err(()); }
+    (model, kanban, checkin)
+}
+
+fn signal(model: &Model, kanban: &Kanban, checkin: &Checkin) -> Option<&'static str> {
+    if !model.ok { Some("hermes-assistant-model-unavailable") }
+    else if !kanban.ok { Some("hermes-assistant-kanban-unavailable") }
+    else if !checkin.ok { Some("hermes-assistant-checkin-unavailable") }
+    else { None }
+}
+
+fn store(model: Model, kanban: Kanban, checkin: Checkin) -> Result<(), ()> {
     let encoded = serde_json::to_vec(&(&model, &kanban, &checkin)).map_err(|_| ())?;
     let fingerprint = format!("{:x}", md5::compute(encoded));
-    let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+    // The worker holds SNAPSHOT from this write through its freshness update.
     let old = row(true).map_err(|_| ())?;
     if old.as_ref().is_some_and(|r| r.fingerprint == fingerprint && r.model == model && r.kanban == kanban && r.checkin == checkin) { return Ok(()); }
-    let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;
+    let at = epoch_seconds();
     let checkin_days_json = checkin.days.as_ref().map(serde_json::to_string).transpose().map_err(|_| ())?;
     let mut db = stats::open_db().map_err(|_| ())?.lock().map_err(|_| ())?;
     let tx = db.transaction().map_err(|_| ())?;
@@ -105,7 +133,6 @@ fn refresh() -> Result<(), ()> {
 fn trigger(force: bool) {
     if !hermes_present() { return; }
     let mut state = CONTROL.lock().unwrap_or_else(|e| e.into_inner());
-    if force { state.last_probe = None; state.last_failure = None; }
     if IN_FLIGHT.load(Ordering::Acquire) {
         if force { PENDING_RECHECK.store(true, Ordering::Release); }
         return;
@@ -118,11 +145,20 @@ fn trigger(force: bool) {
             // A nested crossing can panic (for example, on thread exhaustion).
             // Treat that as a failed pass so the handoff still clears IN_FLIGHT
             // or consumes a force request that arrived during the pass.
-            let failed = std::panic::catch_unwind(refresh).unwrap_or(Err(())).is_err();
+            let result = std::panic::catch_unwind(probe);
+            let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+            let failure = match result {
+                Ok((model, kanban, checkin)) => {
+                    let missing = signal(&model, &kanban, &checkin);
+                    if !model.ok && !kanban.ok && !checkin.ok { missing }
+                    else if store(model, kanban, checkin).is_err() { Some("caduceus-stats-store-unavailable") }
+                    else { missing }
+                }
+                Err(_) => Some("hermes-assistant-refresh-failed"),
+            };
             let mut state = CONTROL.lock().unwrap_or_else(|e| e.into_inner());
-            state.last_failure = failed.then(Instant::now);
+            state.finish(failure);
             if PENDING_RECHECK.swap(false, Ordering::AcqRel) {
-                state.last_failure = None;
                 state.last_probe = Some(Instant::now());
                 continue;
             }
@@ -130,7 +166,7 @@ fn trigger(force: bool) {
             break;
         }
     }).is_err() {
-        state.last_failure = Some(Instant::now());
+        state.finish(Some("hermes-assistant-refresh-failed"));
         IN_FLIGHT.store(false, Ordering::Release);
     }
 }
@@ -141,10 +177,12 @@ pub(crate) fn refresh_now() { trigger(true); }
 #[cfg(leaf_hermes_assistant_status)]
 pub(crate) fn read() -> Result<Value, Value> {
     let _snapshot = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
-    let stored = row(true).map_err(|_| json!({"ok":false,"first_missing_signal":"caduceus-stats-store-unavailable"}))?;
+    let stored = row(false).map_err(|_| json!({"ok":false,"first_missing_signal":"caduceus-stats-store-unavailable"}))?;
     trigger(false);
+    let state = CONTROL.lock().unwrap_or_else(|e| e.into_inner());
+    let signal = state.signal.or_else(|| stored.as_ref().map_or(Some("hermes-assistant-unprimed"), |row| signal(&row.model, &row.kanban, &row.checkin)));
     let (at, model, kanban, checkin) = stored.map(|r| (Some(r.at), json!(r.model), json!(r.kanban), json!(r.checkin))).unwrap_or((None, Value::Null, Value::Null, Value::Null));
-    Ok(json!({"ok":true,"rev":REV.load(Ordering::Acquire),"as_of":at,"refreshing":IN_FLIGHT.load(Ordering::Acquire),"model":model,"kanban":kanban,"checkin":checkin,"first_missing_signal":null}))
+    Ok(json!({"ok":signal.is_none(),"stale":signal.is_some(),"last_error_at":state.last_error_at,"rev":REV.load(Ordering::Acquire),"as_of":at,"refreshing":IN_FLIGHT.load(Ordering::Acquire),"model":model,"kanban":kanban,"checkin":checkin,"first_missing_signal":signal}))
 }
 pub(crate) fn sample() -> Value {
     if !hermes_present() { return Value::Null; }

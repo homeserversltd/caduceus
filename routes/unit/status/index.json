@@ -10,7 +10,7 @@
     "unit status"
   ],
   "needs": [
-    "pid2-unit"
+    "all"
   ],
   "http_method": "POST",
   "http_path": "/api/v1/unit/status",

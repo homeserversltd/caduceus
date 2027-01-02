@@ -1,14 +1,120 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "appliance/appliance-health-report/read-the-appliance-health-report-of-profile-presence",
-  "payload": {"fields": {}, "required": []},
+  "payload": {
+    "fields": {},
+    "required": []
+  },
   "exousia": false,
   "mutation_allowed": false,
   "returns": {
-    "schema": {"type": "string", "meaning": "The health report's schema.", "const": "caduceus.health.v1"},
-    "profilePresent": {"type": "boolean", "meaning": "Whether the embedded carapace is an object."},
-    "privateLandOrgansExposed": {"type": "boolean", "meaning": "The report states false.", "const": false},
-    "ok": {"type": "boolean", "meaning": "The carapace object check on success, or false on a gate refusal."},
-    "first_missing_signal": {"type": ["string", "null"], "meaning": "A gate refusal or blocking worker failure; the report itself supplies no signal.", "enum": ["caduceus-public-action-not-allowed", "caduceus-carapace-desync", "caduceus-blocking-task-join-failed"]}
+    "schema": {
+      "type": "string",
+      "meaning": "The health report's schema.",
+      "const": "caduceus.health.v1"
+    },
+    "profilePresent": {
+      "type": "boolean",
+      "meaning": "Whether the embedded carapace is an object."
+    },
+    "privateLandOrgansExposed": {
+      "type": "boolean",
+      "meaning": "The report states false.",
+      "const": false
+    },
+    "ok": {
+      "type": "boolean",
+      "meaning": "True after a successful read unless the sentinel verdict is faulted."
+    },
+    "first_missing_signal": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "meaning": "First offender in precedence order, null only when healthy. Gate and read failures supply their own signal."
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "healthy",
+        "degraded",
+        "faulted"
+      ],
+      "meaning": "Sentinel verdict on a successful read; absent on read failure."
+    },
+    "primed": {
+      "type": "boolean",
+      "meaning": "Whether the stats unit subscription completed its snapshot and still has a valid stream."
+    },
+    "failed_units": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "meaning": "Systemd unit names observed failed."
+    },
+    "failed_pid2_programs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "unit",
+          "scope",
+          "routine_id"
+        ],
+        "properties": {
+          "unit": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "routine_id": {
+            "type": "string"
+          }
+        }
+      },
+      "meaning": "Failed PID 2 program identities."
+    },
+    "held_routines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "routine_id",
+          "reason",
+          "lawful"
+        ],
+        "properties": {
+          "routine_id": {
+            "type": "string"
+          },
+          "line": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lawful": {
+            "type": "boolean"
+          }
+        }
+      },
+      "meaning": "Routine and per-line holds with reasons and lawful classification."
+    },
+    "offline_senses": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "meaning": "Offline PID 2 watcher senses."
+    },
+    "error": {
+      "type": "string",
+      "meaning": "Read failure signal; no verdict is available."
+    }
   }
 }

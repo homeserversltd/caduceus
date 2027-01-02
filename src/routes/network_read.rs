@@ -25,7 +25,7 @@ pub fn status_json() -> Result<Value, String> {
     let first_missing_signal = first_missing_signal(&probe);
     Ok(json!({
         "schema": "caduceus.network.status.v1",
-        "ok": true,
+        "ok": first_missing_signal.is_none(),
         "openvpnPresent": probe.openvpn_present,
         "openvpnInterface": probe.openvpn_interface,
         "openvpnHasAddress": probe.openvpn_has_address,

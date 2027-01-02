@@ -8,9 +8,8 @@
   },
   "required": [
     "schema",
-    "profilePresent",
-    "privateLandOrgansExposed",
-    "ok"
+    "ok",
+    "first_missing_signal"
   ],
   "fields": {
     "schema": {
@@ -26,7 +25,124 @@
     },
     "ok": {
       "type": "boolean"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "healthy",
+        "degraded",
+        "faulted"
+      ]
+    },
+    "first_missing_signal": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "primed": {
+      "type": "boolean"
+    },
+    "failed_units": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "failed_pid2_programs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "unit",
+          "scope",
+          "routine_id"
+        ],
+        "properties": {
+          "unit": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "routine_id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "held_routines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "routine_id",
+          "reason",
+          "lawful"
+        ],
+        "properties": {
+          "routine_id": {
+            "type": "string"
+          },
+          "line": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lawful": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "offline_senses": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "error": {
+      "type": "string"
     }
   },
-  "additionalProperties": true
+  "additionalProperties": true,
+  "oneOf": [
+    {
+      "required": [
+        "profilePresent",
+        "privateLandOrgansExposed",
+        "verdict",
+        "first_missing_signal",
+        "primed",
+        "failed_units",
+        "failed_pid2_programs",
+        "held_routines",
+        "offline_senses"
+      ],
+      "not": {
+        "required": [
+          "error"
+        ]
+      }
+    },
+    {
+      "required": [
+        "error"
+      ],
+      "properties": {
+        "ok": {
+          "const": false
+        }
+      },
+      "not": {
+        "required": [
+          "verdict"
+        ]
+      }
+    }
+  ]
 }

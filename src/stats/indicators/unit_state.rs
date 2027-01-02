@@ -1,9 +1,9 @@
 //! In-process snapshot of systemd units observed by the subscribed managers.
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     sync::{
         atomic::{AtomicBool, Ordering},
-        OnceLock, RwLock,
+        Mutex, OnceLock, RwLock,
     },
 };
 use zbus::zvariant::OwnedObjectPath;
@@ -159,8 +159,43 @@ pub(crate) fn update(
 // must never invalidate or overwrite the system scope used by the sequencer.
 static STATS_ONLINE: AtomicBool = AtomicBool::new(false);
 
+static FAILED_UNITS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
 pub(crate) fn stats_online(online: bool) {
+    let _units = FAILED_UNITS.lock().unwrap_or_else(|e| e.into_inner());
     STATS_ONLINE.store(online, Ordering::Release);
+}
+
+pub(crate) fn stats_disconnected() {
+    let mut units = FAILED_UNITS.lock().unwrap_or_else(|e| e.into_inner());
+    STATS_ONLINE.store(false, Ordering::Release);
+    units.clear();
+}
+
+pub(crate) fn stats_failed_snapshot(rows: &[UnitRow]) {
+    *FAILED_UNITS.lock().unwrap_or_else(|e| e.into_inner()) = rows.iter()
+        .filter(|row| row.3 == "failed")
+        .map(|row| row.0.clone())
+        .collect();
+}
+
+pub(crate) fn stats_failed_update(unit: &str, failed: bool) {
+    let mut units = FAILED_UNITS.lock().unwrap_or_else(|e| e.into_inner());
+    if failed { units.insert(unit.to_owned()); } else { units.remove(unit); }
+}
+
+#[allow(dead_code)]
+pub(crate) fn failed_units() -> Vec<String> {
+    health_snapshot().1
+}
+
+pub(crate) fn is_primed() -> bool {
+    stats_is_online()
+}
+
+pub(crate) fn health_snapshot() -> (bool, Vec<String>) {
+    let units = FAILED_UNITS.lock().unwrap_or_else(|e| e.into_inner());
+    (is_primed(), units.iter().cloned().collect())
 }
 
 pub(crate) fn stats_is_online() -> bool {

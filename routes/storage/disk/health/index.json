@@ -3,7 +3,7 @@
   "admittance": "open",
   "serve": [{"rust": "storage_disk_health_cached"}],
   "commands": ["storage disk health"],
-  "needs": ["pid2-unit"],
+  "needs": ["all"],
   "http_method": "POST",
   "http_path": "/api/v1/storage/disk/health",
   "body": "optional",

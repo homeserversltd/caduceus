@@ -33,6 +33,7 @@ sha2 = "0.10.9"
 libc = "0.2"
 flate2 = "1.1.9"
 url = "2"
+openssl = "0.10"
 
 [build-dependencies]
 http = "1"

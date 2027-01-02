@@ -52,17 +52,13 @@ async fn run(mut desired: watch::Receiver<Units>) {
     loop {
         let names = desired.borrow_and_update().clone();
         unit_state::stats_online(false);
-        if names.is_empty() {
-            unit_state::stats_retain(&HashSet::new());
-            if desired.changed().await.is_err() { return; }
-            continue;
-        }
-        let configuration_changed = tokio::select! {
-            _ = subscribe(names.clone()) => false,
+        let change = tokio::select! {
+            _ = subscribe(names.clone()) => Some(false),
             // A retry of the same set must not interrupt a snapshot in progress.
-            changed = desired.wait_for(|configured| *configured != names) => { if changed.is_err() { return; } true },
+            changed = desired.wait_for(|configured| *configured != names) => changed.ok().map(|_| true),
         };
-        unit_state::stats_online(false);
+        unit_state::stats_disconnected();
+        let Some(configuration_changed) = change else { return; };
         // When a connection fails, wait for the sampling worker to request a
         // retry, or for an actual configuration change. Never busy-loop.
         if !configuration_changed && !desired.has_changed().unwrap_or(false) && desired.changed().await.is_err() { return; }
@@ -77,14 +73,14 @@ fn owner_changed(message: &Message) -> bool {
     message.body().deserialize::<(String,String,String)>().is_ok_and(|(name,_,_)| name == "org.freedesktop.systemd1")
 }
 
-fn relevant(message: &Message, owner: &str, paths: &HashMap<String,String>, names: &HashSet<String>) -> bool {
+fn relevant(message: &Message, owner: &str) -> bool {
     if !message.header().sender().is_some_and(|s| s.as_str() == owner) { return false; }
     match message.header().member().map(|m| m.as_str()) {
-        Some("PropertiesChanged") => message.header().path().is_some_and(|p| paths.contains_key(p.as_str())) &&
+        Some("PropertiesChanged") => message.header().path().is_some_and(|p| p.as_str().starts_with("/org/freedesktop/systemd1/unit/")) &&
             message.body().deserialize::<(String,HashMap<String,OwnedValue>,Vec<String>)>().is_ok_and(|(interface, changed, invalid)| {
                 interface == "org.freedesktop.systemd1.Unit" && ["ActiveState", "SubState"].iter().any(|key| changed.contains_key(*key) || invalid.iter().any(|value| value == key))
             }),
-        Some("UnitNew" | "UnitRemoved") => message.body().deserialize::<(String,OwnedObjectPath)>().is_ok_and(|(name,_)| names.contains(&name)),
+        Some("UnitNew" | "UnitRemoved") => message.body().deserialize::<(String,OwnedObjectPath)>().is_ok(),
         Some("Reloading" | "UnitFilesChanged") => true,
         _ => false,
     }
@@ -101,7 +97,7 @@ impl std::fmt::Debug for CallError {
         }
     }
 }
-async fn call(conn: &Connection, events: &mut MessageStream, pending: &mut VecDeque<Message>, owner: &str, paths: &HashMap<String,String>, names: &HashSet<String>, member: &str, unit: Option<&str>) -> Result<Message,CallError> {
+async fn call(conn: &Connection, events: &mut MessageStream, pending: &mut VecDeque<Message>, owner: &str, member: &str, unit: Option<&str>) -> Result<Message,CallError> {
     let request = async {
         if let Some(unit) = unit {
             conn.call_method(Some("org.freedesktop.systemd1"), "/org/freedesktop/systemd1", Some("org.freedesktop.systemd1.Manager"), member, &(unit,)).await
@@ -116,7 +112,7 @@ async fn call(conn: &Connection, events: &mut MessageStream, pending: &mut VecDe
             result = &mut request => return result.map_err(CallError::Bus),
             item = events.next() => match item {
                 Some(Ok(message)) if owner_changed(&message) => return Err(CallError::Stream("systemd-owner-changed".into())),
-                Some(Ok(message)) if relevant(&message,owner,paths,names) => {
+                Some(Ok(message)) if relevant(&message,owner) => {
                     if pending.len() >= 1024 { return Err(CallError::Stream("stats-unit-signal-overflow".into())); }
                     pending.push_back(message);
                 },
@@ -142,22 +138,28 @@ async fn subscribe(units: Units) -> Result<(),String> {
         let rule = MatchRule::builder().msg_type(Type::Signal).sender("org.freedesktop.systemd1").map_err(|e|e.to_string())?.path("/org/freedesktop/systemd1").map_err(|e|e.to_string())?.interface("org.freedesktop.systemd1.Manager").map_err(|e|e.to_string())?.member(member).map_err(|e|e.to_string())?.build();
         let _: () = bus.call("AddMatch", &(rule.to_string(),)).await.map_err(|e|e.to_string())?;
     }
-    for path in paths.keys() {
-        let rule = MatchRule::builder().msg_type(Type::Signal).sender("org.freedesktop.systemd1").map_err(|e|e.to_string())?.path(path.as_str()).map_err(|e|e.to_string())?.interface("org.freedesktop.DBus.Properties").map_err(|e|e.to_string())?.member("PropertiesChanged").map_err(|e|e.to_string())?.build();
-        let _: () = bus.call("AddMatch", &(rule.to_string(),)).await.map_err(|e|e.to_string())?;
-    }
+    // The global observation is on this separate stats connection only.
+    let rule = MatchRule::builder().msg_type(Type::Signal).sender("org.freedesktop.systemd1").map_err(|e|e.to_string())?
+        .path_namespace("/org/freedesktop/systemd1/unit").map_err(|e|e.to_string())?
+        .interface("org.freedesktop.DBus.Properties").map_err(|e|e.to_string())?
+        .member("PropertiesChanged").map_err(|e|e.to_string())?
+        .add_arg("org.freedesktop.systemd1.Unit").map_err(|e|e.to_string())?.build();
+    let _: () = bus.call("AddMatch", &(rule.to_string(),)).await.map_err(|e|e.to_string())?;
     let manager = Proxy::new(&conn,"org.freedesktop.systemd1","/org/freedesktop/systemd1","org.freedesktop.systemd1.Manager").await.map_err(|e|e.to_string())?;
     let _: () = manager.call("Subscribe", &()).await.map_err(|e|e.to_string())?;
     unit_state::stats_retain(&names);
+    let mut loaded = HashMap::<String, String>::new();
     let mut pending = VecDeque::new();
     let mut resnapshot = true;
     let mut refiles = true;
     loop {
         if resnapshot {
             unit_state::stats_online(false);
-            let reply = call(&conn,&mut events,&mut pending,&owner,&paths,&names,"ListUnits",None).await.map_err(|e|format!("{e:?}"))?;
+            let reply = call(&conn,&mut events,&mut pending,&owner,"ListUnits",None).await.map_err(|e|format!("{e:?}"))?;
             let position = reply.recv_position();
             let rows: Vec<unit_state::UnitRow> = reply.body().deserialize().map_err(|e|e.to_string())?;
+            loaded = rows.iter().map(|row| (row.6.as_str().to_owned(), row.0.clone())).collect();
+            unit_state::stats_failed_snapshot(&rows);
             unit_state::snapshot("stats",&names,rows);
             pending.retain(|message| message.recv_position() > position || message.header().member().is_some_and(|m| m.as_str() == "UnitFilesChanged"));
             resnapshot = false;
@@ -165,7 +167,7 @@ async fn subscribe(units: Units) -> Result<(),String> {
         if refiles {
             unit_state::stats_online(false);
             for name in &names {
-                match call(&conn,&mut events,&mut pending,&owner,&paths,&names,"GetUnitFileState",Some(name)).await {
+                match call(&conn,&mut events,&mut pending,&owner,"GetUnitFileState",Some(name)).await {
                     Ok(reply) => {
                         let state: String = reply.body().deserialize().map_err(|e|e.to_string())?;
                         unit_state::stats_file_state(name,Some(state),false);
@@ -189,7 +191,7 @@ async fn subscribe(units: Units) -> Result<(),String> {
         };
         let message = match item { Some(Ok(m)) => m, Some(Err(e)) => return Err(e.to_string()), None => return Err("stats-unit-stream-closed".into()) };
         if owner_changed(&message) { return Err("systemd-owner-changed".into()); }
-        if !relevant(&message,&owner,&paths,&names) { continue; }
+        if !relevant(&message,&owner) { continue; }
         let changed = match message.header().member().map(|m| m.as_str()) {
             Some("Reloading") => {
                 let (active,): (bool,) = message.body().deserialize().map_err(|e|e.to_string())?;
@@ -199,17 +201,34 @@ async fn subscribe(units: Units) -> Result<(),String> {
             Some("UnitFilesChanged") => { refiles = true; false },
             Some("UnitNew" | "UnitRemoved") => {
                 let removed = message.header().member().is_some_and(|m|m.as_str()=="UnitRemoved");
-                let (unit,_): (String,OwnedObjectPath) = message.body().deserialize().map_err(|e|e.to_string())?;
-                if removed { unit_state::update("stats",&unit,Some(Some("inactive".into())),Some(Some("dead".into())),Some(Some("unloaded".into()))) }
+                let (unit,path): (String,OwnedObjectPath) = message.body().deserialize().map_err(|e|e.to_string())?;
+                if removed {
+                    loaded.remove(path.as_str());
+                    unit_state::stats_failed_update(&unit, false);
+                } else {
+                    loaded.insert(path.as_str().to_owned(), unit.clone());
+                }
+                if !names.contains(&unit) { false }
+                else if removed { unit_state::update("stats",&unit,Some(Some("inactive".into())),Some(Some("dead".into())),Some(Some("unloaded".into()))) }
                 else { unit_state::update("stats",&unit,None,None,Some(Some("loaded".into()))) }
             },
             Some("PropertiesChanged") => {
-                let unit = paths.get(message.header().path().ok_or("stats-unit-path-missing")?.as_str()).ok_or("stats-unit-not-watched")?;
+                let header = message.header();
+                let path = header.path().ok_or("stats-unit-path-missing")?.as_str();
+                let watched = paths.get(path);
                 let (_,mut changed,invalid): (String,HashMap<String,OwnedValue>,Vec<String>) = message.body().deserialize().map_err(|e|e.to_string())?;
-                if invalid.iter().any(|v| v == "ActiveState" || v == "SubState") { resnapshot = true; continue; }
+                if invalid.iter().any(|v| v == "ActiveState" || (watched.is_some() && v == "SubState")) {
+                    resnapshot = true;
+                    continue;
+                }
                 let active = changed.remove("ActiveState").map(|v| String::try_from(v).map(Some).map_err(|e|e.to_string())).transpose()?;
-                let sub = changed.remove("SubState").map(|v| String::try_from(v).map(Some).map_err(|e|e.to_string())).transpose()?;
-                unit_state::update("stats",unit,active,sub,None)
+                if let (Some(unit), Some(Some(active))) = (loaded.get(path), &active) {
+                    unit_state::stats_failed_update(unit, active == "failed");
+                }
+                if let Some(unit) = watched {
+                    let sub = changed.remove("SubState").map(|v| String::try_from(v).map(Some).map_err(|e|e.to_string())).transpose()?;
+                    unit_state::update("stats",unit,active,sub,None)
+                } else { false }
             },
             _ => false,
         };
