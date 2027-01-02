@@ -1306,14 +1306,21 @@ pub fn execute(id: &str) -> Result<bool, Pid2Error> {
                         .get(..3)
                         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("b2-"))
             });
+        let mirror_pull = band == "storage/backup/mirror/pull";
         let mut input = if forgejo {
             json!({"bucket":bucket})
         } else if nas_sync {
             json!({"baseline":baseline,"accept-shrink":false})
+        } else if mirror_pull {
+            let mut input = json!({"baseline":baseline,"dry-run":false});
+            if let Some(home) = envelope.pointer("/schedule/job/payload/home") {
+                input["home"] = home.clone();
+            }
+            input
         } else {
             json!({"action":action,"baseline":baseline,"acceptShrink":false,"dry-run":false})
         };
-        if !forgejo {
+        if !forgejo && !mirror_pull {
             if let Some(payload) = envelope
                 .pointer("/schedule/job/payload")
                 .and_then(Value::as_object)

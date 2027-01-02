@@ -2,12 +2,12 @@
   "schema": "caduceus.staff.v1",
   "intent": "storage/upload/ingress",
   "payload": {
-    "meaning": "Staged for the paired staff cutover; the running upload completion crossing has not switched to this payload.",
+    "meaning": "The upload completion crossing sends the validated spool and destination paths in this payload.",
     "fields": {
       "spoolPath": {"type": "string", "meaning": "Absolute source path of the regular spooled upload."},
       "path": {"type": "string", "meaning": "Destination file below /mnt/nas; takes precedence over targetPath."},
       "targetPath": {"type": "string", "meaning": "Destination file below /mnt/nas when path is absent."},
-      "dry-run": {"type": "boolean", "default": false, "meaning": "After cutover, return the copy and ownership plan without installing a file."},
+      "dry-run": {"type": "boolean", "default": false, "meaning": "Return the copy and ownership plan without installing a file."},
       "mode": {"type": "integer", "minimum": 0, "maximum": 4095, "meaning": "Requested Unix file mode; the stop defaults to 0664."},
       "uid": {"type": "integer", "minimum": 0, "meaning": "Requested owner ID; the stop defaults to the destination parent's owner."},
       "gid": {"type": "integer", "minimum": 0, "meaning": "Requested group ID; the stop defaults to the destination parent's group."},

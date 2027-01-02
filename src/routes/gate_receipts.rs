@@ -277,14 +277,18 @@ fn native_staff_band_receipt(band: &str, signal: &str) -> Value {
     })
 }
 
-fn staff_band_receipt(band: &str, metadata: Value) -> Value {
-    let envelope = json!({
-        "schema": crate::protocol::SCHEMA_ID,
-        "intent_id": format!("caduceus-{band}"),
-        "transition": band,
-        "origin_of_intent": "near",
-        "metadata": metadata,
-    });
+fn staff_band_receipt(band: &str, input: Value) -> Value {
+    let envelope = if band == "storage/upload/ingress" {
+        crate::gate::snake::crossing_envelope(band, &input)
+    } else {
+        json!({
+            "schema": crate::protocol::SCHEMA_ID,
+            "intent_id": format!("caduceus-{band}"),
+            "transition": band,
+            "origin_of_intent": "near",
+            "metadata": input,
+        })
+    };
     let walked = match crate::gate::snake::run(band, &envelope) {
         Ok(walked) => walked,
         Err(signal) => return native_staff_band_receipt(band, signal.wire_message()),
@@ -430,31 +434,30 @@ fn decorate_ingress(mut receipt: Value, target: &Path, bytes: u64) -> Value {
 }
 
 pub fn execute_spooled_file_ingress(
-    mut metadata: Value, spool_path: &Path, target: &Path, bytes: u64,
+    metadata: Value, spool_path: &Path, target: &Path, bytes: u64,
 ) -> Result<Value, CaduceusError> {
     let band = "storage/upload/ingress";
-    let mode = metadata.get("mode").and_then(Value::as_u64).unwrap_or(0o664);
-    let supplied_uid = metadata.get("uid").and_then(Value::as_u64);
-    let supplied_gid = metadata.get("gid").and_then(Value::as_u64);
-    let Some(object) = metadata.as_object_mut() else {
+    if !metadata.is_object() {
         let signal = if std::fs::remove_file(spool_path).is_err() {
             "caduceus-file-ingress-spool-cleanup-failed"
         } else {
             "caduceus-file-ingress-request-invalid"
         };
         return Ok(ingress_no_stop(band, Some(target), signal, true));
-    };
-    object.remove("payload");
-    object.insert("spoolPath".into(), json!(spool_path));
-    object.insert("path".into(), json!(target));
-    object.insert("targetPath".into(), json!(target));
-    object.insert("mode".into(), json!(mode));
-    if object.get("clobber").and_then(Value::as_bool).is_none() {
-        object.insert("clobber".into(), json!(upload_clobber_enabled()));
     }
-    if let Some(uid) = supplied_uid { object.insert("uid".into(), json!(uid)); }
-    if let Some(gid) = supplied_gid { object.insert("gid".into(), json!(gid)); }
-    let mut staff = staff_wrapper_receipt(band, metadata, Some(target));
+    let mut payload = selected_fields(&metadata, &["uid", "gid", "dry-run"]);
+    if payload.get("dry-run").is_none() {
+        payload["dry-run"] = json!(false);
+    }
+    payload["spoolPath"] = json!(spool_path);
+    payload["path"] = json!(target);
+    payload["targetPath"] = json!(target);
+    payload["mode"] = json!(metadata.get("mode").and_then(Value::as_u64).unwrap_or(0o664));
+    payload["clobber"] = json!(metadata
+        .get("clobber")
+        .and_then(Value::as_bool)
+        .unwrap_or_else(upload_clobber_enabled));
+    let mut staff = staff_wrapper_receipt(band, payload, Some(target));
     if std::fs::remove_file(spool_path).is_err() {
         if let Some(object) = staff.as_object_mut() {
             crate::protocol::receipt_fields::record_door_refusal(object, "caduceus-file-ingress-spool-cleanup-failed");

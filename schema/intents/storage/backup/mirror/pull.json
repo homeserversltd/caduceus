@@ -3,7 +3,7 @@
   "intent": "storage/backup/mirror/pull",
   "payload": {
     "fields": {
-      "dry-run": {"type": "boolean", "meaning": "Staged for the paired staff cutover; not a preview on the current runtime. After cutover, scan and measure the source without the delete-capable pull.", "default": false},
+      "dry-run": {"type": "boolean", "meaning": "Scan and measure the source without the delete-capable pull. PID 2 scheduled fires send false.", "default": false},
       "baseline": {"type": ["object", "null"], "meaning": "Last-good source counts for the shrink gate and the deletion cap basis. Without a baseline, base the cap on twenty percent of the source count from the dry scan, with a floor of 1000.", "fields": {
         "fileCount": {"type": "integer", "meaning": "Last-good source file count; a drop greater than twenty percent refuses the pull.", "minimum": 0},
         "totalBytes": {"type": "integer", "meaning": "Last-good source bytes; a drop greater than ten percent refuses the pull.", "minimum": 0}

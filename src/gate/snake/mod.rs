@@ -775,7 +775,13 @@ pub fn schedule_crossing(path: &str, metadata: &Value, timeout: Duration) -> Res
         return Err(CaduceusError::bad_request("pid2-schedule-timeout-out-of-range"));
     }
     let band = safe_band_path(path)?;
-    let envelope = if matches!(band.as_str(), "storage/backup/nas-sync/sync" | "storage/backup/forgejo/backup-b2/run" | "storage/backup/forgejo/nas-export") {
+    let envelope = if matches!(
+        band.as_str(),
+        "storage/backup/nas-sync/sync"
+            | "storage/backup/forgejo/backup-b2/run"
+            | "storage/backup/forgejo/nas-export"
+            | "storage/backup/mirror/pull"
+    ) {
         crossing_envelope(&band, metadata)
     } else {
         let actuator = band.rsplit('/').next().unwrap_or(&band);
