@@ -138,12 +138,17 @@ fn nested_pin_error() -> CaduceusError {
     CaduceusError::bad_request("caduceus-unused-exousia-pin")
 }
 
-async fn reject_nested_pin(request: Request<Body>) -> Result<Request<Body>, CaduceusError> {
+async fn reject_nested_pin(
+    request: Request<Body>,
+    reject_duplicate_top_level_pin: bool,
+) -> Result<Request<Body>, CaduceusError> {
     let (parts, body) = request.into_parts();
     let bytes = to_bytes(body, ADMINISTRATIVE_REQUEST_BODY_MAX_BYTES).await.map_err(|_| {
         CaduceusError::refusal(StatusCode::PAYLOAD_TOO_LARGE, "caduceus-request-body-too-large")
     })?;
-    if scan_raw_carrier(&bytes).is_some_and(|scan| scan.nested_pin_carried) {
+    if scan_raw_carrier(&bytes).is_some_and(|scan| {
+        scan.nested_pin_carried || (reject_duplicate_top_level_pin && scan.duplicate_top_level_pin)
+    }) {
         return Err(nested_pin_error());
     }
     Ok(Request::from_parts(parts, Body::from(bytes)))
@@ -220,7 +225,7 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
                 && route.get("ouroboros").is_none()
         })
     {
-        return match reject_nested_pin(request).await {
+        return match reject_nested_pin(request, false).await {
             Ok(request) => next.run(request).await,
             Err(error) => super::api_error_from("administrative route gate", error).into_response(),
         };
@@ -284,6 +289,16 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
                 ).into_response(),
             };
             request = Request::from_parts(parts, body);
+        } else if method == "POST" && matches!(path.as_str(),
+            "/api/v1/storage/backup/pair/accept"
+            | "/api/v1/storage/nas-ingress-upload-session/start-a-chunked-upload-session-for-a-named-filename-total-size-and-target-directory")
+        {
+            // These native handlers verify their own PIN. Keep exactly the
+            // top-level carrier for them; receipts still use the door scrubber.
+            request = match reject_nested_pin(request, true).await {
+                Ok(request) => request,
+                Err(error) => return super::api_error_from("route admission gate", error).into_response(),
+            };
         } else if !administrative && method == "POST" && (json_body || local_only || household_peer_required)
             && path != "/api/v1/ruyi/road"
             && path != "/api/v1/appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id"
@@ -304,7 +319,7 @@ pub(super) async fn administrative_route_gate(mut request: Request<Body>, next: 
     if matches!(peer_info, Some(ConnectionInfo::Unix { uid: 0, .. })) {
         // The raw streaming surface does not carry a JSON envelope.
         if !declaration.as_ref().is_some_and(|route| route["body"] == "raw") {
-            request = match reject_nested_pin(request).await {
+            request = match reject_nested_pin(request, false).await {
                 Ok(request) => request,
                 Err(error) => return super::api_error_from("administrative route gate", error).into_response(),
             };

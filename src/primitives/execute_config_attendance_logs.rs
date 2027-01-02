@@ -125,9 +125,14 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
         }
         action @ (NativeCommand::ExousiaValidate | NativeCommand::ExousiaChangePin | NativeCommand::ExousiaResetDefaultPin) => {
             let payload = envelope.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+            let caller = crate::gate::door::current_caller().unwrap_or_default();
             let result = crate::gate::blocking_task(name, move || match action {
                 NativeCommand::ExousiaValidate => crate::shared::attendance::validate_json(&payload),
-                NativeCommand::ExousiaChangePin => crate::shared::attendance::change_pin_json(&payload),
+                NativeCommand::ExousiaChangePin => {
+                    let origin = crate::gate::attendance_origin(&caller.headers)?;
+                    let peer = caller.peer.map(crate::gate::ConnectionInfo::pin_peer_key);
+                    crate::shared::attendance::change_pin_json(&payload, origin, peer.as_deref())
+                }
                 NativeCommand::ExousiaResetDefaultPin => crate::shared::attendance::reset_default_pin_json(&payload),
                 _ => unreachable!(),
             }).await.map_err(task_failed)?;

@@ -100,7 +100,7 @@ pub fn prepare_staff_socket(path: &Path) -> Result<(UnixListener, SocketIdentity
         _guard: guard,
     };
     let uid = os::effective_uid();
-    let group = env::var("CADUCEUS_STAFF_GROUP").unwrap_or_else(|_| "owner".into());
+    let group = env::var("CADUCEUS_STAFF_GROUP").unwrap_or_else(|_| "caduceus-staff".into());
     let gid = group_id(&group).map_err(|e| {
         let _ = cleanup_staff_socket(path, &id);
         e

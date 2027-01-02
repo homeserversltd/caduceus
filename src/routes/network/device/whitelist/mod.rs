@@ -1,6 +1,5 @@
 use crate::protocol::receipt_fields::ReceiptFields;
 // Firewall staff command, crossed through its stops network/firewall/*.
-use crate::gate::document_attendance_admits;
 use serde_json::Value;
 
 fn firewall_stop(action: Option<&str>) -> Option<(&'static str, &'static [&'static str])> {
@@ -56,7 +55,7 @@ use crate::shared::policy;
 #[cfg(carapace_feature_firewall)]
 use axum::{
     extract::{Json, Path},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     Router,
 };
 #[cfg(carapace_feature_firewall)]
@@ -238,7 +237,6 @@ async fn firewall_child_whitelist_route(
 
 #[cfg(carapace_feature_firewall)]
 async fn firewall_unregister_route(
-    headers: HeaderMap,
     Path(path_mac): Path<String>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
     let command = "caduceus.network.firewall.delete";
@@ -259,8 +257,6 @@ async fn firewall_unregister_route(
             ))
         }
     }
-    document_attendance_admits(&headers)
-        .map_err(|signal| firewall_refusal(StatusCode::FORBIDDEN, signal.wire_message()))?;
     firewall_invoke_http(
         command,
         serde_json::json!({"action":"unregister", "mac":mac}),
@@ -271,7 +267,6 @@ async fn firewall_unregister_route(
 
 #[cfg(carapace_feature_firewall)]
 async fn firewall_whitelist_set_route(
-    headers: HeaderMap,
     Path(path_mac): Path<String>,
     Json(body): Json<FirewallWhitelistBody>,
 ) -> Result<(StatusCode, Json<Value>), (StatusCode, Json<Value>)> {
@@ -306,8 +301,6 @@ async fn firewall_whitelist_set_route(
             ))
         }
     }
-    document_attendance_admits(&headers)
-        .map_err(|signal| firewall_refusal(StatusCode::FORBIDDEN, signal.wire_message()))?;
     firewall_invoke_http(
         command,
         serde_json::json!({

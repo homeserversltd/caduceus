@@ -20,6 +20,7 @@
   "http_method": "POST",
   "http_path": "/api/v1/appliance/guest-cartridge-registry/remove-one-guest-cartridge-by-its-id",
   "body": "required",
+  "administrative": true,
   "mutation_allowed": true,
   "status_table": {
     "request-invalid": 400,

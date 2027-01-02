@@ -30,6 +30,12 @@ struct Attendance {
     last_touch: Instant,
 }
 
+impl Attendance {
+    fn origin_matches(&self, origin: Option<&str>) -> bool {
+        self.origin.as_deref().is_none_or(|bound| origin == Some(bound))
+    }
+}
+
 #[derive(Default)]
 struct AttendanceState {
     current: HashMap<String, Attendance>,
@@ -406,7 +412,11 @@ pub fn touch_json(body: &Value) -> Result<Value, CaduceusError> {
     Ok(envelope(true, "none"))
 }
 
-pub fn change_pin_json(body: &Value) -> Result<Value, CaduceusError> {
+pub fn change_pin_json(
+    body: &Value,
+    origin: Option<&str>,
+    peer: Option<&str>,
+) -> Result<Value, CaduceusError> {
     let document_id = text(body, "documentId")?;
     let document_incarnation = text(body, "documentIncarnation")?;
     let attendance = text(body, "attendance")?;
@@ -426,8 +436,14 @@ pub fn change_pin_json(body: &Value) -> Result<Value, CaduceusError> {
             "caduceus-attendance-document-incarnation-mismatch",
         ));
     }
-    if !pin_matches(&current_pin, configured_pin)? {
+    if !current.origin_matches(origin) {
+        return Ok(envelope(false, "caduceus-attendance-not-current"));
+    }
+    if !pin_matches_for_peer(&current_pin, peer)? {
         return Ok(envelope(false, "exousia-pin-wrong"));
+    }
+    if new_pin == crate::protocol::ADMINISTRATIVE_PIN_REDACTED {
+        return Err(CaduceusError::bad_request("exousia-pin-new-invalid"));
     }
     if crate::shared::config::set_json("global.admin.pin", Value::String(new_pin)).is_err() {
         return Ok(envelope(false, "caduceus-attendance-change-failed"));
@@ -502,7 +518,7 @@ pub fn admits_target(
             .is_some_and(|current| {
                 current.document_id == document_id
                     && current.document_incarnation == document_incarnation
-                    && current.origin.as_deref().is_none_or(|bound| origin == Some(bound))
+                    && current.origin_matches(origin)
             })
     })
 }

@@ -60,6 +60,7 @@ pub(super) fn redact_administrative_pin(body: &mut Value) -> bool {
 #[derive(Default)]
 pub(super) struct RawCarrierScan {
     pub(super) pin_carried: bool,
+    pub(super) duplicate_top_level_pin: bool,
     pub(super) nested_pin_carried: bool,
 }
 
@@ -138,6 +139,7 @@ impl<'de> serde::de::Visitor<'de> for CarrierSeed<'_> {
                     if nested {
                         self.scan.nested_pin_carried = true;
                     } else {
+                        self.scan.duplicate_top_level_pin |= self.scan.pin_carried;
                         self.scan.pin_carried = true;
                     }
                     CarrierDepth::Elsewhere
