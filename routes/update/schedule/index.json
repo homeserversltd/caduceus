@@ -7,6 +7,7 @@
   "http_method": "POST",
   "http_path": "/api/v1/update/schedule",
   "body": "optional",
+  "administrative": true,
   "receipt": "caduceus.staff.receipt.v1",
   "mutation_allowed": true,
   "post_refresh": [{"target": "harmonia_posture", "when": "payload_nonempty"}]

@@ -22,7 +22,7 @@
       "mode"
     ]
   },
-  "exousia": false,
+  "exousia": true,
   "mutation_allowed": true,
   "returns": {
     "ok": {

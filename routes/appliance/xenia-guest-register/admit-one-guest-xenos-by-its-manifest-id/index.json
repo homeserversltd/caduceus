@@ -20,6 +20,7 @@
   "http_method": "POST",
   "http_path": "/api/v1/appliance/xenia-guest-register/admit-one-guest-xenos-by-its-manifest-id",
   "body": "required",
+  "administrative": true,
   "mutation_allowed": true,
   "status_table": {
     "forbidden": 403,

@@ -15,6 +15,7 @@
   "http_method": "POST",
   "http_path": "/api/v1/network/ruyi-staff-roster/set-the-stored-row-of-a-ruyi-seat-by-its-mac",
   "body": "required",
+  "administrative": true,
   "mutation_allowed": true,
   "status_table": {
     "ok": 200,

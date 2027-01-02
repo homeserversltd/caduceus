@@ -11,7 +11,7 @@
     },
     "required": ["id", "title", "url", "guest_class", "admin_only"]
   },
-  "exousia": false,
+  "exousia": true,
   "mutation_allowed": true,
   "returns": {
     "schema": {"type": "string", "meaning": "Successful native mutation schema; the door's bounded JSON receipt stamp replaces it with caduceus.staff.receipt.v1 when applicable.", "enum": ["caduceus.cartridges.mutation.v1", "caduceus.staff.receipt.v1"]},

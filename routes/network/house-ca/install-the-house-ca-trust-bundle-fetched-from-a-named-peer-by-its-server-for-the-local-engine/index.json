@@ -8,6 +8,7 @@
   "http_method": "POST",
   "http_path": "/api/v1/network/house-ca/install-the-house-ca-trust-bundle-fetched-from-a-named-peer-by-its-server-for-the-local-engine",
   "body": "required",
+  "administrative": true,
   "mutation_allowed": true,
   "deadline_seconds": 330,
   "status_table": {"ok": 200, "request-invalid": 400, "forbidden": 403, "failed": 503}

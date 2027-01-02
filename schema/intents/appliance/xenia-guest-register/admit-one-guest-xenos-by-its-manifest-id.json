@@ -19,7 +19,7 @@
       {"required": ["source"], "fields": {"source": {"required": ["release_repo"]}}}
     ]
   },
-  "exousia": false,
+  "exousia": true,
   "mutation_allowed": true,
   "returns": {
     "ok": {"type": "boolean", "meaning": "Whether admission succeeded."},

@@ -175,7 +175,7 @@
       "last_update"
     ]
   },
-  "exousia": false,
+  "exousia": true,
   "mutation_allowed": true,
   "returns": {
     "schema": {

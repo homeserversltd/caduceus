@@ -86,6 +86,9 @@ fn ingress_refusal(status: StatusCode, verb: &str, signal: &str) -> (StatusCode,
 }
 
 fn upload_pin_required() -> bool {
+    if crate::shared::attendance::pin_mode_checked().unwrap_or(true) {
+        return true;
+    }
     match crate::shared::config::get_json("tabs.upload.data.isPinRequired") {
         Ok(value) => value.get("value").and_then(Value::as_bool).unwrap_or(true),
         Err(signal) if signal.signal() == "caduceus-household-config-key-missing" => false,
