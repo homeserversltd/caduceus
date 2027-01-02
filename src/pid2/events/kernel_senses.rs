@@ -1462,6 +1462,9 @@ pub(super) async fn run(
                     }
                 }
                 cache.watch_set_online.store(true, Ordering::Release);
+                for scope in ["netns", "link", "file"] {
+                    super::mark_online(scope);
+                }
                 if *kanban_tx.borrow() != next.kanban {
                     kanban_tx.send_replace(next.kanban.clone());
                 }

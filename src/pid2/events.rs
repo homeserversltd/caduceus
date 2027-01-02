@@ -85,6 +85,36 @@ impl Pending {
             && !self.keys.contains(key)
     }
 }
+const SENSE_BITS: [(&str, u8); 8] = [
+    ("system", 1), ("owner", 2), ("udev", 4), ("mount", 8),
+    ("netns", 16), ("link", 32), ("file", 64), ("command", 128),
+];
+// Unlike pending offline wakes, current health is not drained by a walk.
+static OFFLINE_SENSES: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+const WATCH_RESTART_DELAY: Duration = Duration::from_secs(300);
+
+fn sense_bit(scope: &str) -> u8 {
+    SENSE_BITS.iter().find(|(name, _)| *name == scope).map_or(0, |(_, bit)| *bit)
+}
+
+fn mark_online(scope: &str) -> bool {
+    let bit = sense_bit(scope);
+    OFFLINE_SENSES.fetch_and(!bit, Ordering::AcqRel) & bit != 0
+}
+
+#[allow(dead_code)] // Read-only seam for the downstream sentinel.
+pub(crate) fn offline_senses() -> Vec<String> {
+    let bits = OFFLINE_SENSES.load(Ordering::Acquire);
+    SENSE_BITS.iter().filter(|(_, bit)| bits & bit != 0)
+        .map(|(scope, _)| (*scope).to_owned()).collect()
+}
+
+async fn watcher_fault(scope: &'static str, signal: &'static str) {
+    let _ = tokio::task::spawn_blocking(move || {
+        super::solver::deed("watcher", scope, "failed", Some(signal));
+    }).await;
+}
+
 #[derive(Clone)]
 struct Wake {
     tx: mpsc::Sender<()>,
@@ -144,16 +174,8 @@ impl Wake {
         let _ = self.tx.try_send(());
     }
     fn offline(&self, scope: &str) {
-        let bit = match scope {
-            "system" => 1,
-            "owner" => 2,
-            "udev" => 4,
-            "mount" => 8,
-            "netns" => 16,
-            "link" => 32,
-            "file" => 64,
-            _ => 0,
-        };
+        let bit = sense_bit(scope);
+        OFFLINE_SENSES.fetch_or(bit, Ordering::AcqRel);
         if let Ok(mut pending) = self.pending.lock() {
             self.offline.fetch_or(bit, Ordering::AcqRel);
             if !pending.full {
@@ -174,6 +196,7 @@ impl Wake {
     }
 }
 fn sense(tx: &Wake, scope: &str) {
+    mark_online(scope);
     tx.push(DirtyKey::Sense(scope.to_owned()));
 }
 fn unit_wake(tx: &Wake, scope: &str, name: &str) {
@@ -1082,24 +1105,27 @@ async fn watch_systemd(
                                 wait_for_reload_end(&mut events, &manager_owner, &mut pending).await?;
                             }
                             barrier=settled_scope(&conn,"system",&mut events,&manager_owner,&mut pending).await?;
-                            unit_state::set_online("system",true); online.store(true,Ordering::Release); true
+                            unit_state::set_online("system",true); online.store(true,Ordering::Release); mark_online("system"); true
                         } else {
                             match update_scope("system",&message) {
                                 Ok(changed) => changed,
-                                Err(Pid2Error::SubscriptionReset(SubscriptionReset::StateInvalidated)) => {
+                                Err(error) => {
                                     unit_state::set_online("system",false); online.store(false,Ordering::Release); tx.offline("system");
+                                    if !matches!(error, Pid2Error::SubscriptionReset(SubscriptionReset::StateInvalidated)) {
+                                        watcher_fault("system", "pid2-systemd-signal-error").await;
+                                    }
                                     barrier=settled_scope(&conn,"system",&mut events,&manager_owner,&mut pending).await?;
-                                    unit_state::set_online("system",true); online.store(true,Ordering::Release);
+                                    unit_state::set_online("system",true); online.store(true,Ordering::Release); mark_online("system");
                                     resettled=true; true
                                 },
-                                Err(error) => { eprintln!("pid2-system-signal: {error}"); false }
                             }
                         };
                         if changed {
                             let name=message_unit("system",&message);
                             let job=member==Some("JobRemoved");
                             let notify_owner=resettled || (!job && name.is_some() && name==owner_unit);
-                            if let Some(name)=name {if job {job_wake(&tx,"system",&name);} else {unit_wake(&tx,"system",&name);}} else {sense(&tx,"system");}
+                            if resettled { sense(&tx,"system"); }
+                            if let Some(name)=name {if job {job_wake(&tx,"system",&name);} else if !resettled {unit_wake(&tx,"system",&name);}} else if !resettled {sense(&tx,"system");}
                             if notify_owner {owner_manager_changed(&manager_updates,owner_unit.as_deref(),&mut manager_was_up);}
                         }
                     },
@@ -1898,29 +1924,29 @@ pub(super) fn notify_unit(scope: &str, name: &str) -> Result<(), Pid2Error> {
 pub(super) fn notify_schedule() -> Result<(), Pid2Error> {
     notify_key_result(DirtyKey::Schedule)
 }
-async fn watch_commands(tx: Wake) {
-    let result = (|| -> Result<tokio::net::UnixDatagram, Pid2Error> {
-        let addr = wake_address()?;
-        let socket =
-            std::os::unix::net::UnixDatagram::bind_addr(&addr).map_err(Pid2Error::from)?;
-        socket.set_nonblocking(true).map_err(Pid2Error::from)?;
-        tokio::net::UnixDatagram::from_std(socket).map_err(Pid2Error::from)
-    })();
-    let socket = match result {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("pid2-command-watch: {e}");
-            return;
-        }
-    };
-    let _ = LOCAL_WAKE.set(tx.clone());
+async fn command_subscription(tx: &Wake) -> Result<(), Pid2Error> {
+    let addr = wake_address()?;
+    let socket = std::os::unix::net::UnixDatagram::bind_addr(&addr).map_err(Pid2Error::from)?;
+    socket.set_nonblocking(true).map_err(Pid2Error::from)?;
+    let socket = tokio::net::UnixDatagram::from_std(socket).map_err(Pid2Error::from)?;
+    if mark_online("command") {
+        // Recover hints lost during the outage from the durable wake set.
+        let _ = tx.tx.try_send(());
+    }
     let mut buf = [0u8; 16384];
     loop {
-        match socket.recv(&mut buf).await {
-            Ok(_) => {
-                let _ = tx.tx.try_send(());
-            }
-            Err(_) => break,
+        socket.recv(&mut buf).await.map_err(Pid2Error::from)?;
+        let _ = tx.tx.try_send(());
+    }
+}
+
+async fn watch_commands(tx: Wake) {
+    let _ = LOCAL_WAKE.set(tx.clone());
+    while !tx.closed() {
+        if command_subscription(&tx).await.is_err() {
+            tx.offline("command");
+            watcher_fault("command", "pid2-command-watch-failed").await;
+            tokio::time::sleep(WATCH_RESTART_DELAY).await;
         }
     }
 }
@@ -2067,56 +2093,72 @@ pub(super) fn vault_mount_identity(mountinfo: &Path) -> Option<String> {
     )
 }
 
-async fn watch_mounts(tx: Wake, mounts: Arc<RwLock<Option<HashSet<PathBuf>>>>) {
-    let watched = (|| -> Result<AsyncFd<std::fs::File>, Pid2Error> {
-        let file = std::fs::File::open("/proc/self/mountinfo").map_err(Pid2Error::from)?;
-        AsyncFd::with_interest(file, Interest::PRIORITY).map_err(Pid2Error::from)
-    })();
-    let result: Result<(), Pid2Error> = async {
-        let fd = watched?;
-        let mut identities = mount_snapshot(fd.get_ref())?;
+async fn mount_subscription(
+    tx: &Wake,
+    mounts: &RwLock<Option<HashSet<PathBuf>>>,
+    vault: &mut Option<Option<String>>,
+) -> Result<(), Pid2Error> {
+    let file = std::fs::File::open("/proc/self/mountinfo").map_err(Pid2Error::from)?;
+    let fd = AsyncFd::with_interest(file, Interest::PRIORITY).map_err(Pid2Error::from)?;
+    let mut identities = mount_snapshot(fd.get_ref())?;
+    *mounts
+        .write()
+        .map_err(|_| Pid2Error::runtime("pid2-mount-cache-lock-poisoned"))? =
+        Some(identities.keys().cloned().collect());
+    let seen_vault = identities.get(Path::new("/vault")).cloned();
+    if let Some(previous) = vault.replace(seen_vault.clone()) {
+        if previous != seen_vault {
+            tx.push(DirtyKey::Mount(PathBuf::from("/vault")));
+        }
+    }
+    if mark_online("mount") {
+        tx.mount_event.send_replace(());
+    }
+    sense(tx, "mount");
+    loop {
+        let mut ready = fd
+            .ready(Interest::PRIORITY)
+            .await
+            .map_err(Pid2Error::from)?;
+        let next = mount_snapshot(fd.get_ref())?;
+        let mut watched = super::solver::watched_mounts()?;
+        watched.insert(PathBuf::from("/vault"));
+        let changed: Vec<_> = watched
+            .into_iter()
+            .filter(|path| {
+                if path == Path::new("/vault") {
+                    identities.get(path) != next.get(path)
+                } else {
+                    identities.contains_key(path) != next.contains_key(path)
+                }
+            })
+            .collect();
         *mounts
             .write()
             .map_err(|_| Pid2Error::runtime("pid2-mount-cache-lock-poisoned"))? =
-            Some(identities.keys().cloned().collect());
-        sense(&tx, "mount");
-        loop {
-            let mut ready = fd
-                .ready(Interest::PRIORITY)
-                .await
-                .map_err(Pid2Error::from)?;
-            let next = mount_snapshot(fd.get_ref())?;
-            let mut watched = super::solver::watched_mounts()?;
-            watched.insert(PathBuf::from("/vault"));
-            let changed: Vec<_> = watched
-                .into_iter()
-                .filter(|path| {
-                    if path == Path::new("/vault") {
-                        identities.get(path) != next.get(path)
-                    } else {
-                        identities.contains_key(path) != next.contains_key(path)
-                    }
-                })
-                .collect();
-            *mounts
-                .write()
-                .map_err(|_| Pid2Error::runtime("pid2-mount-cache-lock-poisoned"))? =
-                Some(next.keys().cloned().collect());
-            identities = next;
-            ready.clear_ready();
-            tx.mount_event.send_replace(());
-            for path in changed {
-                tx.push(DirtyKey::Mount(path));
-            }
+            Some(next.keys().cloned().collect());
+        *vault = Some(next.get(Path::new("/vault")).cloned());
+        identities = next;
+        ready.clear_ready();
+        tx.mount_event.send_replace(());
+        for path in changed {
+            tx.push(DirtyKey::Mount(path));
         }
     }
-    .await;
-    if let Ok(mut cache) = mounts.write() {
-        *cache = None;
-    }
-    tx.offline("mount");
-    if let Err(error) = result {
-        eprintln!("pid2-mount-watch: {error}");
+}
+
+async fn watch_mounts(tx: Wake, mounts: Arc<RwLock<Option<HashSet<PathBuf>>>>) {
+    // Preserve the last vault identity across a blind interval, not its cache.
+    let mut vault = None;
+    while !tx.closed() {
+        if mount_subscription(&tx, &mounts, &mut vault).await.is_err() {
+            if let Ok(mut cache) = mounts.write() {
+                *cache = None;
+            }
+            tx.offline("mount");
+            watcher_fault("mount", "pid2-mount-watch-failed").await;
+            tokio::time::sleep(WATCH_RESTART_DELAY).await;
+        }
     }
 }
 

@@ -995,7 +995,7 @@ pub fn clock(catchup: bool) -> Result<Duration, Pid2Error> {
                 db.query_row("SELECT EXISTS(SELECT 1 FROM pid2_fires WHERE schedule_id=?1 AND (state IN ('Waiting','Queued','Running') OR (state='Interrupted' AND slot=?2)))",params![id,slot],|r|r.get::<_,bool>(0)).map_err(Pid2Error::from)?
             };
             if !already_held {
-                let _ = queue_typed(
+                if let Err(error) = queue_typed(
                     &id,
                     if catchup || retry == Some(slot) {
                         "catch-up"
@@ -1003,7 +1003,18 @@ pub fn clock(catchup: bool) -> Result<Duration, Pid2Error> {
                         "calendar"
                     },
                     Some(slot),
-                );
+                ) {
+                    // Dynamic diagnostics may contain storage or input bytes.
+                    use std::borrow::Cow;
+                    let signal = match &error {
+                        Pid2Error::Storage(_) => "pid2-schedule-queue-storage-failed",
+                        Pid2Error::BadRequest(Cow::Borrowed(signal))
+                        | Pid2Error::QuietHold(Cow::Borrowed(signal))
+                        | Pid2Error::Runtime(Cow::Borrowed(signal)) => *signal,
+                        _ => "pid2-schedule-queue-failed",
+                    };
+                    super::solver::deed("schedule-queue", &id, "failed", Some(signal));
+                }
             }
         }
         if let Some(next) = next_slot(&cal, now) {

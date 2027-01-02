@@ -977,7 +977,7 @@ pub fn request_unit(action: &str, unit: &str) -> Result<Value, Pid2Error> {
         solver::deed(action, unit, "queued", None);
     }
     Ok(
-        json!({"ok":true,"unit":unit,"scope":scope,"desired":desired,"life":life,"readback":status_typed(unit)?}),
+        json!({"ok":true,"unit":unit,"scope":scope,"desired":desired,"life":life,"readback":status_typed(&routine_id)?}),
     )
 }
 

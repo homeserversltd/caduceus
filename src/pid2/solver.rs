@@ -2375,6 +2375,8 @@ fn stage_inner(
                 .collect()
         })
     };
+    let mut waiting = None;
+    let mut failure = None;
     for result in ordered {
         let problem = match result {
             Err(problem) => Some(problem),
@@ -2387,9 +2389,16 @@ fn stage_inner(
                 Err(reason) => Some(("Held".into(), format!("{}: {reason}", units[index].0))),
             },
         };
-        if let Some((state, reason)) = problem {
-            return write_line(routine, name, None, &state, Some(reason.as_str()));
+        if let Some(problem) = problem {
+            if problem.0 == "Waiting" {
+                waiting.get_or_insert(problem);
+            } else {
+                failure.get_or_insert(problem);
+            }
         }
+    }
+    if let Some((state, reason)) = failure.or(waiting) {
+        return write_line(routine, name, None, &state, Some(&reason));
     }
     write_line(
         routine,

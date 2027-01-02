@@ -130,38 +130,56 @@ mod collection {
         }
     }
 
-    fn inlet_pin(mac: &str, inlet: &str, deadline: Instant) -> Option<InletPin> {
+    fn inlet_pin(mac: &str, inlet: &str, deadline: Instant) -> Result<InletPin, Outcome> {
+        const INLET_FAILED: Outcome = ("failed", "pin-inlet-export-failed");
         let left = remaining(deadline).min(Duration::from_secs(30));
         if left.is_zero() {
-            return None;
+            return Err(TIMEOUT);
         }
         let mut crossing = crate::gate::snake::crossing_path_with_timeout(
             "storage/backup/pin-inlet/export",
             &json!({"name":inlet}),
             left,
         )
-        .ok()?;
-        if crossing["ok"] != true {
-            return None;
+        .map_err(|error| match error.signal() {
+            "caduceus-agathodaimon-timeout" | "caduceus-crossing-timeout" => TIMEOUT,
+            _ => INLET_FAILED,
+        })?;
+        let accepted = crossing["ok"] == true;
+        let mut result = crossing.as_object_mut()
+            .and_then(|object| object.remove("receiptPayload"))
+            .ok_or(INLET_FAILED)?;
+        if result["ok"] == false && result.receipt_signal() == Some("pin-inlet-missing") {
+            return Err(("skipped", "pin-inlet-missing"));
         }
-        let mut result = crossing.as_object_mut()?.remove("receiptPayload")?;
-        if result["ok"] != true || result["username"].as_str() != Some(mac) {
-            return None;
+        if !accepted || result["ok"] != true || result["username"].as_str() != Some(mac) {
+            return Err(INLET_FAILED);
         }
-        match result.as_object_mut()?.remove("password")? {
-            Value::String(pin) if !pin.is_empty() => Some(InletPin(pin.into_bytes())),
-            _ => None,
+        match result.as_object_mut().and_then(|object| object.remove("password")) {
+            Some(Value::String(pin)) if !pin.is_empty() => Ok(InletPin(pin.into_bytes())),
+            _ => Err(INLET_FAILED),
         }
     }
 
     const FAILED: Outcome = ("failed", "box-sync-collect-failed");
+    const TIMEOUT: Outcome = ("failed", "timeout");
+
+    fn collection_fault(signal: &'static str) {
+        let _ = crate::shared::hyalos::reflect_json_with_stderr_fallback(json!({
+            "organ":"backup-conduct", "kind":"deed", "ok":false,
+            "message":"backup box collect", "attributes_redacted":{
+                "who":"caduceus", "verb":"collect-box", "target":"pairs",
+                "outcome":"failed", "signal":signal
+            }
+        }));
+    }
 
     // Never put peer diagnostics or a reply body on the ledger. Project only
     // named road and push signals, even if a peer sends a plausible new word.
     fn outcome(signal: &str) -> Outcome {
         match signal {
-            "unreachable" => ("skipped", "unreachable"),
-            "timeout" => ("skipped", "timeout"),
+            "unreachable" => ("failed", "unreachable"),
+            "timeout" => TIMEOUT,
             "target-unknown" => ("skipped", "target-unknown"),
             "seat-mac-unknown" => ("skipped", "seat-mac-unknown"),
             "seat-mac-mismatch" => ("skipped", "seat-mac-mismatch"),
@@ -179,14 +197,14 @@ mod collection {
 
     async fn push(mac: String, inlet: String, deadline: Instant) -> Outcome {
         let identity = mac.clone();
-        let Ok(Some(pin)) =
-            tokio::task::spawn_blocking(move || inlet_pin(&identity, &inlet, deadline)).await
-        else {
-            return ("skipped", "pin-inlet-missing");
+        let pin = match tokio::task::spawn_blocking(move || inlet_pin(&identity, &inlet, deadline)).await {
+            Ok(Ok(pin)) => pin,
+            Ok(Err(outcome)) => return outcome,
+            Err(_) => return FAILED,
         };
         let timeout_ms = remaining(deadline).as_millis() as u64;
         if timeout_ms == 0 {
-            return ("skipped", "timeout");
+            return TIMEOUT;
         }
         let Ok(text) = std::str::from_utf8(&pin.0) else {
             return FAILED;
@@ -234,14 +252,16 @@ mod collection {
     }
 
     pub(super) fn run(until: Instant) {
-        let Ok(runtime) = Handle::try_current() else {
+        let (Ok(runtime), Some(ports)) = (Handle::try_current(), PORTS.get()) else {
+            collection_fault("pairs-unavailable");
             return;
         };
-        let Some(ports) = PORTS.get() else { return; };
-        let Some(Ok(Ok(pairs))) = wait(&runtime, until, async {
+        let pairs = match wait(&runtime, until, async {
             tokio::task::spawn_blocking(ports.pairs).await
-        }) else {
-            return;
+        }) {
+            Some(Ok(Ok(pairs))) => pairs,
+            Some(_) => return collection_fault("pairs-unavailable"),
+            None => return collection_fault("timeout"),
         };
         // Do not export an inlet if a mixed-version seat lacks this ACT.
         let declared = schema::declaration(schema::row_schema())
@@ -250,6 +270,7 @@ mod collection {
             .is_some_and(|names| names.iter().any(|name| name == BOX_SYNC_PUSH_ACT));
         for pair in pairs {
             if remaining(until).is_zero() {
+                collection_fault("timeout");
                 break;
             }
             let started = Instant::now();
@@ -259,7 +280,7 @@ mod collection {
                     (true, None) => ("skipped", "pin-inlet-missing"),
                     (true, Some(inlet)) => {
                         wait(&runtime, until, push(pair.mac.clone(), inlet, until))
-                            .unwrap_or(("skipped", "timeout"))
+                            .unwrap_or(TIMEOUT)
                     }
                 };
             let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -279,6 +300,9 @@ mod collection {
             // Even when an attempt used up the budget, submit its deed once;
             // no logger or remote failure may hold the rest of the fire.
             let _ = wait(&runtime, until, deed);
+            if (outcome, signal) == TIMEOUT && remaining(until).is_zero() {
+                break;
+            }
         }
     }
 }
