@@ -42,6 +42,19 @@ where
     S: Into<String>,
 {
     let args: Vec<String> = args.into_iter().map(Into::into).collect();
+    // The declared short reset command uses the same seated door as its namespace.
+    let args = if args == ["admin", "pin", "reset"]
+        || args == ["admin", "pin", "reset", "--help"]
+        || args == ["admin", "pin", "reset", "-h"]
+    {
+        ["appliance", "exousia-attendance", "reset-the-household-pin-to-the-factory-default"]
+            .into_iter()
+            .map(str::to_owned)
+            .chain(args.into_iter().skip(3))
+            .collect()
+    } else {
+        args
+    };
     if matches!(args.as_slice(), [flag] if flag == "--version" || flag == "-V") {
         println!(
             "caduceus {} ({}, sha {})",

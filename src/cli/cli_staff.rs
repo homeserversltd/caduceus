@@ -327,6 +327,11 @@ fn hyalos_read_waived(namespace: &str) -> bool {
     )
 }
 
+fn root_pin_reset_waived(namespace: &str) -> bool {
+    namespace == "appliance/exousia-attendance/reset-the-household-pin-to-the-factory-default"
+        && crate::shared::os::effective_uid() == 0
+}
+
 /// Speak the universal door's request without altering the legacy clients.
 pub(super) fn one_name(namespace: &str, path: &str, declaration: &Value, exousia: bool, binding: Option<(&str, &str)>) -> i32 {
     let payload = binding.map(|(field, word)| [(field.to_owned(), json!(word))].into_iter().collect());
@@ -345,7 +350,8 @@ fn seated_request(namespace: &str, path: &str, declaration: &Value, exousia: boo
     if (no_body || raw_body) && payload.is_some() {
         return refusal("caduceus-cli-arguments-invalid", noun, verb, &walked, "input", "positional-needs-body", Value::Null);
     }
-    let required = if exousia && !hyalos_read_waived(namespace) {
+    let root_pin_reset = root_pin_reset_waived(namespace);
+    let required = if exousia && !hyalos_read_waived(namespace) && !root_pin_reset {
         match pin_required() {
             Ok(required) => required,
             Err(error) => return refusal(error.signal(), noun, verb, &walked, "pin", "pin-posture", Value::Null),
@@ -418,7 +424,7 @@ fn seated_request(namespace: &str, path: &str, declaration: &Value, exousia: boo
         if required {
             if let Err(error) = attend(&mut value) { return pin_refused(error); }
         }
-        if bound || required {
+        if bound || required || (root_pin_reset && raw.is_empty()) {
             raw = value.to_string().into_bytes();
         }
     }
