@@ -31,7 +31,8 @@ const COMMON_SPINE: &str = "sway swaybg swayidle waybar dunst wofi fuzzel sddm s
     intel-microcode amd64-microcode \
     console-setup dosfstools gdisk installation-report laptop-detect libfdisk1 libfuse2t64 \
     libtext-iconv-perl linux-image-amd64 make micro os-prober python3-pip python3-venv shim-signed \
-    systemd-cryptsetup task-english task-laptop tasksel zsh-autosuggestions zsh-syntax-highlighting";
+    systemd-cryptsetup task-english task-laptop tasksel zsh-autosuggestions zsh-syntax-highlighting \
+    systemd-resolved eatmydata pulseaudio-utils zoxide";
 // These factory packages are shared by HomeTV and HomeSI, but not by Specula.
 // List explicitly shipped QML modules by name; required dependencies enter through spine_closure.
 const HOMETV_HOMESI_SPINE: &str = "nftables avahi-daemon fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
