@@ -53,7 +53,7 @@ fn refresh() -> Result<(), Value> {
         || answer.get("converged").and_then(Value::as_bool) == Some(false) { return Err(answer); }
     let object = answer.as_object_mut().ok_or_else(|| json!({"ok":false,"error":"local-ai-staff-reply-invalid"}))?;
     let facts = object.remove("facts").filter(Value::is_object).unwrap_or_else(|| json!({}));
-    let fingerprint = serde_json::to_string(&json!([facts, answer.get("saves"), answer.get("unavailable_saves"), answer.get("formula"), answer.get("kv_estimate"), answer.get("shelf")]))
+    let fingerprint = serde_json::to_string(&json!([facts, answer.get("saves"), answer.get("unavailable_saves"), answer.get("formula"), answer.get("kv_estimate"), answer.get("shelf"), answer.get("engine_fingerprint")]))
         .map_err(|e| json!({"ok":false,"error":e.to_string()}))?;
     if stored.as_ref().is_some_and(|r| r.0 == fingerprint) { return Ok(()); }
     let at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() as i64;

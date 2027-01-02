@@ -17,6 +17,7 @@ static SWAP: Mutex<()> = Mutex::new(());
 const LOCAL_AI_SCHEMA: &str = "appliance.local_ai.v1";
 const MAX_REQUEST_CTX: u64 = 16_777_216;
 const GIB: u128 = 1 << 30;
+const APPLY_TIMEOUT: Duration = Duration::from_secs(75);
 const PROTECTED_SLOT_KEYS: &[&str] = &["role", "port", "lan", "mmproj"];
 const ROPE_YARN_KNOBS: &[&str] = &[
     "rope_scale",
@@ -44,6 +45,18 @@ enum ParamAdmission<'a> {
 
 fn failure(status: StatusCode, words: &str) -> Failure {
     (status, json!({"ok":false,"error":words}))
+}
+fn failure_with_signal(
+    status: StatusCode,
+    words: &str,
+    signal: &str,
+    detail: Option<&Value>,
+) -> Failure {
+    let mut body = json!({"ok": false, "error": words, "first_missing_signal": signal});
+    if let Some(detail) = detail {
+        body["detail"] = detail.clone();
+    }
+    (status, body)
 }
 fn unavailable(words: &str) -> Failure {
     failure(StatusCode::SERVICE_UNAVAILABLE, words)
@@ -84,10 +97,12 @@ fn classify_slot_key<'a>(seat: &'a Value, role: &str, key: &str) -> ParamAdmissi
     }
 }
 
-fn invalid_setting(words: impl Into<String>) -> Failure {
-    (
+fn invalid_setting(words: impl AsRef<str>) -> Failure {
+    failure_with_signal(
         StatusCode::UNPROCESSABLE_ENTITY,
-        json!({"ok": false, "error": words.into()}),
+        words.as_ref(),
+        "local-ai-slot-setting-invalid",
+        None,
     )
 }
 
@@ -277,34 +292,45 @@ fn is_quantized_cache(value: Option<&Value>) -> bool {
     )
 }
 
-fn candidate_blocks(
+fn effective_setting<'a>(
+    current: &'a Value,
+    settings: &[(&str, &'a Value)],
+    key: &str,
+) -> Option<&'a Value> {
+    settings
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| *v)
+        .or_else(|| current.get(key))
+}
+
+fn uses_shelf_estimate(current: &Value, settings: &[(&str, &Value)]) -> bool {
+    effective_setting(current, settings, "kv_offload").and_then(Value::as_bool) != Some(false)
+        && !settings.iter().any(|(key, value)| {
+            matches!(
+                *key,
+                "ctx" | "cache_type_k" | "cache_type_v" | "kv_offload" | "swa_full"
+            ) && current.get(*key) != Some(*value)
+        })
+}
+
+fn candidate_vram_bytes(
     save: &Value,
     current: &Value,
     settings: &[(&str, &Value)],
 ) -> Result<u128, Failure> {
-    let kv_offload_disabled = current.get("kv_offload") == Some(&Value::Bool(false));
-    if !kv_offload_disabled
-        && !settings
-            .iter()
-            .any(|(key, _)| matches!(*key, "ctx" | "cache_type_k" | "cache_type_v" | "kv_offload"))
-    {
-        return save["blocks"]
-            .as_u64()
-            .filter(|blocks| *blocks > 0)
-            .map(u128::from)
-            .ok_or_else(|| unavailable("local-ai-library-blocks-missing"));
+    if uses_shelf_estimate(current, settings) {
+        if let Some(bytes) = save["vram_bytes"].as_u64() {
+            return Ok(u128::from(bytes));
+        }
     }
-    let effective = |key: &str| {
-        settings
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| *v)
-            .or_else(|| current.get(key))
-    };
+    let effective = |key: &str| effective_setting(current, settings, key);
+    let bytes = |key: &str| save[key].as_u64();
     let file_bytes = save["file_bytes"]
         .as_u64()
         .filter(|bytes| *bytes > 0)
         .ok_or_else(|| unavailable("local-ai-library-file-bytes-missing"))?;
+    let invalid_ctx = || unavailable("local-ai-slot-ctx-invalid");
     let kv_bytes = if effective("kv_offload").and_then(Value::as_bool) == Some(false) {
         0u128
     } else {
@@ -314,43 +340,108 @@ fn candidate_blocks(
             .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?;
         let k = cache_sixteenths(effective("cache_type_k"))?;
         let v = cache_sixteenths(effective("cache_type_v"))?;
-        match (
-            save["kv_k_bytes_per_ctx"].as_u64(),
-            save["kv_v_bytes_per_ctx"].as_u64(),
-        ) {
+        let full_k = bytes("full_kv_k_bytes_per_ctx").or_else(|| bytes("kv_k_bytes_per_ctx"));
+        let full_v = bytes("full_kv_v_bytes_per_ctx").or_else(|| bytes("kv_v_bytes_per_ctx"));
+        match (full_k, full_v) {
             (Some(kv_k), Some(kv_v)) => {
-                let per_ctx = u128::from(kv_k)
-                    .checked_mul(k)
-                    .and_then(|kk| {
-                        u128::from(kv_v)
-                            .checked_mul(v)
-                            .and_then(|vv| kk.checked_add(vv))
-                    })
-                    .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?;
+                let window = bytes("sliding_window").unwrap_or(0);
+                let swa_tokens = if effective("swa_full").and_then(Value::as_bool) == Some(true)
+                    || window == 0
+                {
+                    ctx
+                } else {
+                    ctx.min(window)
+                };
+                let full = u128::from(kv_k) * k + u128::from(kv_v) * v;
+                let swa = u128::from(bytes("swa_kv_k_bytes_per_ctx").unwrap_or(0)) * k
+                    + u128::from(bytes("swa_kv_v_bytes_per_ctx").unwrap_or(0)) * v;
                 u128::from(ctx)
-                    .checked_mul(per_ctx)
-                    .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?
+                    .checked_mul(full)
+                    .zip(u128::from(swa_tokens).checked_mul(swa))
+                    .and_then(|(full, swa)| full.checked_add(swa))
+                    .ok_or_else(invalid_ctx)?
                     .div_ceil(32)
             }
             _ => {
                 let base_kv = save["kv_bytes_per_ctx"]
                     .as_u64()
                     .ok_or_else(|| unavailable("local-ai-library-kv-bytes-missing"))?;
-                let kv_scale = k
-                    .checked_add(v)
-                    .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?;
                 u128::from(ctx)
                     .checked_mul(u128::from(base_kv))
-                    .and_then(|f16_bytes| f16_bytes.checked_mul(kv_scale))
-                    .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?
+                    .and_then(|f16_bytes| f16_bytes.checked_mul(k + v))
+                    .ok_or_else(invalid_ctx)?
                     .div_ceil(64)
             }
         }
     };
-    let total_bytes = u128::from(file_bytes)
+    (u128::from(file_bytes) + u128::from(bytes("runtime_pad_bytes").unwrap_or(0)))
         .checked_add(kv_bytes)
-        .ok_or_else(|| unavailable("local-ai-slot-ctx-invalid"))?;
-    Ok(total_bytes.div_ceil(GIB))
+        .ok_or_else(invalid_ctx)
+}
+
+fn check_vram(
+    card: &Value,
+    held: &Value,
+    save: &Value,
+    current: &Value,
+    settings: &[(&str, &Value)],
+) -> Result<(), Failure> {
+    let crowded = |words| {
+        failure_with_signal(
+            StatusCode::CONFLICT,
+            words,
+            "local-ai-not-enough-vram",
+            None,
+        )
+    };
+    if let Some(free_bytes) = card["free_bytes"].as_u64() {
+        let total = card["total_bytes"]
+            .as_u64()
+            .ok_or_else(|| unavailable("local-ai-card-total-missing"))?;
+        let sys = card["sys_bytes"]
+            .as_u64()
+            .ok_or_else(|| unavailable("local-ai-card-system-bytes-missing"))?;
+        let needed = candidate_vram_bytes(save, current, settings)?;
+        if needed > u128::from(total.saturating_sub(sys)) {
+            return Err(failure_with_signal(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Model exceeds this GPU's available memory",
+                "local-ai-exceeds-gpu",
+                None,
+            ));
+        }
+        let held_bytes = held["vram_bytes"].as_u64().unwrap_or(0);
+        if needed > u128::from(free_bytes.saturating_add(held_bytes)) {
+            return Err(crowded("Not enough free memory"));
+        }
+        return Ok(());
+    }
+
+    // A staff predating continuous accounting still speaks whole GiB blocks.
+    let total = card["total_blocks"]
+        .as_u64()
+        .ok_or_else(|| unavailable("local-ai-card-total-missing"))?;
+    let free = card["free_blocks"]
+        .as_u64()
+        .filter(|free| *free <= total)
+        .ok_or_else(|| unavailable("local-ai-card-free-missing"))?;
+    let old_blocks = held["blocks"]
+        .as_u64()
+        .filter(|blocks| *blocks <= total)
+        .ok_or_else(|| unavailable("local-ai-card-slot-blocks-missing"))?;
+    let blocks = if uses_shelf_estimate(current, settings) {
+        save["blocks"]
+            .as_u64()
+            .filter(|blocks| *blocks > 0)
+            .map(u128::from)
+            .ok_or_else(|| unavailable("local-ai-library-blocks-missing"))?
+    } else {
+        candidate_vram_bytes(save, current, settings)?.div_ceil(GIB)
+    };
+    if blocks > u128::from(free.saturating_add(old_blocks).min(total)) {
+        return Err(crowded("Not enough free blocks"));
+    }
+    Ok(())
 }
 
 // Shared executor bounds output and deadline. Parsed staff refusal bytes ride home;
@@ -360,9 +451,12 @@ fn staff(verb: &str, args: Value) -> Result<Value, Failure> {
 }
 
 fn staff_cross(band: &str, payload: &Value) -> Result<Value, Failure> {
-    let crossing =
-        crate::gate::snake::crossing_path_with_timeout(band, payload, Duration::from_secs(30))
-            .map_err(|signal| unavailable(signal.wire_message()))?;
+    staff_cross_with_timeout(band, payload, Duration::from_secs(30))
+}
+
+fn staff_cross_with_timeout(band: &str, payload: &Value, timeout: Duration) -> Result<Value, Failure> {
+    let crossing = crate::gate::snake::crossing_path_with_timeout(band, payload, timeout)
+        .map_err(|signal| unavailable(signal.wire_message()))?;
     let payload = crossing
         .get("receiptPayload")
         .cloned()
@@ -417,7 +511,7 @@ fn restore(
         );
     }
     if let Some((band, slot)) = reapply {
-        if let Err(refusal) = staff_cross(band, &json!({"slot": slot})) {
+        if let Err(refusal) = staff_cross_with_timeout(band, &json!({"slot": slot}), APPLY_TIMEOUT) {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 json!({
@@ -436,7 +530,14 @@ fn swap(slot: &str, band: &str, body: &Value, skipped: &mut usize) -> Result<Val
         .ok_or_else(|| unavailable("local-ai-declaration-schema-desync"))?;
     let wanted_role = slot_role(seat, slot)
         .ok_or_else(|| failure(StatusCode::NOT_FOUND, "Unknown slot"))?;
-    let choose_model = || failure(StatusCode::UNPROCESSABLE_ENTITY, "Choose a shelf file or null");
+    let choose_model = || {
+        failure_with_signal(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Choose a shelf file or null",
+            "local-ai-slot-file-invalid",
+            None,
+        )
+    };
     let body = body.as_object().ok_or_else(choose_model)?;
     let model = body
         .get("model")
@@ -447,9 +548,14 @@ fn swap(slot: &str, band: &str, body: &Value, skipped: &mut usize) -> Result<Val
 
     // Refuse concurrent producers rather than keeping a queue of swaps. This lock
     // spans inventory/fit, the leaf writes, apply, rollback and final card read.
-    let _guard = SWAP
-        .try_lock()
-        .map_err(|_| failure(StatusCode::CONFLICT, "A slot change is already in progress"))?;
+    let _guard = SWAP.try_lock().map_err(|_| {
+        failure_with_signal(
+            StatusCode::CONFLICT,
+            "A slot change is already in progress",
+            "local-ai-slot-busy",
+            None,
+        )
+    })?;
     let local_ai =
         config::get_json("local_ai").map_err(|error| unavailable(error.wire_message()))?["value"].clone();
     if !crate::protocol::schema::accepts(LOCAL_AI_SCHEMA, &local_ai) {
@@ -459,18 +565,15 @@ fn swap(slot: &str, band: &str, body: &Value, skipped: &mut usize) -> Result<Val
     if current["role"].as_str() != Some(wanted_role) {
         return Err(unavailable("local-ai-slot-role-desync"));
     }
-    let effective = |key: &str| {
-        settings
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| *v)
-            .or_else(|| current.get(key))
-    };
+    let effective = |key: &str| effective_setting(current, &settings, key);
     if effective("flash_attn").and_then(Value::as_str) == Some("off")
         && is_quantized_cache(effective("cache_type_v"))
     {
-        return Err(invalid_setting(
+        return Err(failure_with_signal(
+            StatusCode::UNPROCESSABLE_ENTITY,
             "Quantized V cache requires flash_attn on or auto",
+            "local-ai-slot-quantized-v-requires-flash-attn",
+            None,
         ));
     }
     if effective("cpu_moe").and_then(Value::as_bool) == Some(true)
@@ -478,33 +581,48 @@ fn swap(slot: &str, band: &str, body: &Value, skipped: &mut usize) -> Result<Val
             .and_then(Value::as_u64)
             .is_some_and(|n| n > 0)
     {
-        return Err(invalid_setting(
+        return Err(failure_with_signal(
+            StatusCode::UNPROCESSABLE_ENTITY,
             "cpu_moe and n_cpu_moe cannot both be active",
+            "local-ai-slot-cpu-moe-conflict",
+            None,
         ));
     }
     let is_set = |key: &str| effective(key).is_some_and(|value| !value.is_null());
     if is_set("rope_scale") && is_set("rope_freq_scale") {
-        return Err(invalid_setting(
+        return Err(failure_with_signal(
+            StatusCode::UNPROCESSABLE_ENTITY,
             "rope_scale and rope_freq_scale cannot both be set",
+            "local-ai-slot-rope-scale-conflict",
+            None,
         ));
     }
     if effective("rope_scaling").and_then(Value::as_str) == Some("none")
         && ROPE_YARN_KNOBS.iter().any(|key| is_set(key))
     {
-        return Err(invalid_setting(
+        return Err(failure_with_signal(
+            StatusCode::UNPROCESSABLE_ENTITY,
             "rope_scaling none cannot be combined with RoPE or YaRN parameters",
+            "local-ai-slot-rope-scaling-conflict",
+            None,
         ));
     }
     if effective("rope_scaling").and_then(Value::as_str) == Some("linear")
         && YARN_KNOBS.iter().any(|key| is_set(key))
     {
-        return Err(invalid_setting(
+        return Err(failure_with_signal(
+            StatusCode::UNPROCESSABLE_ENTITY,
             "rope_scaling linear cannot be combined with YaRN parameters",
+            "local-ai-slot-rope-scaling-conflict",
+            None,
         ));
     }
     let mut mmproj = Value::Null;
-    if !model.is_null() {
-        let library = staff("library", json!([]))?;
+    let library;
+    let save = if model.is_null() {
+        None
+    } else {
+        library = staff("library", json!([]))?;
         let saves = library
             .get("saves")
             .and_then(Value::as_array)
@@ -513,49 +631,74 @@ fn swap(slot: &str, band: &str, body: &Value, skipped: &mut usize) -> Result<Val
             .iter()
             .find(|save| save.get("file") == Some(model))
             .ok_or_else(|| {
-                failure(
+                failure_with_signal(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "Model is not on the shelf",
+                    "local-ai-model-not-on-shelf",
+                    None,
                 )
             })?;
         if save["role"].as_str() != Some(wanted_role) {
-            return Err(failure(
+            return Err(failure_with_signal(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "This save belongs in a different role slot",
+                "local-ai-slot-model-role-mismatch",
+                None,
             ));
         }
-        let blocks = candidate_blocks(save, current, &settings)?;
+        if save.get("selectable").and_then(Value::as_bool) != Some(true) {
+            return Err(failure_with_signal(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "This save cannot be selected",
+                save["first_missing_signal"]
+                    .as_str()
+                    .unwrap_or("local-ai-save-unselectable"),
+                save.get("incompatible_detail"),
+            ));
+        }
         if matches!(slot, "ear" | "eye") {
             mmproj = save.get("mmproj").cloned().unwrap_or(Value::Null);
             if !valid_file(&mmproj) {
-                return Err(failure(
+                return Err(failure_with_signal(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     if slot == "eye" {
                         "Vision save has no paired projector on the shelf"
                     } else {
                         "Speech save has no paired projector on the shelf"
                     },
+                    "local-ai-mmproj-missing",
+                    None,
                 ));
             }
         }
+        Some(save)
+    };
+
+    if slot == "brain" || save.is_some() {
         let card = staff("card", json!([]))?;
-        let total = card["total_blocks"]
-            .as_u64()
-            .ok_or_else(|| unavailable("local-ai-card-total-missing"))?;
-        let free = card["free_blocks"]
-            .as_u64()
-            .filter(|free| *free <= total)
-            .ok_or_else(|| unavailable("local-ai-card-free-missing"))?;
-        let held = &card["slots"][slot];
-        let old_blocks = held["blocks"]
-            .as_u64()
-            .filter(|blocks| *blocks <= total)
-            .ok_or_else(|| unavailable("local-ai-card-slot-blocks-missing"))?;
-        if held["model"] != current["model"] || held["role"].as_str() != Some(wanted_role) {
-            return Err(unavailable("local-ai-card-config-desync"));
+        let hermes = &card["consumers"]["hermes"];
+        if slot == "brain" && hermes["active_local"].as_bool() == Some(true) {
+            let min_ctx = hermes["min_ctx"].as_u64().unwrap_or(65_536);
+            let ctx = effective("ctx").and_then(Value::as_u64).unwrap_or(0);
+            let parallel = effective("parallel")
+                .and_then(Value::as_u64)
+                .unwrap_or(1)
+                .max(1);
+            if model.is_null() || ctx / parallel < min_ctx {
+                return Err(failure_with_signal(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "Hermes is using this local model and requires at least 65,536 context per slot. Switch Hermes to cloud first.",
+                    "local-ai-hermes-requires-64k-context",
+                    None,
+                ));
+            }
         }
-        if blocks > u128::from(free.saturating_add(old_blocks).min(total)) {
-            return Err(failure(StatusCode::CONFLICT, "Not enough free blocks"));
+        if let Some(save) = save {
+            let held = &card["slots"][slot];
+            if held["model"] != current["model"] || held["role"].as_str() != Some(wanted_role) {
+                return Err(unavailable("local-ai-card-config-desync"));
+            }
+            check_vram(&card, held, save, current, &settings)?;
         }
     }
 
@@ -582,7 +725,7 @@ fn swap(slot: &str, band: &str, body: &Value, skipped: &mut usize) -> Result<Val
             tokens.push(token);
         }
     }
-    if let Err(refusal) = staff_cross(band, &json!({"slot": slot})) {
+    if let Err(refusal) = staff_cross_with_timeout(band, &json!({"slot": slot}), APPLY_TIMEOUT) {
         return Err(restore(tokens, refusal, None));
     }
     match staff("card", json!([])) {
