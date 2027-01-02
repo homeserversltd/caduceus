@@ -23,11 +23,7 @@
       },
       "correlation_id": {
         "type": "string",
-        "meaning": "Routine filter; alias correlationId is accepted."
-      },
-      "correlationId": {
-        "type": "string",
-        "meaning": "Alias for correlation_id."
+        "meaning": "Routine filter."
       },
       "level": {
         "type": "string",

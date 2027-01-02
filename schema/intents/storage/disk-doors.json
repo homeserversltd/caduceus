@@ -3,18 +3,9 @@
   "intent": "storage/disk-doors",
   "payload": {
     "fields": {
-      "actuator": {"type": "string", "meaning": "Required actuator selector unless supplied at the envelope root, which takes precedence over this payload field.", "enum": ["disk-doors"]},
-      "metadata": {
-        "type": "object",
-        "meaning": "Required wipe arguments unless supplied at the envelope root, which takes precedence over this payload field. The stop limits its complete UTF-8 input to 65536 bytes.",
-        "fields": {
-          "action": {"type": "string", "meaning": "The operation to perform or plan.", "enum": ["wipe"]},
-          "device": {"type": "string", "meaning": "The literal /dev path to send to the wipe actuator. The stop checks the path shape, not whether the target is a whole disk.", "pattern": "^/dev/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", "maxLength": 133},
-          "dryRun": {"type": "boolean", "meaning": "Return the wipe plan without executing it when true. Takes precedence over planned when present."},
-          "planned": {"type": "boolean", "meaning": "Legacy dry-run input used only when dryRun is absent.", "default": false}
-        },
-        "required": ["action", "device"]
-      }
+      "action": {"type": "string", "meaning": "The operation to perform or plan.", "enum": ["wipe"]},
+      "device": {"type": "string", "meaning": "The literal /dev path to send to the wipe actuator. The stop checks the path shape, not whether the target is a whole disk.", "pattern": "^/dev/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", "maxLength": 133},
+      "dry-run": {"type": "boolean", "meaning": "Return the wipe plan without executing it when true.", "default": false}
     },
     "required": []
   },

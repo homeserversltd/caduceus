@@ -1,7 +1,20 @@
 {
   "schema": "caduceus.staff.v1",
   "intent": "storage/upload/ingress",
-  "payload": {"fields": {}, "required": []},
+  "payload": {
+    "meaning": "Staged for the paired staff cutover; the running upload completion crossing has not switched to this payload.",
+    "fields": {
+      "spoolPath": {"type": "string", "meaning": "Absolute source path of the regular spooled upload."},
+      "path": {"type": "string", "meaning": "Destination file below /mnt/nas; takes precedence over targetPath."},
+      "targetPath": {"type": "string", "meaning": "Destination file below /mnt/nas when path is absent."},
+      "dry-run": {"type": "boolean", "default": false, "meaning": "After cutover, return the copy and ownership plan without installing a file."},
+      "mode": {"type": "integer", "minimum": 0, "maximum": 4095, "meaning": "Requested Unix file mode; the stop defaults to 0664."},
+      "uid": {"type": "integer", "minimum": 0, "meaning": "Requested owner ID; the stop defaults to the destination parent's owner."},
+      "gid": {"type": "integer", "minimum": 0, "meaning": "Requested group ID; the stop defaults to the destination parent's group."},
+      "clobber": {"type": "boolean", "meaning": "Whether to replace an existing destination rather than choose an unused filename."}
+    },
+    "required": []
+  },
   "exousia": true,
   "mutation_allowed": true,
   "returns": {
@@ -18,7 +31,7 @@
     "error": {"type": "string", "meaning": "Input or filesystem error detail on validation failure."},
     "first_missing_signal": {
       "type": ["string", "null"],
-      "meaning": "Validation or final filesystem readback failure; null when accepted. Validation requires a legacy metadata object at the envelope root, not in payload.",
+      "meaning": "Validation or final filesystem readback failure; null when accepted.",
       "enum": ["file_ingress.validation", "file_ingress.readback_mismatch", null]
     }
   }

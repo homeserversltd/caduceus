@@ -3,7 +3,7 @@
   "intent": "storage/backup/box-sync/push",
   "payload": {
     "fields": {
-      "dryRun": {"type": "boolean", "default": false, "meaning": "Plan the additive rsync of this box's selected /home/owner folders to the HomeServer NAS without changing the destination."}
+      "dry-run": {"type": "boolean", "default": false, "meaning": "Staged for the paired staff cutover; not a preview on the current runtime. After cutover, plan the additive rsync of this box's selected /home/owner folders to the HomeServer NAS without changing the destination."}
     },
     "required": []
   },

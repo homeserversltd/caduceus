@@ -20,7 +20,7 @@
           "string",
           "null"
         ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
+        "meaning": "Optional reflection metadata."
       },
       "stamp": {
         "type": [
@@ -34,98 +34,56 @@
           "string",
           "null"
         ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
-      },
-      "bodyId": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
+        "meaning": "Optional reflection metadata."
       },
       "level": {
         "type": [
           "string",
           "null"
         ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
+        "meaning": "Optional reflection metadata."
       },
       "world": {
         "type": [
           "string",
           "null"
         ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
+        "meaning": "Optional reflection metadata."
       },
       "correlation_id": {
         "type": [
           "string",
           "null"
         ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
+        "meaning": "Optional reflection metadata."
       },
       "session_id": {
         "type": [
           "string",
           "null"
         ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
+        "meaning": "Optional reflection metadata."
       },
       "work_id": {
         "type": [
           "string",
           "null"
         ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
+        "meaning": "Optional reflection metadata."
       },
       "review_id": {
         "type": [
           "string",
           "null"
         ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
+        "meaning": "Optional reflection metadata."
       },
       "strike_id": {
         "type": [
           "string",
           "null"
         ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
-      },
-      "correlationId": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
-      },
-      "sessionId": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
-      },
-      "workId": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
-      },
-      "reviewId": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
-      },
-      "strikeId": {
-        "type": [
-          "string",
-          "null"
-        ],
-        "meaning": "Optional reflection metadata; aliases are accepted by the handler."
+        "meaning": "Optional reflection metadata."
       },
       "ok": {
         "type": "boolean",
@@ -152,51 +110,7 @@
           "boolean",
           "null"
         ],
-        "meaning": "Attributes, recursively redacted; these spellings are aliases."
-      },
-      "attributesRedacted": {
-        "type": [
-          "string",
-          "number",
-          "object",
-          "array",
-          "boolean",
-          "null"
-        ],
-        "meaning": "Attributes, recursively redacted; these spellings are aliases."
-      },
-      "payloadRedacted": {
-        "type": [
-          "string",
-          "number",
-          "object",
-          "array",
-          "boolean",
-          "null"
-        ],
-        "meaning": "Attributes, recursively redacted; these spellings are aliases."
-      },
-      "payload_redacted": {
-        "type": [
-          "string",
-          "number",
-          "object",
-          "array",
-          "boolean",
-          "null"
-        ],
-        "meaning": "Attributes, recursively redacted; these spellings are aliases."
-      },
-      "payload": {
-        "type": [
-          "string",
-          "number",
-          "object",
-          "array",
-          "boolean",
-          "null"
-        ],
-        "meaning": "Attributes, recursively redacted; these spellings are aliases."
+        "meaning": "Attributes, recursively redacted."
       }
     },
     "required": [

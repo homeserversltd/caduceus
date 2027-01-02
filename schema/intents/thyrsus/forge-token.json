@@ -6,7 +6,7 @@
       "token": {
         "secret": true,
         "type": "string",
-        "meaning": "Credential from stdin only. Envelope form requires this field; a legacy call accepts a raw stdin credential. On every profile, the credential must be printable, contain no whitespace, and occupy 1–511 bytes in UTF-8. NUL, CR, LF and double quote are prohibited.",
+        "meaning": "Credential supplied only as the required token field of the envelope payload sent on stdin. On every profile, the credential must be printable, contain no whitespace, and occupy 1–511 bytes in UTF-8. NUL, CR, LF and double quote are prohibited.",
         "minLength": 1,
         "maxLength": 511
       }

@@ -123,14 +123,10 @@ fn bounded_label(value: &str, limit: usize, fallback: &str) -> String {
 
 fn is_run_profile_kind(kind: &str) -> bool {
     let kind = kind.strip_prefix("schema=").unwrap_or(kind);
-    matches!(kind, "harmonia.run_profile" | "schemaharmonia.run_profile")
-        || ["harmonia.run_profile.v", "schemaharmonia.run_profile.v"]
-            .iter()
-            .any(|prefix| {
-                kind.strip_prefix(prefix).is_some_and(|version| {
-                    !version.is_empty() && version.bytes().all(|byte| byte.is_ascii_digit())
-                })
-            })
+    kind == "harmonia.run_profile"
+        || kind.strip_prefix("harmonia.run_profile.v").is_some_and(|version| {
+            !version.is_empty() && version.bytes().all(|byte| byte.is_ascii_digit())
+        })
 }
 
 fn is_history_verb(verb: &str) -> bool {
@@ -193,9 +189,7 @@ fn project_attributes(event: &ChannelEvent, run_profile: bool) -> Result<Value, 
         "target": metadata_alias(source, &["target", "route", "noun", "check"], 48),
         "outcome": metadata_alias(source, &["outcome"], outcome_limit)
             .unwrap_or_else(|| if event.ok { "success".into() } else { "failure".into() }),
-        "duration_ms": source.get("duration_ms")
-            .or_else(|| source.get("durationMs"))
-            .and_then(Value::as_u64),
+        "duration_ms": source.get("duration_ms").and_then(Value::as_u64),
         "signal": metadata_alias(source, &["signal"], signal_limit)
             .or_else(|| metadata_text(source.receipt_signal_field().filter(|_| source.receipt_signal().is_some()), signal_limit)),
         "first_missing_field": metadata_text(source.get("first_missing_field").filter(|_| source.receipt_missing_field().is_some()), 32)
@@ -480,7 +474,7 @@ pub struct Reflection {
     pub timestamp: Option<String>,
     #[serde(default)]
     pub stamp: Option<String>,
-    #[serde(default, alias = "bodyId")]
+    #[serde(default)]
     pub body_id: Option<String>,
     #[serde(default)]
     pub level: Option<String>,
@@ -488,28 +482,22 @@ pub struct Reflection {
     pub world: Option<String>,
     pub organ: String,
     pub kind: String,
-    #[serde(default, alias = "correlationId")]
+    #[serde(default)]
     pub correlation_id: Option<String>,
-    #[serde(default, alias = "sessionId")]
+    #[serde(default)]
     pub session_id: Option<String>,
-    #[serde(default, alias = "workId")]
+    #[serde(default)]
     pub work_id: Option<String>,
-    #[serde(default, alias = "reviewId")]
+    #[serde(default)]
     pub review_id: Option<String>,
-    #[serde(default, alias = "strikeId")]
+    #[serde(default)]
     pub strike_id: Option<String>,
     #[serde(default = "default_ok")]
     pub ok: bool,
     pub message: String,
     #[serde(default)]
     pub debug: Value,
-    #[serde(
-        default,
-        alias = "attributesRedacted",
-        alias = "payloadRedacted",
-        alias = "payload_redacted",
-        alias = "payload"
-    )]
+    #[serde(default)]
     pub attributes_redacted: Value,
 }
 
@@ -1034,25 +1022,14 @@ fn tail_json_inner(filters: TailFilters) -> Result<Value, CaduceusError> {
         "filters": filters,
         "events": events,
         "has_more": has_more,
-        // The file-scan counters are retired; lines_scanned counts SQL rows
-        // returned for this window (including the lookahead), not index visits.
+        // lines_scanned counts SQL rows returned for this window (including
+        // the lookahead), not index visits.
         "scan": {
             "bytes_available": file_size,
-            "bytes_scanned": 0,
-            "scan_start": 0,
-            "scan_end": 0,
             "lines_scanned": lines_scanned,
-            "blocks_read": 0,
-            "invalid_lines_skipped": 0,
-            "oversized_lines_skipped": 0,
-            "torn_trailing_rows_skipped": 0,
-            "blank_lines_skipped": 0,
-            "filtered_lines": 0,
             "result_bytes": result_bytes,
             "result_limit_bytes": RESULT_MAX_BYTES,
             "line_limit": keep,
-            "line_bytes_limit_including_lf": 0,
-            "scan_limit_bytes": 0,
             "scan_limit_reached": false,
             "line_limit_reached": false,
             "output_limit_reached": output_limit_reached,

@@ -77,34 +77,7 @@
         "bytes_available": {
           "type": "integer"
         },
-        "bytes_scanned": {
-          "type": "integer"
-        },
-        "scan_start": {
-          "type": "integer"
-        },
-        "scan_end": {
-          "type": "integer"
-        },
         "lines_scanned": {
-          "type": "integer"
-        },
-        "blocks_read": {
-          "type": "integer"
-        },
-        "invalid_lines_skipped": {
-          "type": "integer"
-        },
-        "oversized_lines_skipped": {
-          "type": "integer"
-        },
-        "torn_trailing_rows_skipped": {
-          "type": "integer"
-        },
-        "blank_lines_skipped": {
-          "type": "integer"
-        },
-        "filtered_lines": {
           "type": "integer"
         },
         "result_bytes": {
@@ -114,12 +87,6 @@
           "type": "integer"
         },
         "line_limit": {
-          "type": "integer"
-        },
-        "line_bytes_limit_including_lf": {
-          "type": "integer"
-        },
-        "scan_limit_bytes": {
           "type": "integer"
         },
         "scan_limit_reached": {
@@ -143,21 +110,10 @@
       },
       "required": [
         "bytes_available",
-        "bytes_scanned",
-        "scan_start",
-        "scan_end",
         "lines_scanned",
-        "blocks_read",
-        "invalid_lines_skipped",
-        "oversized_lines_skipped",
-        "torn_trailing_rows_skipped",
-        "blank_lines_skipped",
-        "filtered_lines",
         "result_bytes",
         "result_limit_bytes",
         "line_limit",
-        "line_bytes_limit_including_lf",
-        "scan_limit_bytes",
         "scan_limit_reached",
         "line_limit_reached",
         "output_limit_reached",

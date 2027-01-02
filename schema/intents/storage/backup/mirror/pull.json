@@ -3,19 +3,14 @@
   "intent": "storage/backup/mirror/pull",
   "payload": {
     "fields": {
-      "metadata": {
-        "type": ["object", "null"], "meaning": "Optional pull settings. A non-null legacy top-level metadata value wins. Omission or null uses the defaults; the whole request is bounded at 65536 bytes.",
-        "fields": {
-          "dryRun": {"type": "boolean", "meaning": "Native dry-run: scan and measure the source without the delete-capable pull. This is not the front door's payload dry-run flag.", "default": false},
-          "baseline": {"type": ["object", "null"], "meaning": "Last-good source counts for the shrink gate and the deletion cap basis. Without a baseline, base the cap on twenty percent of the source count from the dry scan, with a floor of 1000.", "fields": {
-            "fileCount": {"type": "integer", "meaning": "Last-good source file count; a drop greater than twenty percent refuses the pull.", "minimum": 0},
-            "totalBytes": {"type": "integer", "meaning": "Last-good source bytes; a drop greater than ten percent refuses the pull.", "minimum": 0}
-          }, "required": ["fileCount", "totalBytes"]},
-          "home": {"type": "object", "meaning": "The HomeServer recorded at enroll rides in the box's PID 2 copy row payload; without its MAC the pull refuses mirror-home-unenrolled instead of falling back to the gateway, and without a reachable Caduceus answering with that MAC as its own seat it refuses mirror-home-unproven.", "fields": {
-            "mac": {"type": "string", "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$", "meaning": "The HomeServer's lower-case MAC recorded at enroll."}
-          }, "required": ["mac"]}
-        }
-      }
+      "dry-run": {"type": "boolean", "meaning": "Staged for the paired staff cutover; not a preview on the current runtime. After cutover, scan and measure the source without the delete-capable pull.", "default": false},
+      "baseline": {"type": ["object", "null"], "meaning": "Last-good source counts for the shrink gate and the deletion cap basis. Without a baseline, base the cap on twenty percent of the source count from the dry scan, with a floor of 1000.", "fields": {
+        "fileCount": {"type": "integer", "meaning": "Last-good source file count; a drop greater than twenty percent refuses the pull.", "minimum": 0},
+        "totalBytes": {"type": "integer", "meaning": "Last-good source bytes; a drop greater than ten percent refuses the pull.", "minimum": 0}
+      }, "required": ["fileCount", "totalBytes"]},
+      "home": {"type": "object", "meaning": "The HomeServer recorded at enroll rides in the box's PID 2 copy row payload; without its MAC the pull refuses mirror-home-unenrolled instead of falling back to the gateway, and without a reachable Caduceus answering with that MAC as its own seat it refuses mirror-home-unproven.", "fields": {
+        "mac": {"type": "string", "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$", "meaning": "The HomeServer's lower-case MAC recorded at enroll."}
+      }, "required": ["mac"]}
     },
     "required": []
   },
@@ -24,7 +19,7 @@
   "returns": {
     "converged": {"type": "boolean", "meaning": "True after a successful non-dry rsync unless the attempt is subsequently reported as failed."},
     "outcome": {"type": "string", "meaning": "The native pull's disposition.", "enum": ["refused", "failed", "planned", "ok"]},
-    "planned": {"type": "boolean", "meaning": "True when metadata.dryRun was explicitly true, even if an earlier guard then refused the plan."},
+    "planned": {"type": "boolean", "meaning": "True when the stop selected a plan, even if an earlier guard then refused it."},
     "checks": {"type": "array", "meaning": "Ordered passed checks and their observed facts.", "items": {"type": "object", "fields": {
       "name": {"type": "string", "meaning": "The check completed.", "enum": ["single-instance-lock", "backup-device", "current-boot-kernel-log-clean", "proof-only-scratch-destination", "destination-measured", "source-measured", "shrink-canary", "source-remeasured-after-sync"]},
       "ok": {"type": "boolean", "const": true, "meaning": "Only completed checks are added."},
