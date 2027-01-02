@@ -601,7 +601,6 @@ pub(crate) async fn apply_post(
     }
     let row = envelope.get_mut("notification").and_then(Value::as_object_mut).ok_or((StatusCode::BAD_REQUEST,"notification-row-invalid"))?;
     for key in ["id","kind","title"] { if !row.get(key).and_then(Value::as_str).is_some_and(|s| !s.is_empty()) { return Err((StatusCode::BAD_REQUEST,"notification-row-invalid")); } }
-    if gateway && row.get("kind").and_then(Value::as_str) == Some("update") { return Err((StatusCode::GONE,"notification-kind-retired")); }
     if row.get("color").is_some_and(|v| !v.is_null() && !v.as_str().is_some_and(|s| ["red","amber","blue","none"].contains(&s))) { return Err((StatusCode::BAD_REQUEST,"notification-row-invalid")); }
     if let Some(ip) = ip {
         row.insert("received_from".into(), json!(ip));

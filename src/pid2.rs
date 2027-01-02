@@ -3,8 +3,7 @@ use crate::shared::paths;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 pub(super) static ACTION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -63,7 +62,7 @@ pub(super) fn walk_lock() -> Result<std::fs::File, Pid2Error> {
 }
 /// A non-blocking cross-process lease for the complete NAS swap chord.
 /// OFD byte 0 is released by the kernel even if the owner dies.
-fn swap_lease_typed() -> Result<std::fs::File, Pid2Error> {
+pub(crate) fn swap_lease_typed() -> Result<std::fs::File, Pid2Error> {
     use std::os::fd::AsRawFd;
     let file = coordination_file()?;
     let lock = libc::flock {
@@ -203,54 +202,10 @@ fn initialized_db() -> Result<MutexGuard<'static, rusqlite::Connection>, Pid2Err
     {
         *db = crate::stats::open_db_at(&path).map_err(|error| Pid2Error::storage(String::from(error)))?;
     }
-    tables(&db)?;
     Ok(db)
 }
 
-fn tables(db: &rusqlite::Connection) -> Result<(), Pid2Error> {
-    type FileIdentity = (PathBuf, u64, u64);
-    static MIGRATED: OnceLock<Mutex<HashSet<FileIdentity>>> = OnceLock::new();
-
-    let path = Path::new(
-        db.path()
-            .filter(|path| !path.is_empty())
-            .ok_or_else(|| Pid2Error::storage("pid2-database-path-unavailable"))?,
-    )
-    .canonicalize()
-    .map_err(|e| Pid2Error::storage(format!("pid2-database-path: {e}")))?;
-    let file = path
-        .metadata()
-        .map_err(|e| Pid2Error::storage(format!("pid2-database-identity: {e}")))?;
-    let key = (path, file.dev(), file.ino());
-    let mut migrated = MIGRATED
-        .get_or_init(Mutex::default)
-        .lock()
-        .map_err(|_| Pid2Error::storage("pid2-migration-lock-poisoned"))?;
-    if migrated.contains(&key) {
-        return Ok(());
-    }
-
-    // Do not record a replacement pathname's identity against an old SQLite
-    // handle. Replacing a live WAL database is not an online operation.
-    let mut moved: libc::c_int = 0;
-    // SAFETY: both pointers live for the call; HAS_MOVED writes one C int.
-    let code = unsafe {
-        rusqlite::ffi::sqlite3_file_control(
-            db.handle(),
-            c"main".as_ptr(),
-            rusqlite::ffi::SQLITE_FCNTL_HAS_MOVED,
-            (&mut moved as *mut libc::c_int).cast(),
-        )
-    };
-    if code != rusqlite::ffi::SQLITE_OK || moved != 0 {
-        return Err(Pid2Error::storage("pid2-database-file-identity-changed"));
-    }
-    migrate_tables(db)?;
-    migrated.insert(key);
-    Ok(())
-}
-
-fn migrate_tables(db: &rusqlite::Connection) -> Result<(), Pid2Error> {
+pub(crate) fn initialize_tables(db: &rusqlite::Connection) -> rusqlite::Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS pid2_boot (id INTEGER PRIMARY KEY CHECK(id=1), boot_id TEXT NOT NULL, began_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS pid2_registrations (routine_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, envelope BLOB NOT NULL, registered_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS pid2_lines (routine_id TEXT NOT NULL, line TEXT NOT NULL, value TEXT, state TEXT NOT NULL, observed_at INTEGER NOT NULL, reason TEXT, PRIMARY KEY(routine_id,line));
@@ -264,41 +219,10 @@ fn migrate_tables(db: &rusqlite::Connection) -> Result<(), Pid2Error> {
         CREATE TABLE IF NOT EXISTS pid2_route_steps (routine_id TEXT NOT NULL, line TEXT NOT NULL, step_index INTEGER NOT NULL, route TEXT NOT NULL, response_status INTEGER, ok INTEGER, first_missing_signal TEXT, kept TEXT NOT NULL, needs_token TEXT NOT NULL, deadline INTEGER, recorded_at INTEGER NOT NULL, PRIMARY KEY(routine_id,line,step_index));
         CREATE TABLE IF NOT EXISTS pid2_block_removals (routine_id TEXT NOT NULL, line TEXT NOT NULL, need_index INTEGER NOT NULL, devpath TEXT NOT NULL, removal_seq INTEGER NOT NULL, PRIMARY KEY(routine_id,line,need_index));
         CREATE TABLE IF NOT EXISTS pid2_dirty_wakes (id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, queued_at INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS pid2_schedules (schedule_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, envelope BLOB NOT NULL, frequency TEXT NOT NULL, time TEXT NOT NULL, weekday TEXT, band TEXT NOT NULL, action TEXT NOT NULL, max_seconds INTEGER NOT NULL, registered_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_fired_slot INTEGER);
-        CREATE TABLE IF NOT EXISTS pid2_fires (schedule_id TEXT PRIMARY KEY, fire_id TEXT NOT NULL, trigger TEXT NOT NULL, state TEXT NOT NULL, queued_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER, duration_ms INTEGER, first_missing_signal TEXT, rsync_exit_code INTEGER, final_file_count INTEGER, final_total_bytes INTEGER);
+        CREATE TABLE IF NOT EXISTS pid2_schedules (schedule_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, envelope BLOB NOT NULL, frequency TEXT NOT NULL, time TEXT NOT NULL, weekday TEXT, band TEXT NOT NULL, action TEXT NOT NULL, max_seconds INTEGER NOT NULL, registered_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, last_fired_slot INTEGER, retry_slot INTEGER, retry_queued_at INTEGER, retry_order INTEGER, interrupted_slot INTEGER);
+        CREATE TABLE IF NOT EXISTS pid2_fires (schedule_id TEXT PRIMARY KEY, fire_id TEXT NOT NULL, trigger TEXT NOT NULL, state TEXT NOT NULL, queued_at INTEGER NOT NULL, started_at INTEGER, finished_at INTEGER, duration_ms INTEGER, first_missing_signal TEXT, rsync_exit_code INTEGER, final_file_count INTEGER, final_total_bytes INTEGER, slot INTEGER, queue_order INTEGER, reheld INTEGER);
         CREATE TABLE IF NOT EXISTS pid2_sync_baselines (schedule_id TEXT PRIMARY KEY, file_count INTEGER NOT NULL, total_bytes INTEGER NOT NULL, updated_at INTEGER NOT NULL, fire_id TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS mirror_pull_baselines (schedule_id TEXT PRIMARY KEY, file_count INTEGER NOT NULL, total_bytes INTEGER NOT NULL, written_at INTEGER NOT NULL);").map_err(Pid2Error::from)?;
-    for (table, name) in [
-        ("pid2_fires", "slot"),
-        ("pid2_fires", "queue_order"),
-        ("pid2_fires", "reheld"),
-        ("pid2_schedules", "retry_slot"),
-        ("pid2_schedules", "retry_queued_at"),
-        ("pid2_schedules", "retry_order"),
-        ("pid2_schedules", "interrupted_slot"),
-    ] {
-        let present = || {
-            db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM pragma_table_info(?1) WHERE name=?2)",
-                params![table, name],
-                |r| r.get::<_, bool>(0),
-            )
-            .map_err(Pid2Error::from)
-        };
-        if !present()? {
-            if let Err(error) = db.execute(
-                &format!("ALTER TABLE {table} ADD COLUMN {name} INTEGER"),
-                [],
-            ) {
-                // Another process may have completed this exact migration
-                // between our schema read and ALTER. Other failures stand.
-                if !present()? {
-                    return Err(error.into());
-                }
-            }
-        }
-    }
-    Ok(())
+        CREATE TABLE IF NOT EXISTS mirror_pull_baselines (schedule_id TEXT PRIMARY KEY, file_count INTEGER NOT NULL, total_bytes INTEGER NOT NULL, written_at INTEGER NOT NULL);")
 }
 
 // Keep the entry and listener decision in the same transaction. An absent
@@ -332,7 +256,7 @@ pub fn reset_gate() -> Result<bool, Pid2Error> {
         .map_err(Pid2Error::from)?;
     let changed = previous.as_deref() != Some(boot);
     let interrupted = {
-        let mut query=tx.prepare("SELECT f.schedule_id,f.fire_id,f.slot,f.trigger,f.queued_at,COALESCE(f.queue_order,f.rowid),s.frequency,s.time,s.weekday,f.state FROM pid2_fires f LEFT JOIN pid2_schedules s ON s.schedule_id=f.schedule_id WHERE f.state IN ('Queued','Running','Interrupted') ORDER BY f.queued_at,COALESCE(f.queue_order,f.rowid),f.rowid").map_err(Pid2Error::from)?;
+        let mut query=tx.prepare("SELECT schedule_id,fire_id,slot,trigger,queued_at,queue_order,state FROM pid2_fires WHERE state IN ('Queued','Running','Interrupted') ORDER BY queued_at,queue_order,rowid").map_err(Pid2Error::from)?;
         let rows = query
             .query_map([], |r| {
                 Ok((
@@ -341,11 +265,8 @@ pub fn reset_gate() -> Result<bool, Pid2Error> {
                     r.get::<_, Option<i64>>(2)?,
                     r.get::<_, String>(3)?,
                     r.get::<_, i64>(4)?,
-                    r.get::<_, i64>(5)?,
-                    r.get::<_, Option<String>>(6)?,
-                    r.get::<_, Option<String>>(7)?,
-                    r.get::<_, Option<String>>(8)?,
-                    r.get::<_, String>(9)?,
+                    r.get::<_, Option<i64>>(5)?,
+                    r.get::<_, String>(6)?,
                 ))
             })
             .map_err(Pid2Error::from)?
@@ -360,22 +281,11 @@ pub fn reset_gate() -> Result<bool, Pid2Error> {
         )
         .map_err(Pid2Error::from)?;
     }
-    // Keep only the unfinished slot and FIFO position on its schedule;
-    // the boot still deletes every fire row. Legacy fires had no slot.
-    for (id, _, slot, trigger, queued_at, order, frequency, time, weekday, _) in &interrupted {
-        let retry = if trigger == "owner" {
-            None
-        } else {
-            slot.or_else(|| {
-                frequency
-                    .as_ref()
-                    .zip(time.as_ref())
-                    .and_then(|(frequency, time)| {
-                        schedule::slot_at(frequency, time, weekday.clone(), *queued_at)
-                    })
-            })
-        };
-        if let Some(slot) = retry {
+    // Keep only the unfinished calendar slot and FIFO position on its schedule;
+    // the boot still deletes every fire row.
+    for (id, _, slot, trigger, queued_at, order, _) in &interrupted {
+        if trigger == "owner" { continue; }
+        if let Some(slot) = slot {
             tx.execute("UPDATE pid2_schedules SET retry_slot=COALESCE(retry_slot,?2),retry_queued_at=COALESCE(retry_queued_at,?3),retry_order=COALESCE(retry_order,?4),interrupted_slot=CASE WHEN ?5 THEN interrupted_slot WHEN interrupted_slot IS NULL OR interrupted_slot<?2 THEN ?2 ELSE interrupted_slot END WHERE schedule_id=?1",params![id,slot,queued_at,order,changed]).map_err(Pid2Error::from)?;
         }
     }
@@ -411,7 +321,7 @@ pub fn reset_gate() -> Result<bool, Pid2Error> {
     tx.commit().map_err(Pid2Error::from)?;
     drop(db);
     if changed {
-        for (id, fire, _, _, _, _, _, _, _, state) in interrupted {
+        for (id, fire, _, _, _, _, state) in interrupted {
             if state != "Interrupted" {
                 schedule::fire_deed(
                     &id,
@@ -444,11 +354,7 @@ pub(crate) mod xenia_guests {
 
     // The HTTP worker reports removal even if the later register snapshot
     // already includes a re-admission of that same name.
-    pub(crate) fn note_removed(unit: String) -> Result<(), String> {
-        note_removed_typed(unit).map_err(String::from)
-    }
-
-    fn note_removed_typed(unit: String) -> Result<(), Pid2Error> {
+    pub(crate) fn note_removed(unit: String) -> Result<(), Pid2Error> {
         REMOVED_XENIA_UNITS
             .lock()
             .map_err(|_| Pid2Error::storage("pid2-xenia-removals-lock-poisoned"))?
@@ -477,7 +383,7 @@ pub(crate) mod xenia_guests {
     leaf_xenia_status,
     leaf_xenia_status__colon_id
 ))]
-fn sync_xenia_guests_routine_typed() -> Result<(), Pid2Error> {
+pub(crate) fn sync_xenia_guests_routine_typed() -> Result<(), Pid2Error> {
     static RECONCILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _reconcile = RECONCILE
         .lock()
@@ -513,7 +419,7 @@ fn sync_xenia_guests_routine_typed() -> Result<(), Pid2Error> {
 }
 
 /// Save the declared envelope without enabling a paused or new routine.
-fn save_envelope_preserving_enabled_typed(raw: &[u8]) -> Result<Value, Pid2Error> {
+pub(crate) fn save_envelope_preserving_enabled_typed(raw: &[u8]) -> Result<Value, Pid2Error> {
     register_envelope(raw, false)
 }
 
@@ -850,7 +756,7 @@ pub(crate) fn hold_typed(id: &str) -> Result<Value, Pid2Error> {
     };
     change_hold(id, true, true)
 }
-fn hold_from_swap_typed(id: &str) -> Result<Value, Pid2Error> {
+pub(crate) fn hold_from_swap_typed(id: &str) -> Result<Value, Pid2Error> {
     change_hold(id, true, false)
 }
 pub(crate) fn release_typed(id: &str) -> Result<Value, Pid2Error> {
@@ -861,7 +767,7 @@ pub(crate) fn release_typed(id: &str) -> Result<Value, Pid2Error> {
     };
     change_hold(id, false, true)
 }
-fn release_from_swap_typed(id: &str) -> Result<Value, Pid2Error> {
+pub(crate) fn release_from_swap_typed(id: &str) -> Result<Value, Pid2Error> {
     change_hold(id, false, false)
 }
 fn held_at(db: &rusqlite::Connection, id: &str) -> Result<Option<i64>, Pid2Error> {
@@ -1074,57 +980,6 @@ pub fn request_unit(action: &str, unit: &str) -> Result<Value, Pid2Error> {
         json!({"ok":true,"unit":unit,"scope":scope,"desired":desired,"life":life,"readback":status_typed(unit)?}),
     )
 }
-
-// Compatibility for callers outside PID 2. Internal and PID 2 HTTP callers use the typed seats.
-pub fn enable(raw: &[u8]) -> Result<Value, String> {
-    enable_typed(raw).map_err(String::from)
-}
-
-pub fn status(id: &str) -> Result<Value, String> {
-    status_typed(id).map_err(String::from)
-}
-
-pub fn disable(id: &str) -> Result<Value, String> {
-    disable_typed(id).map_err(String::from)
-}
-
-pub fn hold(id: &str) -> Result<Value, String> {
-    hold_typed(id).map_err(String::from)
-}
-
-pub fn release(id: &str) -> Result<Value, String> {
-    release_typed(id).map_err(String::from)
-}
-
-pub(crate) fn hold_from_swap(id: &str) -> Result<Value, String> {
-    hold_from_swap_typed(id).map_err(String::from)
-}
-
-pub(crate) fn release_from_swap(id: &str) -> Result<Value, String> {
-    release_from_swap_typed(id).map_err(String::from)
-}
-
-pub fn save_envelope_preserving_enabled(raw: &[u8]) -> Result<Value, String> {
-    save_envelope_preserving_enabled_typed(raw).map_err(String::from)
-}
-
-#[cfg(any(
-    leaf_xenia_validate,
-    leaf_xenia_admit,
-    leaf_xenia__colon_id_observe,
-    leaf_xenia__colon_id_run,
-    leaf_xenia_remove,
-    leaf_xenia_status,
-    leaf_xenia_status__colon_id
-))]
-pub fn sync_xenia_guests_routine() -> Result<(), String> {
-    sync_xenia_guests_routine_typed().map_err(String::from)
-}
-
-pub(crate) fn swap_lease() -> Result<std::fs::File, String> {
-    swap_lease_typed().map_err(String::from)
-}
-
 
 #[cfg(all(leaf_pid2, any(
     leaf_xenia_validate,

@@ -13,43 +13,13 @@ fn stamp(at: i64) -> Value { DateTime::<Utc>::from_timestamp(at, 0).map(|v| json
 
 fn init(db: &Connection) -> Result<(), Failure> {
     if !gateway_profile() { return Err(error()); }
-    db.execute_batch("CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, kind TEXT NOT NULL, color TEXT NOT NULL, state TEXT NOT NULL, posted_at INTEGER NOT NULL, expires_at INTEGER, acted_at INTEGER, row TEXT NOT NULL);") .map_err(|_| error())?;
-    db.execute_batch("BEGIN IMMEDIATE;").map_err(|_| error())?;
-    let migration = (|| {
-        let exists: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('notifications') WHERE name='hidden')", [], |r| r.get(0)).map_err(|_| error())?;
-        if !exists { db.execute_batch("ALTER TABLE notifications ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;").map_err(|_| error())?; }
-        db.execute_batch("COMMIT;").map_err(|_| error())
-    })();
-    if migration.is_err() { let _ = db.execute_batch("ROLLBACK;"); }
-    migration?;
-    let old: bool = db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='notification_dismissals')", [], |r| r.get(0)).map_err(|_| error())?;
-    if old {
-        let timestamp = now();
-        let date = stamp(timestamp).as_str().unwrap_or("").to_owned();
-        db.execute_batch("BEGIN IMMEDIATE;").map_err(|_| error())?;
-        let result = (|| {
-            db.execute("INSERT OR IGNORE INTO notifications(id,kind,color,state,posted_at,row) SELECT id,'house-link-up','none','dismissed',?1,json_object('id',id,'kind','house-link-up','state','dismissed','title','','posted_at',?2) FROM notification_dismissals", params![timestamp,date]).map_err(|_| error())?;
-            db.execute("DELETE FROM notifications WHERE id IN (SELECT id FROM notifications WHERE kind='house-link-up' AND state!='pending' ORDER BY posted_at DESC,id DESC LIMIT -1 OFFSET max(0,50-(SELECT count(*) FROM notifications WHERE kind='house-link-up' AND state='pending')))", []).map_err(|_| error())?;
-            db.execute_batch("DROP TABLE notification_dismissals; COMMIT;").map_err(|_| error())?;
-            Ok(())
-        })();
-        if result.is_err() { let _ = db.execute_batch("ROLLBACK;"); }
-        result?;
-    }
-    Ok(())
+    db.execute_batch("CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, kind TEXT NOT NULL, color TEXT NOT NULL, state TEXT NOT NULL, posted_at INTEGER NOT NULL, expires_at INTEGER, acted_at INTEGER, row TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0);").map_err(|_| error())
 }
 
 pub(crate) fn initialize() -> Result<(), Failure> {
     if !gateway_profile() { return Ok(()); }
     let db = crate::shared::stats_db::open_db().map_err(|_| error())?.lock().map_err(|_| error())?;
-    init(&db)?;
-    db.execute_batch("BEGIN IMMEDIATE;").map_err(|_| error())?;
-    let sweep = (|| {
-        db.execute("DELETE FROM notifications WHERE kind='update'", []).map_err(|_| error())?;
-        db.execute_batch("COMMIT;").map_err(|_| error())
-    })();
-    if sweep.is_err() { let _ = db.execute_batch("ROLLBACK;"); }
-    sweep
+    init(&db)
 }
 
 fn expires(ttl: &str, timestamp: i64) -> Option<i64> {
@@ -72,7 +42,6 @@ pub(crate) fn post(mut row: Value, repost: bool) -> Result<Value, Failure> {
     let id = required("id")?.to_owned();
     let kind = required("kind")?.to_owned();
     required("title")?;
-    if kind == "update" { return Err((StatusCode::GONE, "notification-kind-retired")); }
     let color = obj.get("color").and_then(Value::as_str).unwrap_or("none");
     if !["red", "amber", "blue", "none"].contains(&color) { return Err((StatusCode::BAD_REQUEST, "notification-row-invalid")); }
     let color = color.to_owned();

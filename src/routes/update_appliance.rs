@@ -50,7 +50,7 @@ pub fn invoke_now_json(rest: &[String]) -> Value {
 
     let started = Instant::now();
     #[cfg(leaf_pid2)]
-    let response = match crate::pid2::schedule::request_appliance_update() {
+    let response = match crate::pid2::schedule::request_appliance_update_typed() {
         Ok(crate::pid2::schedule::ApplianceUpdateRequest::Started(fire)) => json!({
             "schema":"caduceus.harmonia.invoke.v1", "route":"update_now", "ok":true,
             "state":"started", "coalesced":false, "invocationId":fire, "first_missing_signal":null
@@ -61,7 +61,7 @@ pub fn invoke_now_json(rest: &[String]) -> Value {
         }),
         Err(signal) => return json!({
             "schema":"caduceus.harmonia.invoke.v1", "route":"update_now", "ok":false,
-            "state":"failed", "coalesced":false, "first_missing_signal":signal
+            "state":"failed", "coalesced":false, "first_missing_signal":signal.as_str()
         }),
     };
     #[cfg(not(leaf_pid2))]

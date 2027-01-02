@@ -400,14 +400,14 @@ pub(crate) async fn post_value_from_peer(
             #[cfg(leaf_pid2)]
             "backup-enroll" => {
                 let registration = json!({"schema":"caduceus.pid2.schedule.v1", "intent_id":"backup-pull-enroll", "transition":"register", "version":"1.0.0", "timestamp":"1970-01-01T00:00:00Z", "schedule":{"schedule_id":"backup-pull","enabled":true,"calendar":null,"job":{"band":"storage/backup/mirror/pull","action":"pull","max_seconds":86400,"payload":{"home":{"mac":enroll_home}}}}});
-                crate::gate::blocking_task("ruyi", move || crate::pid2::schedule::register(registration.to_string().as_bytes())).await?
-                    .map_err(|signal| crate::gate::api_error_signal("ruyi", &signal))?;
+                crate::gate::blocking_task("ruyi", move || crate::pid2::schedule::register_typed(registration.to_string().as_bytes())).await?
+                    .map_err(|signal| crate::gate::api_error_signal("ruyi", signal.as_str()))?;
                 (StatusCode::OK, json!({"ok":true,"enrolled":true}))
             },
             #[cfg(leaf_pid2)]
             "backup-pull" => {
-                let queued = crate::gate::blocking_task("ruyi", || crate::pid2::schedule::queue("backup-pull", "road", None)).await?
-                    .map_err(|signal| crate::gate::api_error_signal("ruyi", if signal == "pid2-schedule-not-found" {"backup-pull-not-enrolled"} else {&signal}))?;
+                let queued = crate::gate::blocking_task("ruyi", || crate::pid2::schedule::queue_typed("backup-pull", "road", None)).await?
+                    .map_err(|signal| crate::gate::api_error_signal("ruyi", if signal.as_str() == "pid2-schedule-not-found" {"backup-pull-not-enrolled"} else {signal.as_str()}))?;
                 (StatusCode::OK, queued)
             },
             #[cfg(not(leaf_pid2))]

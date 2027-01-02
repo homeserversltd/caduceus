@@ -19,8 +19,8 @@ fn invalid_nap(signal: &str) -> Failure {
     (StatusCode::UNPROCESSABLE_ENTITY, json!({"ok": false, "signal": signal}))
 }
 
-fn nap_failure(signal: &str, error: String) -> Failure {
-    (StatusCode::SERVICE_UNAVAILABLE, json!({"ok": false, "signal": signal, "error": error}))
+fn nap_failure(signal: &str, error: impl std::fmt::Display) -> Failure {
+    (StatusCode::SERVICE_UNAVAILABLE, json!({"ok": false, "signal": signal, "error": error.to_string()}))
 }
 
 fn extract_nap_filter(status: &Value) -> Value {
@@ -52,16 +52,16 @@ fn normalize_nap_filter(raw: &Value) -> Result<Option<Value>, Failure> {
 
 fn build_nap_routine_envelope(filter: Option<&Value>) -> Result<Vec<u8>, Failure> {
     let mut envelope: Value = serde_json::from_str(NAP_ROUTINE_ENVELOPE)
-        .map_err(|error| nap_failure("nap-routine-envelope-invalid", error.to_string()))?;
+        .map_err(|error| nap_failure("nap-routine-envelope-invalid", error))?;
     let payload = envelope.pointer_mut("/routine/stages/0/do/0/payload")
         .ok_or_else(|| unavailable("nap-routine-envelope-invalid"))?;
     *payload = filter.map_or_else(|| json!({}), |filter| json!({"filter": filter}));
     serde_json::to_vec(&envelope)
-        .map_err(|error| nap_failure("nap-routine-envelope-invalid", error.to_string()))
+        .map_err(|error| nap_failure("nap-routine-envelope-invalid", error))
 }
 
 fn read_nap_status() -> Result<Value, Failure> {
-    crate::pid2::status("nap").map_err(|error| nap_failure("nap-status-readback-failed", error))
+    crate::pid2::status_typed("nap").map_err(|error| nap_failure("nap-status-readback-failed", error))
 }
 
 fn nap_status() -> Result<Value, Failure> {
@@ -131,13 +131,13 @@ fn choose(body: &Value) -> Result<Value, Failure> {
         Ok(Some(local_ai))
     }).map_err(|signal| unavailable(signal.wire_message()))?;
     let (nap, signal) = if let Some(envelope) = nap_envelope {
-        (crate::pid2::enable(&envelope), "nap-routine-enable-failed")
+        (crate::pid2::enable_typed(&envelope), "nap-routine-enable-failed")
     } else {
         // Disabling an unregistered routine already succeeds as a no-op.
-        (crate::pid2::disable("nap"), "nap-routine-disable-failed")
+        (crate::pid2::disable_typed("nap"), "nap-routine-disable-failed")
     };
     nap.map_err(|error| (StatusCode::SERVICE_UNAVAILABLE, json!({
-        "ok": false, "signal": signal, "error": error, "edition_written": changed
+        "ok": false, "signal": signal, "error": error.as_str(), "edition_written": changed
     })))?;
     match memory() {
         Ok(value) => Ok(value),
@@ -220,10 +220,10 @@ fn toggle_nap(body: &Value) -> Result<Value, Failure> {
     if enabled == Some(false) {
         if filter_provided {
             let envelope = build_nap_routine_envelope(target_filter.as_ref())?;
-            crate::pid2::save_envelope_preserving_enabled(&envelope)
+            crate::pid2::save_envelope_preserving_enabled_typed(&envelope)
                 .map_err(|error| nap_failure("nap-routine-save-failed", error))?;
         }
-        crate::pid2::disable("nap").map_err(|error| nap_failure("nap-routine-disable-failed", error))?;
+        crate::pid2::disable_typed("nap").map_err(|error| nap_failure("nap-routine-disable-failed", error))?;
     } else {
         let current = memory()?;
         if current["state"].as_str() != Some("on") {
@@ -236,9 +236,9 @@ fn toggle_nap(body: &Value) -> Result<Value, Failure> {
         }
         let envelope = build_nap_routine_envelope(target_filter.as_ref())?;
         if enabled == Some(true) || currently_enabled {
-            crate::pid2::enable(&envelope).map_err(|error| nap_failure("nap-routine-enable-failed", error))?;
+            crate::pid2::enable_typed(&envelope).map_err(|error| nap_failure("nap-routine-enable-failed", error))?;
         } else {
-            crate::pid2::save_envelope_preserving_enabled(&envelope)
+            crate::pid2::save_envelope_preserving_enabled_typed(&envelope)
                 .map_err(|error| nap_failure("nap-routine-save-failed", error))?;
         }
     }

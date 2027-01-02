@@ -51,11 +51,17 @@ where
         pid2: gate::Pid2Effects {
             register_routes: routes::register_selected,
             notify: pid2::events::notify,
-            hold: |id, swap| if swap { pid2::hold_from_swap(id) } else { pid2::hold(id) },
-            release: |id, swap| if swap { pid2::release_from_swap(id) } else { pid2::release(id) },
-            quiesce: pid2::solver::quiesce_held,
-            pause_for_swap: pid2::schedule::pause_for_swap,
-            swap_lease: pid2::swap_lease,
+            hold: |id, swap| {
+                if swap { pid2::hold_from_swap_typed(id) } else { pid2::hold_typed(id) }
+                    .map_err(String::from)
+            },
+            release: |id, swap| {
+                if swap { pid2::release_from_swap_typed(id) } else { pid2::release_typed(id) }
+                    .map_err(String::from)
+            },
+            quiesce: |id, deadline| pid2::solver::quiesce_held_typed(id, deadline).map_err(String::from),
+            pause_for_swap: |id| pid2::schedule::pause_for_swap_typed(id).map_err(String::from),
+            swap_lease: || pid2::swap_lease_typed().map_err(String::from),
         },
     });
     #[cfg(all(leaf_pid2, leaf_storage_backup_pair, leaf_ruyi))]

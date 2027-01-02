@@ -129,7 +129,7 @@ pub(crate) fn power_calibration_snapshot() -> (PowerCalibrationSnapshot, bool) {
 }
 
 pub(crate) fn tab_visibility_lkg_read(tab_id: &str) -> Result<Option<Vec<String>>, CaduceusError> {
-    // A query must not initialize the store or run its startup migrations.
+    // A query must not initialize the store.
     let db = existing_db().ok_or_else(|| CaduceusError::unavailable("caduceus-stats-store-unavailable"))?
         .lock().map_err(|e| stats_unavailable(e.to_string()))?;
     let row: Option<String> = db.query_row(

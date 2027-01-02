@@ -9,7 +9,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                 let position = envelope.pointer("/payload/position").and_then(serde_json::Value::as_str);
                 let result = match (action, position) {
                     (NativeCommand::KanbanBeatOff, Some("theirs" | "none")) => {
-                        crate::pid2::disable("hermes-kanban-beat").map(|receipt| (false, receipt))
+                        crate::pid2::disable_typed("hermes-kanban-beat").map(|receipt| (false, receipt))
                     }
                     (NativeCommand::KanbanBeatOn, Some("ours")) => {
                         let home = std::env::var("CADUCEUS_HERMES_KANBAN_HOME")
@@ -22,7 +22,7 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                             "timestamp": envelope.get("timestamp").cloned().unwrap_or(serde_json::json!(chrono::Utc::now().to_rfc3339())),
                             "routine": {"routine_id": "hermes-kanban-beat", "stages": [{"line": "beat", "needs": [{"kind": "observe-kanban", "home": home}], "do": [{"route": "hermes/kanban/beat", "keep": ["ok"]}]}]}
                         });
-                        crate::pid2::enable(routine.to_string().as_bytes()).map(|receipt| (true, receipt))
+                        crate::pid2::enable_typed(routine.to_string().as_bytes()).map(|receipt| (true, receipt))
                     }
                     _ => return Ok(serde_json::json!({"ok": true, "changed": false})),
                 };
@@ -81,11 +81,11 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                         }
 
                         loop {
-                            let status = crate::pid2::schedule::status(SCHEDULE).map_err(|_| WRITE_FAILED)?;
+                            let status = crate::pid2::schedule::status_typed(SCHEDULE).map_err(|_| WRITE_FAILED)?;
                             let Some(state) = active_state(&status["last_fire"]["state"]) else {
                                 break;
                             };
-                            if state != "Running" || crate::pid2::schedule::mark_running_reheld(SCHEDULE)
+                            if state != "Running" || crate::pid2::schedule::mark_running_reheld_typed(SCHEDULE)
                                 .map_err(|_| WRITE_FAILED)?
                             {
                                 return Ok((state, false));
@@ -124,14 +124,14 @@ pub(super) async fn execute(name: &str, command: NativeCommand, envelope: &serde
                             }
                         });
                         attempted = true;
-                        crate::pid2::enable(routine.to_string().as_bytes()).map_err(|_| WRITE_FAILED)?;
-                        crate::pid2::schedule::register(schedule.to_string().as_bytes()).map_err(|_| WRITE_FAILED)?;
-                        let state = match crate::pid2::schedule::queue(SCHEDULE, "owner", None) {
+                        crate::pid2::enable_typed(routine.to_string().as_bytes()).map_err(|_| WRITE_FAILED)?;
+                        crate::pid2::schedule::register_typed(schedule.to_string().as_bytes()).map_err(|_| WRITE_FAILED)?;
+                        let state = match crate::pid2::schedule::queue_typed(SCHEDULE, "owner", None) {
                             Ok(fire) => active_state(&fire["state"]).ok_or(WRITE_FAILED)?,
                             // PID 2 returns this wake error only after committing
                             // a Queued owner fire. The entry was filed; do not
                             // report a write refusal or try to notify again.
-                            Err(error) if error.starts_with("pid2-command-wake-persist-failed: ") => "Queued".to_owned(),
+                            Err(error) if error.as_str().starts_with("pid2-command-wake-persist-failed: ") => "Queued".to_owned(),
                             Err(_) => return Err(WRITE_FAILED),
                         };
                         Ok((state, true))

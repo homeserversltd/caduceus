@@ -2419,7 +2419,7 @@ pub fn owner_answer(routine: &str, name: &str, answer: &str) -> Result<Value, Pi
 }
 
 /// The swap must not advance merely because Stop intent was queued.
-fn quiesce_held_typed(routine: &str, deadline: std::time::Instant) -> Result<(), Pid2Error> {
+pub(crate) fn quiesce_held_typed(routine: &str, deadline: std::time::Instant) -> Result<(), Pid2Error> {
     let _walk = super::walk_lock()?;
     let _guard = super::ACTION_LOCK
         .lock()
@@ -3194,9 +3194,4 @@ fn reconcile_with_mounts(
         }
     }
     Ok(())
-}
-
-// Preserve the legacy String-error API at the module boundary.
-pub fn quiesce_held(routine: &str, deadline: std::time::Instant) -> Result<(), String> {
-    quiesce_held_typed(routine, deadline).map_err(String::from)
 }

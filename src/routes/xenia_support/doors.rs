@@ -130,9 +130,9 @@ fn reconcile_pid2_guests(removed: Option<String>) {
         let _turn = QUEUE.lock().await;
         let _ = tokio::task::spawn_blocking(move || {
             let result = removed.map(crate::pid2::xenia_guests::note_removed).transpose()
-                .and_then(|_| crate::pid2::sync_xenia_guests_routine());
+                .and_then(|_| crate::pid2::sync_xenia_guests_routine_typed());
             if let Err(error) = result {
-                crate::pid2::xenia_guests::report_failure(&error);
+                crate::pid2::xenia_guests::report_failure(error.as_str());
             }
         }).await;
     });

@@ -49,7 +49,7 @@ pub(crate) fn open_db_at(path: &std::path::Path) -> Result<Connection, CaduceusE
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(stats_store_error)?;
     }
-    let mut c = Connection::open(path).map_err(stats_store_error)?;
+    let c = Connection::open(path).map_err(stats_store_error)?;
     // Setting the mode takes a write lock even if it is already incremental.
     // Only set it on a fresh store; existing stores can reuse freed pages.
     let configure_vacuum = (|| -> rusqlite::Result<()> {
@@ -81,7 +81,6 @@ pub(crate) fn open_db_at(path: &std::path::Path) -> Result<Connection, CaduceusE
         .map_err(stats_store_error)?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS hermes_assistant (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, updated_at INTEGER NOT NULL, model_ok INTEGER NOT NULL, use_local_brain INTEGER, provider TEXT, model TEXT, base_url TEXT, auth_present INTEGER, saved_config_present INTEGER, brain_slot_model TEXT, model_signal TEXT, kanban_ok INTEGER NOT NULL, kanban_position TEXT, dispatch_in_gateway INTEGER, routine_enabled INTEGER, kanban_signal TEXT, checkin_ok INTEGER NOT NULL DEFAULT 0, checkin_enabled INTEGER, checkin_frequency TEXT, checkin_time TEXT, checkin_days_json TEXT, checkin_day_of_month INTEGER, checkin_cron_expr TEXT, checkin_next_run_at TEXT, checkin_matrix_ready INTEGER, checkin_signal TEXT);")
         .map_err(stats_store_error)?;
-    migrate_hermes_checkin(&mut c).map_err(stats_store_error)?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS harmonia_posture (id INTEGER PRIMARY KEY CHECK(id=1), fingerprint TEXT NOT NULL, updated_at INTEGER NOT NULL, waiting_count_ok INTEGER NOT NULL, waiting_count INTEGER, service_ok INTEGER NOT NULL, service_enabled INTEGER, timer_state TEXT, module_mode_ok INTEGER NOT NULL, schedule_ok INTEGER NOT NULL, schedule_calendar TEXT); CREATE TABLE IF NOT EXISTS harmonia_posture_safe_modules (module_id TEXT PRIMARY KEY);")
         .map_err(stats_store_error)?;
     c.execute_batch(
@@ -102,42 +101,9 @@ pub(crate) fn open_db_at(path: &std::path::Path) -> Result<Connection, CaduceusE
          );",
     )
     .map_err(stats_store_error)?;
+    #[cfg(leaf_pid2)]
+    crate::pid2::initialize_tables(&c).map_err(stats_store_error)?;
     Ok(c)
-}
-
-const HERMES_CHECKIN_COLUMNS: &[(&str, &str)] = &[
-    ("checkin_ok", "INTEGER NOT NULL DEFAULT 0"),
-    ("checkin_enabled", "INTEGER"),
-    ("checkin_frequency", "TEXT"),
-    ("checkin_time", "TEXT"),
-    ("checkin_days_json", "TEXT"),
-    ("checkin_day_of_month", "INTEGER"),
-    ("checkin_cron_expr", "TEXT"),
-    ("checkin_next_run_at", "TEXT"),
-    ("checkin_matrix_ready", "INTEGER"),
-    ("checkin_signal", "TEXT"),
-];
-
-fn hermes_assistant_columns(c: &Connection) -> rusqlite::Result<Vec<String>> {
-    let mut statement = c.prepare("PRAGMA table_info(hermes_assistant)")?;
-    let columns = statement.query_map([], |row| row.get(1))?.collect();
-    columns
-}
-
-fn migrate_hermes_checkin(c: &mut Connection) -> rusqlite::Result<()> {
-    let columns = hermes_assistant_columns(c)?;
-    if HERMES_CHECKIN_COLUMNS.iter().all(|(name, _)| columns.iter().any(|column| column == name)) {
-        return Ok(());
-    }
-    let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    // A concurrent opener may have added some or all columns while we waited.
-    let columns = hermes_assistant_columns(&tx)?;
-    for (name, definition) in HERMES_CHECKIN_COLUMNS {
-        if !columns.iter().any(|column| column == name) {
-            tx.execute_batch(&format!("ALTER TABLE hermes_assistant ADD COLUMN {name} {definition};"))?;
-        }
-    }
-    tx.commit()
 }
 
 pub(crate) fn with_db_read_only<T>(

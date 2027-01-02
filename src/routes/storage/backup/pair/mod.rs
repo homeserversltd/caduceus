@@ -64,7 +64,7 @@ fn report_signal(value: &str) -> &str {
 #[cfg(all(leaf_pid2, leaf_ruyi))]
 pub(crate) fn conductor_pairs() -> Result<Vec<ConductorPair>, String> {
     with_db(|db| {
-        let mut q = db.prepare("SELECT mac,hostname,inlet_name,COALESCE(has_backup_drive,1) != 0 FROM backup_pairs WHERE state='accepted' ORDER BY accepted_at,mac").map_err(|_| UNAVAILABLE)?;
+        let mut q = db.prepare("SELECT mac,hostname,inlet_name,has_backup_drive != 0 FROM backup_pairs WHERE state='accepted' ORDER BY accepted_at,mac").map_err(|_| UNAVAILABLE)?;
         let rows = q.query_map([], |r| Ok(ConductorPair {
             mac: r.get(0)?,
             hostname: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
@@ -123,16 +123,8 @@ const INVALID: Failure = (StatusCode::BAD_REQUEST, "backup-pair-invalid");
 const UNKNOWN: Failure = (StatusCode::UNAUTHORIZED, "backup-pair-unknown");
 
 fn initialize(db: &Connection) -> Result<(), Failure> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS backup_pairs (mac TEXT PRIMARY KEY, hostname TEXT, ipv4 TEXT, credential_sha256 TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','accepted')), requested_at INTEGER NOT NULL, accepted_at INTEGER);").map_err(|_| UNAVAILABLE)?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS backup_pairs (mac TEXT PRIMARY KEY, hostname TEXT, ipv4 TEXT, credential_sha256 TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','accepted')), requested_at INTEGER NOT NULL, accepted_at INTEGER, inlet_name TEXT, report_outcome TEXT, report_signal TEXT, report_at TEXT, report_duration_ms INTEGER, report_received_at INTEGER, has_backup_drive INTEGER NOT NULL DEFAULT 1);").map_err(|_| UNAVAILABLE)?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS backup_pair_asks (mac TEXT PRIMARY KEY, hostname TEXT, ipv4 TEXT, inlet_name TEXT NOT NULL, main_size_bytes INTEGER NOT NULL, asked_at INTEGER NOT NULL)").map_err(|_| UNAVAILABLE)?;
-    let mut stmt = db.prepare("PRAGMA table_info(backup_pairs)").map_err(|_| UNAVAILABLE)?;
-    let columns = stmt.query_map([], |r| r.get::<_, String>(1)).map_err(|_| UNAVAILABLE)?
-        .collect::<Result<Vec<_>, _>>().map_err(|_| UNAVAILABLE)?;
-    for (name, ty) in [("inlet_name", "TEXT"), ("report_outcome", "TEXT"), ("report_signal", "TEXT"), ("report_at", "TEXT"), ("report_duration_ms", "INTEGER"), ("report_received_at", "INTEGER"), ("has_backup_drive", "INTEGER NOT NULL DEFAULT 1")] {
-        if !columns.iter().any(|c| c == name) {
-            db.execute_batch(&format!("ALTER TABLE backup_pairs ADD COLUMN {name} {ty}")).map_err(|_| UNAVAILABLE)?;
-        }
-    }
     Ok(())
 }
 
@@ -750,7 +742,7 @@ fn report(body: &Value) -> Result<(Value, bool), Failure> {
 fn copy_now_inlet(mac: &str) -> Result<Option<String>, Failure> {
     #[cfg(leaf_pid2)]
     {
-        let status = crate::pid2::schedule::status("nas-sync").map_err(|_| UNAVAILABLE)?;
+        let status = crate::pid2::schedule::status_typed("nas-sync").map_err(|_| UNAVAILABLE)?;
         if matches!(status.pointer("/last_fire/state").and_then(Value::as_str), Some("Queued" | "Running")) {
             return Err((StatusCode::CONFLICT, "backup-copy-night-running"));
         }

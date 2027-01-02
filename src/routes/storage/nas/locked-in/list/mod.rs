@@ -19,16 +19,7 @@ pub(crate) struct LockedInDrive {
 }
 
 fn initialize(db: &Connection) -> Result<(), String> {
-    db.execute_batch("CREATE TABLE IF NOT EXISTS nas_drives_locked_in (part_uuid TEXT PRIMARY KEY, role TEXT, holder TEXT, size_bytes INTEGER, locked_in_at TEXT)").map_err(|_| UNAVAILABLE)?;
-    let mut stmt = db.prepare("PRAGMA table_info(nas_drives_locked_in)").map_err(|_| UNAVAILABLE)?;
-    let columns = stmt.query_map([], |r| r.get::<_, String>(1)).map_err(|_| UNAVAILABLE)?
-        .collect::<Result<Vec<_>, _>>().map_err(|_| UNAVAILABLE)?;
-    for (name, ty) in [("role", "TEXT"), ("holder", "TEXT"), ("size_bytes", "INTEGER"), ("locked_in_at", "TEXT")] {
-        if !columns.iter().any(|c| c == name) {
-            db.execute_batch(&format!("ALTER TABLE nas_drives_locked_in ADD COLUMN {name} {ty}")).map_err(|_| UNAVAILABLE)?;
-        }
-    }
-    Ok(())
+    db.execute_batch("CREATE TABLE IF NOT EXISTS nas_drives_locked_in (part_uuid TEXT PRIMARY KEY, role TEXT, holder TEXT, size_bytes INTEGER, locked_in_at TEXT)").map_err(|_| UNAVAILABLE.to_owned())
 }
 
 fn with_db<T>(f: impl FnOnce(&mut Connection) -> Result<T, String>) -> Result<T, String> {

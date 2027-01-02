@@ -21,7 +21,7 @@ pub(crate) enum ApplianceUpdateRequest {
     Coalesced,
 }
 
-fn request_appliance_update_typed() -> Result<ApplianceUpdateRequest, Pid2Error> {
+pub(crate) fn request_appliance_update_typed() -> Result<ApplianceUpdateRequest, Pid2Error> {
     use crate::gate::harmonia::{live_harmonia_engine_pid, EngineLockObservation};
     if matches!(
         live_harmonia_engine_pid().map_err(Pid2Error::runtime)?,
@@ -158,21 +158,6 @@ fn previous_slot(cal: &Calendar, now: i64) -> Option<i64> {
         .filter_map(|d| slot_for(d, cal))
         .filter(|s| *s <= now)
         .max()
-}
-pub(super) fn slot_at(
-    frequency: &str,
-    time: &str,
-    weekday: Option<String>,
-    at: i64,
-) -> Option<i64> {
-    previous_slot(
-        &Calendar {
-            frequency: frequency.into(),
-            time: time.into(),
-            weekday,
-        },
-        at,
-    )
 }
 fn next_slot(cal: &Calendar, now: i64) -> Option<i64> {
     let today = Local.timestamp_opt(now, 0).single()?.date_naive();
@@ -539,7 +524,7 @@ pub fn set_enabled(id: &str, enabled: bool, missing_noop: bool) -> Result<Value,
     }
     Ok(json!({"ok":true,"changed":changed!=0,"readback":status_typed(id)?}))
 }
-fn pause_for_swap_typed(id: &str) -> Result<Value, Pid2Error> {
+pub(crate) fn pause_for_swap_typed(id: &str) -> Result<Value, Pid2Error> {
     let mut db = super::initialized_db()?;
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -1048,7 +1033,7 @@ pub fn queued() -> Result<Vec<String>, Pid2Error> {
     Ok(rows)
 }
 
-fn mark_running_reheld_typed(id: &str) -> Result<bool, Pid2Error> {
+pub(crate) fn mark_running_reheld_typed(id: &str) -> Result<bool, Pid2Error> {
     let db = crate::stats::open_db().map_err(|error| Pid2Error::storage(String::from(error)))?
         .lock()
         .map_err(|_| Pid2Error::storage("pid2-database-lock-poisoned"))?;
@@ -2073,29 +2058,4 @@ pub fn face(metadata: &Value) -> Result<Value, Pid2Error> {
         }
         _ => Err(Pid2Error::hold("pid2-schedule-action-unknown")),
     }
-}
-
-// Preserve the legacy String-error API at the module boundary.
-pub fn status(id: &str) -> Result<Value, String> {
-    status_typed(id).map_err(String::from)
-}
-
-pub fn register(raw: &[u8]) -> Result<Value, String> {
-    register_typed(raw).map_err(String::from)
-}
-
-pub fn pause_for_swap(id: &str) -> Result<Value, String> {
-    pause_for_swap_typed(id).map_err(String::from)
-}
-
-pub fn queue(id: &str, trigger: &str, slot: Option<i64>) -> Result<Value, String> {
-    queue_typed(id, trigger, slot).map_err(String::from)
-}
-
-pub fn mark_running_reheld(id: &str) -> Result<bool, String> {
-    mark_running_reheld_typed(id).map_err(String::from)
-}
-
-pub(crate) fn request_appliance_update() -> Result<ApplianceUpdateRequest, String> {
-    request_appliance_update_typed().map_err(String::from)
 }
